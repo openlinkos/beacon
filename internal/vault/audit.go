@@ -216,3 +216,21 @@ func (s *Service) withoutUnread(p store.Principal, entries []store.AuditEntry) [
 	}
 	return entries
 }
+
+// ItemNames are the names of the items p sees, in the trash and the archive too, by their ids: what the
+// records of other parts, which keep an item's id, call it for whoever may see it. None without a vault.
+func (s *Service) ItemNames(p store.Principal) map[string]string {
+	out := map[string]string{}
+	if s == nil || p.Device() {
+		return out
+	}
+	_ = s.read(p, func(st *state, w who) error { // an error: no person nor agent with a vault, who sees none
+		st.eachItem(func(it *itemRow) {
+			if st.visible(w, it) && !st.borrowed(w, it) {
+				out[it.ID] = it.Name
+			}
+		})
+		return nil
+	})
+	return out
+}

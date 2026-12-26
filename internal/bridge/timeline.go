@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -584,7 +585,7 @@ func (b *Bridge) collect(ctx context.Context, s *scope, c cursor) ([]Event, stri
 		add(b.changeEvents(s, c))
 		add(b.monitorEvents(s))
 	}
-	add(b.sessionEvents(s, c, n))
+	add(b.sessionEvents(ctx, s, c, n))
 	add(b.commandEvents(s, c, n))
 	add(b.fileEvents(s, c, n))
 	if s.status {
@@ -752,7 +753,7 @@ func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 		e := Event{At: v.Started, Kind: "session", By: v.Agent, Via: v.Via, Type: v.Kind, Machine: v.Machine, Text: v.Command, ID: v.ID,
 			Exit: v.Exit, URL: v.Page, Related: v.Related, Phase: v.Phase, Session: v.ID, Replay: v.Page, Run: r.Run, Reason: r.Reason,
 			rank: rankSession, key: fmt.Sprintf("%06d", i)}
-		e.Command, _ = b.oneCommand(r)
+		e.Command, _ = b.commandOf(r)
 		if s.keep(e) {
 			out = append(out, e)
 		}
@@ -790,8 +791,8 @@ func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 	return out
 }
 
-// oneCommand is the command record of a session that ran one command, and its offset.
-func (b *Bridge) oneCommand(r store.SessionRecord) (uint64, float64) {
+// commandOf is the command record of a session that ran one command, and its offset.
+func (b *Bridge) commandOf(r store.SessionRecord) (uint64, float64) {
 	if r.ID == "" || r.Kind != "exec" {
 		return 0, 0
 	}
@@ -956,7 +957,7 @@ func (b *Bridge) screenshotEvents(monitors []string, w Window) []Event {
 
 // sessionEvents are the sessions that started in the window, as the reader may see them; an alert's are
 // among its own events.
-func (b *Bridge) sessionEvents(s *scope, c cursor, n int) []Event {
+func (b *Bridge) sessionEvents(ctx context.Context, s *scope, c cursor, n int) []Event {
 	if s.group != nil {
 		return nil
 	}
@@ -980,9 +981,18 @@ func (b *Bridge) sessionEvents(s *scope, c cursor, n int) []Event {
 	var rs []store.SessionRecord
 	var order []uint64
 	if s.follow == nil {
-		rs = b.d.Store.SessionsStarted(from, s.to, n+1, keep)
+		rs = b.sessionsApart(ctx, s, from, n+1, keep)
 	} else if s.wants(KindSession) {
 		rs, order, s.follow.looked.Sessions = b.d.Store.SessionsRecorded(s.follow.from.Sessions, s.follow.to.Sessions, n, keep)
+		told, kept := b.toldElsewhere(ctx, s, rs), 0
+		for i, r := range rs {
+			if told[r.ID] || oneCommand(r) && r.Ended.IsZero() { // its command follows, once it has ended
+				continue
+			}
+			rs[kept], order[kept] = r, order[i]
+			kept++
+		}
+		rs, order = rs[:kept], order[:kept]
 	}
 	details := s.access == nil || s.access.Details()
 	out := make([]Event, 0, len(rs))
@@ -1007,6 +1017,68 @@ func (b *Bridge) sessionEvents(s *scope, c cursor, n int) []Event {
 		out = append(out, e)
 	}
 	return out
+}
+
+// sessionsApart are the sessions started from from on that are a line of their own, oldest first: n at
+// least when there are as many. When commands are read as well, those that tell of the sessions left out
+// count among the n, as they are on the same page.
+func (b *Bridge) sessionsApart(ctx context.Context, s *scope, from time.Time, n int, keep func(store.SessionRecord) bool) []store.SessionRecord {
+	var out []store.SessionRecord
+	seen := map[string]bool{}
+	for limit := n; ; limit *= 2 {
+		rs := b.d.Store.SessionsStarted(from, s.to, limit, func(r store.SessionRecord) bool { return !seen[r.ID] && keep(r) })
+		told := b.toldElsewhere(ctx, s, rs)
+		for _, r := range rs {
+			seen[r.ID] = true
+			if !told[r.ID] {
+				out = append(out, r)
+			}
+		}
+		if len(rs) < limit || len(out) >= n || s.wants(KindCommand) && s.wants(KindFile) || ctx.Err() != nil {
+			return out
+		}
+		from = rs[limit-1].Started
+	}
+}
+
+// toldElsewhere says which of rs are told by the record of the one thing they did, which the reader may
+// see: a command, or a file one of the tools read or wrote.
+func (b *Bridge) toldElsewhere(ctx context.Context, s *scope, rs []store.SessionRecord) map[string]bool {
+	told := map[string]bool{}
+	if !s.recordsOK {
+		return told
+	}
+	for _, x := range []struct {
+		one   func(store.SessionRecord) bool
+		count func(context.Context, []store.SessionRecord, *store.RecordScope) (map[string]int, error)
+	}{
+		{oneCommand, b.d.Store.CommandsOf},
+		{func(r store.SessionRecord) bool { return r.Kind == "file" }, b.d.Store.TransfersOf},
+	} {
+		var of []store.SessionRecord
+		for _, r := range rs {
+			if x.one(r) {
+				of = append(of, r)
+			}
+		}
+		if len(of) == 0 {
+			continue
+		}
+		counts, err := x.count(ctx, of, s.records)
+		if err != nil {
+			b.d.Log.Warn("timeline: the records of sessions could not be counted", "err", err)
+			continue
+		}
+		for id, n := range counts {
+			told[id] = told[id] || n > 0
+		}
+	}
+	return told
+}
+
+// oneCommand reports whether r was opened to run one command, on a machine or, without a terminal, in a pod.
+func oneCommand(r store.SessionRecord) bool {
+	return r.Kind == "exec" || r.Kind == "kube_exec" && (r.PTY == nil || !*r.PTY)
 }
 
 // replay is where a session is replayed, from offset seconds into it (none: from its start).
@@ -1288,6 +1360,10 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 	if !s.trusted {
 		b.FilterSessionAudit(s.p, entries)
 	}
+	var names map[string]string // of the vault's items its reader sees
+	if ask := b.itemNames.Load(); ask != nil && !s.trusted && slices.ContainsFunc(entries, func(a store.AuditEntry) bool { return aboutItem(a.Action) }) {
+		names = (*ask)(s.p)
+	}
 	out := make([]Event, 0, len(entries))
 	for _, a := range entries {
 		e := Event{At: a.Time, By: a.Actor, Via: a.Via, Type: a.Action, Target: cleanLine(a.Target), Text: cleanLine(a.Detail), Audit: a.Seq,
@@ -1305,6 +1381,9 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 			}
 		case strings.HasPrefix(a.Action, "vault."):
 			e.Kind, e.Machine, e.Session = KindSecret, a.Machine, a.Session
+			if aboutItem(a.Action) {
+				e.TargetName = cleanLine(names[a.Target])
+			}
 		case strings.HasPrefix(a.Target, "database:"):
 			e.Kind = KindConfig
 			if db, ok := store.TargetDatabase(a.Target); ok {
@@ -1365,6 +1444,11 @@ func (b *Bridge) signInEvents(s *scope, c cursor, n int) []Event {
 			Text: cleanLine(si.Detail), Target: cleanLine(si.Address), rank: rankSignIn, key: seqKey(si.Seq), seq: si.Seq})
 	}
 	return out
+}
+
+// aboutItem reports whether an action of the vault's is on an item, whose id its entry has as its target.
+func aboutItem(action string) bool {
+	return strings.HasPrefix(action, "vault.item.") || strings.HasPrefix(action, "vault.attachment.") || strings.HasPrefix(action, "vault.passkey.")
 }
 
 // ---- summaries
@@ -1475,8 +1559,14 @@ func summary(e Event) string {
 	case KindKube:
 		s = who + ": " + e.Text
 	case KindSecret, KindConfig, KindAlert:
+		if fields, what, ok := strings.Cut(e.Text, " for "); ok && e.Type == "vault.item.use" && e.Machine != "" {
+			s = who + " used the " + fields + " of " + cmp.Or(e.TargetName, "vault item "+e.Target) + " for " + what
+			break
+		}
 		s = who + ": " + e.Type
-		if e.Target != "" {
+		if e.TargetName != "" {
+			s += " " + e.TargetName
+		} else if e.Target != "" {
 			s += " " + e.Target
 		}
 		if e.Text != "" {

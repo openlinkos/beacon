@@ -175,7 +175,7 @@ func kinds(evs []bridge.Event) string {
 func TestTimelineRoutes(t *testing.T) {
 	w := recordSetup(t)
 	page := timelineOf(t, w, w.auditor, "")
-	if got := kinds(page.Events); !strings.Contains(got, "session command file session command config kube") {
+	if got := kinds(page.Events); !strings.Contains(got, "command file command config kube") {
 		t.Fatalf("the last hour: %s", got)
 	}
 	// Paged, the same events.
@@ -191,13 +191,13 @@ func TestTimelineRoutes(t *testing.T) {
 	if kinds(paged) != kinds(page.Events) {
 		t.Errorf("paged: %s", kinds(paged))
 	}
-	if got := kinds(timelineOf(t, w, w.auditor, "machine=db").Events); got != "session command" {
+	if got := kinds(timelineOf(t, w, w.auditor, "machine=db").Events); got != "command" {
 		t.Errorf("db: %s", got)
 	}
 	if got := kinds(timelineOf(t, w, w.auditor, "kinds=file,kube").Events); got != "file kube" {
 		t.Errorf("files and requests: %s", got)
 	}
-	if got := kinds(timelineOf(t, w, w.auditor, "run=A1/d1").Events); got != "session command file session command" {
+	if got := kinds(timelineOf(t, w, w.auditor, "run=A1/d1").Events); got != "command file command" {
 		t.Errorf("the run: %s", got)
 	}
 	// A reader limited to web sees nothing of db.

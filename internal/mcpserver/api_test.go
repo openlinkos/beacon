@@ -432,10 +432,10 @@ func TestSetupTool(t *testing.T) {
 		}
 		if preset == store.PresetOwner && !reflect.DeepEqual(used, map[string]string{"agents": "call_api", "settings/general": "request_input", "config/locations/{id}": "call_api",
 			"enrolments": "call_api", "settings/probe": "call_api", "monitors": "save_monitor", "notification-channels": "request_input", "notification-channels/{id}/test": "call_api",
-			"settings/alerting": "request_input", "machines": "save_machine", "vault/items": "save_secret", "settings/email": "request_input", "settings/email/test": "call_api", "config/status_pages/{name}": "call_api"}) {
+			"machines": "save_machine", "vault/items": "save_secret", "settings/email": "request_input", "settings/email/test": "call_api", "config/status_pages/{name}": "call_api"}) {
 			t.Errorf("the tools of the steps: %v", used)
 		}
-		if n := len(tool.(map[string]any)["steps"].([]any)); n != map[string]int{store.PresetOwner: 10, "operator": 1}[preset] {
+		if n := len(tool.(map[string]any)["steps"].([]any)); n != map[string]int{store.PresetOwner: 9, "operator": 1}[preset] {
 			t.Errorf("%s: %d steps", preset, n)
 		}
 	}

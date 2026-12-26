@@ -55,6 +55,12 @@ type mayRead = func(p store.Principal, entries []store.AuditEntry) []bool
 // Until it is set nobody reads them.
 func (b *Bridge) SetVault(may mayRead) { b.vaultMayRead.Store(&may) }
 
+// itemNames are the names of the vault's items p sees, by their ids.
+type itemNames = func(p store.Principal) map[string]string
+
+// SetItemNames gives the bridge the names of the vault's items, for whoever reads of them in a timeline.
+func (b *Bridge) SetItemNames(names itemNames) { b.itemNames.Store(&names) }
+
 // SetPersonal gives the bridge the vault's word on which agents open somebody's own vault, whose credentials
 // their person alone gives (mayOpen). Until it is set there is no vault, and none does. It is asked in the
 // transactions that give a credential, so it takes no lock of the vault's.

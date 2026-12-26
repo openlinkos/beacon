@@ -158,7 +158,7 @@ func (b *Bridge) pageAfter(ctx context.Context, s *scope) (TimelinePage, error) 
 		}
 	}
 	all := byTime
-	for _, evs := range [][]Event{b.sessionEvents(s, cursor{}, n), b.commandEvents(s, cursor{}, n), b.fileEvents(s, cursor{}, n),
+	for _, evs := range [][]Event{b.sessionEvents(ctx, s, cursor{}, n), b.commandEvents(s, cursor{}, n), b.fileEvents(s, cursor{}, n),
 		b.auditLogEvents(s, n), b.signInEvents(s, cursor{}, n)} {
 		slices.SortFunc(evs, func(x, y Event) int { return cmp.Compare(x.seq, y.seq) })
 		var last time.Time

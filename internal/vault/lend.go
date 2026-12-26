@@ -144,8 +144,8 @@ func (s *Service) Lend(ctx context.Context, p store.Principal, via string, to Pl
 			}
 			e.Context = store.VaultPlace(mark, to.Machine, to.Session)
 			st.record(e)
-			if w.agent != nil && !to.Quiet {
-				st.echo(w, "vault.item.use", it, via)
+			if w.agent != nil && !to.Quiet && it.Owner == "" { // as echo: nothing of a personal item
+				st.tell(lentWords(st.lang, w.name(), fields, it.Name, to))
 			}
 		}
 		return nil

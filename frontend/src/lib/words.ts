@@ -92,3 +92,13 @@ export function viaText(t: T, via: string): string {
   const w = viaWords[via]
   return w ? t(w) : via
 }
+
+// The parts of the monitoring configuration.
+const itemWords: Record<string, string> = {
+  location: msg('Probe location'), locations: msg('Probe location'), resource: msg('Expiring resource'), resources: msg('Expiring resource'),
+  docker_host: msg('Docker host'), docker_hosts: msg('Docker host'),
+  tag: msg('Tag'), tags: msg('Tag'), status_page: msg('Status page'), status_pages: msg('Status page'), monitor: msg('Monitor'), monitors: msg('Monitor'),
+  heartbeat: msg('Heartbeat'), heartbeats: msg('Heartbeat'), targets: msg('Target set'), module: msg('Check profile'), modules: msg('Check profile'),
+}
+// partText names a kind of the configuration's parts.
+export const partText = (t: T, kind: string) => (itemWords[kind] ? t(itemWords[kind]) : kind)

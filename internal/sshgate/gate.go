@@ -94,8 +94,10 @@ type Gate struct {
 	live       liveSet       // the sessions open now, for watchers (live.go)
 	jobs       jobSet        // the jobs running now (jobs.go)
 	savedRuns  sync.Mutex    // starts one run of a saved job at a time (schedules.go, alertjobs.go)
-	visits     visitSet      // the file manager's visits open now (filevisit.go)
-	filing     filing        // the sessions open here, not on record as ended yet (ending.go)
+	// itemNames are the names of the vault's items a reader sees (SetItemNames).
+	itemNames atomic.Pointer[func(store.Principal) map[string]string]
+	visits    visitSet // the file manager's visits open now (filevisit.go)
+	filing    filing   // the sessions open here, not on record as ended yet (ending.go)
 
 	cfgMu    sync.RWMutex
 	leaderMu sync.Mutex
@@ -291,6 +293,37 @@ func (g *Gate) bot() Poster {
 	b := g.d.Bot
 	g.cfgMu.RUnlock()
 	return b
+}
+
+// SetItemNames gives the bastion the names of the vault's items whoever reads the command records sees, by
+// their ids: a record keeps the id alone of an item in someone's own vault.
+func (g *Gate) SetItemNames(names func(store.Principal) map[string]string) {
+	if g != nil {
+		g.itemNames.Store(&names)
+	}
+}
+
+// nameItems names the items cs were given, for p.
+func (g *Gate) nameItems(p store.Principal, cs []store.CommandRecord) {
+	ask := g.itemNames.Load()
+	unnamed := func(c store.CommandRecord) bool {
+		return slices.ContainsFunc(c.Secrets, func(u store.UsedSecret) bool { return u.Name == "" })
+	}
+	if ask == nil || !slices.ContainsFunc(cs, unnamed) {
+		return
+	}
+	names := (*ask)(p)
+	for i := range cs {
+		if !unnamed(cs[i]) {
+			continue
+		}
+		cs[i].Secrets = slices.Clone(cs[i].Secrets) // a running command's are the session's own
+		for j := range cs[i].Secrets {
+			if u := &cs[i].Secrets[j]; u.Name == "" {
+				u.Name = names[u.Item]
+			}
+		}
+	}
 }
 
 // SetLeader sets how the channel tells whether this instance holds the HA lease. main calls it

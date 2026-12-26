@@ -24,7 +24,7 @@ import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneCh
 import type { Agent, Person, Reach, SignIn } from './agents-parts'
 import type { AuditEntry } from './entries'
 import { InputTable, useInputs } from './inputs'
-import { useEntryWords } from './logs'
+import { useEntryWords } from './entry-words'
 import { auditText, timelineOf } from './timeline'
 import { useSignInAgain } from './twofactor'
 import { AuthorisedMachines, MachinesCell, NamedMark, useAccess, SettingsGroup, SettingsPage } from './parts'

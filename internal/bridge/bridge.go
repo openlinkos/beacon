@@ -157,6 +157,7 @@ type Bridge struct {
 	notReady atomic.Pointer[func() string]
 	// vaultMayRead, when set, says who may read the details of the vault's audit entries (session_audit.go).
 	vaultMayRead atomic.Pointer[mayRead]
+	itemNames    atomic.Pointer[itemNames] // the names of the vault's items (session_audit.go)
 	// personal, when set, says whether an agent opens somebody's own vault (SetPersonal).
 	personal    atomic.Pointer[func(store.Agent) (bool, error)]
 	jobsMayRead atomic.Pointer[mayRead] // the same of the entries about jobs

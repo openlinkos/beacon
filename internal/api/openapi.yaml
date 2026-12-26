@@ -1497,7 +1497,7 @@ components:
             type: object
             properties:
               item: {type: string, description: "The item's id"}
-              name: {type: string, description: "The item's name; left out for one in someone's own vault"}
+              name: {type: string, description: "The item's name; left out for one in someone else's own vault"}
               field: {type: string}
               as: {type: string, description: "The environment variable it was in (of a file, the one with its path), or stdin"}
         running: {type: boolean, description: "It runs now: under running only, with seq 0 and no exit or duration_ms"}
@@ -1583,6 +1583,7 @@ components:
         One entry of a timeline. kind is started, severity_raised (from the severity before, result the one it took),
         alert_added (another alert began to fire in the group: text which), notified, buzzed, pushover, notification, acknowledged, silenced, silence_ended, agent, agent_run, job, probe_now, resolved (the kind alert), note, change, heartbeat, monitor or screenshot (the kind monitor),
         session, command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
+        A session opened for one command, or for one file that a tool read or wrote, is told by that command or file alone.
         A monitor's change of state says the state it took in result and the one it left in type, the monitor's name in target_name,
         and why and where in parts: failure_reason, locations and location_names; in a group monitor's alert, a member's says the
         group it is in as member_of. A screenshot says its check in parts: location,
@@ -1621,7 +1622,7 @@ components:
         failure_reason: {type: string, description: "Why a screenshot's check failed, or why a monitor changed state: the reason (body, http_status, connect, no_push, …)"}
         seen: {type: string, description: "On a monitor's change of state, what the check saw, where failure_reason alone hides it: an HTTP status, a DNS answer, a value"}
         expected: {type: string, description: And what the monitor expects}
-        target_name: {type: string, description: "A monitor's name, on its change of state"}
+        target_name: {type: string, description: "A monitor's name, on its change of state; a vault item's, on what was done with it, for whoever sees the item"}
         locations: {type: array, items: {type: string}, description: "On a monitor's change of state, the locations failing by id; a group's: its monitors failing"}
         location_names: {type: array, items: {type: string}, description: "The same by name: the locations' public names, or the group's monitors' names"}
         member_of: {type: string, description: "In a group monitor's alert, a member's change of state: the group it is in, the alert's own or a group within it"}
@@ -7064,8 +7065,8 @@ paths:
       summary: What this Beacon still needs
       description: >-
         Any credential. The steps that make a new Beacon useful, read from what it holds: an agent that can sign in and has something
-        to work with, a public address others reach, a probe location, a monitor, a notification channel by which a test
-        arrived, recipients of critical alerts, a machine, a secret, email and a status page. Each reader gets the steps they
+        to work with, a public address others reach, a probe location, a monitor, a channel that delivered a test and that
+        critical alerts take, a machine, a secret, email and a status page. Each reader gets the steps they
         may take, with the operations that do them. A backup is made outside Beacon, which does not know of it.
       responses:
         "200":
@@ -7082,9 +7083,10 @@ paths:
                       type: object
                       required: [id, done, title, how]
                       properties:
-                        id: {type: string, enum: [agent, address, location, monitor, channel, recipients, machine, secret, email, status-page]}
+                        id: {type: string, enum: [agent, address, location, monitor, channel, machine, secret, email, status-page]}
                         done: {type: boolean}
-                        title: {type: string, description: "In the reader's language"}
+                        given: {type: boolean, description: "Done from the start and not by anyone's work: the address the installation was given, the location Beacon brings"}
+                        title: {type: string, description: "In the reader's language: what is left of the step, or that it is done"}
                         how:
                           type: object
                           required: [operations, page]
@@ -7098,7 +7100,7 @@ paths:
                                   method: {type: string}
                                   path: {type: string}
                                   tool: {type: string, examples: [save_monitor], description: "The MCP tool an agent makes it with: the one that does it, request_input where a person gives the value, else call_api"}
-                            page: {type: string, description: "The console's page for it, under /workspace"}
+                            page: {type: string, description: "The console's page for it, under /workspace, with its form open where it has one"}
                             person: {type: boolean, description: "It takes a value that a person has to give, such as an address or a secret: an agent asks for it with POST /inputs"}
                   left: {type: integer, description: How many steps are not done}
                   new: {type: boolean, description: "Whether Beacon is still being set up: its first account is less than a week old, or it has neither a machine nor a monitor"}

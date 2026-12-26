@@ -6,7 +6,7 @@ export type AuditEntry = {
   seq: number; time: string; actor: string; via: string; action: string; target?: string; target_name?: string; detail?: string; run?: string; reason?: string
 }
 
-type Words = {
+export type Words = {
   t: (text: string, vars?: Record<string, string | number>) => string
   role: (role: string) => string // a role or an agent's preset
   scope: (scope: string) => string
@@ -280,12 +280,10 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.item.clone', ['as {id}', '?, without secrets'], (v, w) => v.$1 ? w.t('without secrets') : ''],
   ['vault: vault.item.takeover', ['from {who}\'s vault to ', '{place}'], (v, w) => w.t('{who}\'s vault', v) + ' → ' + part('.place', v.place, w)],
   ['vault: vault.item.reveal vault.item.copy vault.item.fill', ['{field}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(field(v.field, w), v.who && w.t('emergency access to {who}\'s vault', v))],
-  ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(v.field.split(', ').map(f => field(f, w)).join(', '), part('.use', v.what, w), v.machine, v.who && w.t('emergency access to {who}\'s vault', v))],
+  ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(usedOn(v, w), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use_result', ['{method} {address}: {outcome}'], (v, w) => wide(v.method + ' ' + v.address, part('.answer', v.outcome, w))],
   ['vault: .answer', ['no answer'], msg('No answer')],
   ['vault: .answer', ['not sent'], msg('Not sent')],
-  ['sshgate: .use', ['a command'], msg('Command')],
-  ['sshgate: .use', ['a file'], msg('File')],
   ['vault: vault.item.totp vault.attachment.download', [' (emergency access to {who}\'s vault)'], msg('emergency access to {who}\'s vault')],
   ['vault: vault.grant.create', ['{agent} {mode} until {time} on ', '{item}'], (v, w) => ({ name: part('.item', v.item, w), detail: wide(v.agent, part('.may', v.mode, w), w.t('Until {when}', { when: v.time })) })],
   ['vault: vault.grant.revoke', ['{agent} on {item}'], (v, w) => ({ name: part('.item', v.item, w), detail: v.agent })],
@@ -421,6 +419,21 @@ function field(name: string, w: Words): string {
     case 'private_key': return w.t('Private key')
   }
   return name
+}
+
+// usedOn says what of an item was used on a machine, for a command or for a file: and of which item, where what shows
+// it does not say so already.
+function usedOn(v: Values, w: Words, item?: string): string {
+  const vars = { machine: v.machine, item: item ?? '', field: v.field.split(', ').map(f => field(f, w).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())).join(', ') }
+  if (v.what === 'a file') return item ? w.t('Used the {field} of {item} for a file on {machine}', vars) : w.t('Used the {field} for a file on {machine}', vars)
+  return item ? w.t('Used the {field} of {item} for a command on {machine}', vars) : w.t('Used the {field} for a command on {machine}', vars)
+}
+
+// usedText is what an entry about the use of an item's secret on a machine says in one line, with the item's name;
+// undefined for any other entry.
+export function usedText(e: AuditEntry, w: Words, item: string): string | undefined {
+  const m = e.action === 'vault.item.use' ? /^(.+?) for (a command|a file) on (\S+)/.exec(e.detail ?? '') : null
+  return m ? usedOn({ field: m[1], what: m[2], machine: m[3] }, w, item) : undefined
 }
 
 const selected = (text: string, w: Words) => text.split(',').map(x => part('.selected', x, w)).join(', ')

@@ -707,7 +707,7 @@ func TestAgentExport(t *testing.T) {
 		t.Fatalf("the agent's export: %+v %v", out, err)
 	}
 	if !slices.ContainsFunc(chat.lines(), func(l string) bool {
-		return l == "bob / bob-bot exported vault collection Ops (1 items) via api"
+		return l == "bob / bob-bot exported vault collection Ops (1 item) via api"
 	}) {
 		t.Errorf("the chat: %q", chat.lines())
 	}
@@ -1120,7 +1120,7 @@ func TestAgentWritesAreRecorded(t *testing.T) {
 	}
 	lines := strings.Join(chat.lines(), "\n")
 	for _, says := range []string{"alice gave agent duty-agent access to Ops until ", ": Manage", "access to a personal vault until",
-		"alice / duty-agent performed vault.item.create on vault item Shop via mcp", "alice / duty-agent performed vault.item.purge on vault item Shop via mcp"} {
+		"alice / duty-agent created vault item Shop via mcp", "alice / duty-agent deleted vault item Shop for good via mcp"} {
 		if !strings.Contains(lines, says) {
 			t.Errorf("the chat lacks %q:\n%s", says, lines)
 		}

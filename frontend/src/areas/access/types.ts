@@ -315,6 +315,8 @@ export type CommandRecord = {
   reply?: string
   error?: string
   secrets?: { item: string; name?: string; field?: string; as: string }[] // the vault's, which it was given
+  run?: string // the agent run it was for, and why, as its agent said
+  reason?: string
 }
 
 export type TransferRecord = {
