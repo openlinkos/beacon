@@ -48,6 +48,9 @@ type GrantView struct {
 	Expired        bool      `json:"expired"`
 	CreatedAt      time.Time `json:"created_at"`
 	CreatedBy      string    `json:"created_by,omitempty"`
+	// LastUsed is when the agent last did something it held by this grant that is recorded: used, read or
+	// changed an item. Looking at a list is none. Never: nothing.
+	LastUsed time.Time `json:"last_used,omitzero"`
 }
 
 // GrantInput gives an agent an item, a collection or (Personal) the personal vault of its owner.
@@ -70,11 +73,42 @@ type GrantFilter struct {
 // agent's owner lost their access, and then tells no name its target has now.
 func (st *state) grantView(g *Grant, sees bool) GrantView {
 	v := GrantView{ID: g.ID, Agent: g.Agent, Owner: g.Owner, ItemID: g.Item, CollectionID: g.Collection, Personal: g.Personal, Mode: g.Mode,
-		Until: g.Until, Expired: !st.now.Before(g.Until), CreatedAt: g.Created, CreatedBy: g.CreatedBy}
+		Until: g.Until, Expired: !st.now.Before(g.Until), CreatedAt: g.Created, CreatedBy: g.CreatedBy, LastUsed: st.lastUsed(g.ID)}
 	if sees {
 		v.ItemName, v.CollectionName = st.grantNames(g)
 	}
 	return v
+}
+
+// lastUsed is when the grant with this id was last used; the zero time for never.
+func (st *state) lastUsed(id string) time.Time {
+	t, _ := time.Parse(time.RFC3339, string(st.tx.Get(grantUsed, []byte(id))))
+	return t
+}
+
+// touchGrants notes the time on the grants by which agent w held what it did in this transaction, as its
+// audit records name it. An agent that holds something by its role uses no grant.
+func (st *state) touchGrants(w who) error {
+	if w.agent == nil {
+		return nil
+	}
+	for _, e := range st.audit {
+		var g *Grant
+		switch aboutOf(store.AuditEntry{Action: e.Action, Target: e.Object}) {
+		case aboutItem:
+			if it := st.item(e.Object); it != nil {
+				_, g = st.itemHold(w, it)
+			}
+		case aboutCollection:
+			_, g = st.collHold(w, e.Object)
+		}
+		if g != nil {
+			if err := st.tx.Put(grantUsed, []byte(g.ID), []byte(st.now.Format(time.RFC3339))); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // grantNames are the names of the item and the collection g is on, as they are now.

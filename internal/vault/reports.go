@@ -310,7 +310,7 @@ func (s *Service) fetchTwoFactorSites(ctx context.Context) (tfaSites, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Beacon")
-	res, err := s.http.Do(req)
+	res, err := s.web.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +415,7 @@ func (s *Service) Breaches(ctx context.Context, p store.Principal, via, account 
 	}
 	req.Header.Set("hibp-api-key", key)
 	req.Header.Set("User-Agent", "Beacon")
-	res, err := s.http.Do(req)
+	res, err := s.web.Do(req)
 	if err != nil {
 		return BreachReport{}, ErrUpstream
 	}

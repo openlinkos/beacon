@@ -487,7 +487,7 @@ func TestInactiveTwoFactorReport(t *testing.T) {
 			`["Bank",{"domain":"bank.example.net","documentation":"https://bank.example.net/2fa"}],["Odd",{"documentation":"https://x.example"}]]`)
 	}))
 	defer dir.Close()
-	e.v.http, e.v.d.TwoFactorDirectory = dir.Client(), dir.URL
+	e.v.web, e.v.d.TwoFactorDirectory = dir.Client(), dir.URL
 
 	r, err := e.v.Reports(e.ctx, e.bob, "console", ReportInput{})
 	if err != nil || r.TwoFactorEnabled || r.InactiveTwoFactor != nil || reads != 0 {
@@ -517,7 +517,7 @@ func TestInactiveTwoFactorReport(t *testing.T) {
 		t.Fatalf("the day-old copy when the list cannot be read: %+v %v %d", r, err, reads)
 	}
 	e2 := newEnv(t)
-	e2.v.http, e2.v.d.TwoFactorDirectory = dir.Client(), dir.URL
+	e2.v.web, e2.v.d.TwoFactorDirectory = dir.Client(), dir.URL
 	e2.v.SetTwoFactorCheck(true)
 	if r, err := e2.v.Reports(e2.ctx, e2.bob, "console", ReportInput{}); err != nil || !r.TwoFactorUnavailable || r.InactiveTwoFactor != nil {
 		t.Fatalf("no copy at all: %+v %v", r, err)
@@ -560,7 +560,7 @@ func TestBreaches(t *testing.T) {
 		}
 	}))
 	defer hibp.Close()
-	e.v.http, e.v.d.BreachAPI = hibp.Client(), hibp.URL
+	e.v.web, e.v.d.BreachAPI = hibp.Client(), hibp.URL
 	e.v.SetBreachKey("key-1")
 	r, err := e.v.Breaches(e.ctx, e.bob, "console", " bob@example.com ")
 	if err != nil || len(r.Breaches) != 2 || r.Breaches[0].Name != "Shop" || r.Breaches[1].Name != "Old" {

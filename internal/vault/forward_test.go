@@ -99,7 +99,7 @@ func TestForwardedEmailAliases(t *testing.T) {
 	fake := &fakeForwarders{t: t, refuse: map[string]int{}}
 	srv := httptest.NewTLSServer(fake)
 	defer srv.Close()
-	e.v.http = srv.Client()
+	e.v.web = srv.Client()
 	e.v.d.ForwarderBase = map[string]string{ForwardSimpleLogin: srv.URL + "/sl", ForwardAddy: srv.URL + "/addy", ForwardFirefoxRelay: srv.URL + "/relay",
 		ForwardFastmail: srv.URL + "/fm", ForwardEmail: srv.URL + "/fe"}
 	alias := func(service string) (Generated, error) {

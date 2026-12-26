@@ -297,6 +297,10 @@ type AuditEntry struct {
 	Reason string `json:"reason,omitempty"`
 	// Vault says of an entry about the vault what its detail holds: VaultShared, VaultPersonal or VaultOpen.
 	Vault string `json:"-"`
+	// Machine and Session are where a secret of the vault was used: the machine a command or a file had it
+	// on, and the session that did.
+	Machine string `json:"machine,omitempty"`
+	Session string `json:"session,omitempty"`
 }
 
 // Store is the state in the SQL database.
