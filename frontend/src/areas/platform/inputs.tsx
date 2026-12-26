@@ -151,8 +151,8 @@ export function InputDialog({ id }: { id: string }) {
               </Field>
             )
           })}
-          {!!r.code && !!r.tries_left && <p className="muted">{t('Attempts left: {count}', { count: r.tries_left })}</p>}
-          {!target?.asker_reads && r.inputs.every(f => f.secret) && <p className="muted">{t('The agent is not shown what you type.')}</p>}
+          {!!r.code && !!r.tries_left && <p className="field-help">{t('Attempts left: {count}', { count: r.tries_left })}</p>}
+          {!target?.asker_reads && r.inputs.every(f => f.secret) && <p className="field-help">{t('The agent is not shown what you type.')}</p>}
         </form>
       )}
       <Fold title={t('Details')}>
