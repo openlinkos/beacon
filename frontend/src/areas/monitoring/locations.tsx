@@ -11,14 +11,14 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { durationMillis } from '../../lib/duration'
 import { useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
-import { href, navigate } from '../../lib/router'
+import { href, navigate, useFormLink } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Mono, PageHeader, SkeletonRows, copyText, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
 import { ExpiryModal, isOver } from './expiry'
 import type { Expiring, ExpiringList } from './expiry'
-import { onlyHere, ownAddress, regionWords, RowName } from './shared'
+import { onlyHere, ownAddress, ownLocation, regionWords, RowName } from './shared'
 import type { Location, MonitorItem, MonitorList } from './shared'
 
 type Row = Location & { builtin: boolean; monitors: number; failing: number; last?: string; late: boolean; machine?: Expiring; over: boolean }
@@ -44,8 +44,6 @@ function row(l: Location, builtin: boolean, monitors: MonitorItem[], resources: 
   }
 }
 
-// ownLocation is the id of Beacon's own location (config.BuiltinLocation).
-const ownLocation = 'beacon'
 
 // Issued is a new token of a location's probe, shown once, with the address the probe uses and the command that
 // starts it with Docker, in which BEACON_ADDRESS stands for an address Beacon does not know.
@@ -62,6 +60,7 @@ export function LocationsPage({ selected }: { selected?: string }) {
   const monitors = useResource<MonitorList>('/monitors', { interval: 30_000, query: { beats: 100 } })
   const resources = useResource<ExpiringList>('/config/resources', { interval: 60_000 })
   const [adding, toggleAdding, closeAdding] = useOpen()
+  useFormLink('add', () => { if (!adding) toggleAdding() }, canWrite)
   const rows: Row[] | undefined = list.data && (list.data.locations ?? []).map(l => row(l, l.id === list.data?.builtin, monitors.data?.monitors ?? [], resources.data?.resources ?? []))
   const open = (id: string) => navigate(href('/locations/' + encodeURIComponent(id)) + location.search)
   const close = () => navigate(href('/locations') + location.search)
@@ -72,7 +71,7 @@ export function LocationsPage({ selected }: { selected?: string }) {
       key: 'name', header: t('Location'), primary: true, value: l => l.name + ' ' + l.id,
       render: l => (
         <RowName mark={<Mark icon={l.builtin ? 'radar' : 'map-pin'} size="sm" quiet />} name={l.name || l.id}
-          sub={[t(regionWords[l.region] ?? l.region), l.network].filter(Boolean).join(' · ')} />
+          sub={[l.builtin ? t('Built-in') : t(regionWords[l.region] ?? l.region), l.network].filter(Boolean).join(' · ')} />
       ),
     },
     {

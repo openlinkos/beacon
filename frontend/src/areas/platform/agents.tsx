@@ -3,13 +3,13 @@
 // the vault and until when, each changed there. The others are the machines it reaches, with the access rules that
 // add to them, what it signs in with (tokens, OAuth sign-ins and SSH keys) and its recent runs, from its entries in
 // the operation log. A new agent is made by connecting it (agents-connect.tsx), at /agents?connect=1 too.
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
-import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
+import { href, Link, navigate, useFormLink } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { accessOf, machineAccessText, scopesText } from '../../lib/words'
 import { localInput } from '../../lib/zone'
@@ -20,7 +20,7 @@ import type { Grant, GrantMode } from '../vault/shared'
 import { KeyDialog } from './account'
 import { CallbackFact } from './activity-callback'
 import { ConnectAgent, ConnectClient, NewToken } from './agents-connect'
-import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, openPlace, useAgentRole, usePlaces } from './agents-parts'
+import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneChosen, openPlace, useAgentRole, usePlaces } from './agents-parts'
 import type { Agent, Person, Reach, SignIn } from './agents-parts'
 import type { AuditEntry } from './entries'
 import { InputTable, useInputs } from './inputs'
@@ -30,6 +30,9 @@ import { useSignInAgain } from './twofactor'
 import { AuthorisedMachines, MachinesCell, NamedMark, useAccess, SettingsGroup, SettingsPage } from './parts'
 
 export type { Agent } from './agents-parts'
+
+// reachOf is the machine access as the texts here take it, of an agent or a sign-in: an auditor signs in to none.
+const reachOf = (a: { preset?: string; machine_access?: string; everything?: boolean }) => a.preset === 'auditor' ? 'none' : accessOf(a)
 
 // signedIn names the clients signed in as an agent, each once.
 const signedIn = (a: Agent) => [...new Set((a.grants ?? []).map(g => g.client))].join(', ')
@@ -42,7 +45,7 @@ export function AgentTable({ agents, loading, error, all, action, active }: { ag
     { key: 'name', header: t('Agent'), primary: true, width: '26%', render: a => <NamedMark icon="bot" name={a.name} sub={signedIn(a)}>{a.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</NamedMark> },
     ...(all ? [{ key: 'owner', header: t('Owner'), render: a => <Who name={a.owner} /> } as Column<Agent>] : []),
     { key: 'preset', header: t('Role'), width: '120px', value: a => roleOf(a.preset) },
-    { key: 'machines', header: t('Machines'), width: '24%', phone: false, value: a => machineAccessText(t, accessOf(a), a.machines), render: a => <MachinesCell access={accessOf(a)} machines={a.machines} /> },
+    { key: 'machines', header: t('Machines'), width: '24%', phone: false, value: a => machineAccessText(t, reachOf(a), a.machines), render: a => <MachinesCell access={reachOf(a)} machines={a.preset === 'auditor' ? [] : a.machines} /> },
     { key: 'credentials', header: t('Credentials'), phone: false, value: a => (a.tokens?.length ?? 0) + (a.grants?.length ?? 0), render: a => t('{tokens} tokens, {grants} sign-ins', { tokens: a.tokens?.length ?? 0, grants: a.grants?.length ?? 0 }) },
     { key: 'until', header: t('Valid until'), width: '150px', phone: false, value: a => a.until ?? '', render: a => a.until ? <Ends at={a.until} /> : <span className="muted-text">{t('No end')}</span> },
   ]
@@ -78,8 +81,7 @@ export function AgentsPage({ selected }: { selected?: string }) {
   const agents = useResource<{ agents: Agent[] }>('/agents', { interval: 60_000 })
   const people = useResource<{ users: Person[] }>(admin ? '/users' : null)
   const [opened, toggle, shut] = useOpen()
-  const asked = useQueryParam('connect')
-  useEffect(() => { if (asked) { setQuery({ connect: null }); if (!opened) toggle() } }, [asked]) // only the way here
+  useFormLink('connect', () => { if (!opened) toggle() })
   const connecting = me.kind === 'person' && opened && agents.data
   const open = selected ? agents.data?.agents.find(a => a.name === selected) : undefined
   const close = () => navigate(href('/agents') + location.search)
@@ -122,12 +124,16 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
     reach: { access: agent.everything ? 'all' : agent.machine_access === 'all' ? 'machines' : agent.machines?.length ? 'named' : 'none', machines: agent.machines ?? [] } as Reach,
   }, agent.version)
   const { value: { preset, reach, until }, own, set } = draft
+  // an auditor signs in to no machine: one that becomes something else is given its machines with its role
+  const reaches = part === 'machines' || (part === 'role' && agent.preset === 'auditor' && preset !== 'auditor')
+  const [unchosen, setUnchosen] = useState(false) // saved with machines to choose and none chosen
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const again = useSignInAgain('agent-edit')
 
   async function save(e: FormEvent) {
     e.preventDefault()
+    if (reaches && noneChosen(reach)) return setUnchosen(true)
     setBusy(true)
     setError('')
     try {
@@ -159,7 +165,11 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
           until: [t('Valid until'), v => v.replace('T', ' ') || t('No end')],
         }} />
         {part === 'role' && <AgentRoleField role={role} value={preset} custom={agent.preset === 'custom'} onChange={p => set({ preset: p })} />}
-        {part === 'machines' && <Field label={t('Machines')}><MachinesPicker value={reach} machinesOnly={agent.machine_access === 'all' && !agent.everything} onChange={r => set({ reach: r })} /></Field>}
+        {reaches && (
+          <Field label={t('Machines')} error={unchosen && noneChosen(reach) ? t('Choose at least one, or No machines.') : undefined}>
+            <MachinesPicker value={reach} machinesOnly={agent.machine_access === 'all' && !agent.everything} onChange={r => { setUnchosen(false); set({ reach: r }) }} />
+          </Field>
+        )}
         {part === 'until' && (
           <Field label={t('Valid until')} htmlFor="agent-until" help={t('Leave empty for no end')}>
             <input id="agent-until" type="datetime-local" value={until} onChange={e => set({ until: e.target.value })} />
@@ -322,6 +332,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
     run: async () => { await api.patch(path, { disabled: true }); toast(t('{name} disabled', { name: agent.name })); onChanged() },
   }))
 
+  const audits = agent.preset === 'auditor'
   const may = (
     <SettingsPage>
       <SettingsGroup title={t('Role')} actions={change('role')}>
@@ -330,8 +341,8 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           ? <ul className="fact-list">{scopesText(t, agent.scopes).map(w => <li key={w}>{w}</li>)}</ul>
           : <p className="muted-text">{t('Nothing: its owner\'s role allows none of it')}</p>}
       </SettingsGroup>
-      <SettingsGroup title={t('Machines')} actions={change('machines')}>
-        {agent.machine_access === 'named' && agent.machines?.length
+      <SettingsGroup title={t('Machines')} actions={!audits && change('machines')}>
+        {audits ? <p className="agent-fact">{t('Reads every record, and signs in to no machine')}</p> : agent.machine_access === 'named' && agent.machines?.length
           ? <p className="agent-fact tag-list">{agent.machines.map(m => <Link key={m} href={href('/machines/' + encodeURIComponent(m))}>{m}</Link>)}</p>
           : <p className="agent-fact">{machineAccessText(t, accessOf(agent), agent.machines)}</p>}
       </SettingsGroup>
@@ -354,7 +365,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
       </SettingsGroup>
     </SettingsPage>
   )
-  const limits = (g: SignIn) => [roleOf(g.preset), machineAccessText(t, accessOf(g), g.machines)].join(' · ')
+  const limits = (g: SignIn) => [roleOf(g.preset), machineAccessText(t, reachOf(g), g.preset === 'auditor' ? [] : g.machines)].join(' · ')
   const credentials = (
     <SettingsPage>
       <SettingsGroup title={t('Tokens')} actions={<button type="button" className="button btn-sm" aria-expanded={form === 'token'} onClick={() => toggleForm('token')}><Icon name="plus" size="xs" /><span>{t('New token')}</span></button>}>
@@ -440,7 +451,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
         onClose={onClose}
         tabs={[
           { key: 'basic', label: t('Basic'), render: () => may },
-          { key: 'machines', label: t('Authorised machines'), count: access.data?.machines.length, hidden: !others, render: () => <AuthorisedMachines access={access.data} loading={access.loading} error={access.problem} /> },
+          { key: 'machines', label: t('Authorised machines'), count: access.data?.machines.length, hidden: !others || audits, render: () => <AuthorisedMachines access={access.data} loading={access.loading} error={access.problem} /> },
           { key: 'credentials', label: t('Credentials'), count: (agent.tokens?.length ?? 0) + (agent.grants?.length ?? 0) + (agent.ssh_keys?.length ?? 0), render: () => credentials },
           { key: 'inputs', label: t('Input requests'), count: inputs.length, hidden: inputs.length === 0, render: () => <InputTable inputs={inputs} /> },
           { key: 'runs', label: t('Agent runs'), count: runs.length, hidden: runs.length === 0, render: () => <RunTable runs={runs} /> },

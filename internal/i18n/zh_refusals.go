@@ -373,9 +373,6 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"The address is a host name or an IP, with :port if needed.":                                         "地址为主机名或 IP，需要时加 :端口。",
 	"A Telnet device needs an address.":                                                                  "Telnet 设备需要填写地址。",
 	"A machine that connects out itself has no gateway.":                                                 "主动连出的机器不能设置网关。",
-	"This is the server Beacon runs on. Add it there with beacon machine add.":                           "这是 Beacon 所在的服务器，请在那台服务器上用 beacon machine add 添加。",
-	"This is the server Beacon runs on. Add it there with beacon database add.":                          "这是 Beacon 所在的服务器，请在那台服务器上用 beacon database add 添加。",
-	"This is the server Beacon runs on. Add it there with beacon kube add.":                              "这是 Beacon 所在的服务器，请在那台服务器上用 beacon kube add 添加。",
 	"Only an owner changes a core machine.":                                                              "只有所有者可以修改核心机器。",
 	"Only an owner changes a core cluster.":                                                              "只有所有者可以修改核心集群。",
 	"Only an owner changes a core database.":                                                             "只有所有者可以修改核心数据库。",
@@ -557,4 +554,8 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Give at least two domains.":                                                                         "请至少填写两个域名。",
 	"Give an email address or a username.":                                                               "请填写邮箱地址或用户名。",
 	"The time is not valid.":                                                                             "时间格式不正确。",
+	"Add the Feishu app first.":                                                                          "请先添加飞书应用。",
+	"Add a Telegram channel first.":                                                                      "请先添加 Telegram 渠道。",
+	"Add a Slack channel first.":                                                                         "请先添加 Slack 渠道。",
+	"This address is Beacon itself. Give the server’s LAN or public address.":                            "这个地址指向 Beacon 自身，请填写这台服务器的内网地址或公网地址。",
 }

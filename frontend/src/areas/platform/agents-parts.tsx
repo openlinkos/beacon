@@ -72,6 +72,9 @@ export function AgentRoleField({ role, value, custom, onChange }: { role?: strin
 // may have from before all covered the rest), named or none.
 export type Reach = { access: string; machines: string[] }
 
+// noneChosen is whether a reach is of chosen machines, and none is: it is asked about before it is saved.
+export const noneChosen = (r: Reach) => r.access === 'named' && r.machines.length === 0
+
 export function MachinesPicker({ value: { access, machines }, onChange, machinesOnly }: { value: Reach; onChange: (v: Reach) => void; machinesOnly?: boolean }) {
   const { t } = useI18n()
   const list = useResource<{ machines: Machine[] }>('/machines')

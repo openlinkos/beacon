@@ -12,7 +12,7 @@ import { useMe } from '../../lib/session'
 import { Dialog, Field, Modal } from '../../ui'
 import { grantHelp, grantLabel, modes, usePassword } from '../vault/shared'
 import type { GrantMode } from '../vault/shared'
-import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, openPlace, presetFor, usePlaces, within } from './agents-parts'
+import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneChosen, openPlace, presetFor, usePlaces, within } from './agents-parts'
 import type { Agent, AgentToken, Person, Place, Reach } from './agents-parts'
 import { CopyLine } from './parts'
 import { useSignInAgain } from './twofactor'
@@ -83,6 +83,7 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
     reach: { access: 'all', machines: [] } as Reach, vault: {} as Record<string, GrantMode | ''>, days: null as number | null, key: '',
   })
   const [error, setError] = useState('')
+  const [unchosen, setUnchosen] = useState(false) // sent with machines to choose and none chosen
   const [busy, setBusy] = useState(false)
   const [others, setOthers] = useState<string[]>([]) // names of agents this person does not see
   const [made, setMade] = useState<{ created: Created; closed: [string, string][] } | null>(null)
@@ -117,13 +118,14 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
 
   async function connect(e: FormEvent) {
     e.preventDefault()
+    if (form.preset !== 'auditor' && noneChosen(form.reach)) return setUnchosen(true)
     setBusy(true)
     setError('')
     const until = days ? lasting(days) : undefined
     const key = client.key === 'shell' ? form.key.trim() : ''
     try {
       const created = await again.run(() => api.post<Created>('/agents', {
-        name, owner: form.owner, preset: form.preset, until, ...accessBody(form.reach),
+        name, owner: form.owner, preset: form.preset, until, ...accessBody(form.preset === 'auditor' && noneChosen(form.reach) ? { access: 'none', machines: [] } : form.reach),
         expires: client.signsIn ? undefined : `${days}d`, ssh_keys: key ? [key] : undefined,
       }))
       const closed = await open(created.agent.name, until ?? lasting(365))
@@ -175,7 +177,11 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
             </Field>
           )}
           <AgentRoleField role={roleOf(form.owner)} value={form.preset} onChange={preset => setForm({ ...form, preset })} />
-          <Field label={t('Machines')}><MachinesPicker value={form.reach} onChange={reach => setForm({ ...form, reach })} /></Field>
+          {form.preset !== 'auditor' && (
+            <Field label={t('Machines')} error={unchosen && noneChosen(form.reach) ? t('Choose at least one, or No machines.') : undefined}>
+              <MachinesPicker value={form.reach} onChange={reach => { setUnchosen(false); setForm({ ...form, reach }) }} />
+            </Field>
+          )}
           {places.length > 0 && <VaultField places={places} value={form.vault} onChange={vault => setForm({ ...form, vault })} />}
           <Field label={t('Valid for')} htmlFor="agent-days" help={!days && Object.values(form.vault).some(Boolean) ? t('Vault access ends after 365 days.') : undefined}>
             <DaysSelect id="agent-days" value={days} endless={client.signsIn} onChange={d => setForm({ ...form, days: d })} />

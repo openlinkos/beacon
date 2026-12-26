@@ -72,7 +72,7 @@ function Heading() {
   function pause() {
     confirm({
       title: t('Pause all SSH access'),
-      consequence: t('Closes every session of people and agents and refuses new ones until an owner resumes access.'),
+      consequence: t('Every session on machines, clusters and databases closes, and none opens until an owner resumes.'),
       confirmLabel: t('Pause'),
       run: async () => {
         await api.post('/ssh/pause')

@@ -14,7 +14,7 @@ import { Icon } from '../../icons'
 import { api, ApiError, errorText, refresh, say, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { openRow, shut } from '../../lib/panels'
-import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
+import { href, Link, navigate, setQuery, useFormLink, useQueryParam } from '../../lib/router'
 import { listAddress } from '../../navigation'
 import { openTerminal, takeScreen, toMachines, useTerminals } from '../../lib/stage'
 import { useCan, useMe } from '../../lib/session'
@@ -180,6 +180,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
   const nothing = terminals && open.length === 0 && !waiting && !wanted
   useEffect(() => { if (nothing) toList() }, [nothing]) // the last one closed, or none was asked for
   useEffect(() => { closeForm(); setOver(false) }, [terminals])
+  useFormLink('add', () => { if (!form) toggleForm('add') }, writer)
 
   // The tree at the left, the list's or the terminals', each folded away with one button as the browser
   // remembers; in a narrow window over what is beside it, until something is chosen in it.
@@ -410,6 +411,11 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
   }
 
   const foldLabel = beside ? (tree ? t('Hide the machines') : t('Show the machines')) : tree ? t('Hide the machine groups') : t('Show the machine groups')
+  const addMachine = writer && (
+    <button type="button" className="button primary" aria-expanded={form === 'add'} onClick={() => toggleForm('add')}>
+      <Icon name="plus" size="xs" /><span>{t('Add machine')}</span>
+    </button>
+  )
   const editing = form?.startsWith('group:') ? allGroups.find(g => g.id === form.slice(6)) : undefined
   return (
     <div className="machines-page">
@@ -440,9 +446,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
         meta={[!tree && (group === FAV ? t('Favourites') : current?.path), barred && (barred === 'role' ? t('Your role cannot connect') : t('No access rule lets you connect'))].filter(Boolean).join(' · ') || undefined}
         actions={writer && (
           <>
-            <button type="button" className="button primary" aria-expanded={form === 'add'} onClick={() => toggleForm('add')}>
-              <Icon name="plus" size="xs" /><span>{t('Add machine')}</span>
-            </button>
+            {addMachine}
             <button type="button" className="button icon-only" aria-label={t('Import from CSV')} aria-expanded={form === 'import'} title={t('Import from CSV')} onClick={() => toggleForm('import')}>
               <Icon name="upload" size="xs" />
             </button>
@@ -515,11 +519,11 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
           activeKey={selected}
           empty={machines.length === 0
             ? (
-              <EmptyState icon="server" title={t('No machines')} />
+              <EmptyState icon="server" title={t('No machines')} action={addMachine} />
             )
             : current && !state && !label
               ? (
-                <EmptyState icon="folder" title={t('No machines in {name}', { name: current.name })} />
+                <EmptyState icon="folder" title={t('No machines in {name}', { name: current.name })} action={addMachine} />
               )
               : <EmptyState icon="search" title={t('No machines match')} />}
         />
@@ -801,7 +805,7 @@ function CheckResult({ check, telnet }: { check: Check; telnet?: boolean }) {
       <div className="check-result-body">
         <strong>{title}</strong>
         <p>{words ? t(words) : t('The check stopped at: {status}', { status: check.status })}</p>
-        <small><code>{check.status}</code>{check.account && !telnet && <> · {t('as {account}', { account: check.account })}</>} · {format.dateTime(check.checked_at)}</small>
+        <small>{[check.account && !telnet && t('Account {account}', { account: check.account }), format.dateTime(check.checked_at)].filter(Boolean).join(' · ')}</small>
       </div>
     </div>
   )

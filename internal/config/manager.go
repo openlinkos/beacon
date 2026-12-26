@@ -173,6 +173,8 @@ type Manager struct {
 	kept    bool   // version is of settings the store kept in memory: they may be lost with the lead
 	hooks   []func(*Config)
 	checks  []func(*Config) error
+
+	givenURL string // the public address the environment gives (FollowEnvironment)
 }
 
 // OpenManager loads or seeds settings, encrypted secrets and SSH keys from st using masterKey.
@@ -588,6 +590,9 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 	if err == nil {
 		err = carriedSettings(m.cfg, compiled, m.sec, in.Secrets)
 	}
+	if err == nil {
+		err = m.knownChats(nextCfg.Feishu.OnCall, nextSec)
+	}
 	for _, check := range m.checks {
 		if err == nil {
 			err = check(compiled)
@@ -677,6 +682,37 @@ func ruleKey(rules []Agent, key string) string {
 		return rules[i].Key()
 	}
 	return key
+}
+
+// knownChats holds a recipient's new ID to the chats there are: one for a chat with no channel does nothing, and
+// whoever gives it takes themselves for told. An ID they had before stays when its channel goes.
+func (m *Manager) knownChats(people []OnCaller, sec Secrets) error {
+	kinds := map[string]bool{}
+	for _, c := range m.store.Channels() {
+		kinds[c.Type] = true
+	}
+	had := func(id func(OnCaller) string, v string) bool {
+		return slices.ContainsFunc(m.raw.Feishu.OnCall, func(p OnCaller) bool { return id(p) == v })
+	}
+	for _, chat := range []struct {
+		field, needs string
+		there        bool
+		id           func(OnCaller) string
+	}{
+		{"open_id", "the Feishu app", sec.FeishuAppID != "", func(p OnCaller) string { return p.OpenID }},
+		{"telegram_id", "a Telegram channel", kinds["telegram"], func(p OnCaller) string { return p.TelegramID }},
+		{"slack_id", "a Slack channel", kinds["slack"], func(p OnCaller) string { return p.SlackID }},
+	} {
+		if chat.there {
+			continue
+		}
+		for _, p := range people {
+			if v := chat.id(p); v != "" && !had(chat.id, v) {
+				return fmt.Errorf("feishu.on_call: %s of %q needs %s, and there is none yet", chat.field, p.Name, chat.needs)
+			}
+		}
+	}
+	return nil
 }
 
 // ownRules says of each rule in next who saved it (SavedBy, SavedCred), with whose rights one of the kind job

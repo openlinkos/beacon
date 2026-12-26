@@ -660,6 +660,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Options":                          "选项",
 	"Remove API key":                   "移除 API 密钥",
 	"Size limits":                      "大小限制",
-	"Use only": "仅使用",
+	"Use only":                         "仅使用",
 	"The agent can use it in requests, commands and files without being shown the value.": "Agent 可以在请求、命令和文件里使用它，但看不到它的值。",
 }

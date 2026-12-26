@@ -96,7 +96,7 @@ func TestNobodyPressesAsARecipient(t *testing.T) {
 	}
 
 	// the recipients, and the keys Feishu's callbacks are checked with
-	mine := `[{"open_id": "ou_1", "name": "Alice", "telegram_id": "2002"}]`
+	mine := `[{"name": "Alice", "telegram_id": "2002"}]`
 	forge := map[string]func(secret string) (int, map[string]any){
 		"the alerting section": func(secret string) (int, map[string]any) {
 			return c.do("PATCH", "/api/v1/settings/alerting", secret, `{"settings": {"feishu": {"on_call": `+mine+`}}}`)
@@ -130,5 +130,46 @@ func TestNobodyPressesAsARecipient(t *testing.T) {
 	}
 	if code, out := c.do("POST", "/api/v1/notification-channels", admin, strings.Replace(body("on", "https://telegram.example.com"), "Quiet", "Own server", 1)); code != 201 {
 		t.Errorf("an owner's agent with the owner role adds such a channel: %d %v", code, out)
+	}
+}
+
+// TestRecipientsAreInAChat: a recipient's ID is for a chat Beacon sends to. One for another is refused, by name,
+// the Feishu app takes its first recipient in the change that sets it up, and an ID stays when its channel goes.
+func TestRecipientsAreInAChat(t *testing.T) {
+	_, _, c := wholeServer(t)
+	alice := browser{c: c}
+	if code, out := alice.do("POST", "/api/v1/sign-in", `{"username": "alice", "password": "correct horse battery"}`); code != 200 {
+		t.Fatalf("signing in: %d %v", code, out)
+	}
+	save := func(people, rest string) (int, string) {
+		code, out := alice.do("PATCH", "/api/v1/settings/alerting", `{"settings": {"feishu": {"on_call": `+people+rest)
+		text, _ := out["error"].(string)
+		return code, text
+	}
+	const alone = `}}}`
+	for id, needs := range map[string]string{`"open_id": "ou_1"`: "the Feishu app", `"telegram_id": "2002"`: "a Telegram channel", `"slack_id": "U0123"`: "a Slack channel"} {
+		if code, text := save(`[{"name": "Alice", `+id+`}]`, alone); code != 422 || !strings.Contains(text, `of "Alice" needs `+needs) {
+			t.Errorf("%s without a channel: %d %s", id, code, text)
+		}
+	}
+	if code, text := save(`[{"name": "Alice", "open_id": "ou_1"}]`, `, "chat_id": "oc_1"}}, "secrets": {"feishu_app_id": "cli_1", "feishu_app_secret": "s"}}`); code != 200 {
+		t.Errorf("the app with its first recipient: %d %s", code, text)
+	}
+	code, out := alice.do("POST", "/api/v1/notification-channels", `{"name": "Ops", "type": "telegram", "settings": {"chat_id": "-1"}, "secrets": {"bot_token": "123:ABC"}}`)
+	if code != 201 {
+		t.Fatalf("a Telegram channel: %d %v", code, out)
+	}
+	both := `[{"name": "Alice", "open_id": "ou_1"}, {"name": "Bob", "telegram_id": "2002"}`
+	if code, text := save(both+`]`, alone); code != 200 {
+		t.Errorf("a recipient in Telegram: %d %s", code, text)
+	}
+	if code, out := alice.do("DELETE", "/api/v1/notification-channels/"+out["id"].(string), ""); code/100 != 2 {
+		t.Fatalf("removing the channel: %d %v", code, out)
+	}
+	if code, text := save(both+`, {"name": "Carol", "open_id": "ou_3"}]`, alone); code != 200 {
+		t.Errorf("another change once the channel is gone: %d %s", code, text)
+	}
+	if code, _ := save(both+`, {"name": "Carol", "telegram_id": "3003"}]`, alone); code != 422 {
+		t.Errorf("another recipient there: %d", code)
 	}
 }

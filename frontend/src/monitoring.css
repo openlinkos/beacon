@@ -39,8 +39,9 @@
 .mon-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 20px; font-size: 13.5px; }
 .mon-steps li { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; }
 .mon-steps [data-done] a { color: var(--muted); }
-.mon-step-done { display: inline-flex; flex: none; color: var(--success); }
-.mon-step-mark { flex: none; width: 16px; height: 16px; border: 1.5px solid var(--border-strong); border-radius: 50%; }
+.mon-step-done { display: inline-flex; flex: none; justify-content: center; width: 18px; color: var(--success); }
+.mon-step-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mon-steps [aria-current] .mon-step-mark { border-color: var(--ink); color: var(--ink); font-weight: 600; }
 
 /* ---- monitors: a list whose heartbeat bars take the room there is, and give it back to the open monitor */
 .data-grid td.mon-name { width: 28%; max-width: 0; }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -35,6 +36,7 @@ type Setup struct {
 type SetupStep struct {
 	ID    string   `json:"id"`
 	Done  bool     `json:"done"`
+	Given bool     `json:"given,omitempty"` // done from the start: Beacon came with it, and nobody had to do it
 	Title string   `json:"title"`
 	How   SetupHow `json:"how"`
 }
@@ -43,7 +45,7 @@ type SetupStep struct {
 // that a person has to give, for which an agent makes an input request (POST /api/v1/inputs, request_input).
 type SetupHow struct {
 	Operations []SetupOperation `json:"operations"`
-	Page       string           `json:"page"` // under /workspace
+	Page       string           `json:"page"` // under /workspace, with the form that does it open
 	Person     bool             `json:"person,omitempty"`
 }
 
@@ -95,50 +97,69 @@ func (s *Server) Setup(p store.Principal) Setup {
 		}
 		out.Steps = append(out.Steps, st)
 	}
+	given := func(id string, so bool) { // of the step just made
+		if last := len(out.Steps) - 1; so && last >= 0 && out.Steps[last].ID == id && out.Steps[last].Done {
+			out.Steps[last].Given = true
+		}
+	}
 	configures, system := p.Has("config:write"), s.Settings != nil && maySettings(p, false)
 
 	if s.Bridge != nil && (p.Person() || p.Has("accounts:write")) {
 		done, err := s.agentConnected(p)
-		step("agent", i18n.T(p.Lang, "Connect an agent"), "/agents", false, done, err, "POST agents")
+		step("agent", i18n.T(p.Lang, "Connect an agent"), "/agents?connect=1", false, done, err, "POST agents")
 	}
 	if system {
 		step("address", i18n.T(p.Lang, "Set the public address"), "/settings/general", true, reachable(cfg.PublicURL), nil, "PATCH settings/general")
+		given("address", s.Settings.AddressGiven())
 	}
 	if configures && s.Config != nil {
 		cat := s.Config.Catalog()
-		step("location", i18n.T(p.Lang, "Check from a probe location"), "/locations", false, len(cat.Locations) > 0, nil,
+		step("location", i18n.T(p.Lang, "Check from a probe location"), "/locations?add=1", false, len(cat.Locations) > 0, nil,
 			"PUT config/locations/{id}", "POST enrolments", "PATCH settings/probe")
+		given("location", len(cat.Locations) == 1 && cfg.BuiltinProbe.Enabled)
 	}
 	if configures && s.Monitors != nil {
 		step("monitor", i18n.T(p.Lang, "Add a monitor"), "/monitors/new", false, len(s.Config.Monitors()) > 0, nil, "POST monitors")
 	}
 	if configures && s.Channels != nil {
-		kept, proven, err := s.Channels.Proven(cfg)
-		if kept {
-			step("channel", i18n.T(p.Lang, "Test a notification channel"), "/notifications", false, proven, err, "POST notification-channels/{id}/test", "POST settings/alerting/test")
-		} else {
-			step("channel", i18n.T(p.Lang, "Add a notification channel"), "/notifications", true, false, err, "POST notification-channels", "POST notification-channels/{id}/test")
+		h, err := s.Channels.Heard(cfg)
+		page := "/notifications/" + url.PathEscape(consoleChannel(cmp.Or(h.Proven, h.Kept), h.Rule))
+		switch {
+		case h.Kept == "":
+			step("channel", i18n.T(p.Lang, "Add a notification channel"), "/notifications?add=1", true, false, err, "POST notification-channels", "POST notification-channels/{id}/test")
+		case h.Takes != "":
+			step("channel", i18n.T(p.Lang, "Critical alerts reach someone"), "/notifications", false, true, err, "POST notification-channels/{id}/test", "POST settings/alerting/test")
+		case h.Proven == "":
+			step("channel", i18n.T(p.Lang, "Test a notification channel"), page, false, false, err, "POST notification-channels/{id}/test", "POST settings/alerting/test")
+		case h.Rule:
+			step("channel", i18n.T(p.Lang, "Send critical alerts to a channel"), "/notification-rules", false, false, err, "PATCH settings/alerting")
+		default:
+			step("channel", i18n.T(p.Lang, "Send critical alerts to a channel"), page, false, false, err, "PUT notification-channels/{id}")
 		}
 	}
-	if system && s.Bridge != nil {
-		done := s.Bridge.TellsRecipients("critical") || s.Channels != nil && !s.Channels.NeedsRecipients()
-		step("recipients", i18n.T(p.Lang, "Set the recipients"), "/notification-rules", true, done, nil, "PATCH settings/alerting")
-	}
 	if s.SSH != nil && p.Has("machines:write") {
-		step("machine", i18n.T(p.Lang, "Add a machine"), "/machines", false, len(s.Auth.Store.Machines()) > 0, nil, "POST machines")
+		step("machine", i18n.T(p.Lang, "Add a machine"), "/machines?add=1", false, len(s.Auth.Store.Machines()) > 0, nil, "POST machines")
 	}
 	if s.Vault != nil && (p.Person() || s.Vault.Manages(p)) {
 		done, err := s.Vault.Holds(p)
-		step("secret", i18n.T(p.Lang, "Keep a secret in the vault"), "/vault", true, done, err, "POST vault/items")
+		step("secret", i18n.T(p.Lang, "Keep a secret in the vault"), "/vault?add=1", true, done, err, "POST vault/items")
 	}
 	if system && s.Mail != nil {
 		step("email", i18n.T(p.Lang, "Set up email"), "/settings/email", true, s.Mail.Status().Configured, nil, "PATCH settings/email", "POST settings/email/test")
 	}
 	if configures && s.Status != nil {
-		step("status-page", i18n.T(p.Lang, "Make a status page"), "/status-pages", false, len(s.Status.Pages()) > 0, nil, "PUT config/status_pages/{name}")
+		step("status-page", i18n.T(p.Lang, "Make a status page"), "/status-pages?add=1", false, len(s.Status.Pages()) > 0, nil, "PUT config/status_pages/{name}")
 	}
 	out.New = s.stillNew(s.Auth.now())
 	return out
+}
+
+// consoleChannel is a channel's id on the console, where the notification rules' own stand among the others.
+func consoleChannel(id string, rule bool) string {
+	if !rule {
+		return id
+	}
+	return map[string]string{"feishu_app": "feishu_app", "feishu_group_bot": "feishu_bot", "pushover": "pushover_rule", "bark": "bark_rule"}[id]
 }
 
 // stillNew reports whether Beacon is still being set up: its first account is less than a week old, or it has

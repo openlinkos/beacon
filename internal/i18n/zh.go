@@ -855,7 +855,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"%[2]s did not reject your request within %[1]d days: you may now view their vault.":                             "%[2]s 在 %[1]d 天内没有拒绝你的申请，你现在可以查看其密码库。",
 	"%s reset two-factor sign-in for your account %s on %s, removing every second step and remembered browser.":      "%[1]s 重置了你在 %[3]s 的账号 %[2]s 的两步验证，所有第二步验证方式和记住的浏览器都已移除。",
 	"An owner resumes it.": "由所有者恢复。",
-	"Closes every session of people and agents and refuses new ones until an owner resumes access.": "立即关闭人和 Agent 的所有会话，并拒绝新会话，直到所有者恢复。",
+	"Every session on machines, clusters and databases closes, and none opens until an owner resumes.": "立即断开机器、集群和数据库的所有会话，所有者恢复之前无法再连接。",
 	"**Raised by**: %s": "**发出者**：%s",
 	"Raised by %s":      "发出者：%s",
 }

@@ -154,14 +154,14 @@ export function SavedJobsPage({ selected }: { selected?: string }) {
       },
     },
   ]
+  const add = ssh && <button type="button" className="button primary" aria-expanded={form === '+'} onClick={() => toggleForm('+')}><Icon name="plus" size="xs" /><span>{t('Add job')}</span></button>
   return (
     <div className="page-stack">
-      <PageHeader title={t('Saved jobs')}
-        actions={ssh && <button type="button" className="button primary" aria-expanded={form === '+'} onClick={() => toggleForm('+')}><Icon name="plus" size="xs" /><span>{t('Add job')}</span></button>} />
+      <PageHeader title={t('Saved jobs')} actions={add} />
       <DataTable label={t('Saved jobs')} rows={list.data?.schedules} loading={list.loading} error={list.error && errorText(list.error)} columns={columns}
         rowKey={s => s.id} urlState searchPlaceholder={t('Search saved jobs')} defaultSort={{ key: 'name', dir: 'asc' }}
         onRowClick={s => navigate(href('/job-schedules/' + enc(s.id)))} activeKey={selected}
-        empty={<EmptyState icon="calendar-clock" title={t('No saved jobs')} />} />
+        empty={<EmptyState icon="calendar-clock" title={t('No saved jobs')} action={add} />} />
       {selected && list.data && (
         <JobPage key={selected} id={selected} job={list.data.schedules.find(s => s.id === selected)} paths={paths} onEdit={() => toggleForm(selected)}
           onClose={() => navigate(href('/job-schedules'))} />

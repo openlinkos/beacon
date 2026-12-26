@@ -386,6 +386,12 @@ export function beatStatus(b: Beat): BeatStatus {
 // regionWords name the regions of probe locations.
 export const regionWords: Record<string, string> = { overseas: msg('Overseas'), mainland: msg('Mainland') }
 
+// ownLocation is Beacon's own probe location, on the server it runs on.
+export const ownLocation = 'beacon'
+
+// placeText is where a probe location is, beside its name: its region, which nobody chose for Beacon's own.
+export const placeText = (t: (text: string) => string, id: string, region: string) => id === ownLocation ? t('Built-in') : t(regionWords[region] ?? region)
+
 export const typeWords: Record<MonitorType, string> = {
   http: msg('HTTP(s)'),
   browser: msg('Browser (Chromium)'),
@@ -654,13 +660,13 @@ const fieldWords: Record<string, string> = {
 export const channelFieldWord = (type: string, name: string) => fieldWords[type + '.' + name] ?? fieldWords[name] ?? name
 
 // channelGroups sort the kinds of notification channel, as Uptime Kuma groups its own, each with its icon; a kind
-// the server offers that is in none of them comes under Other.
+// the server offers that is in none of them comes under Other. Whoever reads Chinese finds Mainland China's first.
 export const channelGroups: { label: string; icon: string; kinds: string[] }[] = [
   { label: msg('Webhook'), icon: 'braces', kinds: ['webhook'] },
   { label: msg('Email services'), icon: 'mail', kinds: ['email', 'mailgun', 'sendgrid', 'resend', 'brevo'] },
   { label: msg('Team chat'), icon: 'users', kinds: ['slack', 'discord', 'teams', 'google_chat', 'mattermost', 'rocket_chat', 'zulip', 'webex', 'flock', 'stackfield', 'bitrix24', 'matrix'] },
   { label: msg('Messengers'), icon: 'send', kinds: ['telegram', 'signal', 'line', 'threema', 'kook', 'onebot', 'whapi', 'waha'] },
-  { label: msg('Mainland China'), icon: 'users', kinds: ['feishu', 'dingtalk', 'wecom', 'serverchan', 'pushplus', 'pushdeer'] },
+  { label: msg('Mainland China'), icon: 'users', kinds: ['feishu', 'feishu_app', 'dingtalk', 'wecom', 'serverchan', 'pushplus', 'pushdeer'] },
   { label: msg('Push notifications'), icon: 'bell', kinds: ['pushover', 'pushbullet', 'pushsafer', 'bark', 'ntfy', 'gotify', 'gorush', 'techulus_push', 'apprise_api', 'home_assistant'] },
   { label: msg('Incident management'), icon: 'life-buoy', kinds: ['pagerduty', 'opsgenie', 'splunk_oncall', 'grafana_oncall', 'goalert', 'pagertree', 'signl4', 'squadcast', 'alerta', 'keep'] },
   { label: msg('SMS'), icon: 'phone', kinds: ['twilio', 'sevenio', '46elks', 'octopush', 'smsc', 'smseagle'] },
