@@ -40,7 +40,7 @@ func mayChange(w http.ResponseWriter, p store.Principal, monitoring bool) bool {
 	case !p.Has("accounts:write") || !p.Has("config:write"):
 		writeError(w, http.StatusForbidden, "auth.scope", "changing or testing settings requires accounts:write and config:write")
 	case !maySettings(p, monitoring):
-		writeError(w, http.StatusForbidden, "auth.scope", "the system's settings are changed by an owner, or by an owner's agent with the owner preset; with your scopes you may change the sections alerting and probe")
+		writeError(w, http.StatusForbidden, "auth.scope", "the system's settings are changed by an owner, or by an owner's agent with the owner role; with your scopes you may change the sections alerting and probe")
 	default:
 		return true
 	}

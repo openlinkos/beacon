@@ -260,7 +260,7 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 			return Refusal{Kind: ErrDenied, Text: "you cannot give yourself a grant: ask a person who manages this"}
 		}
 		if !recipient.Has(UseScope) {
-			return inputErr("the agent needs the secrets:use scope: every preset gives it, and a custom agent must choose it")
+			return inputErr("the agent needs the secrets:use scope: every role but auditor gives it, and a custom agent must choose it")
 		}
 		if in.Personal && a.Owner != w.user {
 			return inputErr("a personal vault opens only to its own person's agents")

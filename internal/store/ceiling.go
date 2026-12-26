@@ -190,7 +190,7 @@ func (r Reach) GivesAccess(a MachineAccess) error {
 // Why GivesRole refuses, besides ErrNotHeld.
 var (
 	// ErrOwnerRole means the role is owner, which reaches everything and changes what is critical.
-	ErrOwnerRole = errors.New("the owner role reaches every machine and changes core ones; only an owner, their agent with the owner preset, or beacon on the host, gives it or acts on an owner")
+	ErrOwnerRole = errors.New("the owner role reaches every machine and changes core ones; only an owner, their agent with the owner role, or beacon on the host, gives it or acts on an owner")
 	// ErrRoleReach means someone with the role reaches what whoever would give it does not.
 	ErrRoleReach = errors.New("whoever has it reaches more than you do")
 )

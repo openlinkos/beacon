@@ -47,7 +47,7 @@ tags:
   - name: Monitoring
     description: Monitors with their states, checks, uptime, response times and events, tags, on-demand probing, and versioned configuration for locations, expiring resources and status page definitions.
   - name: Machines & SSH
-    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents. An agent does here what its preset and its owner's role both allow, on what both reach; where an owner is asked for, it is a person who is one, or their agent with the owner preset."
+    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents. An agent does here what its preset and its owner's role both allow, on what both reach; where an owner is asked for, it is a person who is one, or their agent with the owner role."
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
@@ -3666,7 +3666,7 @@ paths:
     get:
       tags: [Governance]
       summary: The vault's state for the caller
-      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, whether the caller administers the vault (manages), and the attachments' limits. An agent (a token or an OAuth grant with secrets:use) does in the vault what its grants allow, on an item, a collection or its owner's personal vault: use is view_without_secrets, read is view, edit and manage are themselves, each never more than its owner may do there, measured at every request. An owner's or a vault admin's agent with the owner preset administers the vault: it manages every collection, and no personal vault without a grant. Its credential is its proof: a recent sign-in, the password for a reprompt item and for an export are asked of people only. What an agent changes names it (created_by, updated_by). What is a person's alone answers it with auth.person_required (403): emergency access, Sends, passkeys made and signed for sites, preferences, favourites and email aliases."
+      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, whether the caller administers the vault (manages), and the attachments' limits. An agent (a token or an OAuth grant with secrets:use) does in the vault what its grants allow, on an item, a collection or its owner's personal vault: use is view_without_secrets, read is view, edit and manage are themselves, each never more than its owner may do there, measured at every request. An owner's or a vault admin's agent with the owner role administers the vault: it manages every collection, and no personal vault without a grant. Its credential is its proof: a recent sign-in, the password for a reprompt item and for an export are asked of people only. What an agent changes names it (created_by, updated_by). What is a person's alone answers it with auth.person_required (403): emergency access, Sends, passkeys made and signed for sites, preferences, favourites and email aliases."
       responses:
         "200":
           description: The vault's state for the caller
@@ -4306,7 +4306,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add a collection
-      description: "Whoever administers the vault: an owner or a vault admin, or their agent with the owner preset."
+      description: "Whoever administers the vault: an owner or a vault admin, or their agent with the owner role."
       requestBody:
         required: true
         content:
@@ -4816,7 +4816,7 @@ paths:
     put:
       tags: [Governance]
       summary: Validate, persist and hot-reload runtime system settings and encrypted secrets
-      description: "Scopes: accounts:write and config:write; an agent needs the owner preset, as the settings of every section are changed (PATCH /settings/{section} says which it may change without). The recipients take an owner, as PATCH /settings/alerting says. Audited and echoed to the alert chat."
+      description: "Scopes: accounts:write and config:write; an agent needs the owner role, as the settings of every section are changed (PATCH /settings/{section} says which it may change without). The recipients take an owner, as PATCH /settings/alerting says. Audited and echoed to the alert chat."
       requestBody:
         required: true
         content:
@@ -4918,7 +4918,7 @@ paths:
     post:
       tags: [Governance]
       summary: Rotate the rule engine gateway token
-      description: "Scope: accounts:write; an agent needs the owner preset. Returns the new secret once."
+      description: "Scope: accounts:write; an agent needs the owner role. Returns the new secret once."
       responses:
         "200":
           description: Newly generated rule engine token
@@ -4961,9 +4961,9 @@ paths:
       description: >-
         Scopes: accounts:write and config:write. With them an agent changes alerting and probe; the other sections
         say how people sign in and get their mail, where the vault's secrets may go and how long the record is kept,
-        and take the owner preset (auth.scope otherwise). In alerting, feishu.on_call (the recipients, with their
+        and take the owner role (auth.scope otherwise). In alerting, feishu.on_call (the recipients, with their
         ids in the chats) and the secrets feishu_verification_token and feishu_encrypt_key say who acts on an
-        alert in the chat, so only an owner, or an owner's agent with the owner preset, changes them; a token
+        alert in the chat, so only an owner, or an owner's agent with the owner role, changes them; a token
         made with beacon token create does not (auth.scope). settings is a JSON merge patch (RFC 7386) of the
         section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
         ("" clears one). In alerting, agents is the list of healing rules, so a patch sends all of it. Each has a
@@ -6045,7 +6045,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Resume access to machines, clusters and databases
-      description: "Scope: machines:write, for an owner or their agent with the owner preset; anyone else gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
+      description: "Scope: machines:write, for an owner or their agent with the owner role; anyone else gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
       responses:
         "200":
           description: State
@@ -8349,7 +8349,7 @@ paths:
       tags: [Identity & Agents]
       summary: Add people to a user group
       description: >-
-        Scope: accounts:write; an agent needs the owner preset, and no access the group gives may be beyond its own
+        Scope: accounts:write; an agent needs the owner role, and no access the group gives may be beyond its own
         (auth.scope, 403, otherwise). People in the group already stay as they are. Audited (group_member_add) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9331,7 +9331,7 @@ paths:
       summary: Make a legacy token an agent's
       description: >-
         Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a preset
-        no wider than its own scopes (custom keeps them), never the owner preset. Claiming never widens what it
+        no wider than its own scopes (custom keeps them), never the owner role. Claiming never widens what it
         may do. An agent claims one into an agent that exists only when it could give that agent a token, and a
         person with a recent sign-in (auth.recent_sign_in, 403). Audited and echoed to the alert chat.
       parameters:
@@ -9377,12 +9377,12 @@ paths:
       description: >-
         A person makes agents for themself; with accounts:write a person, an agent or a token makes them for
         anyone. preset is readonly, auditor, oncall, operator, owner or custom, and may not exceed the owner's role. The
-        auditor preset, for an owner's or an auditor's agent, reads every record and raises alerts, and does nothing else. The
-        owner preset administers Beacon as its owner does; only an owner, or their agent with that preset, gives
+        auditor role, for an owner's or an auditor's agent, reads every record and raises alerts, and does nothing else. The
+        owner role administers Beacon as its owner does; only an owner, or their agent with that preset, gives
         it. Custom scopes are a list of the people's scopes, within the owner's role; an empty list is refused
         (bad_input, 400). Nobody gives an agent a scope or a machine they do not hold themself (auth.scope, 403),
         but secrets:use, which a person may give any agent they manage. expires, such
-        as 90d, makes a token and the answer carries its secret, shown once. With expires or the owner preset a
+        as 90d, makes a token and the answer carries its secret, shown once. With expires or the owner role a
         person's session needs a recent sign-in (auth.recent_sign_in, 403: enter the password again with POST
         /sign-in/confirm); an agent's or a token's credential does not. Audited (agent_create) and
         echoed to the alert chat. An agent of that name already is agent.exists (409); an unknown owner
@@ -9445,7 +9445,7 @@ paths:
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
         disabled refuses every credential the agent has (agent.disabled) and ends what it has open; its saved jobs and rules do
         not run. Enabling restores it all, and needs what widening it would.
-        The owner preset, a custom scope the agent did not have, or a later end takes a recent sign-in from a
+        The owner role, a custom scope the agent did not have, or a later end takes a recent sign-in from a
         person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
         its browser sign-ins alike. When a person moves the end, the tokens that end with the agent move with it.
         Audited (agent_update, with the preset and scopes before and after; agent_disable, agent_enable) and
@@ -9566,7 +9566,7 @@ paths:
       summary: Give an agent another token
       description: >-
         The agent's owner, an owner, or a caller with accounts:write that holds every scope the agent's preset
-        asks for and reaches every machine it reaches. For another agent it takes one with the owner preset, since
+        asks for and reaches every machine it reaches. For another agent it takes one with the owner role, since
         the token is that agent's way in. A person's session needs a recent sign-in (auth.recent_sign_in, 403). While the agent holds
         a grant on its owner's personal vault, or on an item in it, only that owner gives it a token (auth.scope, 403, for
         anyone else). A token issued through an OAuth sign-in ends with that sign-in at the latest. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
@@ -9609,7 +9609,7 @@ paths:
       summary: Register a public key for an agent
       description: >-
         The agent itself, its owner, an owner, or a caller with accounts:write that holds every scope the agent's
-        preset asks for and reaches every machine it reaches; for another agent it takes one with the owner preset.
+        preset asks for and reaches every machine it reaches; for another agent it takes one with the owner role.
         A person's session needs a recent sign-in (auth.recent_sign_in, 403). While the agent holds a grant on its
         owner's personal vault, only that owner or the agent itself adds one. A key added through an OAuth sign-in
         ends with that sign-in.
@@ -9834,7 +9834,7 @@ paths:
         of the role it gives, and reach what those roles reach (auth.scope, 403, otherwise): a role with
         machines:ssh needs access to all machines as every account, and to the clusters and databases that the
         rules for everyone and for this person give; an owner is changed only by an owner, by an owner's agent with
-        the owner preset that reaches every machine, cluster and database, or on the host, and so is another person's email address when an agent changes it. A lowered role or a
+        the owner role that reaches every machine, cluster and database, or on the host, and so is another person's email address when an agent changes it. A lowered role or a
         disabled account limits the person's sessions and agents
         at once (their SSH sessions that may no longer reach a machine are closed) and withdraws the links they made; Beacon always keeps an
         enabled owner (user.last_owner, 409). A raised role or an enabled account is written only with its audit entry
@@ -9895,7 +9895,7 @@ paths:
       tags: [Identity & Agents]
       summary: Make a password reset link for a person
       description: >-
-        Scope: accounts:write, within the person's role as for a change; an agent needs the owner preset, since
+        Scope: accounts:write, within the person's role as for a change; an agent needs the owner role, since
         the link lets whoever opens it in as the person. A one-time link, valid for 30 minutes,
         with which the person chooses a new password. Their console sign-ins and the OAuth sign-ins of their
         agents end then, with the other reset links for them, the links they made and their remembered devices, and their own SSH keys, passkeys and security keys
@@ -9957,7 +9957,7 @@ paths:
       tags: [Identity & Agents]
       summary: Reset a person's two-factor sign-in
       description: >-
-        Scope: accounts:write, within the person's role as for a change; an agent needs the owner preset. For someone who lost their
+        Scope: accounts:write, within the person's role as for a change; an agent needs the owner role. For someone who lost their
         authenticator and their recovery codes, or their keys: the authenticator app, the passkeys and
         security keys and the remembered devices go, they sign in with their password alone next, and set it up
         again when the owner requires it. Their console sessions end. two_factor.off (409) when they have none.
@@ -10022,7 +10022,7 @@ paths:
         Scope: accounts:write. An agent or a standalone token must also hold every scope of the role and reach
         what the role reaches (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines as every
         account, and to the clusters and databases that the rules for everyone give, and the owner role is given
-        only by an owner, by an owner's agent with the owner preset that reaches every machine, cluster and
+        only by an owner, by an owner's agent with the owner role that reaches every machine, cluster and
         database, or on the host. A
         one-time link, valid for 24 hours, with which the person joins with the role,
         choosing their username and password. The link is in the answer only; Beacon keeps a hash of its code.
@@ -10451,7 +10451,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Add a notification channel
-      description: "Scope: config:write; a telegram channel with actions on and an api_url of its own takes an owner, or an owner's agent with the owner preset (auth.scope otherwise), since that server says who pressed a button. apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
+      description: "Scope: config:write; a telegram channel with actions on and an api_url of its own takes an owner, or an owner's agent with the owner role (auth.scope otherwise), since that server says who pressed a button. apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
       requestBody:
         required: true
         content:
@@ -10480,7 +10480,7 @@ paths:
     put:
       tags: [Monitoring]
       summary: Change a notification channel
-      description: "Scope: config:write. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change. On a telegram channel with actions on and an api_url of its own, only an owner, or an owner's agent with the owner preset, sets the two together or changes api_url or bot_token (auth.scope otherwise)."
+      description: "Scope: config:write. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change. On a telegram channel with actions on and an api_url of its own, only an owner, or an owner's agent with the owner role, sets the two together or changes api_url or bot_token (auth.scope otherwise)."
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true

@@ -220,7 +220,7 @@ func checkAgent(tx kv.Tx, a Agent) error {
 			return errors.New("only a custom agent lists scopes")
 		}
 	default:
-		return fmt.Errorf("unknown preset %q; presets are %s, or custom", a.Preset, strings.Join(Presets, ", "))
+		return fmt.Errorf("unknown role %q; roles are %s, or custom", a.Preset, strings.Join(Presets, ", "))
 	}
 	return a.check()
 }
@@ -754,11 +754,11 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string, check func
 		// be one the token holds now. Custom keeps the token's own scopes. No token administers, so an
 		// owner's preset would widen it whatever its scopes.
 		if preset == PresetOwner {
-			return fmt.Errorf("%w: preset %s gives more than token %s may do now; leave the preset out to keep what it may do, and change the agent afterwards", ErrClaimWidens, preset, name)
+			return fmt.Errorf("%w: the role %s gives more than token %s may do now; leave the role out to keep what it may do, and change the agent afterwards", ErrClaimWidens, preset, name)
 		}
 		if preset != PresetCustom {
 			if extra := slices.DeleteFunc(PresetScopes(preset), func(sc string) bool { return slices.Contains(t.Scopes, sc) }); len(extra) > 0 {
-				return fmt.Errorf("%w: preset %s gives more than token %s may do now (%s); leave the preset out to keep what it may do", ErrClaimWidens, preset, name, strings.Join(extra, ", "))
+				return fmt.Errorf("%w: the role %s gives more than token %s may do now (%s); leave the role out to keep what it may do", ErrClaimWidens, preset, name, strings.Join(extra, ", "))
 			}
 		}
 		existing, ok := getAgent(tx, agentName)

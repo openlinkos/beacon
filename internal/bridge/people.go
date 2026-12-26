@@ -264,7 +264,7 @@ func (b *Bridge) mayTakeOver(who Actor, what string) error {
 	if p, ok := b.caller(who); cliActor(who) || ok && (p.Agent == "" || p.Administers()) {
 		return nil
 	}
-	return fmt.Errorf("%w: %s needs an agent with the owner preset, whose own person is an owner", ErrForbidden, what)
+	return fmt.Errorf("%w: %s needs an agent with the owner role, whose own person is an owner", ErrForbidden, what)
 }
 
 // mayTakeOverPerson is mayTakeOver for the way in of one person, a: who has it uses what the access rules give
@@ -953,7 +953,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 			return AgentCreated{}, err
 		}
 	} else if !store.PresetWithin(in.Preset, owner.Role) {
-		return AgentCreated{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows; choose %s or less", ErrBadInput, in.Preset, owner.Username, owner.Role, store.PresetFor(owner.Role))
+		return AgentCreated{}, fmt.Errorf("%w: the role %s gives more than %s's role (%s) allows; choose %s or less", ErrBadInput, in.Preset, owner.Username, owner.Role, store.PresetFor(owner.Role))
 	}
 	if in.Preset == store.PresetOwner || in.TTL > 0 || len(in.SSHKeys) > 0 {
 		if err := b.recently(who); err != nil {
@@ -1076,7 +1076,7 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 			}
 		}
 	} else if !store.PresetWithin(preset, owner.Role) {
-		return AgentView{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows", ErrBadInput, preset, owner.Username, owner.Role)
+		return AgentView{}, fmt.Errorf("%w: the role %s gives more than %s's role (%s) allows", ErrBadInput, preset, owner.Username, owner.Role)
 	}
 	until := a.Ends
 	if up.Until != nil {
@@ -1280,7 +1280,7 @@ func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent,
 		return AgentView{}, err
 	}
 	if preset != "" && preset != store.PresetCustom && !store.ValidPreset(preset) {
-		return AgentView{}, fmt.Errorf("%w: unknown preset %q", ErrBadInput, preset)
+		return AgentView{}, fmt.Errorf("%w: unknown role %q", ErrBadInput, preset)
 	}
 	a, _, err := b.d.Store.ClaimToken(token, owner, agent, preset, who.Name, func(a store.Agent) error {
 		if p, ok := b.caller(who); ok && p.Agent != "" {
@@ -1331,7 +1331,7 @@ func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName
 		return store.Agent{}, ErrForbidden
 	}
 	if !store.PresetWithin(preset, owner.Role) {
-		return store.Agent{}, fmt.Errorf("%w: preset %s gives more than your role (%s) allows", ErrBadInput, preset, owner.Role)
+		return store.Agent{}, fmt.Errorf("%w: the role %s gives more than your role (%s) allows", ErrBadInput, preset, owner.Role)
 	}
 	if preset == store.PresetOwner {
 		if err := b.recently(who); err != nil {

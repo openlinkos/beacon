@@ -546,7 +546,7 @@ func (s *Service) resolve(tx kv.Tx, p store.Principal) (who, error) {
 	}
 	if !current.Has(UseScope) || !p.Has(UseScope) {
 		return who{}, Refusal{Kind: ErrDenied, Text: "your credential does not hold the secrets:use scope, which the vault needs: " +
-			"every agent preset gives it, a custom agent has it when its owner chooses it, and an OAuth sign-in when its consent includes it"}
+			"every role but auditor gives it, a custom agent has it when its owner chooses it, and an OAuth sign-in when its consent includes it"}
 	}
 	return who{p: current, user: current.User, agent: &a, owner: s.administers(current, s.groupsOf(tx, current.User))}, nil
 }

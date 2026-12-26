@@ -203,7 +203,7 @@ func (g *Gate) mayManageDatabase(who Actor, critical bool) error {
 	case !p.IsAll():
 		return fmt.Errorf("%w: changing databases requires access to all machines, as changing machines does", ErrForbidden)
 	case critical && !p.Administers():
-		return fmt.Errorf("%w: only an owner, their agent with the owner preset, or beacon on the host, marks a database critical, changes a critical one or reaches one through a critical machine", ErrForbidden)
+		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon on the host, marks a database critical, changes a critical one or reaches one through a critical machine", ErrForbidden)
 	}
 	return nil
 }

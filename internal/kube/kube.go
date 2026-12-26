@@ -221,7 +221,7 @@ func (s *Service) mayManage(who sshgate.Actor, critical bool) error {
 		return fmt.Errorf("%w: changing clusters requires access to all machines, as changing machines does", ErrForbidden)
 	}
 	if critical && !p.Administers() {
-		return fmt.Errorf("%w: only an owner, their agent with the owner preset, or beacon kube on the host, marks a cluster critical or changes a critical one", ErrForbidden)
+		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon kube on the host, marks a cluster critical or changes a critical one", ErrForbidden)
 	}
 	return nil
 }

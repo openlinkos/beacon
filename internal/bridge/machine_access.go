@@ -81,7 +81,7 @@ func (b *Bridge) withinCaller(who Actor, preset string, custom []string, access 
 		}
 	}
 	if preset == store.PresetOwner && !caller.Administers() {
-		return fmt.Errorf("%w: an agent with the owner preset administers Beacon; only an owner, their agent with that preset, or beacon on the host, gives it", ErrForbidden)
+		return fmt.Errorf("%w: an agent with the owner role administers Beacon; only an owner, their agent with that role, or beacon on the host, gives it", ErrForbidden)
 	}
 	if access.IsAll() && !caller.Person() && (caller.Agent == "" || !caller.IsAll()) {
 		return fmt.Errorf("%w: only a person, an agent that has it, or beacon on the host, gives access to all machines; name the machines instead", ErrForbidden)

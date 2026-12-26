@@ -48,8 +48,8 @@ func ScopeProblem(p store.Principal, scope string) string {
 	if allowed == "" {
 		allowed = "nothing"
 	}
-	return p.Name() + " may not use the " + want + " scope: its preset (" + p.Preset + ") within its owner's role allows " + allowed +
-		"; its owner can change the preset on the console's Agents page"
+	return p.Name() + " may not use the " + want + " scope: its role (" + p.Preset + ") within its owner's role allows " + allowed +
+		"; its owner can change it on the console's Agents page"
 }
 
 func (s *Server) whoami(w http.ResponseWriter, r *http.Request, p store.Principal) {
