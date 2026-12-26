@@ -15,7 +15,7 @@ import (
 
 // What Beacon judges from its own accounts and records: that a person or an agent was given the owner role,
 // that sign-ins fail in a burst, and that an agent reads many secrets at once. The thresholds are fixed and
-// stated in the reference (docs/reference/alerts.md): what is unusual for one team is not learnt here, and
+// stated in the reference (docs/reference/metrics.md): what is unusual for one team is not learnt here, and
 // an agent that supervises the others judges the rest and raises what it finds (alerts:raise).
 //
 // What counts is read from the records each time, so that nothing is lost over a restart; the state keeps

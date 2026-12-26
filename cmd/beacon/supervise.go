@@ -43,7 +43,7 @@ func agentCallback(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("agent callback", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	address := fs.String("url", "", "where Beacon sends the agent what people and agents do")
-	kinds := fs.String("kinds", "", "what of it, comma-separated: "+strings.Join(bridge.ActivityKinds, ", ")+"; all by default")
+	kinds := fs.String("kinds", "", "what of it, comma-separated: command, session, file, secret, access, agent, sign_in; all by default")
 	secretFile := fs.String("secret-file", "", "a file with the signing secret, at least 24 characters; by default Beacon makes one")
 	newSecret := fs.Bool("new-secret", false, "make another signing secret")
 	test := fs.Bool("test", false, "call it once, now")

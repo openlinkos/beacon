@@ -46,7 +46,7 @@ const (
 var Presets = []string{"readonly", PresetAuditor, "oncall", "operator", PresetOwner}
 
 // PresetAuditor is RoleAuditor for an agent: it supervises the others. Its person is an owner or an auditor.
-const PresetAuditor = RoleAuditor
+const PresetAuditor = "auditor"
 
 var presetRoles = map[string]string{"readonly": "viewer", PresetAuditor: RoleAuditor, "oncall": "oncall", "operator": "operator", PresetOwner: "owner"}
 

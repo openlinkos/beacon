@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/notify"
 )
 
@@ -71,5 +73,14 @@ func supervising(t *testing.T, cli func(...string) (int, string, string), agent 
 	}
 	if code, out, errOut := cli("agent", "callback", agent, "-remove"); code != 0 || !strings.Contains(out, "no activity callback") {
 		t.Errorf("taking it away: %d %s %s", code, out, errOut)
+	}
+}
+
+// The help names every kind of activity there is: it is a plain text, which the docs read.
+func TestCallbackHelpNamesTheKinds(t *testing.T) {
+	var out, help bytes.Buffer
+	agentCallback([]string{"-h"}, &out, &help)
+	if want := strings.Join(bridge.ActivityKinds, ", "); !strings.Contains(help.String(), want) {
+		t.Fatalf("the help does not name the kinds %s:\n%s", want, help.String())
 	}
 }
