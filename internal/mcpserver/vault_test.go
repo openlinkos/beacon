@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vault"
@@ -103,8 +104,23 @@ func TestMCPVaultTools(t *testing.T) {
 		t.Fatalf("list: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "use_secret", in); answer.IsError || !strings.Contains(text, "200") || strings.Contains(text, secret) ||
-		!strings.Contains(text, "[redacted]") || !strings.Contains(text, "/v1/status") {
+		!strings.Contains(text, "[secret:Team API]") || !strings.Contains(text, "/v1/status") {
 		t.Fatalf("use: %v %s", answer.IsError, text)
+	}
+	if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/status", "run": "not a run"}); !answer.IsError || !strings.Contains(text, "bad_input: run is") {
+		t.Fatalf("a run that is none: %s", text)
+	}
+	if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/status", "run": "alert-1/delivery-1", "reason": "is it up"}); answer.IsError {
+		t.Fatal(text)
+	}
+	uses, err := e.Store.AuditWhere(events.Filter{ActionPrefix: "vault.item.use", Limit: 10})
+	if err != nil || len(uses) != 4 { // each use, and what it was answered
+		t.Fatalf("%d entries of two uses: %v", len(uses), err)
+	}
+	for _, u := range uses {
+		if want := u.Seq > uses[0].Seq-2; (u.Run == "alert-1/delivery-1" && u.Reason == "is it up") != want {
+			t.Errorf("an entry's run and reason: %+v", u)
+		}
 	}
 	if answer, text := call(t, session, "read_secret", map[string]any{"id": item.ID, "reason": "check"}); !answer.IsError ||
 		!strings.Contains(text, "vault.use_only: this item is granted to you for use only: use_secret") || !strings.Contains(text, "needs a read grant") {

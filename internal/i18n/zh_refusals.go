@@ -523,6 +523,7 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Give the TOTP secret or its otpauth:// address.":                                                    "请填写 TOTP 密钥或 otpauth:// 地址。",
 	"The endpoint is an https:// address on an allowed host.":                                            "端点须为 https:// 地址，并在允许的主机上。",
 	"The endpoint's host is not allowed in the vault's settings.":                                        "密码库设置不允许这个端点的主机。",
+	"This is a private address. An owner can allow its host in the vault's settings.":                    "这是内网地址，所有者可在密码库设置中允许这个主机。",
 	"A secret cannot be sent in this header.":                                                            "密钥不能放在这个请求头里。",
 	"The secret is also in the name, username or address. Remove it there.":                              "名称、用户名或地址里含有密钥，请删掉。",
 	"Restore the item from the trash first.":                                                             "请先从回收站恢复条目。",

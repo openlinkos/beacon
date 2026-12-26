@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f6fc66d9
+sourceHash: sha256-6ec86ec5
 description: "Agent 在 Beacon 的 MCP 服务器上能用的工具，以及它们的参数和作用域。"
 pageClass: rf-page
 ---
@@ -52,6 +52,8 @@ Kubernetes 用 [kubectl](../guide/kubernetes.md)。
 <McpTools area="sessions" />
 
 ## 密码库 {#vault}
+
+在请求、命令和文件里使用密钥而不读取，见[密码库](vault.md#use)。
 
 <McpTools area="vault" />
 

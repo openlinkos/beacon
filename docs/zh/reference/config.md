@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c62358a8
+sourceHash: sha256-56cf7e20
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -152,7 +152,7 @@ import "../../.vitepress/reference/ref.css"
 | **单个附件上限（MiB）**<br>`credentials.attachment_max_mib` | 100 | 1–4096 |  |
 | **文件 Send 的上限（MiB）**<br>`credentials.send_file_max_mib` | 100 | 1–4096 |  |
 | **每个密码库的附件总量（MiB）**<br>`credentials.attachment_vault_max_mib` | 不限 | 0–1048576 | 每个个人密码库，以及所有集合合计。`0` 表示不限 |
-| **允许的 API 主机**<br>`credentials.allowed_hosts` | 任何公网主机 | 主机名 | Agent 使用密钥时可以请求的主机 |
+| **允许的 API 主机**<br>`credentials.allowed_hosts` | 任何公网主机 | 主机名 | 使用密钥时可以请求的主机。填写后，其他主机都会被拒绝。内网的主机要填写在这里 |
 | **密码库管理员**<br>`credentials.admins` |  | `alice`、`group:NAME` | 与所有者一样管理所有集合 |
 
 ## 只能通过 API 修改 {#api-only}

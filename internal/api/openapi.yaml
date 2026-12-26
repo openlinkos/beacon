@@ -106,7 +106,7 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
-            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -225,10 +225,11 @@ components:
             fingerprint: {type: string, description: "Worked out from the public key"}
         api:
           type: object
-          description: "A service secret and the one HTTPS request it may be sent in"
+          description: "A service secret and the HTTPS requests it may be sent in"
           properties:
             endpoint: {type: string, description: "A fixed https:// address without a query, on an allowed host"}
-            method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}
+            method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "The method of a use that names none; GET when left out"}
+            methods: {type: array, items: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}, description: "The other methods a use may name. In a change, left out they stay, and an empty list clears them"}
             header_name: {type: string, description: "Where the secret goes; Authorization: Bearer when empty"}
             secret: {type: string}
         password_history:
@@ -274,6 +275,7 @@ components:
                 fingerprint: {type: string}
                 endpoint: {type: string}
                 method: {type: string}
+                methods: {type: array, items: {type: string}, description: "The other methods a use may name"}
                 header_name: {type: string}
                 has_password: {type: boolean}
                 has_totp: {type: boolean}
@@ -452,6 +454,7 @@ components:
         expired: {type: boolean}
         created_at: {type: string, format: date-time}
         created_by: {type: string}
+        last_used: {type: string, format: date-time, description: "When its agent last used, read or changed something by it; left out when it has not"}
     VaultSend:
       type: object
       required: [id, has_password, hide_sender, disabled, views, available, revision, deletion_at]
@@ -1427,6 +1430,16 @@ components:
         error: {type: string, description: "sql on a database Beacon keeps the login of: the server's error, its code and message. Any other command: why it did not run, though its session opened (the machine did not accept it, access ended first, Beacon could not sign in to the Telnet device)"}
         run: {type: string, description: "The agent run the client said it acted for (X-Beacon-Run, BEACON_RUN, an MCP tool's run), as given"}
         reason: {type: string, description: "Why, in the client's words (one line, at most 500 characters, cleaned), as given"}
+        secrets:
+          type: array
+          description: "The vault's secrets the command was given. The command and its output have [secret:ITEM] where a value was"
+          items:
+            type: object
+            properties:
+              item: {type: string, description: "The item's id"}
+              name: {type: string, description: "The item's name; left out for one in someone's own vault"}
+              field: {type: string}
+              as: {type: string, description: "The environment variable it was in (of a file, the one with its path), or stdin"}
         running: {type: boolean, description: "It runs now: under running only, with seq 0 and no exit or duration_ms"}
         session_state: {type: string, enum: [live, ended, gone], description: "Its session: open now, ended, or gone (deleted, and its output and recording with it)"}
         recording_available: {type: boolean, description: "Whether its session keeps a recording to play. False while the session is open"}
@@ -1710,6 +1723,17 @@ components:
       type: string
       enum: [capturing, complete, truncated, unavailable, metadata_only]
       description: "Captured state of this evidence. truncated: kept up to its size limit, to where it could not be written on (stopped: recording_failed), or to where Beacon was killed (stopped: interrupted). Older sessions may omit it. Availability on this instance is checked separately."
+    SecretForCommand:
+      type: object
+      additionalProperties: false
+      required: [id]
+      description: "A field of a vault item for a command, by one of env, file and stdin. The caller needs any grant on the item, and never sees the value"
+      properties:
+        id: {type: string, description: "The item's id"}
+        field: {type: string, description: "password, username, totp (the current code), private_key, secret, or a custom field's name; left out, the item's main secret: a login's password, an API credential's secret, an SSH key's private key"}
+        env: {type: string, description: "The environment variable to put it in"}
+        file: {type: string, description: "The environment variable to put the path of a temporary file with it in (mode 0600, removed when the command ends)"}
+        stdin: {type: boolean, description: "It is the command's standard input, in place of stdin"}
     RunResult:
       type: object
       properties:
@@ -1724,7 +1748,7 @@ components:
         session: {type: string}
         recording_state: {$ref: "#/components/schemas/SessionEvidenceState"}
         transcript_state: {$ref: "#/components/schemas/SessionEvidenceState"}
-        note: {type: string, description: "What the result cannot tell: on a Telnet device, the exit status"}
+        note: {type: string, description: "What the result cannot tell: on a Telnet device, the exit status. Of a command with a secret in a file that was cut short: that the file may be there still, and where"}
     AuditEntry:
       type: object
       properties:
@@ -1739,6 +1763,8 @@ components:
         seq: {type: integer, description: The entry's place in the hash chain}
         run: {type: string, description: The agent run the caller said it acted for, as given}
         reason: {type: string, description: Why, in the caller's words, as given}
+        machine: {type: string, description: "vault.item.use for a command or a file: the machine the secret was used on"}
+        session: {type: string, description: "vault.item.use for a command or a file: the session that used it"}
     KubeRequest:
       type: object
       description: >-
@@ -4072,26 +4098,36 @@ paths:
           description: What was done with an item
           content:
             application/json:
-              schema: {type: object, properties: {activity: {type: array, items: {type: object, properties: {time: {type: string, format: date-time}, actor: {type: string}, via: {type: string}, action: {type: string}, detail: {type: string}}}}}}
+              schema: {type: object, properties: {activity: {type: array, items: {type: object, properties: {time: {type: string, format: date-time}, actor: {type: string}, via: {type: string}, action: {type: string}, detail: {type: string}, run: {type: string, description: "The agent run it was done for, as given"}, reason: {type: string, description: "Why, as given"}, machine: {type: string, description: "The machine a command or a file used it on"}, session: {type: string, description: "The session that did"}}}}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/use:
     post:
       tags: [Governance]
-      summary: Send an API credential's request
-      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). Beacon sends the item's method to its endpoint (plus path and query) with the secret in its header, and returns the answer with the secret taken out of the body (64 KiB at most, text only). The caller never sees the secret."
+      summary: Send a request with an item's secret
+      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). An API credential goes to its endpoint (plus path and query) with the secret in its header; a login to the host of one of its own https:// addresses, with its username and password as HTTP Basic. Nowhere else, and a redirect is answered, not followed. The address must be public, whatever its name resolves to, unless an owner allows the host (credentials.allowed_hosts). The answer has the status, the headers a caller goes on from and the body (64 KiB at most, text only), with [secret:ITEM] wherever the secret was. The caller never sees the secret. Two entries on the audit log: vault.item.use before it is sent, vault.item.use_result with the status."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
         required: false
         content:
           application/json:
-            schema: {type: object, properties: {path: {type: string, description: "Appended under the endpoint; no .."}, query: {type: string}, body: {type: string, maxLength: 65536}, content_type: {type: string}}}
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "For an API credential one the item allows, its own when left out; for a login any, GET when left out"}
+                uri: {type: string, description: "A login with several addresses: which of them, as the item has it; the first https:// one when left out"}
+                path: {type: string, description: "Appended under an API credential's endpoint, or the path on a login's host; starts with /, no .."}
+                query: {type: string}
+                headers: {type: object, additionalProperties: {type: string}, maxProperties: 20, description: "Other headers. Refused (bad_input): the header the secret goes in, Authorization, and those that say where a request goes, how it is framed or that it is another method (Host, X-Forwarded-*, X-HTTP-Method-Override and the like), Accept-Encoding and Range"}
+                body: {type: string, maxLength: 65536}
+                content_type: {type: string}
       responses:
         "200":
-          description: Send an API credential's request
+          description: What the service answered
           content:
             application/json:
-              schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, body: {type: string}, truncated: {type: boolean}}}
+              schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, headers: {type: object, additionalProperties: {type: string}, description: "Those a caller goes on from: Content-Type, Link, Location, ETag, Last-Modified, Retry-After, the rate limit's and the request's id"}, body: {type: string}, truncated: {type: boolean}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/attachments:
     get:
@@ -6120,6 +6156,7 @@ paths:
                 command: {type: string}
                 cwd: {type: string}
                 stdin: {type: string}
+                secrets: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/SecretForCommand"}, description: "Secrets of the vault for the command. They are never on its command line, and every record and the answer have [secret:ITEM] where the command printed one as it is; one it changed first is not found. Refused as the item's use is (vault.not_found), and on a Telnet device with secret.unsupported"}
                 timeout: {type: integer, description: Seconds, default 120, at most 600}
                 account: {type: string, description: "The machine's account to run as"}
       responses:
@@ -6228,7 +6265,7 @@ paths:
     put:
       tags: [Machines & SSH]
       summary: Write a file, making its directory if needed
-      description: "Scope: machines:ssh. At most 1 MiB."
+      description: "Scope: machines:ssh. At most 1 MiB. With secrets, {{secret:NAME}} in the content is where the one of that name goes: a place without one, or one without a place, is bad_input. The caller needs any grant on each item, and never sees the values; the diff on record has [secret:ITEM] there, and a new file with one is made with mode 0600."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6242,6 +6279,17 @@ paths:
               properties:
                 path: {type: string}
                 content: {type: string}
+                secrets:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, name]
+                    properties:
+                      id: {type: string, description: "The vault item's id"}
+                      field: {type: string, description: "As for a command: the item's main secret when left out"}
+                      name: {type: string, description: "The place it fills: {{secret:NAME}}"}
       responses:
         "200":
           description: Written
@@ -6990,6 +7038,7 @@ paths:
                 groups: {type: array, items: {type: string}}
                 account: {type: string}
                 cwd: {type: string}
+                secrets: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/SecretForCommand"}, description: "Secrets of the vault for the command, taken from it for each machine anew"}
                 timeout: {type: integer, minimum: 1, maximum: 600, default: 120, description: Seconds each machine's run may take}
       responses:
         "202":

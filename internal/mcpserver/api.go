@@ -23,8 +23,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
-	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/store"
 )
 
 // The whole REST API over MCP: search_api finds an operation in its description, call_api makes the
@@ -124,7 +122,7 @@ func callAPI(ctx context.Context, rest *api.Server, in callIn) (called, error) {
 	if err != nil {
 		return called{}, err
 	}
-	who, err := calling(ctx, p)
+	who, err := actorOf(ctx, p)
 	if err == nil {
 		who, err = withRun(who, in.runArgs)
 	}
@@ -285,24 +283,6 @@ func resultOf(op *api.Operation, a api.Answer, offset int) (called, error) {
 		out.Note = "This is a part of the answer: go on with offset, or ask for less with query: " + strings.Join(names, ", ") + "."
 	}
 	return out, nil
-}
-
-// calling is who the caller acts as with this request, whatever it may do: the agent run and reason of its
-// headers, and its address.
-func calling(ctx context.Context, p store.Principal) (bridge.Actor, error) {
-	who := bridge.ActorOf(p, "mcp")
-	ti := auth.TokenInfoFromContext(ctx)
-	if ti == nil {
-		return who, nil
-	}
-	run, _ := ti.Extra[runKey].(string)
-	reason, _ := ti.Extra[reasonKey].(string)
-	who, err := withRun(who, runArgs{Run: run, Reason: reason})
-	if err != nil {
-		return bridge.Actor{}, errors.New("bad_input: the X-Beacon-Run header " + strings.TrimPrefix(err.Error(), "bad_input: run "))
-	}
-	who.Address, _ = ti.Extra[addressKey].(string)
-	return who, nil
 }
 
 // requestOf is the HTTP request a tool was called with.

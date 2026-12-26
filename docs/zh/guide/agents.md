@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-10d3b71a
+sourceHash: sha256-8604c3bf
 ---
 
 # 授权 Agent
@@ -48,7 +48,7 @@ Agent 需要密码库里的内容时，由你授权，每个 Agent 的授权分�
 
 ![条目的访问权限，正在授权给一个 Agent](/media/guide/agent-secret-zh.webp)
 
-- **查看（不含密钥）**：API 凭据选这一项就够用。请求由 Beacon 附上密钥发出，Agent 得到的是请求的结果。
+- **查看（不含密钥）**：调用 API、在机器上执行命令、写配置文件要用到密钥时，选这一项就够用。密钥[由 Beacon 填入](../reference/vault.md#use)，Agent 得到的是结果。
 - **查看**：Agent 还可以读取密钥，每次读取都有记录。
 - **编辑**和**管理**：Agent 可以替你[维护条目](../reference/vault.md#agents)。
 

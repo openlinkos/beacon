@@ -17,10 +17,12 @@ import (
 var vaultUsage = `vault import -collection NAME -format FORMAT [-password-file FILE] FILE
 vault export -collection NAME -password-file FILE -out FILE
 vault purge
+vault run -env NAME=ITEM[:FIELD] [--] COMMAND [ARG...]
 formats: ` + strings.Join(vault.ImportFormats, ", ")
 
 // vaultCmd handles what an operator needs of the vault without the console: import into and export a
-// collection, and purge the trash and expired Sends now. People's own vaults are never in reach.
+// collection, and purge the trash and expired Sends now. People's own vaults are never in reach. Its run is
+// a client for agents (vault_run.go).
 func vaultCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, vaultUsage)
@@ -39,6 +41,8 @@ func vaultCmd(args []string, stdout, stderr io.Writer) int {
 		return strings.TrimRight(string(b), "\r\n"), true
 	}
 	switch args[0] {
+	case "run":
+		return vaultRun(args[1:], os.Stdin, stdout, stderr)
 	case "import":
 		fs := flag.NewFlagSet("vault import", flag.ContinueOnError)
 		fs.SetOutput(stderr)

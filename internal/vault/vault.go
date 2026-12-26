@@ -156,6 +156,7 @@ var (
 
 	bucket      = []byte("team_credentials")
 	personal    = []byte("vault_personal")
+	grantUsed   = []byte("vault_grant_used") // when each grant was last used, by its id; outside the signed head
 	checkKeyRow = []byte("key-check")
 	headKey     = []byte("signed-head")
 	idRE        = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -230,10 +231,11 @@ func (st *state) unreadable(w who, it *itemRow) error {
 	if w.agent == nil {
 		return ErrDenied
 	}
-	text := "this item is granted to you for use only: you may list it, but only an API credential's secret is used without being seen (use_secret)"
-	if it.Type == TypeAPI && it.Summary.Endpoint != "" {
-		text = "this item is granted to you for use only: use_secret (POST /api/v1/vault/items/" + it.ID + "/use) sends its request " +
-			"with the secret, which you never see"
+	text := "this item is granted to you for use only: run_command and write_file put its secrets into a command or a file on a machine " +
+		"with secrets, and you never see them"
+	if it.usable() {
+		text = "this item is granted to you for use only: use_secret (POST /api/v1/vault/items/" + it.ID + "/use) sends a request with it, " +
+			"run_command and write_file put it into a command or a file on a machine with secrets, and you never see it"
 	}
 	if owner := st.ownerOf(w.agent); owner != nil && !st.itemAccess(*owner, it).canSecrets() {
 		return Refusal{Kind: ErrUseOnly, Text: text + "; reading its secrets needs your owner, " + w.user +
@@ -302,7 +304,8 @@ type Service struct {
 	d    Deps
 	aead cipher.AEAD
 	head signedhead.Table
-	http *http.Client
+	http *http.Client // to the addresses people and agents name in items (use.go)
+	web  *http.Client // to the services Beacon knows
 
 	mu            sync.Mutex // serialises the signed head and its anchor
 	pendingAnchor signedhead.Head
@@ -368,8 +371,9 @@ func Open(key []byte, d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{d: d, aead: a, allowed: allowed, http: httpClient(d.RootCAs), limits: newLimiter(d.Now)}
-	s.breaches = &passwords.Breaches{Base: d.HIBP, Client: s.http, Keep: time.Hour, Now: d.Now}
+	s := &Service{d: d, aead: a, allowed: allowed, web: httpClient(d.RootCAs), limits: newLimiter(d.Now)}
+	s.http = s.useClient(d.RootCAs)
+	s.breaches = &passwords.Breaches{Base: d.HIBP, Client: s.web, Keep: time.Hour, Now: d.Now}
 	s.head = signedhead.Table{
 		Name: tableName, Bucket: bucket, HeadKey: headKey, SK: func() []byte { return mac },
 		Anchor: signedhead.FileAnchor{Dir: d.AnchorDir},
@@ -578,7 +582,9 @@ type state struct {
 	put   map[string][]byte
 	del   []string
 	audit []events.Event
-	uses  bool // the audit records also go to the uses log
+	uses  bool   // the audit records also go to the uses log
+	run   string // the agent run the request was for, and why (WithRun)
+	why   string
 	tells []string
 	batch map[string][]string // a bulk action's shared items by action, to echo in one line each (bulk.go)
 	notes []EmergencyEvent    // to tell the people of an emergency access by email, once committed (Deps.OnEmergency)
@@ -678,6 +684,9 @@ func (st *state) saveItem(it *itemRow) error {
 func (st *state) drop(key string) {
 	delete(st.put, key)
 	st.del = append(st.del, key)
+	if id, ok := strings.CutPrefix(key, grantKey); ok {
+		_ = st.tx.Delete(grantUsed, []byte(id))
+	}
 }
 
 func (st *state) record(e events.Event) { st.audit = append(st.audit, e) }
@@ -857,7 +866,11 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 		if err != nil {
 			return err
 		}
+		st.run, st.why = runOf(ctx)
 		if err := fn(st, w); err != nil {
+			return err
+		}
+		if err := st.touchGrants(w); err != nil {
 			return err
 		}
 		d, err = st.commit(raw)
@@ -899,7 +912,7 @@ func (st *state) commit(raw *sql.Tx) (done, error) {
 		}
 	}
 	for _, e := range st.audit {
-		e.Time = st.now
+		e.Time, e.Context = st.now, store.VaultRun(e.Context, st.run, st.why)
 		if err := s.d.Store.AppendAuditTx(raw, e); err != nil {
 			return done{}, err
 		}

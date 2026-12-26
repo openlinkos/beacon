@@ -155,6 +155,7 @@ export function CommandDetail({ c, from }: { c: CommandRecord; from?: string }) 
     !!c.database && [t('Database'), t('{database} as {user}', { database: c.database, user: c.database_user ?? '' })],
     c.rows !== undefined && [t('Rows'), format.number(c.rows)],
     !!c.prepared && [t('Parameters'), t('Not recorded')],
+    !!c.secrets?.length && [t('Vault items'), [...new Set(c.secrets.map(s => s.name || t('a personal item')))].join(', ')],
     from && !gone && !isOpen(c) && c.recording_available === false && [t('Replay'), t('Not recorded')],
   ].filter((x): x is string[] => !!x)
   return (

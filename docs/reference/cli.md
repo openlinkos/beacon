@@ -202,6 +202,7 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon vault import -collection Ops -format bitwarden_json export.json` | Import a file into a collection |
 | `beacon vault export -collection Ops -password-file password -out ops.json` | Export a collection, sealed with a password |
 | `beacon vault purge` | Delete now what has been in the trash for 30 days, and expired Sends |
+| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [Run a program](vault.md#vault-run) with a secret in its environment. It runs on any computer, with `BEACON_URL` and an agent's token in `BEACON_TOKEN` |
 
 <CliHelp of="vault" />
 

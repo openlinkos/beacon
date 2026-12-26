@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -103,6 +104,10 @@ type session struct {
 	in, out atomic.Int64
 	// diffs counts the file diffs sealed beside the recording (addDiff).
 	diffs int
+	// mask takes the vault's secrets a command was given out of what is kept of it, and used are those
+	// (secrets.go); set before it starts, and none for any other session.
+	mask *mask.Masker
+	used []store.UsedSecret
 }
 
 // newSession makes a session on m, as admitted: its User is the account signed in as. Its record names
@@ -333,7 +338,7 @@ func (s *session) running() []store.CommandRecord {
 	}
 	var out []store.CommandRecord
 	if s.recordAs != "" {
-		out = append(out, commandRecord(who, rec, store.CommandRecord{Kind: s.recordAs, Command: rec.Command, Time: rec.Started}))
+		out = append(out, commandRecord(who, rec, store.CommandRecord{Kind: s.recordAs, Command: rec.Command, Time: rec.Started, Secrets: s.used}))
 	}
 	if shell != nil {
 		for _, c := range shell.running() {
@@ -697,7 +702,7 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		rec.RecordingState = store.EvidenceComplete
 	}
 
-	t := Transcript{textTruncated: cut}
+	t := Transcript{textTruncated: cut, used: s.used}
 	if shell != nil {
 		var more bool
 		t.Commands, more = shell.done()
@@ -711,7 +716,8 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	}
 	if commandKind(rec.Kind) || s.sent != nil {
 		t.raw = raw
-		t.Stdin, t.Stdout, t.Stderr = clean(stdin), clean(raw), clean(stderr)
+		// masked again: cleaned of a terminal's controls, a text may hold a value it did not hold before
+		t.Stdin, t.Stdout, t.Stderr = s.mask.String(clean(stdin)), s.mask.String(clean(raw)), s.mask.String(clean(stderr))
 		if shell == nil {
 			s.commands.wait()
 			t.Commands, rec.Commands = ran, len(ran)

@@ -63,6 +63,8 @@ type CommandRecord struct {
 	// Run is the agent run the client said the command was for, and Reason why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Secrets are the vault's secrets the command was given, which it is recorded without.
+	Secrets []UsedSecret `json:"secrets,omitempty"`
 	// Running says the command runs still, in a session open now: it has no record yet (Seq 0), and none
 	// is stored so.
 	Running bool `json:"running,omitempty"`
@@ -72,6 +74,16 @@ type CommandRecord struct {
 	// RecordingAvailable whether the session keeps a recording that can be played.
 	SessionState       string `json:"session_state,omitempty"`
 	RecordingAvailable *bool  `json:"recording_available,omitempty"`
+}
+
+// UsedSecret is a field of a vault item a command was given: the item's id and name, the field, and As, the
+// environment variable it was in (of a file, the one with its path) or stdin. An item in someone's own vault
+// is named by its id alone.
+type UsedSecret struct {
+	Item  string `json:"item"`
+	Name  string `json:"name,omitempty"`
+	Field string `json:"field,omitempty"`
+	As    string `json:"as,omitempty"`
 }
 
 // The states of a command record's session, as the record is read.
@@ -136,6 +148,8 @@ type commandContext struct {
 	Error        string  `json:"error,omitempty"`
 	Run          string  `json:"run,omitempty"`
 	Reason       string  `json:"reason,omitempty"`
+
+	Secrets []UsedSecret `json:"secrets,omitempty"`
 }
 
 // RecordCommand appends a command record.
@@ -163,7 +177,7 @@ func (s *Store) commandEvent(r CommandRecord) events.Event {
 	}
 	c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
 		Within: r.Within, Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared,
-		Rows: r.Rows, Reply: r.Reply, Error: r.Error, Run: r.Run, Reason: r.Reason})
+		Rows: r.Rows, Reply: r.Reply, Error: r.Error, Run: r.Run, Reason: r.Reason, Secrets: r.Secrets})
 	return events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
 		Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)}
 }
@@ -267,7 +281,7 @@ func commandOf(e events.Event) CommandRecord {
 	return CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
 		Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
 		Within: c.Within, Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared,
-		Rows: c.Rows, Reply: c.Reply, Error: c.Error, Run: c.Run, Reason: c.Reason}
+		Rows: c.Rows, Reply: c.Reply, Error: c.Error, Run: c.Run, Reason: c.Reason, Secrets: c.Secrets}
 }
 
 // CommandRecordsWhere returns the command records f selects (Object is the machine, Action the kind,

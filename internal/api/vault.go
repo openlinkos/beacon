@@ -122,7 +122,12 @@ func (s *Server) vaultHandle(h vaultHandler) func(http.ResponseWriter, *http.Req
 			vaultError(w, vault.ErrState)
 			return
 		}
-		h(w, r, p, s.Vault)
+		run, reason, err := RunOf(r.Header)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		h(w, r.WithContext(vault.WithRun(r.Context(), run, reason)), p, s.Vault)
 	}
 }
 

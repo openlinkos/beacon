@@ -151,7 +151,7 @@ A rule that runs a job is added and changed by whoever saved the job, or by thei
 | **Largest attachment (MiB)**<br>`credentials.attachment_max_mib` | 100 | 1–4096 |  |
 | **Largest file Send (MiB)**<br>`credentials.send_file_max_mib` | 100 | 1–4096 |  |
 | **Attachments per vault (MiB)**<br>`credentials.attachment_vault_max_mib` | No limit | 0–1048576 | For each personal vault, and for all collections together. `0`: no limit |
-| **Allowed API hosts**<br>`credentials.allowed_hosts` | Any public host | Host names | Where agents may send a request with a secret |
+| **Allowed API hosts**<br>`credentials.allowed_hosts` | Any public host | Host names | Where a request with a secret may go. With hosts listed, all others are refused. A host in your own network has to be listed |
 | **Vault admins**<br>`credentials.admins` |  | `alice`, `group:NAME` | Manage every collection, as owners do |
 
 ## Only through the API {#api-only}

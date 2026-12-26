@@ -18,7 +18,7 @@ import { GrantsPanel } from './grants'
 import { ColouredPassword, TypeMark, canEdit, canManage, canSeeSecrets, hostOf, permissionLabels, typeOf, useFirstClick, useManagesVault, usePassword } from './shared'
 import type { Collection, Folder, Item, ItemType, Passkey, TOTPCode } from './shared'
 
-type Activity = { time: string; actor: string; via: string; action: string; detail?: string }
+type Activity = { time: string; actor: string; via: string; action: string; detail?: string; reason?: string }
 
 // vaultActionWords names what was done to an item, as its activity and the timeline say it.
 export const vaultActionWords: Record<string, string> = {
@@ -34,6 +34,7 @@ export const vaultActionWords: Record<string, string> = {
   'vault.item.fill': msg('Filled'),
   'vault.item.read': msg('Read by an agent'),
   'vault.item.use': msg('Used'),
+  'vault.item.use_result': msg('Request ended'),
   'vault.item.totp': msg('TOTP code shown'),
   'vault.item.takeover': msg('Taken over through emergency access'),
   'vault.attachment.upload': msg('File attached'),
@@ -380,7 +381,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
         {item.type === 'api' && item.api && (
           <Part>
             {plainRow(t('Endpoint'), item.api.endpoint, true, true)}
-            {plainRow(t('Method'), item.api.method || 'GET', false)}
+            {plainRow(t('Method'), [item.api.method || 'GET', ...(item.api.methods ?? [])].join(', '), false)}
             {plainRow(t('Header'), item.api.header_name || 'Authorization: Bearer', false, true)}
             {secretRow('secret', t('Secret'), 'secret', i => i.api?.secret, !!item.summary.has_password)}
             {item.api.endpoint && !trashed && (
@@ -577,6 +578,7 @@ function ItemHistory({ id }: { id: string }) {
             <time dateTime={a.time} title={format.dateTime(a.time)}>{format.relative(a.time)}</time>
             <span><strong>{a.actor}</strong> {vaultActionWords[a.action] ? t(vaultActionWords[a.action]) : a.action}</span>
             {a.detail && <small className="muted-text">{a.detail}</small>}
+            {a.reason && a.reason !== a.detail && <small className="muted-text">{a.reason}</small>}
           </li>
         ))}
       </ul>

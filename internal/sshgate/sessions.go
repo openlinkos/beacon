@@ -41,6 +41,8 @@ type Transcript struct {
 
 	raw           string // what a command printed, before cleaning: the file tools need the bytes as they are
 	textTruncated bool
+	used          []store.UsedSecret // the vault's secrets it was given
+	note          string             // what to tell whoever ran it besides
 }
 
 // SessionView is a session as the API and MCP list it: its record, the link to its page, and whether it

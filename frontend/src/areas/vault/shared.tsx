@@ -29,7 +29,7 @@ export type Identity = {
   company?: string; email?: string; phone?: string; username?: string; ssn?: string; passport_number?: string; license_number?: string
 }
 export type SSHKey = { private_key?: string; public_key?: string; fingerprint?: string }
-export type APICredential = { endpoint?: string; method?: string; header_name?: string; secret?: string }
+export type APICredential = { endpoint?: string; method?: string; methods?: string[]; header_name?: string; secret?: string }
 export type TOTPCode = { code: string; period: number; remaining: number; digits: number }
 
 type Content = {
@@ -196,7 +196,7 @@ export type GrantMode = 'use' | 'read' | 'edit' | 'manage'
 export type Grant = {
   id: string; agent: string; owner: string; item_id?: string; item_name?: string; collection_id?: string; collection_name?: string
   personal?: boolean // the owner's personal vault
-  mode: GrantMode; until: string; expired: boolean; created_at: string; created_by?: string
+  mode: GrantMode; until: string; expired: boolean; created_at: string; created_by?: string; last_used?: string
 }
 
 export const itemTypes: { type: ItemType; label: string; icon: string; hue: number }[] = [
@@ -224,7 +224,7 @@ export const permissionLabels: Record<Permission, string> = {
 
 // permissionHelp says what the permission about to be given lets a member, or an agent, do.
 export const permissionHelp: Record<Permission, string> = {
-  view_without_secrets: msg('Sees the items without their secrets, and may send an API credential\'s request.'),
+  view_without_secrets: msg('Sees the items without their secrets, and may use them in requests, commands and files.'),
   view: msg('Also reveals and copies secrets and sees TOTP codes.'),
   edit: msg('Also adds, changes, trashes and restores items.'),
   manage: msg('Also changes the members, deletes items for good and gives agents access.'),

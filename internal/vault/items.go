@@ -661,6 +661,9 @@ func merge(old Content, ch Content) Content {
 	c.Identity = mergeSection(old.Identity, ch.Identity)
 	c.SSHKey = mergeSection(old.SSHKey, ch.SSHKey)
 	c.API = mergeSection(old.API, ch.API)
+	if ch.API != nil && ch.API.Methods != nil {
+		c.API.Methods = ch.API.Methods
+	}
 	return c
 }
 
@@ -822,6 +825,9 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 	}
 	if err := s.gate(p, id, in.Password); err != nil {
 		return Item{}, err
+	}
+	if run, reason := runOf(ctx); reason == "" { // the reason of a read is why it was made, unless the request says it
+		ctx = WithRun(ctx, run, in.Reason)
 	}
 	var out Item
 	var row itemRow

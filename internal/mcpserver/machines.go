@@ -64,16 +64,17 @@ type (
 		Users        string `json:"users,omitempty" jsonschema:"a machine's name: also answer users, the users that exist on it (getent passwd, or macOS's directory, or /etc/passwd), read as the default account you may use in a session recorded like run_command's; each with its uid, home and shell, system when it looks like the system's own (a UID under the first given to people, UID_MIN in the machine's /etc/login.defs or else 1000, root aside, or a shell such as nologin), and account when it is one of the machine's accounts already. Takes machines:ssh"`
 	}
 	runIn struct {
-		Machine    string   `json:"machine,omitempty" jsonschema:"the machine, as list_machines names it"`
-		Machines   []string `json:"machines,omitempty" jsonschema:"several machines: the command runs on each, ten at a time, as a job"`
-		Groups     []string `json:"groups,omitempty" jsonschema:"machine groups: every machine in them you reach, as a job"`
-		Command    string   `json:"command" jsonschema:"the command; it runs in sh, without a terminal. On a Telnet device each line is typed at its prompt in turn"`
-		Account    string   `json:"account,omitempty" jsonschema:"the machine's account to run as; left out, the default one your access allows"`
-		Cwd        string   `json:"cwd,omitempty" jsonschema:"directory to run it in (not on a Telnet device)"`
-		Stdin      string   `json:"stdin,omitempty" jsonschema:"text for the command's standard input (one machine only; not on a Telnet device)"`
-		Timeout    int      `json:"timeout,omitempty" jsonschema:"seconds before it is killed; default 120, at most 600"`
-		Background bool     `json:"background,omitempty" jsonschema:"start it and answer at once with a job id; get_job returns the output so far"`
-		Database   string   `json:"database,omitempty" jsonschema:"a database Beacon keeps the login of (list_machines lists them under databases), instead of machines: command is then one statement (SQL; for MongoDB a command document as JSON, its first key the command's name; for Redis a command line, as redis-cli reads one), run there as account (left out, the one account you may use) on a connection of its own, and the answer is its columns, rows and row count, or its reply as JSON (MongoDB's relaxed Extended JSON), or its error"`
+		Machine    string              `json:"machine,omitempty" jsonschema:"the machine, as list_machines names it"`
+		Machines   []string            `json:"machines,omitempty" jsonschema:"several machines: the command runs on each, ten at a time, as a job"`
+		Groups     []string            `json:"groups,omitempty" jsonschema:"machine groups: every machine in them you reach, as a job"`
+		Command    string              `json:"command" jsonschema:"the command; it runs in sh, without a terminal. On a Telnet device each line is typed at its prompt in turn"`
+		Account    string              `json:"account,omitempty" jsonschema:"the machine's account to run as; left out, the default one your access allows"`
+		Cwd        string              `json:"cwd,omitempty" jsonschema:"directory to run it in (not on a Telnet device)"`
+		Stdin      string              `json:"stdin,omitempty" jsonschema:"text for the command's standard input (one machine only; not on a Telnet device)"`
+		Secrets    []sshgate.SecretRef `json:"secrets,omitempty" jsonschema:"secrets of the vault for the command, which you never see: each goes to one of env, file and stdin"`
+		Timeout    int                 `json:"timeout,omitempty" jsonschema:"seconds before it is killed; default 120, at most 600"`
+		Background bool                `json:"background,omitempty" jsonschema:"start it and answer at once with a job id; get_job returns the output so far"`
+		Database   string              `json:"database,omitempty" jsonschema:"a database Beacon keeps the login of (list_machines lists them under databases), instead of machines: command is then one statement (SQL; for MongoDB a command document as JSON, its first key the command's name; for Redis a command line, as redis-cli reads one), run there as account (left out, the one account you may use) on a connection of its own, and the answer is its columns, rows and row count, or its reply as JSON (MongoDB's relaxed Extended JSON), or its error"`
 		runArgs
 	}
 	// runOut is one command's result (the machine's fields), or a job's (job, state and results).
@@ -127,9 +128,10 @@ type (
 		runArgs
 	}
 	writeIn struct {
-		Machine string `json:"machine" jsonschema:"the machine"`
-		Path    string `json:"path" jsonschema:"absolute path of the file"`
-		Content string `json:"content" jsonschema:"the whole new content; at most 1 MiB"`
+		Machine string               `json:"machine" jsonschema:"the machine"`
+		Path    string               `json:"path" jsonschema:"absolute path of the file"`
+		Content string               `json:"content" jsonschema:"the whole new content; at most 1 MiB. With secrets, {{secret:NAME}} is where the one of that name goes"`
+		Secrets []sshgate.SecretFill `json:"secrets,omitempty" jsonschema:"secrets of the vault for the content, which you never see: each has a name, and goes where the content says {{secret:NAME}}"`
 		runArgs
 	}
 	editIn struct {
@@ -219,7 +221,14 @@ type (
 )
 
 func sessionToolError(err error) error {
+	if r, ok := errors.AsType[*sshgate.SecretRefusal](err); ok {
+		return fmt.Errorf("%s: %w", r.Code, err)
+	}
 	switch {
+	case errors.Is(err, sshgate.ErrNoSecrets):
+		return fmt.Errorf("secret.unsupported: %w", err)
+	case errors.Is(err, sshgate.ErrNoVault):
+		return fmt.Errorf("vault.unavailable: %w", err)
 	case errors.Is(err, sshgate.ErrEvidenceUnavailable), errors.Is(err, sshgate.ErrRecordingFailed):
 		return fmt.Errorf("ssh.evidence_unavailable: %w", err)
 	case errors.Is(err, sshgate.ErrSearchUnavailable):
@@ -242,6 +251,12 @@ func sessionToolError(err error) error {
 		return fmt.Errorf("schedule.not_found: %w", err)
 	}
 	return err
+}
+
+// secrets is the vault for the caller's commands and files; none without one.
+func (g SSH) secrets(ctx context.Context) sshgate.SecretSource {
+	p, _ := principal(ctx)
+	return api.SecretSource(g.vault, p, "mcp")
 }
 
 // keepMachine is a list_machines filter.
@@ -336,7 +351,11 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"MySQL and SQL Server; a command document as JSON on MongoDB ({\"find\": \"orders\", \"filter\": {…}}, Extended JSON's $oid and " +
 			"$date read); a command line on Redis (GET key). Beacon signs in with that login (you never hold it) and answers columns, rows (the " +
 			"first 100; next says how to read the rest) and row_count, or for MongoDB and Redis reply (JSON) and reply_type, and error; the " +
-			"statement and its result are recorded."},
+			"statement and its result are recorded. " +
+			"A command that needs a password, a token or a key takes it from the vault with secrets, on machines over SSH: any grant on the item is " +
+			"enough, you never see the value, and wherever the command prints it the answer and the record have [secret:ITEM] instead. " +
+			"{\"id\": \"…\", \"env\": \"PGPASSWORD\"} puts it in that environment variable; file names a variable that holds the path of a " +
+			"temporary file with it, gone when the command ends; stdin makes it the standard input. Never print a secret changed or in part: that is not found."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, runOut, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:ssh")
 			if err != nil {
@@ -350,7 +369,8 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 				machines = append([]string{in.Machine}, machines...)
 			}
 			if len(machines) == 1 && len(in.Groups) == 0 && !in.Background {
-				r, err := g.Gate.Run(ctx, who, machines[0], sshgate.RunInput{Command: in.Command, Cwd: in.Cwd, Stdin: in.Stdin, Timeout: in.Timeout, Account: in.Account})
+				r, err := g.Gate.Run(ctx, who, machines[0], sshgate.RunInput{Command: in.Command, Cwd: in.Cwd, Stdin: in.Stdin, Timeout: in.Timeout, Account: in.Account,
+					Secrets: in.Secrets, Vault: g.secrets(ctx)})
 				if err != nil {
 					return nil, runOut{}, sessionToolError(err)
 				}
@@ -361,7 +381,7 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 				return nil, runOut{}, errors.New("bad_input: stdin is for one machine; a job runs without it")
 			}
 			j, err := g.Gate.StartJob(ctx, who, sshgate.JobInput{Command: in.Command, Machines: machines, Groups: in.Groups, Account: in.Account,
-				Cwd: in.Cwd, Timeout: in.Timeout, Background: in.Background})
+				Cwd: in.Cwd, Timeout: in.Timeout, Background: in.Background, Secrets: in.Secrets, Vault: g.secrets(ctx)})
 			if err != nil {
 				return nil, runOut{}, sessionToolError(err)
 			}
@@ -432,13 +452,14 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 
 	registerTool(s, &mcp.Tool{Name: "write_file", Title: "Write a file on a machine",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(true)},
-		Description: "Write a whole file on a machine (at most 1 MiB), making its directory if needed; an existing file keeps its owner and mode. For a change to part of a file, use edit_file."},
+		Description: "Write a whole file on a machine (at most 1 MiB), making its directory if needed; an existing file keeps its owner and mode. For a change to part of a file, use edit_file. " +
+			"A file that needs a password or a key takes it from the vault with secrets: any grant on the item is enough, you never see the value, and the diff on record has [secret:ITEM] in its place; a new file with one is made 0600."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in writeIn) (*mcp.CallToolResult, sshgate.Written, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:ssh")
 			if err != nil {
 				return nil, sshgate.Written{}, err
 			}
-			w, err := g.Gate.WriteFile(ctx, who, in.Machine, in.Path, in.Content)
+			w, err := g.Gate.WriteFileWith(ctx, who, in.Machine, sshgate.WriteInput{Path: in.Path, Content: in.Content, Secrets: in.Secrets, Vault: g.secrets(ctx)})
 			return nil, w, sessionToolError(err)
 		})
 
@@ -655,6 +676,9 @@ func (in sessionsIn) times(from, to *time.Time) (err error) {
 
 // runSQL is run_command with a database: one SQL statement, as REST's POST /api/v1/databases/{name}/run.
 func runSQL(ctx context.Context, g SSH, who sshgate.Actor, in runIn) (*mcp.CallToolResult, runOut, error) {
+	if len(in.Secrets) > 0 {
+		return nil, runOut{}, sessionToolError(fmt.Errorf("%w: a statement goes to the database as it is and is recorded so; Beacon signs in for you", sshgate.ErrNoSecrets))
+	}
 	if in.Machine != "" || len(in.Machines) > 0 || len(in.Groups) > 0 || in.Background || in.Cwd != "" || in.Stdin != "" {
 		return nil, runOut{}, errors.New("bad_input: a database takes one statement as command, without machines, groups, background, cwd or stdin")
 	}

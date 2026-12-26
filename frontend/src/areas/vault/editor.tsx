@@ -35,6 +35,7 @@ const matches: [string, string][] = [['', msg('Default match')], ['domain', msg(
 
 // The secret fields of each kind of item.
 const loginSecrets: (keyof Login)[] = ['password', 'totp']
+const httpMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
 const cardSecrets: (keyof Card)[] = ['number', 'code']
 const identitySecrets: (keyof Identity)[] = ['ssn', 'passport_number', 'license_number']
 
@@ -92,6 +93,7 @@ export function ItemForm({ item, type = 'login', folders, collections, defaults,
   const set = <K extends keyof Fields>(k: K, v: Fields[K]) => setD(x => ({ ...x, [k]: v }))
   const setIn = <S extends 'login' | 'card' | 'identity' | 'ssh_key' | 'api'>(section: S, k: keyof Fields[S], v: string) =>
     setD(x => ({ ...x, [section]: { ...x[section], [k]: v } }))
+  const setMethods = (methods: string[]) => setD(x => ({ ...x, api: { ...x.api, methods } }))
   // The generator fills the field as it makes a password, so that no item is saved without the one on show. Opened
   // again, it shows the one it made before.
   function toggleGenerator() {
@@ -192,7 +194,7 @@ export function ItemForm({ item, type = 'login', folders, collections, defaults,
       username: t('Username'), address1: t('Address'), address2: t('Address, line 2'), city: t('City'), state: t('Province'), postal_code: t('Postcode'), country: t('Country'),
     },
     ssh_key: { public_key: t('Public key') },
-    api: { endpoint: t('Endpoint'), method: t('Method'), header_name: t('Header') },
+    api: { endpoint: t('Endpoint'), method: t('Method'), methods: [t('Other methods'), list => (list ?? []).join(', ')], header_name: t('Header') },
   }
 
   return (
@@ -370,11 +372,22 @@ export function ItemForm({ item, type = 'login', folders, collections, defaults,
             <div className="form-row">
               <Field label={t('Method')} htmlFor="vi-method">
                 <select id="vi-method" value={d.api.method ?? 'GET'} onChange={e => setIn('api', 'method', e.target.value)}>
-                  {['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].map(m => <option key={m}>{m}</option>)}
+                  {httpMethods.map(m => <option key={m}>{m}</option>)}
                 </select>
               </Field>
               {input('vi-header', t('Header'), d.api.header_name, v => setIn('api', 'header_name', v), { mono: true, placeholder: 'Authorization', help: t('Empty: Authorization: Bearer') })}
             </div>
+            <Field label={t('Other methods')}>
+              <div className="vault-methods" role="group" aria-label={t('Other methods')}>
+                {httpMethods.filter(m => m !== (d.api.method || 'GET')).map(m => (
+                  <label key={m} className="choice">
+                    <input type="checkbox" checked={!!d.api.methods?.includes(m)}
+                      onChange={e => setMethods(httpMethods.filter(x => (x === m ? e.target.checked : d.api.methods?.includes(x))))} />
+                    <span>{m}</span>
+                  </label>
+                ))}
+              </div>
+            </Field>
             {input('vi-secret', t('Secret'), d.api.secret, v => setIn('api', 'secret', v), { secret: true, mono: true, help: secretHint })}
           </Section>
         )}

@@ -124,6 +124,7 @@ button.vault-folder-caret:hover { color: var(--ink); }
 
 /* agents' grants on an item or a collection */
 .vault-grants { display: flex; flex-direction: column; gap: 12px; }
+.vault-methods { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .vault-grant-list li { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 .vault-grant-list li > .icon-button:last-child { margin-right: -7px; }
 .vault-grant-list .who { flex: 1; }

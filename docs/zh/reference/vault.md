@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b5dd51cb
+sourceHash: sha256-a3e3b0fb
 ---
 
 # 密码库
@@ -15,7 +15,7 @@ sourceHash: sha256-b5dd51cb
 | 身份 | 称谓、姓名、地址、公司、邮箱、电话、用户名、**社会保障号**、**护照号码**、**驾照号码** |
 | 安全笔记 | 笔记内容 |
 | SSH 密钥 | **私钥**、公钥、指纹。Beacon 可以生成 Ed25519 密钥对 |
-| API 凭据 | HTTPS 端点、请求方法、请求头、**密钥** |
+| API 凭据 | HTTPS 端点、请求方法、其他方法、请求头、**密钥** |
 
 每个条目还有名称、备注、附件和自定义字段：文本、**隐藏**、复选框，登录信息还可以有关联字段。关联字段的名称写网页输入框的 `id`、`name`、标签或占位文字，扩展会往这个输入框里填用户名或密码。名称前加上 `id=`、`name=`、`label=` 或 `placeholder=`，就只比较这一项。
 
@@ -27,7 +27,7 @@ TOTP 支持 SHA-1、SHA-256 和 SHA-512，6 到 10 位数字，周期不限。
 
 | 权限 | API 中的值 | 可以 |
 | --- | --- | --- |
-| **查看（不含密钥）** | `view_without_secrets` | 看到条目，看不到密钥，可以用 API 凭据发请求 |
+| **查看（不含密钥）** | `view_without_secrets` | 看到条目，看不到密钥，可以在请求、命令和文件里[使用](#use) |
 | **查看** | `view` | 查看和复制密钥，查看 TOTP 验证码，下载附件，用通行密钥登录 |
 | **编辑** | `edit` | 添加、修改、移入回收站和恢复条目，把条目分配到集合，添加附件和通行密钥 |
 | **管理** | `manage` | 永久删除条目，修改集合的名称和成员，删除集合，给 Agent 授权 |
@@ -49,7 +49,7 @@ TOTP 支持 SHA-1、SHA-256 和 SHA-512，6 到 10 位数字，周期不限。
 
 | 权限 | API 中的值 | Agent 可以 |
 | --- | --- | --- |
-| **查看（不含密钥）** | `use` | 看到条目，用 API 凭据发请求。Beacon 替它加上密钥，返回结果里出现的密钥也会去掉 |
+| **查看（不含密钥）** | `use` | 看到条目，在请求、命令和文件里[使用](#use)。密钥由 Beacon 填入，结果里出现的密钥也会去掉 |
 | **查看** | `read` | 还能读取密钥（要说明理由，理由会记录），下载附件，[导出](#export)它能读取的条目 |
 | **编辑** | `edit` | 还能添加、修改、移入回收站和恢复条目，添加附件，[导入](#import-formats)文件 |
 | **管理** | `manage` | 还能永久删除条目，修改集合的名称和成员，给其他 Agent 授权 |
@@ -59,8 +59,94 @@ TOTP 支持 SHA-1、SHA-256 和 SHA-512，6 到 10 位数字，周期不限。
 - Agent 给其他 Agent 授权时，权限和期限都不会超过自己的。
 - Agent 只能导出它的所有者有**管理**权限的集合，导出的文件不含通行密钥。
 - 紧急访问、Send、收藏，以及创建和使用通行密钥，由成员自己操作。
+- 条目的**访问权限**里显示每个 Agent 最近一次使用的时间。`GET /api/v1/vault/grants?agent=NAME` 列出一个 Agent 获得的全部授权，其中 `last_used` 是最近一次使用的时间。
 
-端点不能是回环、私有或链路本地地址。设置了**允许的 API 主机**（`credentials.allowed_hosts`）时，端点必须在其中。
+## 使用密钥而不读取 {#use}
+
+Agent 执行任务需要密码或密钥时，可以由 Beacon 直接填到要用的地方。Agent 只需指定条目，得到的结果里，密钥都替换成 `[secret:条目名称]`。有**查看（不含密钥）**权限就可以这样使用。
+
+| 用在哪里 | MCP | REST |
+| --- | --- | --- |
+| [请求](#use-request) | `use_secret` | `POST /api/v1/vault/items/{id}/use` |
+| [命令](#use-command) | `run_command` 的 `secrets` | `POST /api/v1/machines/{name}/run`、`POST /api/v1/jobs` |
+| [文件](#use-file) | `write_file` 的 `secrets` | `PUT /api/v1/machines/{name}/files/text` |
+| [Agent 自己电脑上的程序](#vault-run)，需要**查看**权限 | 在终端运行 `beacon vault run` | |
+
+每次使用都先写入条目的操作记录和操作日志，再取出密钥。记录里有机器、会话，以及 Agent 给出的[运行标识和理由](ssh.md#run)。命令记录里也会列出这条命令用到的条目。
+
+### 用在请求里 {#use-request}
+
+| 条目 | 发往 | 方式 |
+| --- | --- | --- |
+| API 凭据 | 它的端点，以及端点下的路径 | 密钥放在它的请求头里。请求方法用它自己的，或者**其他方法**里的一种 |
+| 登录信息 | 它自己的 `https://` 地址所在的主机，有多个时用 `uri` 选择 | 用户名和密码以 HTTP Basic 发送，请求方法不限 |
+
+- 返回状态码、最多 64 KiB 的文本，以及后续请求要用的响应头：`Link`、`Location`、`Content-Type`、`ETag`、`Last-Modified`、`Retry-After`、`X-Total-Count`、`X-Request-Id` 和限流信息。遇到重定向时返回重定向本身，不会跟随。
+- 一次请求最多可以另加 20 个请求头。放密钥的请求头和 `Authorization` 不能加，会改变请求去向或解析方式的也不能加，例如 `Host`、`X-Forwarded-*`、`X-HTTP-Method-Override`、`Accept-Encoding` 和 `Range`。
+- 地址必须在公网上，域名解析到内网地址也会被拒绝。要访问内网的服务，由所有者把它的主机加入**允许的 API 主机**（`credentials.allowed_hosts`）。这个列表里有主机时，其他主机都会被拒绝。
+
+### 用在命令里 {#use-command}
+
+```json
+{
+  "machine": "db-1",
+  "command": "pg_dump -h 127.0.0.1 -U backup shop > /backup/shop.sql",
+  "secrets": [{"id": "743b833d27138fe8c9d18e02c3786e00", "env": "PGPASSWORD"}]
+}
+```
+
+| 每一项包含 | |
+| --- | --- |
+| `id` | 条目 |
+| `field` | `password`、`username`、`totp`（当前的验证码）、`private_key`、`secret`，或自定义字段的名称。不写时，登录信息取密码，API 凭据取密钥，SSH 密钥取私钥 |
+| 三选一：`env` | 保存密钥的环境变量 |
+| `file` | 保存临时文件路径的环境变量，密钥在这个文件里。只有执行命令的账号能读取，命令结束后删除。如果连接中断而没能删除，结果里的 `note` 会说明文件在哪里 |
+| `stdin` | 设为 `true` 时，密钥作为命令的标准输入 |
+
+一条命令最多使用 20 项，在多台机器上执行作业时，每台机器都会重新取用。密钥不会出现在命令行里，因此在机器的进程列表里也看不到。机器上无需另外配置。
+
+Telnet 设备和数据库会返回 `secret.unsupported`，它们由 Beacon [代为登录](ssh.md#telnet)。保存的作业和自愈规则不能使用密钥。勾选了**每次都要求输入密码**的条目，成员自己不能用在命令里。
+
+### 用在文件里 {#use-file}
+
+```json
+{
+  "machine": "web-1",
+  "path": "/etc/shop/db.conf",
+  "content": "user = shop\npassword = {{secret:db}}\n",
+  "secrets": [{"id": "743b833d27138fe8c9d18e02c3786e00", "name": "db"}]
+}
+```
+
+新建的文件只有写入它的账号能读取（`0600`），已有的文件保持原来的权限。记录的差异里，密钥显示为 `[secret:条目名称]`。
+
+### 去掉密钥的范围 {#masking}
+
+输出、录像、文字记录、命令记录、文件差异和聊天消息，都会先去掉密钥，再保存或返回。密钥按 JSON、HTML、URL 或 Shell 的写法转义过，或者转成了 base64 和十六进制，同样能识别。
+
+::: warning
+以下情况仍然可能泄露密钥。只有在你信任 Agent 能在这些机器上接触这个密钥时，才授权它使用。
+
+- 命令先改变了密钥再输出，例如只输出一部分、倒序、加密，或者与其他内容一起转成 base64。
+- 命令把密钥发送到别处，或者写入文件，之后又被读取。
+- 命令执行期间，机器的管理员或同一账号查看了它的环境变量。
+:::
+
+短于 4 个字符的内容无法与其他文本区分，不能这样使用。
+
+### 用在 Agent 自己的电脑上 {#vault-run}
+
+```bash
+export BEACON_URL=https://beacon.example.com BEACON_TOKEN=…
+beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:username" -- psql -h db.example.com shop
+```
+
+`beacon vault run` 读取条目，把密钥放进环境变量后启动程序，并从程序的输出里去掉密钥。条目用 ID 或名称指定，冒号后面可以写字段。
+
+- 密钥会离开 Beacon，因此需要**查看**（`read`）权限，并记录为一次读取，理由是 `vault run`。
+- `BEACON_TOKEN` 是 Agent 的令牌。设置了 `BEACON_RUN` 和 `BEACON_REASON` 时，也会写入记录。
+- 退出码与程序的相同。程序的输出不直接连到终端，全屏界面的程序无法使用。
+- Linux 和 macOS 的 `beacon` 可以在[发布页](https://github.com/openlinkos/beacon/releases)下载。
 
 ## 限制 {#limits}
 
@@ -79,7 +165,8 @@ TOTP 支持 SHA-1、SHA-256 和 SHA-512，6 到 10 位数字，周期不限。
 | 生成的密码短语 | 3 到 20 个单词 |
 | 生成历史 | 最近 20 个，只在当前浏览器标签页里 |
 | 查看或复制密钥 | 每个成员或 Agent 十分钟 60 次 |
-| 使用 API 凭据 | 每个成员或 Agent 每分钟 120 次 |
+| 在请求、命令和文件里使用密钥 | 每个成员或 Agent 每分钟 120 次 |
+| 一条命令或一个文件里的密钥 | 20 项 |
 | 打开 Send | 每个来源地址每分钟 60 次；每个 Send 十分钟内最多输错 10 次密码 |
 
 ## 密码确认 {#password}
