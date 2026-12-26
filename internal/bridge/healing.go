@@ -23,8 +23,9 @@ import (
 // something outside (agents.go); one of the kind job runs a saved job on machines, here. It runs once for a
 // machine in an incident, when an alert it takes begins to fire, with the rights of whoever last saved the
 // rule, a person or an agent, read afresh (savedBy). The alert goes to the command's standard input as the
-// JSON a webhook gets, never into the command. An alert that a token with alerts:send posted starts no job, unless the rule says it may
-// (config.Agent.External): its machine, service and severity are the token's holder's to write. What a rule did, or why it did nothing, is kept on the alert group with its other
+// JSON a webhook gets, never into the command. An alert that a person, an agent or a token raised or sent
+// starts no rule of any kind, unless the rule says it may (config.Agent.External): its machine and severity
+// are the sender's to write. What a rule did, or why it did nothing, is kept on the alert group with its other
 // calls and shown on its timeline; the run itself is a job of the execution history. Nothing here holds a
 // notification back, and nothing says an alert ended because of a run.
 //
@@ -38,7 +39,7 @@ const ViaHealing = "healing"
 // Why a run did not start or did not end well, besides the bastion's own codes (sshgate.ErrorCode).
 const (
 	reasonNoMachine   = "alert.no_machine" // the alert names no machine
-	reasonExternal    = "alert.external"   // a token posted the alert, and the rule takes none of those
+	reasonExternal    = "alert.external"   // somebody raised or sent the alert, and the rule takes none of those
 	reasonNoEnrolled  = "machine.not_found"
 	reasonRegistered  = "machine.changed"
 	reasonResolved    = "alert.resolved" // before the run could start
@@ -303,7 +304,7 @@ func reasonText(reason string) string {
 	case reasonNoMachine:
 		return "the alert names no machine"
 	case reasonExternal:
-		return "a token sent the alert, and the rule does not take external alerts"
+		return "Beacon did not judge the alert itself, and the rule does not take external alerts"
 	case reasonNoEnrolled:
 		return "the machine the alert names is not enrolled"
 	case reasonRegistered:
@@ -597,8 +598,8 @@ func notRunDetail(c store.AgentCall) string {
 }
 
 // notRun audits a rule's run that did not start and tells the chat, but for an alert that names no machine
-// and one from a token the rule does not take, which a rule for many alerts meets all the time. One that started is in the audit log as every job is, and
-// the chat hears how it went from the bastion.
+// and an external one the rule does not take, which a rule for many alerts meets all the time. One that
+// started is in the audit log as every job is, and the chat hears how it went from the bastion.
 func (b *Bridge) notRun(ctx context.Context, g *store.Group, c store.AgentCall) {
 	if c.Status != store.CallSkipped && c.Status != store.CallRefused {
 		return
@@ -817,13 +818,13 @@ func (b *Bridge) HealingRules(l i18n.Lang) []HealingRule {
 	at := map[string]int{}
 	agents := b.rt().Config.Agents
 	for _, h := range agents {
-		r := HealingRule{ID: h.Key(), Name: h.Name, Kind: h.Kind, Enabled: h.On(), Severities: h.Severities, Service: h.Service, SavedBy: b.savedBy(h).Name, Runs: []HealingRun{}}
+		r := HealingRule{ID: h.Key(), Name: h.Name, Kind: h.Kind, Enabled: h.On(), Severities: h.Severities, Service: h.Service, SavedBy: b.savedBy(h).Name, External: h.External, Runs: []HealingRun{}}
 		if h.On() {
 			r.Problem = b.ruleProblem(h)
 		}
 		switch h.Kind {
 		case config.RuleJob:
-			r.Job, r.Machines, r.External, r.Target = h.Job, h.Machines, h.External, b.jobName(h.Job)
+			r.Job, r.Machines, r.Target = h.Job, h.Machines, b.jobName(h.Job)
 		case config.RuleGitHub:
 			r.Target = h.Repository + " / " + h.Workflow
 		default:

@@ -14,6 +14,9 @@ import (
 // which the router alone would forget at a restart.
 var bucketRaisedAlerts = []byte("raised-alerts")
 
+// bucketRaisedTimes holds when each sender raised its alerts within the last hour, a JSON list by sender.
+var bucketRaisedTimes = []byte("raised-times")
+
 // RaisedAlert is an alert that Sender raised at Raised and that stands until Until.
 type RaisedAlert struct {
 	Fingerprint string            `json:"fingerprint"` // the router's, sender included
@@ -41,9 +44,25 @@ func (s *Store) RaisedAlerts(now time.Time) []RaisedAlert {
 	return out
 }
 
+// RaisedSince is how many alerts sender raised after since, at most an hour ago.
+func (s *Store) RaisedSince(sender string, since time.Time) (n int) {
+	_ = s.view(func(tx kv.Tx) error {
+		n = len(raisedTimes(tx, sender, since))
+		return nil
+	})
+	return n
+}
+
+func raisedTimes(tx kv.Tx, sender string, since time.Time) []time.Time {
+	var times []time.Time
+	_ = json.Unmarshal(tx.Get(bucketRaisedTimes, []byte(sender)), &times)
+	return slices.DeleteFunc(times, func(t time.Time) bool { return !t.After(since) })
+}
+
 // ChangeRaisedAlerts keeps the alerts of add, forgets those with the fingerprints of drop and those that
 // ended before now, and writes audits with them: what is raised is on the operation log, or is not raised.
-func (s *Store) ChangeRaisedAlerts(add []RaisedAlert, drop []string, now time.Time, audits ...AuditEntry) error {
+// With count they are new, not said anew, and RaisedSince counts them.
+func (s *Store) ChangeRaisedAlerts(add []RaisedAlert, count bool, drop []string, now time.Time, audits ...AuditEntry) error {
 	return s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		var ended [][]byte
 		tx.Range(bucketRaisedAlerts, kv.Range{}, func(k, v []byte) bool {
@@ -67,6 +86,15 @@ func (s *Store) ChangeRaisedAlerts(add []RaisedAlert, drop []string, now time.Ti
 				return err
 			}
 			if err := tx.Put(bucketRaisedAlerts, []byte(a.Fingerprint), b); err != nil {
+				return err
+			}
+			if !count {
+				continue
+			}
+			if b, err = json.Marshal(append(raisedTimes(tx, a.Sender, now.Add(-time.Hour)), now)); err != nil {
+				return err
+			}
+			if err := tx.Put(bucketRaisedTimes, []byte(a.Sender), b); err != nil {
 				return err
 			}
 		}

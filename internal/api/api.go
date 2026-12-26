@@ -352,6 +352,10 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "alert.not_raised", err.Error())
 	case errors.Is(err, bridge.ErrRaisedFull):
 		writeError(w, http.StatusConflict, "alert.sender_full", err.Error())
+	case errors.Is(err, bridge.ErrRaisedOften):
+		writeError(w, http.StatusTooManyRequests, "alerts.rate_limited", err.Error())
+	case errors.Is(err, bridge.ErrPublicNote):
+		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, bridge.ErrNotFiring):
 		writeError(w, http.StatusConflict, "alert.not_firing", "the alert group is not firing")
 	case errors.Is(err, bridge.ErrTakeOverDenied):

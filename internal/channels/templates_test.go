@@ -124,6 +124,28 @@ func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
 		t.Errorf("what its check saw and expected: %+v", m)
 	}
 
+	// an alert somebody raised says so, in Beacon's words and in the channel's own, whatever its templates leave out
+	raised := bridge.Transition{Event: "firing", Group: "g4", Severity: "critical", Title: "bob was given the owner role", RaisedBy: "alice / supervisor", StartsAt: starts}
+	if m := s.message(raised); m.Text != "Raised by alice / supervisor · Critical" || m.RaisedBy != raised.RaisedBy {
+		t.Errorf("a raised alert: %+v", m)
+	}
+	for _, ev := range []string{bridge.EventResolved, bridge.EventReminder, bridge.EventSeverityRaised} {
+		raised.Event = ev
+		if m := s.message(raised); !strings.HasPrefix(m.Text, "Raised by alice / supervisor · ") {
+			t.Errorf("%s: %q", ev, m.Text)
+		}
+	}
+	chs := st.Channels()
+	for _, n := range s.prepare(raised, chs, heard{}).Notices {
+		var m Message
+		if err := json.Unmarshal(n.Body, &m); err != nil || !strings.HasPrefix(m.Text, "Raised by alice / supervisor") {
+			t.Errorf("%s: %+v %v", n.Channel, m, err)
+		}
+		if v1, _ := json.Marshal(webhookV1(m)); !strings.Contains(string(v1), `"raised_by":"alice / supervisor"`) {
+			t.Errorf("the older webhook: %s", v1)
+		}
+	}
+
 	// the preview: the same words, from sample values
 	p, err := s.Preview("{status}: {monitor}", "{monitor} · {reason} · {locations}")
 	if err != nil || p.Firing.Title != "Firing: Shop" || p.Firing.Text != "Shop · http_status · Los Angeles, Frankfurt" || p.Resolved.Title != "Resolved: Shop" {

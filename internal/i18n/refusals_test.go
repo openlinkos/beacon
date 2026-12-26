@@ -30,7 +30,7 @@ var manySided = []string{"bad_input", "upstream", "config.invalid", "settings.in
 // Codes only an agent, a probe, the browser extension or a script meets: the console never asks for them.
 var notPeoples = []string{
 	"agent_run.conflict", "agent_run.not_found", "alert.not_raised", "alert.sender_full", "alert.takeover_denied", "auth.device_scope", "auth.forbidden", "device.code_invalid",
-	"edit.ambiguous", "edit.no_match", "input.too_many", "kube.spdy", "secret.unsupported", "settings.no_section", "settings.not_in_section",
+	"alerts.rate_limited", "edit.ambiguous", "edit.no_match", "input.too_many", "kube.spdy", "secret.unsupported", "settings.no_section", "settings.not_in_section",
 	"token.not_renewable", "token.not_yours", "token.too_soon",
 }
 

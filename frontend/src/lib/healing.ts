@@ -14,7 +14,7 @@ export type HealingCall = {
   kind: 'job' | 'webhook' | 'github'
   event: string
   delivery: string
-  status: string // pending, ok, failed; a job's also running, skipped, refused
+  status: string // pending, ok, failed, refused; a job's also running, skipped
   error?: string // a callback's: "400 Bad Request: what the receiver said", or "no answer: why", with a reason when it was not made
   at: string
   done?: string

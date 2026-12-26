@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -19,8 +20,22 @@ const (
 	cardNotes = 3    // notes the card shows
 )
 
+// PublicNote is what a note that begins with "public:" says on the public status pages; false for another.
+func PublicNote(text string) (string, bool) {
+	const prefix = "public:"
+	text = strings.TrimSpace(text)
+	if len(text) < len(prefix) || !strings.EqualFold(text[:len(prefix)], prefix) {
+		return text, false
+	}
+	return strings.TrimSpace(text[len(prefix):]), true
+}
+
+// ErrPublicNote is a note for the status pages by whoever may only raise alerts.
+var ErrPublicNote = errors.New("a note that begins with public: is shown on the status pages, which takes alerts:write; without it the note is for the team")
+
 // AddNote leaves a note on an alert group, firing or resolved. The card shows it; it is audited and
-// echoed to the alert chat. A note does not acknowledge the group.
+// echoed to the alert chat. A note does not acknowledge the group. The status pages publish none of whoever
+// lacks alerts:write, even a page that publishes every note.
 func (b *Bridge) AddNote(ctx context.Context, id string, who Actor, text string) (GroupView, error) {
 	return b.addNote(ctx, id, who, text, nil)
 }
@@ -33,6 +48,14 @@ func (b *Bridge) addNote(ctx context.Context, id string, who Actor, text string,
 	case utf8.RuneCountInString(text) > maxNote:
 		return GroupView{}, fmt.Errorf("%w: a note has at most %d characters", ErrBadInput, maxNote)
 	}
+	private := false
+	if who.Key != "" { // none: Beacon itself, for a person's press in the chat
+		p, ok := b.caller(who)
+		private = !ok || !p.Has("alerts:write")
+	}
+	if _, public := PublicNote(text); public && private {
+		return GroupView{}, ErrPublicNote
+	}
 	b.mu.Lock()
 	defer b.release(ctx)
 	g, ok := b.d.Store.Group(id)
@@ -43,7 +66,7 @@ func (b *Bridge) addNote(ctx context.Context, id string, who Actor, text string,
 		return GroupView{}, ErrEpisodeChanged
 	}
 	now := b.now()
-	g.Notes = append(g.Notes, store.Note{By: who.Name, Via: who.Via, Text: text, At: now, Run: who.Run, Reason: who.Reason})
+	g.Notes = append(g.Notes, store.Note{By: who.Name, Via: who.Via, Text: text, At: now, Run: who.Run, Reason: who.Reason, Private: private})
 	recordParticipation(&g, who, "note", now)
 	if len(g.Notes) > keepNotes {
 		g.Notes = g.Notes[len(g.Notes)-keepNotes:]
@@ -77,7 +100,7 @@ func (b *Bridge) notesBlock(g *store.Group) map[string]any {
 func (b *Bridge) agentLines(g *store.Group) []string {
 	var out []string
 	for _, c := range g.Agents {
-		if c.Kind == store.KindJob {
+		if c.Kind == store.KindJob || c.Status == store.CallRefused {
 			title, detail := JobRunWords(b.rt().Lang, c.Called(), c.By, c.JobName, c.Status, c.Machines, c.Reason, cleanLine(c.Error))
 			out = append(out, mdEscape(title+" · "+detail))
 			continue

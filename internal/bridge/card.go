@@ -266,7 +266,7 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 		md = append(md, mdEscape(clean(d, maxLong, true)))
 	}
 	if by := raisedBy(g); by != "" {
-		md = append(md, b.t("**Raised by**: %s", mdEscape(cleanLine(by))))
+		md = append(md, b.t("**Raised by**: %s", mdEscape(by)))
 	}
 	if svc := b.service(g); svc != "" {
 		md = append(md, b.t("**Service**: %s", mdEscape(cleanLine(svc))))
@@ -395,6 +395,9 @@ func (b *Bridge) plainBody(g *store.Group) string {
 	if s := b.telling(g, chatSafe); s != "" {
 		lines = append(lines, s)
 	}
+	if by := raisedBy(g); by != "" { // before what they wrote, which a phone may cut
+		lines = append(lines, b.t("Raised by %s", chatSafe(by)))
+	}
 	if d := b.descriptionIn("", g); d != "" {
 		lines = append(lines, chatSafe(clean(d, maxLong, true)))
 	}
@@ -416,6 +419,9 @@ func (b *Bridge) plainFiring(g *store.Group) string {
 
 func (b *Bridge) plainResolved(g *store.Group) string {
 	text := b.t("Resolved: %s, after %s", chatSafe(cleanLine(b.title(g))), b.dur(g.ResolvedAt.Sub(g.StartsAt)))
+	if by := raisedBy(g); by != "" {
+		text += "\n" + b.t("Raised by %s", chatSafe(by))
+	}
 	if u := b.notificationPage(g); u != "" {
 		text += "\n" + u
 	}

@@ -343,7 +343,7 @@ function EventRow({ e, run, onRun }: { e: TimelineEvent; run?: string; onRun?: (
   const action = (e.kind === 'secret' || (e.kind === 'config' && !audited)) && e.type ? (vaultWords[e.type] ? t(vaultWords[e.type]) : e.type) : ''
   const ran = e.kind === 'job' ? jobEventText(t, e) : undefined
   // what a healing rule's callback came to
-  const called = e.kind === 'agent' && e.type !== 'job' && e.result ? { kind: 'webhook' as const, status: e.result, error: e.text } : undefined
+  const called = e.kind === 'agent' && e.type !== 'job' && e.result ? { kind: 'webhook' as const, status: e.result, reason: e.failure_reason, error: e.text } : undefined
   const words = (called && [callState(t, called).text, callReason(t, called)].filter(Boolean).join(' · ')) || (ran && [ran.title, ran.detail].filter(Boolean).join(' · ')) || shotWords(t, e) || changeWords(t, e) ||
     (e.kind === 'severity_raised' && e.from && e.result ? t('{from} to {to}', { from: t(severityWords[e.from] ?? e.from), to: t(severityWords[e.result] ?? e.result) }) : '')
   const facts = ran ? '' : [

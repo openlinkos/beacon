@@ -168,7 +168,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"The alert came from outside":                                      "外部发来的告警",
 	"External alerts":                                                  "外部告警",
 	"Also run for external alerts":                                     "外部发来的告警也执行",
-	"Anyone with a token for alerts:send can then start this job.":     "持有 alerts:send 令牌即可触发此作业。",
+	"Anyone who may raise or send alerts can then start this rule.":    "能发出或推送告警的账号和令牌即可触发此规则。",
 	"{names} set. Leave empty to keep them.":                           "已设置 {names}，留空则保持不变。",
 	"The alert names no machine":                                       "告警没有对应的机器",
 	"The machine is not enrolled":                                      "堡垒机中没有这台机器",
@@ -1182,5 +1182,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"At least 10 failed within 10 minutes. Look in the sign-in log for one that succeeded.": "10 分钟内至少失败 10 次，请在登录日志中确认其后有无登录成功。",
 	"{agent} reads many secrets": "{agent} 大量读取密码",
 	"At least 10 within 10 minutes, or an export. Disable the agent if that is not its work.": "10 分钟内读取至少 10 个条目，或导出了密码库。若不是它的工作，请停用该 Agent。",
-	"Raised by": "发出者",
+	"Raised by":        "发出者",
+	"Raised by {name}": "发出者：{name}",
 }

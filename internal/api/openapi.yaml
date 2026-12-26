@@ -92,7 +92,7 @@ components:
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             auth.code_expired, two_factor.email_off, two_factor.email_on, two_factor.email_unavailable, two_factor.email_too_soon,
             two_factor.email_limit,
-            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.forbidden, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, alert.acknowledged, alert.silenced, alert.not_raised, alert.sender_full, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
+            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.forbidden, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, alert.acknowledged, alert.silenced, alert.not_raised, alert.sender_full, alerts.rate_limited, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, ssh.no_public_address, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
             database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable, database.check_unavailable,
@@ -569,6 +569,7 @@ components:
         title: {type: string, description: "For an alert of Beacon's own rules and monitors, said in the reader's language as things are now; else the summary its rule or sender wrote"}
         description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
         annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
+        raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
         service: {type: string}
         labels: {type: object, additionalProperties: {type: string}}
         alerts: {type: integer, description: Alerts firing in the group}
@@ -607,6 +608,7 @@ components:
         via: {type: string, enum: [api, mcp]}
         text: {type: string}
         at: {type: string, format: date-time}
+        private: {type: boolean, description: "Whoever left it lacks alerts:write, so no status page shows it, one that publishes every note neither"}
     AgentCall:
       type: object
       description: "What a healing rule did about the alert, or a saved job run by hand from it (no hook)"
@@ -616,7 +618,7 @@ components:
         kind: {type: string, enum: [job, webhook, github]}
         event: {type: string, enum: [firing, resolved]}
         delivery: {type: string, description: "Names the call; the same in every attempt (X-Beacon-Delivery)"}
-        status: {type: string, enum: [pending, running, ok, failed, skipped, refused], description: "running, skipped and refused are a job's: refused could not start, skipped was left out because the run before goes on or the rule ran 3 times within an hour"}
+        status: {type: string, enum: [pending, running, ok, failed, skipped, refused], description: "running and skipped are a job's. refused: the call was not made or the job could not start, and reason says why; skipped was left out because the run before goes on or the rule ran 3 times within an hour"}
         attempts: {type: integer}
         code: {type: integer, description: The HTTP status of the last attempt}
         error: {type: string}
@@ -631,7 +633,7 @@ components:
         machines: {type: array, items: {type: string}, description: "A job's: the machines"}
         by: {type: string, description: "A job's: whose rights it ran with, or who ran it by hand"}
         job: {type: string, description: "A job's: the run (GET /jobs/{id}), once it started"}
-        reason: {type: string, description: "A job's: the stable code of why it did not run or did not end well: alert.no_machine, alert.external (a token with alerts:send sent the alert, and the rule takes none of those), alert.resolved, rule.gone, job.running, job.limit, job.stopped, job.interrupted, or an error code. Of any kind: agent.disabled or rule.saver_ended, when the agent that saved the rule is disabled or has ended"}
+        reason: {type: string, description: "A job's: the stable code of why it did not run or did not end well: alert.no_machine, alert.resolved, rule.gone, job.running, job.limit, job.stopped, job.interrupted, or an error code. Of any kind: alert.external, when somebody raised the alert or a token sent it and the rule takes none of those (external); agent.disabled or rule.saver_ended, when the agent that saved the rule is disabled or has ended"}
     HealingRule:
       type: object
       description: "A healing rule (the settings' agents list) with how it fares"
@@ -646,7 +648,7 @@ components:
         target: {type: string, description: "What it runs or calls: the saved job's name, the address's host, or the repository and its workflow"}
         job: {type: string, description: "The saved job of a rule of the kind job"}
         machines: {type: string, enum: [job, alert], description: "Where that job runs: on its own machines, or on the machine the alert is about"}
-        external: {type: boolean, description: "Alerts that a token with alerts:send sent start the job too. Absent: only those of Beacon's own rules and monitors"}
+        external: {type: boolean, description: "Alerts that somebody raised or a token with alerts:send sent start the rule too, of any kind. Absent: only those of Beacon's own rules and monitors"}
         saved_by: {type: string, description: "The person or the agent (person / agent) who saved the rule. A job runs with their rights, read afresh at each run. Absent: a rule that calls out, saved before this was kept or with a token of its own"}
         problem:
           type: object
@@ -898,6 +900,7 @@ components:
         title: {type: string, description: "For an alert of Beacon's own rules and monitors, said in the reader's language as things are now; else the summary its rule or sender wrote"}
         description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
         annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
+        raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
         service: {type: string}
         services: {type: array, items: {type: string}, description: The services of a group of several}
         labels: {type: object, additionalProperties: {type: string}}
@@ -968,6 +971,7 @@ components:
               id: {type: string}
               title: {type: string}
               severity: {type: string}
+              raised_by: {type: string, description: Who raised or sent it}
               service: {type: string}
               starts_at: {type: string, format: date-time}
               acknowledged: {type: boolean, description: By a person}
@@ -1099,6 +1103,7 @@ components:
         id: {type: string, description: Stable episode ID used to revisit this outcome}
         group: {type: string, description: Recurring alert group ID used to filter related audit entries}
         title: {type: string}
+        raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
         severity: {type: string, enum: [critical, warning, info]}
         opening_severity: {type: string, enum: [critical, warning, info], description: Severity recorded when this episode opened. Absent for older episodes.}
         origin: {type: string, enum: [exercise], description: Present when Beacon verified an exercise quorum at the rule's initial evaluation}
@@ -5102,7 +5107,9 @@ paths:
         it takes the new words, severity and end. It ends by itself after for, or with resolved, which whoever raised it
         may send, and an owner or an agent with the owner role: theirs where they raised one, else anyone's
         (alert.not_raised, 404, otherwise). The names of the alerts Beacon raises itself are refused
-        (bad_input). alert.sender_full (409) with too many alerts of one sender firing. summary and details are
+        (bad_input), and so are the labels that say what one of them is about (monitor, service, location, instance, job, host,
+        sender and the like). alert.sender_full (409) with too many alerts of one sender firing, alerts.rate_limited (429) after 30
+        raised within an hour, those raised again aside. It starts the healing rules that take external alerts only. summary and details are
         text from outside Beacon to whoever reads them (untrusted). Audited (raise_alert, end_alert).
       requestBody:
         required: true
@@ -5359,7 +5366,9 @@ paths:
       summary: Leave a note on an alert group
       description: >-
         Scope: alerts:write or alerts:raise. What was found or done, at most 2000 characters, on a firing or resolved group. The card
-        shows the latest notes; the note is audited and echoed to the alert chat. It does not acknowledge the group.
+        shows the latest notes; the note is audited and echoed to the alert chat. It does not acknowledge the group. One that begins
+        with public: is shown on the status pages, and one by whoever has alerts:raise alone never is: they are refused such a
+        note (auth.scope, 403).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:

@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"log/slog"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -32,6 +33,12 @@ func TestRaiseAlertTool(t *testing.T) {
 	if res, text := call(t, watcher, "add_note", map[string]any{"id": testutil.GroupID(), "text": "seen before"}); res.IsError {
 		t.Errorf("a note: %s", text)
 	}
+	if res, text := call(t, watcher, "add_note", map[string]any{"id": testutil.GroupID(), "text": "public: we were breached"}); !res.IsError || !strings.Contains(text, "auth.scope") {
+		t.Errorf("a note for the status page: %s", text)
+	}
+	if res, text := call(t, watcher, "raise_alert", map[string]any{"name": "Down", "summary": "x", "labels": map[string]any{"monitor": "shop"}}); !res.IsError || !strings.Contains(text, "monitor is not given as a label") {
+		t.Errorf("as a monitor's: %s", text)
+	}
 	for tool, args := range map[string]map[string]any{"ack_alert": {"id": testutil.GroupID()}, "silence_alert": {"id": testutil.GroupID(), "duration": "1h", "comment": "quiet"}} {
 		if res, text := call(t, watcher, tool, args); !res.IsError || !strings.Contains(text, "alerts:write") {
 			t.Errorf("%s with alerts:raise: %s", tool, text)
@@ -45,6 +52,15 @@ func TestRaiseAlertTool(t *testing.T) {
 		t.Errorf("ended again: %s", text)
 	}
 	delete(args, "resolved")
+	for i := range 40 {
+		res, text := call(t, watcher, "raise_alert", map[string]any{"name": "N" + strconv.Itoa(i), "summary": "x"})
+		if res.IsError {
+			if i != 29 || !strings.Contains(text, "alerts.rate_limited") { // one was raised above
+				t.Errorf("alert %d of this hour: %s", i+2, text)
+			}
+			break
+		}
+	}
 	if res, text := call(t, connect(t, srv.URL, e.Token(t, "reader", "status:read")), "raise_alert", args); !res.IsError || !strings.Contains(text, "alerts:raise") {
 		t.Errorf("a reader raises one: %s", text)
 	}

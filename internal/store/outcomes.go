@@ -20,6 +20,7 @@ type IncidentOutcome struct {
 	ID                   string                       `json:"id"`
 	Group                string                       `json:"group"`
 	Title                string                       `json:"title"`
+	RaisedBy             string                       `json:"raised_by,omitempty"` // who raised or sent its alerts, when Beacon did not judge them
 	Severity             string                       `json:"severity"`
 	OpeningSeverity      string                       `json:"opening_severity,omitempty"`
 	Origin               string                       `json:"origin,omitempty"`

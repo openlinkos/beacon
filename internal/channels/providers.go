@@ -32,10 +32,11 @@ import (
 
 // Message is what a channel is told.
 type Message struct {
-	Event    string `json:"event"`             // firing, severity_raised, alert_added, silence_ended, ack_ended, reminder, resolved or test
-	Title    string `json:"title"`             // one line
-	Subject  string `json:"subject,omitempty"` // the alert's own title, without what happened to it
-	Text     string `json:"text"`              // a few lines for people
+	Event    string `json:"event"`               // firing, severity_raised, alert_added, silence_ended, ack_ended, reminder, resolved or test
+	Title    string `json:"title"`               // one line
+	Subject  string `json:"subject,omitempty"`   // the alert's own title, without what happened to it
+	RaisedBy string `json:"raised_by,omitempty"` // who raised or sent it, when Beacon did not judge it: the text says so
+	Text     string `json:"text"`                // a few lines for people
 	Severity string `json:"severity,omitempty"`
 	Was      string `json:"was,omitempty"`   // the severity before, for severity_raised
 	First    bool   `json:"first,omitempty"` // its channel was told nothing of the episode before
@@ -344,6 +345,9 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		}
 		if m.Was != "" {
 			alert["previous_severity"] = m.Was
+		}
+		if m.RaisedBy != "" {
+			alert["raised_by"] = m.RaisedBy
 		}
 		body := asJSON(map[string]any{"version": 2, "delivery": m.Delivery, "event": m.Event, "at": m.At, "title": m.Title, "text": m.Text, "alert": alert})
 		return sendWebhook(ctx, all, m, body)
@@ -839,13 +843,14 @@ type webhookAlert struct {
 	Episode  string `json:"episode"`
 	Severity string `json:"severity"`
 	Title    string `json:"title"`
+	RaisedBy string `json:"raised_by,omitempty"`
 	URL      string `json:"url,omitempty"`
 }
 
 // webhookV1 is a message in version 1, in which an alert that still fires is told as firing again.
 func webhookV1(m Message) webhookNotice {
 	n := webhookNotice{Version: 1, Delivery: m.Delivery, Event: bridge.EventFiring, At: m.At.UTC(),
-		Alert: webhookAlert{ID: m.Alert, Episode: m.Episode, Severity: m.Severity, Title: cmp.Or(m.Subject, m.Title), URL: m.URL}}
+		Alert: webhookAlert{ID: m.Alert, Episode: m.Episode, Severity: m.Severity, Title: cmp.Or(m.Subject, m.Title), RaisedBy: m.RaisedBy, URL: m.URL}}
 	if m.Event == bridge.EventResolved || m.Event == "test" {
 		n.Event = m.Event
 	}

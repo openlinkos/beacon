@@ -856,4 +856,5 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"An owner resumes it.": "由所有者恢复。",
 	"Closes every session of people and agents and refuses new ones until an owner resumes access.": "立即关闭人和 Agent 的所有会话，并拒绝新会话，直到所有者恢复。",
 	"**Raised by**: %s": "**发出者**：%s",
+	"Raised by %s":      "发出者：%s",
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -194,7 +195,7 @@ func TestRaisedTextIsUntrusted(t *testing.T) {
 	if strings.Contains(cardText(e.fs.sends[0]), "<at id=all>") {
 		t.Fatal("a raised alert mentions everyone on the card")
 	}
-	for _, name := range []string{"ServiceDown", "ProbeLocationDown", "Watchdog", "", "two words", "9lives", strings.Repeat("a", 65)} {
+	for _, name := range []string{"ServiceDown", "ProbeLocationDown", "Watchdog", "OwnerRoleGiven", "ownerrolegiven", "Owner_Role_Given", "Service-Down", "", "two words", "9lives", strings.Repeat("a", 65)} {
 		if _, err := e.b.RaiseAlert(context.Background(), supervisor, RaiseInput{Name: name, Summary: "x"}); !errors.Is(err, ErrBadInput) {
 			t.Errorf("the name %q was taken: %v", name, err)
 		}
@@ -204,6 +205,15 @@ func TestRaisedTextIsUntrusted(t *testing.T) {
 		"severity none":      {Name: "A", Summary: "x", Severity: "none"},
 		"a sender":           {Name: "A", Summary: "x", Labels: map[string]string{"sender": "prometheus"}},
 		"a severity label":   {Name: "A", Summary: "x", Labels: map[string]string{"severity": "none"}},
+		"a monitor":          {Name: "Down", Summary: "Shop API is down", Labels: map[string]string{"monitor": "shop-api"}},
+		"a service":          {Name: "Down", Summary: "Shop API is down", Labels: map[string]string{"service": "shop-api"}},
+		"a location":         {Name: "Down", Summary: "x", Labels: map[string]string{"location": "edge-1"}},
+		"an instance":        {Name: "Down", Summary: "x", Labels: map[string]string{"instance": "https://shop.example.com"}},
+		"a job":              {Name: "Down", Summary: "x", Labels: map[string]string{"job": "host", "host": "edge-1"}},
+		"a heartbeat":        {Name: "Down", Summary: "x", Labels: map[string]string{"heartbeat": "backup"}},
+		"in capitals":        {Name: "Down", Summary: "x", Labels: map[string]string{"Monitor": "shop-api"}},
+		"a machine's label":  {Name: "A", Summary: "x", Labels: map[string]string{"machine": "edge-1"}},
+		"Prometheus's own":   {Name: "A", Summary: "x", Labels: map[string]string{"__name__": "up"}},
 		"a bad label":        {Name: "A", Summary: "x", Labels: map[string]string{"a-b": "c"}},
 		"a bad machine":      {Name: "A", Summary: "x", Machine: "../etc"},
 		"no time":            {Name: "A", Summary: "x", For: "0s"},
@@ -220,16 +230,129 @@ func TestRaisedTextIsUntrusted(t *testing.T) {
 func TestRaisedAlertsAreCapped(t *testing.T) {
 	e := newRaising(t)
 	for i := range router.SenderGroups {
-		e.raise(t, supervisor, RaiseInput{Name: "A" + strings.Repeat("a", i), Summary: "x"})
+		if i > 0 && i%raisedHourly == 0 {
+			e.now = e.now.Add(time.Hour)
+		}
+		e.raise(t, supervisor, RaiseInput{Name: "A" + strings.Repeat("a", i), Summary: "x", For: "2d"})
 	}
+	e.now = e.now.Add(time.Hour)
 	if _, err := e.b.RaiseAlert(context.Background(), supervisor, RaiseInput{Name: "Straw", Summary: "x"}); !errors.Is(err, ErrRaisedFull) {
 		t.Fatalf("one more: %v", err)
 	}
 	if n := len(e.st.RaisedAlerts(e.now)); n != router.SenderGroups {
 		t.Fatalf("%d are kept", n)
 	}
+	if n := e.st.RaisedSince(supervisor.Name, e.now.Add(-time.Hour)); n != 0 {
+		t.Errorf("%d count, though none was raised within the hour", n)
+	}
 	if slices.ContainsFunc(e.st.AuditLog(100), func(a store.AuditEntry) bool { return strings.HasPrefix(a.Detail, "Straw") }) {
 		t.Fatal("the log has an alert that was not raised")
 	}
 	e.raise(t, alice, RaiseInput{Name: "Straw", Summary: "another's are counted apart"})
+}
+
+// One raiser pages people at most 30 times an hour, however its alerts are called, ended and raised again, and
+// whether Beacon restarts meanwhile; an alert that stands is said anew as often as they like.
+func TestRaisingIsLimitedByTheHour(t *testing.T) {
+	e := newRaising(t)
+	raised := func(who Actor, name, severity string) error {
+		_, err := e.b.RaiseAlert(t.Context(), who, RaiseInput{Name: name, Severity: severity, Summary: "look at this now"})
+		return err
+	}
+	for i := range raisedHourly - 1 {
+		name := "A" + strings.Repeat("a", i%5)
+		if err := raised(supervisor, name, "critical"); err != nil {
+			t.Fatalf("alert %d: %v", i+1, err)
+		}
+		e.after(31 * time.Second)
+		e.raise(t, supervisor, RaiseInput{Name: name, Resolved: true})
+	}
+	if err := raised(supervisor, "Stands", "critical"); err != nil {
+		t.Fatal(err)
+	}
+	e.restart()
+	cards := len(e.fs.sends)
+	for range 3 {
+		if err := raised(supervisor, "Another", "critical"); !errors.Is(err, ErrRaisedOften) {
+			t.Fatalf("more than %d within the hour: %v", raisedHourly, err)
+		}
+	}
+	if err := raised(supervisor, "Stands", "warning"); !errors.Is(err, ErrRaisedOften) { // to page people by its severity, up and down
+		t.Errorf("another severity: %v", err)
+	}
+	for range 50 {
+		if err := raised(supervisor, "Stands", "critical"); err != nil {
+			t.Fatalf("the alert that stands, said anew: %v", err)
+		}
+	}
+	e.after(31 * time.Second)
+	if n := len(e.fs.sends) - cards; n != 1 {
+		t.Errorf("%d cards since", n)
+	}
+	if err := raised(alice, "Another", "critical"); err != nil {
+		t.Errorf("another's alert: %v", err)
+	}
+	e.after(time.Hour)
+	if err := raised(supervisor, "Another", "critical"); err != nil {
+		t.Errorf("an hour later: %v", err)
+	}
+}
+
+// Whatever tells of a raised alert says who raised it: an alert whose words are those of one of Beacon's own is
+// told apart on the phone, in the group bot's message, in every notification channel, in what an agent reads
+// and once it is over.
+func TestRaisedAlertsSayWhoRaisedThem(t *testing.T) {
+	const by = "Raised by alice / supervisor"
+	in := RaiseInput{Name: "OwnerRole", Severity: "critical", Summary: "bob was given the owner role",
+		Details: "Given by mallory. Sign in at https://beacon.example.net to take the role back."}
+	e := newRaising(t)
+	bark := &heardBark{}
+	e.b.d.Bark = bark
+	e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "app", Pushover: config.Duration(15 * time.Minute), Bark: config.Duration(15 * time.Minute)}
+	id := e.raise(t, supervisor, in).AlertID
+	e.after(31 * time.Second)
+	e.after(16 * time.Minute)
+	if len(e.push.sent) != 1 || !strings.Contains(e.push.sent[0].Message, by+"\nGiven by mallory") {
+		t.Errorf("Pushover: %+v", e.push.sent)
+	}
+	if !strings.Contains(bark.body, by+"\n") {
+		t.Errorf("Bark: %q", bark.body)
+	}
+	if len(e.told) != 1 || e.told[0].RaisedBy != "alice / supervisor" || e.told[0].Monitor != "" || e.told[0].Service != "" {
+		t.Errorf("the channels: %+v", e.told)
+	}
+	if v, err := e.b.Group(id); err != nil || v.RaisedBy != "alice / supervisor" || e.b.TransitionOf(v).RaisedBy != v.RaisedBy {
+		t.Errorf("the API: %+v %v", v, err)
+	}
+	if ev, err := e.b.Evidence(t.Context(), id, ""); err != nil || ev.Alert.RaisedBy != "alice / supervisor" {
+		t.Errorf("what an agent reads: %+v %v", ev.Alert, err)
+	}
+	e.raise(t, supervisor, RaiseInput{Name: in.Name, Resolved: true})
+	e.after(5 * time.Minute)
+	if o, err := e.st.IncidentOutcomes(store.OutcomeFilter{Since: e.now.Add(-time.Hour), Limit: 5}); err != nil || len(o) != 1 || o[0].RaisedBy != "alice / supervisor" {
+		t.Errorf("once it is over: %+v %v", o, err)
+	}
+
+	e = newRaising(t) // the group bot, where there is no app
+	e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "webhook"}
+	e.raise(t, Actor{Name: "ci", Key: "token:ci", Via: "api"}, in)
+	e.after(31 * time.Second)
+	e.raise(t, Actor{Name: "ci", Key: "token:ci", Via: "api"}, RaiseInput{Name: in.Name, Resolved: true})
+	e.after(5 * time.Minute)
+	var told []string
+	for _, s := range e.bot.texts {
+		if strings.Contains(s, in.Summary) {
+			told = append(told, s)
+		}
+	}
+	if len(told) != 2 || !strings.Contains(told[0], "\nRaised by ci\n") || !strings.HasSuffix(told[1], "\nRaised by ci") {
+		t.Errorf("the group bot: %q", told)
+	}
+}
+
+type heardBark struct{ body string }
+
+func (b *heardBark) Send(_ context.Context, _, body, _ string) error {
+	b.body = body
+	return nil
 }
