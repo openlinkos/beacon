@@ -28,7 +28,7 @@ Databases, scheduled jobs and certificate expiry can be monitored in the same wa
 
 ![The Add channel dialog after a test was sent](/media/guide/channel-add-en.webp)
 
-For your first channel, **Default for new monitors** and **Add to every monitor** are already ticked. Leave them so, and every monitor you have or add later sends its alerts to this channel.
+For your first channel, **Used for** is already set to **All monitors**. Leave it so, and every monitor you have or add later sends its alerts to this channel.
 
 ## 4. Add a machine {#machine}
 

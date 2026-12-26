@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-fcc424ef
+sourceHash: sha256-241a1e39
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-40ce2031
+sourceHash: sha256-e1c7a86c
 ---
 
 # 安装
@@ -32,7 +32,7 @@ sourceHash: sha256-40ce2031
 
 登录后，**概览**里的“开始使用”列出了建议先完成的几件事。以后在这台电脑上打开 `http://localhost:17001`，就可以访问 Beacon。
 
-![概览里的“开始使用”，列出十件事，已完成两件](/media/guide/first-steps-zh.webp)
+![概览里的“开始使用”，列出七个步骤，第一步是连接 Agent](/media/guide/first-steps-zh.webp)
 
 ## 装在服务器上 {#server}
 

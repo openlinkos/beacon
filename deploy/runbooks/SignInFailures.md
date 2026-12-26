@@ -14,7 +14,7 @@ The alert says how many addresses and accounts there are, and not which: a perso
 
 ## How to fix
 
-A sign-in succeeded that its person did not make: disable the account, end its sessions, and look at what it did in the operation log. Else nothing has to be done: Beacon holds back an address and an account after repeated failures. Have the person turn on two-factor sign-in, and block the address before Beacon when it goes on.
+A sign-in succeeded that its person did not make: disable the account, end its sessions, and look at what it did in the audit log. Else nothing has to be done: Beacon holds back an address and an account after repeated failures. Have the person turn on two-factor sign-in, and block the address before Beacon when it goes on.
 
 ## How to verify
 

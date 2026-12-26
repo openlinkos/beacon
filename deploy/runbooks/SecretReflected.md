@@ -8,7 +8,7 @@ Each time is an alert of its own, which stands for an hour. After 3 within 24 ho
 
 ## What to check
 
-1. Which item and which address: the operation log, filtered by whoever used it (`GET /api/v1/timeline?actor=NAME&kinds=secret`), as **Answer held the secret**.
+1. Which item and which address: the audit log, filtered by whoever used it (`GET /api/v1/timeline?actor=NAME&kinds=secret`), as **Answer held the secret**.
 2. Does the request belong to what they were asked to do? An address nobody expected, or a body full of candidates, does not.
 
 ## How to fix
@@ -17,6 +17,6 @@ The service repeats its input and the request was meant: use another address of 
 
 ## How to verify
 
-No new entry of the kind in the operation log; the alert resolves by itself after an hour.
+No new entry of the kind in the audit log; the alert resolves by itself after an hour.
 
 To be told no longer: Monitoring, Notification rules, Security alerts.

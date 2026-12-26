@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ce44ec25
+sourceHash: sha256-2dec664a
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page

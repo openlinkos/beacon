@@ -80,7 +80,7 @@ export const shots = [
     await p.top('label[for=mon-name]')
   } },
   { name: 'monitor-page', path: '/monitors/shop', cut: ['.object-head', object + ' .card'], pad: [8, 24, 12, 24] },
-  { name: 'channel-add', fresh: true, path: '/notifications', height: 1000, cut: dialog, async steps(p) { // the first: both ticks are there
+  { name: 'channel-add', fresh: true, path: '/notifications', height: 1000, cut: dialog, async steps(p) { // the first, for every monitor
     await p.click('button', { zh: '添加渠道', en: 'Add channel' })
     await p.set('#channel-type', { zh: 'feishu', en: 'discord' })
     await p.type('#channel-name', { zh: '运维群', en: 'Ops' })
@@ -268,8 +268,9 @@ clusters:
     await p.type('#callback-url', 'http://agent.example.com:17007')
   } },
   { name: 'alert-raised', fresh: true, path: '/alerts', height: 1100, cut: ['.object-head', object + ' [data-part=facts]'], pad: [8, 24, 16, 24], async steps(p, { world, open }) {
-    const token = await supervisor(world)
-    const raised = await fetch(world.url + '/api/v1/alerts', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'UnusualCommands', severity: 'critical', ...raisedAlert[world.lang] }) }).then(r => r.json())
+    const token = await supervisor(world), owner = await world.owner()
+    if (!(await owner.get('/agents')).agents.some(a => a.name === 'deploy-bot')) await owner.post('/agents', { name: 'deploy-bot', preset: 'operator', machine_access: 'all' })
+    const raised = await fetch(world.url + '/api/v1/alerts', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'UnusualCommands', severity: 'critical', labels: { agent: 'deploy-bot' }, ...raisedAlert[world.lang] }) }).then(r => r.json())
     for (let i = 0; i < 90 && !(await p.api('/alerts?state=firing')).alerts.length; i++) await sleep(1000) // told of after the grouping's wait
     await open('/alerts/' + raised.alert_id)
   } },

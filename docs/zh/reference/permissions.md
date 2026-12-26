@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-246f8c78
+sourceHash: sha256-3bc1d2c9
 ---
 
 # 权限
@@ -103,7 +103,7 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 | 它们的标签和所在分组 | 同上。修改后会有授权规则多覆盖一台机器、一个集群或数据库时，自己还要有这条规则授予的权限 |
 | 标为**核心**的机器、集群、数据库，或这个标记 | 所有者 |
 | Beacon 登录机器所用的账号 | 成员或 Agent。改为 `root` 只能在 Beacon 的主机上用 `beacon machine` |
-| 位于 Beacon 主机上的机器或集群 | 在这台主机上用 `beacon machine` 或 `beacon kube` |
+| 地址为 Beacon 自身 `localhost` 的机器或集群 | 在 Beacon 的主机上用 `beacon machine` 或 `beacon kube`。填服务器的内网或公网地址时，与其他机器一样 |
 | 数据库的登录信息 | 成员或 Agent |
 | 监控项里指定的机器 | `config:write`、`machines:write`，并能访问这台机器 |
 | 让 Agent 或令牌访问全部机器、集群和数据库 | 成员，或自己有这项权限的 Agent |

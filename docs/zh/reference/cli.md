@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6239b34d
+sourceHash: sha256-0d8cb046
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -85,7 +85,7 @@ docker compose exec beacon beacon machine list
 | 令牌 | ServiceAccount 的令牌，或其他短期内不会过期的令牌 |
 | 客户端证书 | 连同私钥，都是 PEM 格式 |
 | 发往哪里 | 只发给添加时填写的服务器。更换服务器要重新填写凭据 |
-| 在 Beacon 所在主机上的集群 | 只能用这个命令添加 |
+| 地址为 Beacon 自身 `localhost` 的集群 | 只能用这个命令添加。填服务器的内网或公网地址时，控制台也可以添加 |
 | 集群日志里显示的操作者 | 使用 `-impersonate`，并且凭据有 impersonate 权限时：用户 `beacon:alice`，属于 `beacon:people` 和 `beacon:group:用户组`；或 `beacon:agent:claude-code`，属于 `beacon:agents` 和 `beacon:agents-of:alice`。否则显示凭据自己的用户 |
 | kubectl | `exec` 需要 1.30 或更新，`port-forward` 需要 1.31 或更新 |
 
