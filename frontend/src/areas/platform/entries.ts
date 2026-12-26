@@ -260,6 +260,12 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.item.clone', ['as {id}', '?, without secrets'], (v, w) => v.$1 ? w.t('without secrets') : ''],
   ['vault: vault.item.takeover', ['from {who}\'s vault to ', '{place}'], (v, w) => w.t('{who}\'s vault', v) + ' → ' + part('.place', v.place, w)],
   ['vault: vault.item.reveal vault.item.copy vault.item.fill', ['{field}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(field(v.field, w), v.who && w.t('emergency access to {who}\'s vault', v))],
+  ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(v.field.split(', ').map(f => field(f, w)).join(', '), part('.use', v.what, w), v.machine, v.who && w.t('emergency access to {who}\'s vault', v))],
+  ['vault: vault.item.use_result', ['{method} {address}: {outcome}'], (v, w) => wide(v.method + ' ' + v.address, part('.answer', v.outcome, w))],
+  ['vault: .answer', ['no answer'], msg('No answer')],
+  ['vault: .answer', ['not sent'], msg('Not sent')],
+  ['sshgate: .use', ['a command'], msg('Command')],
+  ['sshgate: .use', ['a file'], msg('File')],
   ['vault: vault.item.totp vault.attachment.download', [' (emergency access to {who}\'s vault)'], msg('emergency access to {who}\'s vault')],
   ['vault: vault.grant.create', ['{agent} {mode} until {time} on ', '{item}'], (v, w) => ({ name: part('.item', v.item, w), detail: wide(v.agent, part('.may', v.mode, w), w.t('Until {when}', { when: v.time })) })],
   ['vault: vault.grant.revoke', ['{agent} on {item}'], (v, w) => ({ name: part('.item', v.item, w), detail: v.agent })],
@@ -390,6 +396,9 @@ function field(name: string, w: Words): string {
     case 'password': return w.t('Password')
     case 'password_history': return w.t('Password history')
     case 'totp': return w.t('TOTP code')
+    case 'username': return w.t('Username')
+    case 'secret': return w.t('Secret')
+    case 'private_key': return w.t('Private key')
   }
   return name
 }

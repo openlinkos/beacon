@@ -71,7 +71,7 @@ export function GrantsPanel({ target, manage }: { target: { item_id: string } | 
         <ul className="vault-fields vault-grant-list">
           {list.map(g => (
             <li key={g.id}>
-              <Who name={g.agent} kind="agent"><small>{t('of {owner}', { owner: g.owner })}</small></Who>
+              <Who name={g.agent} kind="agent"><small title={g.last_used && format.dateTime(g.last_used)}>{t('of {owner}', { owner: g.owner })} · {g.last_used ? t('Used {when}', { when: format.relative(g.last_used) }) : t('Not used')}</small></Who>
               <span className="muted-text">{t(permissionLabels[grantModes[g.mode]])}</span>
               <small className="muted-text">{g.expired ? t('Ended {when}', { when: format.date(g.until) }) : t('Until {when}', { when: format.date(g.until) })}</small>
               {manage && (
