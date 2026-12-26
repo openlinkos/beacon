@@ -479,7 +479,7 @@ func (s *Server) consentNew(v *viewer, f url.Values, c *consentChoice) string {
 	}
 	if a, taken := s.Store.Agent(c.Name); taken {
 		if a.Owner == v.Account.Username {
-			return s.t("You have an agent called %s. Choose it above, or another name.", c.Name)
+			return s.t("You have an agent called %s. Choose it in the list, or another name.", c.Name)
 		}
 		return s.t("That name is taken: choose another.")
 	}

@@ -386,7 +386,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"You have no agent called %s. Choose another.":                                     "你没有名为 %s 的 Agent，请重新选择。",
 	"Agent %s has ended. Choose another.":                                              "Agent %s 已失效，请选择其他 Agent。",
 	"Use 2 to 40 lower-case letters, digits, dots, dashes or underscores in the name.": "名称请用 2 到 40 个小写字母、数字、点、短横线或下划线。",
-	"You have an agent called %s. Choose it above, or another name.":                   "已有名为 %s 的 Agent。请在上方选择它，或换一个名称。",
+	"You have an agent called %s. Choose it in the list, or another name.":             "已有名为 %s 的 Agent。请在列表中选择它，或换一个名称。",
 	"Your role or your machines changed meanwhile. Try again.":                         "你的角色或可用机器刚刚发生变化，请重试。",
 
 	"New agent":         "新建 Agent",

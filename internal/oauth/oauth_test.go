@@ -758,7 +758,7 @@ func TestFlowChecks(t *testing.T) {
 	form.Set("machines", "all")
 	form.Set("preset", "oncall")
 	form.Set("as", "+")
-	if code, body, _ := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || !strings.Contains(body, "You have an agent called reader. Choose it above, or another name.") {
+	if code, body, _ := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || !strings.Contains(body, "You have an agent called reader. Choose it in the list, or another name.") {
 		t.Errorf("a new agent under the name of a read-only one: %d %s", code, body)
 	}
 	form.Set("as", "reader")
