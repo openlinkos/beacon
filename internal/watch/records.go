@@ -571,7 +571,8 @@ func (w *Watch) secretReflected(seq string, x reflected) router.Postable {
 		Annotations: map[string]string{
 			"summary": x.Name + " used a secret and the service gave it back",
 			"description": "Beacon withheld the answer. A service that repeats what it is sent does this, and so does a request made to try guesses at the " +
-				"secret. The operation log names the item and the address; if the request was not meant, disable the agent and change the secret.",
+				"secret. Whoever may use the item and not read it is refused until somebody who manages it resumes its use. The operation log names the item " +
+				"and the address; if the request was not meant, disable the agent and change the secret.",
 			"runbook": w.d.Runbooks + AlertReflected + ".md",
 		}}
 }

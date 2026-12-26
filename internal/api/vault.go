@@ -52,6 +52,7 @@ var vaultRoutes = []vaultRoute{
 	{"POST " + vaultPath + "/items/{id}/totp", vaultItemTOTP},
 	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
 	{"POST " + vaultPath + "/items/{id}/use", vaultUseItem},
+	{"POST " + vaultPath + "/items/{id}/use/resume", vaultResumeUse},
 	{"GET " + vaultPath + "/items/{id}/attachments", vaultAttachments},
 	{"POST " + vaultPath + "/items/{id}/attachments", vaultUploadAttachment},
 	{"POST " + vaultPath + "/items/{id}/attachments/{attachment}/download", vaultDownloadAttachment},
@@ -167,8 +168,9 @@ func VaultErrorOf(err error) (status int, code, msg string) {
 		vault.ErrStorageFull:       {http.StatusRequestEntityTooLarge, "vault.storage_full"},
 		vault.ErrEmergency:         {http.StatusConflict, "vault.emergency_state"},
 		vault.ErrPasskeyExists:     {http.StatusConflict, "vault.passkey_exists"},
-		vault.ErrReflected:         {http.StatusTooManyRequests, "secret.reflected"},
+		vault.ErrReflected:         {http.StatusConflict, "secret.reflected"},
 		vault.ErrTooShort:          {http.StatusConflict, "secret.too_short"},
+		vault.ErrTooWeak:           {http.StatusConflict, "secret.too_weak"},
 	} {
 		if errors.Is(err, target) {
 			if r, ok := errors.AsType[vault.Refusal](err); ok {
@@ -466,6 +468,11 @@ func vaultUseItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *
 	}
 	res, err := v.Use(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, res, err)
+}
+
+func vaultResumeUse(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	it, err := v.ResumeUse(r.Context(), p, viaOf(r), r.PathValue("id"))
+	vaultAnswer(w, http.StatusOK, it, err)
 }
 
 func vaultFolders(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {

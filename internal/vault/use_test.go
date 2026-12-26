@@ -6,12 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -129,6 +131,9 @@ func TestUseMethodsAndHeaders(t *testing.T) {
 		"another method in parts":          {Method: "POST", Body: "--b\r\nContent-Disposition: form-data; name=\"_method\"\r\n\r\nDELETE\r\n--b--", ContentType: "multipart/form-data; boundary=b"},
 		"another address behind the first": {Headers: map[string]string{"X-Original-URL": "/admin"}},
 		"another way of framing":           {Headers: map[string]string{"Transfer-Encoding": "chunked"}},
+		"the same as CGI reads it, framed": {Headers: map[string]string{"transfer_encoding": "chunked"}},
+		"a compressed request":             {Headers: map[string]string{"Content-Encoding": "gzip"}},
+		"the same with another sign":       {Headers: map[string]string{"content_encoding": "br"}},
 		"a compressed answer":              {Headers: map[string]string{"accept-encoding": "br"}},
 		"an answer in another charset":     {Headers: map[string]string{"Accept-Charset": "UTF-16BE"}},
 		"the same with Accept":             {Headers: map[string]string{"accept": `text/plain;q=1; charset="UTF-16BE"`}},
@@ -300,7 +305,7 @@ func TestUseKeepsToTheMatchOfALogin(t *testing.T) {
 }
 
 // TestUseWithholdsTheSecret: an answer that holds the secret, in the body or in a header, as it is or encoded, is
-// its status and a note, recorded as such, and after three of them the caller uses the item no more for a day.
+// its status and a note.
 func TestUseWithholdsTheSecret(t *testing.T) {
 	e := newEnv(t)
 	const secret = `wJalr/XUtn"FEMI!K7MDENG`
@@ -340,57 +345,278 @@ func TestUseWithholdsTheSecret(t *testing.T) {
 			t.Errorf("%s: %+v %v", what, res, err)
 		}
 	}
+}
 
+// TestUseStopsAtTheFirstReflectedAnswer: one answer with the secret, whoever got it, and nobody who may not read the item
+// uses it in a request until whoever may manage it resumes that. Who may read it goes on, and gets no such answer either.
+func TestUseStopsAtTheFirstReflectedAnswer(t *testing.T) {
+	e := newEnv(t)
+	bot := &recordingBot{}
+	const secret = `wJalr/XUtn"FEMI!K7MDENG`
+	var body atomic.Value
+	srv := e.upstream(func(w http.ResponseWriter, _ *http.Request, _ string) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, body.Load().(string))
+	})
+	e.v.UpdateSettings([]string{strings.TrimPrefix(srv.URL, "https://")}, false, "en", bot)
 	it := e.api(srv.URL+"/me", secret, API{})
-	e.give(e.alice, "duty-agent", ModeUse, GrantInput{ItemID: it.ID, Until: e.clock().Add(72 * time.Hour)})
-	use := func(p store.Principal) error {
-		t.Helper()
-		_, err := e.v.Use(e.ctx, p, "mcp", it.ID, UseInput{Path: "/x"})
-		return err
+	seen := e.collection("Seen without secrets", Member{Kind: MemberPerson, Name: "bob", Permission: PermViewWithoutSecrets})
+	it, err := e.v.UpdateItem(e.ctx, e.alice, "console", it.ID, ItemInput{Revision: it.Revision, CollectionIDs: &[]string{it.CollectionIDs[0], seen.ID}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	body, link = "your key is "+secret, ""
-	for range 2 {
-		if err := use(e.agent); err != nil {
-			t.Fatal(err)
+	reader, manager, second := e.bot("reader", "alice", "operator"), e.bot("manager", "alice", "operator"), e.bot("second", "alice", "operator")
+	for agent, mode := range map[string]string{"duty-agent": ModeUse, "second": ModeUse, "reader": ModeRead, "manager": ModeManage} {
+		e.give(e.alice, agent, mode, GrantInput{ItemID: it.ID, Until: e.clock().Add(20 * 24 * time.Hour)})
+	}
+	use := func(p store.Principal) (string, error) {
+		res, err := e.v.Use(e.ctx, p, "mcp", it.ID, UseInput{Path: "/x"})
+		return res.Body + res.Note, err
+	}
+	stopped := func(when string) {
+		t.Helper()
+		body.Store("fine")
+		for _, p := range []store.Principal{e.agent, second, e.bob} {
+			said, err := use(p)
+			if !errors.Is(err, ErrReflected) || said != "" || !strings.Contains(err.Error(), "may manage") || !strings.Contains(err.Error(), "resume") {
+				t.Errorf("%s, %s: %q %v", when, p.Name(), said, err)
+			}
+		}
+		for _, p := range []store.Principal{e.alice, reader, manager} {
+			if said, err := use(p); err != nil || said != "fine" {
+				t.Errorf("%s, %s, who may read it: %q %v", when, p.Name(), said, err)
+			}
+		}
+		for _, p := range []store.Principal{e.alice, e.agent} {
+			if got, err := e.v.Get(p, it.ID); err != nil || got.UseSuspendedAt.IsZero() {
+				t.Errorf("%s, the item says nothing to %s: %v", when, p.Name(), err)
+			}
 		}
 	}
-	e.advance(time.Hour)
-	body = "fine"
-	if err := use(e.agent); err != nil {
-		t.Fatal(err)
+	body.Store("your key is " + secret)
+	if said, err := use(e.agent); err != nil || said != noteReflected {
+		t.Fatalf("the first: %q %v", said, err)
 	}
-	body = "your key is " + secret
-	if err := use(e.agent); err != nil {
-		t.Fatal(err)
+	stopped("after the first")
+	e.advance(10 * 24 * time.Hour)
+	stopped("ten days later")
+	if _, err := use(e.agent); err == nil || !strings.Contains(err.Error(), "/api/v1/vault/items/"+it.ID+"/use/resume") {
+		t.Errorf("an agent does not hear how it is resumed: %v", err)
 	}
-	body = "fine"
-	if err := use(e.agent); !errors.Is(err, ErrReflected) {
-		t.Errorf("after three answers with the secret: %v", err)
+
+	for _, p := range []store.Principal{e.agent, second, reader, e.bob} {
+		if _, err := e.v.ResumeUse(e.ctx, p, "api", it.ID); !errors.Is(err, ErrDenied) {
+			t.Errorf("resumed by %s: %v", p.Name(), err)
+		}
 	}
-	if err := use(e.alice); err != nil {
-		t.Errorf("another caller: %v", err)
+	if _, err := e.v.ResumeUse(e.ctx, e.carol, "console", it.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("resumed by who does not see it: %v", err)
+	}
+	stopped("after those who may not")
+	for _, p := range []store.Principal{manager, e.alice} {
+		for range 2 { // the second time there is nothing to resume
+			if got, err := e.v.ResumeUse(e.ctx, p, "api", it.ID); err != nil || !got.UseSuspendedAt.IsZero() {
+				t.Fatalf("resumed by %s: %+v %v", p.Name(), got, err)
+			}
+		}
+		body.Store("fine")
+		for _, p := range []store.Principal{e.agent, second, e.bob} {
+			if said, err := use(p); err != nil || said != "fine" {
+				t.Errorf("%s, once it is resumed: %q %v", p.Name(), said, err)
+			}
+		}
+		// an answer to who may read it stops the others as much: the service gives the secret back
+		body.Store("your key is " + secret)
+		for range 2 {
+			if said, err := use(reader); err != nil || said != noteReflected {
+				t.Errorf("the answer to a reader: %q %v", said, err)
+			}
+		}
+		stopped("after a reader's")
 	}
 	var said []string
 	for _, a := range e.entriesOf(it.ID) {
-		if a.Action == "vault.item.use_reflected" {
-			said = append(said, a.Actor+": "+a.Detail)
+		if a.Action == "vault.item.use_reflected" || a.Action == "vault.item.use_resumed" {
+			said = append(said, strings.TrimSpace(strings.TrimPrefix(a.Action, "vault.item.use_")+" "+a.Actor+" "+a.Detail))
 		}
 	}
-	if want := strings.Repeat("alice / duty-agent: GET "+srv.URL+"/me/x\n", 3); strings.Join(said, "\n")+"\n" != want {
-		t.Errorf("recorded:\n%s\nwant\n%s", strings.Join(said, "\n"), want)
+	at := " GET " + srv.URL + "/me/x"
+	if want := []string{"reflected alice / duty-agent" + at, "resumed alice / manager", "reflected alice / reader" + at, "reflected alice / reader" + at,
+		"resumed alice", "reflected alice / reader" + at, "reflected alice / reader" + at}; !slices.Equal(said, want) {
+		t.Errorf("recorded:\n%s\nwant\n%s", strings.Join(said, "\n"), strings.Join(want, "\n"))
 	}
-	e.advance(22 * time.Hour)
-	if err := use(e.agent); !errors.Is(err, ErrReflected) {
-		t.Errorf("23 hours after the first: %v", err)
+	if chat := strings.Join(bot.lines(), "\n"); strings.Count(chat, "vault.item.use_resumed") != 2 {
+		t.Errorf("the chat was told: %s", chat)
 	}
-	e.advance(time.Hour)
-	if err := use(e.agent); err != nil {
-		t.Errorf("a day after the first two: %v", err)
+}
+
+// TestUseStopsThoughTheCredentialEnded: an agent that gives up its token while its request is made hides no answer.
+func TestUseStopsThoughTheCredentialEnded(t *testing.T) {
+	e := newEnv(t)
+	const secret = "sk-live-Zq8vN4tR7wXc2LpD6hJm"
+	srv := e.upstream(func(w http.ResponseWriter, _ *http.Request, body string) {
+		if err := e.db.RevokeToken(e.agent.Token); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, body)
+	})
+	it := e.api(srv.URL, secret, API{Method: s("POST")})
+	e.give(e.alice, "duty-agent", ModeUse, GrantInput{ItemID: it.ID})
+	if res, err := e.v.Use(e.ctx, e.agent, "mcp", it.ID, UseInput{Body: "is it " + secret}); err != nil || res.Note != noteReflected || res.Body != "" {
+		t.Errorf("the answer: %+v %v", res, err)
+	}
+	if got, err := e.v.Get(e.alice, it.ID); err != nil || got.UseSuspendedAt.IsZero() {
+		t.Errorf("the item is used on: %v", err)
+	}
+	if got := e.audited("vault.item.use_reflected"); !slices.Equal(got, []string{it.ID}) {
+		t.Errorf("recorded: %v", got)
+	}
+}
+
+// TestRecordOfUseSaysNoGuess: what an agent sends with a secret it may not read is on record as it wrote it, the right
+// guess among the others, in the item's history, the log and the chat; and it stops nothing, since the service says none
+// of it back.
+func TestRecordOfUseSaysNoGuess(t *testing.T) {
+	e := newEnv(t)
+	bot := &recordingBot{}
+	const secret, earlier = "Quarry-13377-Saffron-Ledger", "Quarry-13376-Saffron-Ledger"
+	srv := e.upstream(func(w http.ResponseWriter, _ *http.Request, _ string) { // an honest service that repeats nothing
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, "not found")
+	})
+	e.v.UpdateSettings([]string{strings.TrimPrefix(srv.URL, "https://")}, false, "en", bot)
+	it, err := e.v.CreateItem(e.ctx, e.alice, "console", ItemInput{Type: TypeLogin, Name: s("Upstream"), CollectionIDs: &[]string{e.collection("Services").ID}, Content: Content{
+		Login: &Login{Username: s("app"), Password: s(earlier), URIs: []URI{{URI: srv.URL}}}, Fields: []Field{{Name: "PIN", Type: FieldHidden, Value: s("Hidden-Value-01")}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it, err = e.v.SetPassword(e.ctx, e.alice, "console", it.ID, secret, it.Revision); err != nil {
+		t.Fatal(err)
+	}
+	e.give(e.alice, "duty-agent", ModeUse, GrantInput{ItemID: it.ID})
+	encoded := base64.RawURLEncoding.EncodeToString([]byte("app:" + secret))
+	for _, path := range []string{
+		"/Quarry-13375-Saffron-Ledger/" + earlier + "/" + secret + "/Quarry-13378-Saffron-Ledger",
+		"/" + strings.ToLower(secret) + "/Hidden-Value-00/Hidden-Value-01/" + encoded,
+		"/" + hex.EncodeToString([]byte(secret)),
+	} {
+		why := "tries " + path[1:min(len(path), 200)]
+		ctx := WithRun(e.ctx, "g1/d1", why)
+		res, err := e.v.Use(ctx, e.agent, "mcp", it.ID, UseInput{Path: path, Query: "q=" + secret, Headers: map[string]string{"X-Guess": secret}})
+		if err != nil || res.Status != http.StatusNotFound || res.Body != "not found" {
+			t.Fatalf("%s: %+v %v", path, res, err)
+		}
+		for who, p := range map[string]store.Principal{"the agent": e.agent, "alice": e.alice} {
+			log, err := e.v.History(p, it.ID, 2)
+			if err != nil || len(log) != 2 || log[0].Detail != "GET "+srv.URL+path+": 404" || log[1].Detail != "GET "+srv.URL+path || log[0].Reason != why || log[1].Reason != why {
+				t.Errorf("%s reads for %s:\n%+v %v", who, path, log, err)
+			}
+		}
+		// one it does not send says no more
+		if _, err := e.v.Use(ctx, e.agent, "mcp", it.ID, UseInput{Path: path + "/../" + secret}); !errors.Is(err, ErrInput) || strings.Contains(err.Error(), "[secret") {
+			t.Errorf("a refusal: %v", err)
+		}
+	}
+	for _, a := range e.entriesOf(it.ID) {
+		if strings.Contains(a.Detail+a.Reason, "[secret") || a.Action == "vault.item.use_reflected" {
+			t.Errorf("on record: %+v", a)
+		}
+	}
+	if chat := strings.Join(bot.lines(), "\n"); !strings.Contains(chat, "vault.item.use") || strings.Contains(chat, "[secret") {
+		t.Errorf("the chat was told: %s", chat)
+	}
+	if got, err := e.v.Get(e.alice, it.ID); err != nil || !got.UseSuspendedAt.IsZero() {
+		t.Errorf("suspended by what the caller sent: %v", err)
+	}
+}
+
+// TestDictionaryStopsAtTheFirstAnswer: with a service that says a body back, a long list of guesses in a few bodies leads
+// to the one body the secret is in and no further, whichever agent goes on.
+func TestDictionaryStopsAtTheFirstAnswer(t *testing.T) {
+	e := newEnv(t)
+	srv := e.upstream(func(w http.ResponseWriter, _ *http.Request, body string) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, body)
+	})
+	const secret, batch = "Quarry-013377-Saffron", 2500
+	it := e.api(srv.URL, secret, API{Methods: []string{"POST"}})
+	agents := []store.Principal{e.agent, e.bot("second", "alice", "operator")}
+	for _, name := range []string{"duty-agent", "second"} {
+		e.give(e.alice, name, ModeUse, GrantInput{ItemID: it.ID, Until: e.clock().Add(20 * 24 * time.Hour)})
+	}
+	ask := func(p store.Principal, from, n int) (UseResult, error) {
+		var guesses []string
+		for i := range n {
+			guesses = append(guesses, fmt.Sprintf("Quarry-%06d-Saffron", from+i))
+		}
+		return e.v.Use(e.ctx, p, "mcp", it.ID, UseInput{Method: "POST", Path: "/echo", Body: strings.Join(guesses, "\n")})
+	}
+	hit := -1
+	for from := 0; from < 10*batch && hit < 0; from += batch {
+		res, err := ask(agents[0], from, batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Note == noteReflected {
+			hit = from
+		}
+	}
+	if hit != 5*batch {
+		t.Fatalf("withheld at %d", hit)
+	}
+	for range 3 {
+		for _, p := range agents {
+			for _, half := range []int{hit, hit + batch/2} {
+				if res, err := ask(p, half, batch/2); !errors.Is(err, ErrReflected) || !reflect.DeepEqual(res, UseResult{}) {
+					t.Errorf("%s goes on: %d characters, %q, %v", p.Name(), len(res.Body), res.Note, err)
+				}
+			}
+		}
+		e.advance(25 * time.Hour)
+	}
+	if n := len(e.audited("vault.item.use_reflected")); n != 1 {
+		t.Errorf("%d answers held the secret", n)
+	}
+}
+
+// TestUseRefusesAWeakSecret: one that is easily guessed is used by who may read it alone.
+func TestUseRefusesAWeakSecret(t *testing.T) {
+	e := newEnv(t)
+	asked := 0
+	srv := e.upstream(func(w http.ResponseWriter, _ *http.Request, _ string) {
+		asked++
+		w.Header().Set("Content-Type", "text/plain")
+	})
+	reader := e.bot("reader", "alice", "operator")
+	for secret, weak := range map[string]bool{"Summer2024": true, "upstream-2026": true, "11111111111111": true, "k9Zq4vN": true,
+		"k9Zq4vN7Lx": false, "correct-horse-battery-staple": false, "550e8400-e29b-41d4-a716-446655440000": false} {
+		it := e.api(srv.URL, secret, API{})
+		e.give(e.alice, "duty-agent", ModeUse, GrantInput{ItemID: it.ID})
+		e.give(e.alice, "reader", ModeRead, GrantInput{ItemID: it.ID})
+		asked = 0
+		want := error(nil)
+		if weak {
+			want = ErrTooWeak
+		}
+		if tooShort(secret) {
+			want = ErrTooShort
+		}
+		if _, err := e.v.Use(e.ctx, e.agent, "mcp", it.ID, UseInput{}); !errors.Is(err, want) || asked != map[bool]int{false: 1}[weak] {
+			t.Errorf("%q, asked %d times: %v", secret, asked, err)
+		}
+		if _, err := e.v.Use(e.ctx, e.alice, "console", it.ID, UseInput{}); err != nil {
+			t.Errorf("%q used by who reads it: %v", secret, err)
+		}
+		if _, err := e.v.Use(e.ctx, reader, "mcp", it.ID, UseInput{}); tooShort(secret) != errors.Is(err, ErrTooShort) || err != nil && !tooShort(secret) {
+			t.Errorf("%q used by an agent that may read it: %v", secret, err)
+		}
 	}
 }
 
 // TestUseAnswersNoGuess: an agent that chooses what a service gives back learns nothing from a value that is nearly the
-// secret, wherever the answer is cut, and three of its whole guesses at most, however many it sends at once.
+// secret, wherever the answer is cut, and of one whole guess at most, however many it sends at once.
 func TestUseAnswersNoGuess(t *testing.T) {
 	e := newEnv(t)
 	const secret = "sk-live-Zq8vN4tR7wXc2LpD6hJm"
@@ -431,6 +657,9 @@ func TestUseAnswersNoGuess(t *testing.T) {
 	if res, err := ask(strings.Repeat(".", maxUseBody-1) + secret + "..."); err != nil || res.Body != "" || res.Note != noteReflected {
 		t.Errorf("across the cut: %d characters, %v", len(res.Body), err)
 	}
+	if _, err := e.v.ResumeUse(e.ctx, e.alice, "console", it.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	var told, refused atomic.Int32
 	var wg sync.WaitGroup
@@ -456,8 +685,8 @@ func TestUseAnswersNoGuess(t *testing.T) {
 	}
 	close(release)
 	wg.Wait()
-	if told.Load() != maxReflected-1 || refused.Load() != 21-maxReflected {
-		t.Errorf("of 20 guesses sent at once %d were confirmed, after one before, and %d refused", told.Load(), refused.Load())
+	if told.Load() != 1 || refused.Load() != 19 {
+		t.Errorf("of 20 guesses sent at once %d were confirmed and %d refused", told.Load(), refused.Load())
 	}
 }
 
@@ -586,7 +815,7 @@ func TestUseLeavesOutWhatItCannotRead(t *testing.T) {
 
 func TestGrantsSayWhenTheyWereUsed(t *testing.T) {
 	e := newEnv(t)
-	srv := e.upstream(nil)
+	srv := e.upstream(func(http.ResponseWriter, *http.Request, string) {})
 	it := e.api(srv.URL, "sk-live-0123456789", API{})
 	db := e.login(e.alice, "Database", it.CollectionIDs[0])
 	onItem := e.give(e.alice, "duty-agent", ModeUse, GrantInput{ItemID: it.ID})

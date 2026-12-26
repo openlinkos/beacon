@@ -125,14 +125,13 @@ func TestMCPVaultTools(t *testing.T) {
 			t.Errorf("an entry's run and reason: %+v", u)
 		}
 	}
-	for range 3 { // a service that says the secret back
-		if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/me"}); answer.IsError || strings.Contains(text, "you sent") ||
-			!strings.Contains(text, `"note":"the answer held a secret of this item`) {
-			t.Fatalf("an answer with the secret: %v %s", answer.IsError, text)
-		}
+	// a service that says the secret back
+	if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/me"}); answer.IsError || strings.Contains(text, "you sent") ||
+		!strings.Contains(text, `"note":"the answer held a secret of this item`) {
+		t.Fatalf("an answer with the secret: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "use_secret", in); !answer.IsError || !strings.Contains(text, "secret.reflected: ") {
-		t.Fatalf("after three answers with the secret: %v %s", answer.IsError, text)
+		t.Fatalf("after an answer with the secret: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "read_secret", map[string]any{"id": item.ID, "reason": "check"}); !answer.IsError ||
 		!strings.Contains(text, "vault.use_only: this item is granted to you for use only: use_secret") || !strings.Contains(text, "needs a read grant") {
@@ -319,4 +318,81 @@ func TestMCPSecretWrites(t *testing.T) {
 	if !recorded["vault.item.create"] || !recorded["vault.item.update"] || !recorded["vault.item.trash"] {
 		t.Errorf("the operation log: %v", recorded)
 	}
+}
+
+// TestAReflectedSecretIsResumedOverTheAPI: once a service said the secret back, every agent that may only use the item is
+// refused and hears who can resume it; one that may manage it does so with call_api, as the console's button does.
+func TestAReflectedSecretIsResumedOverTheAPI(t *testing.T) {
+	const secret = "fixture-credential-api"
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		if r.URL.Path == "/me" {
+			_, _ = w.Write([]byte("you sent " + secret))
+			return
+		}
+		_, _ = w.Write([]byte("fine"))
+	}))
+	t.Cleanup(target.Close)
+	e, rest, url, _ := wholeMCPWith(t, vault.Deps{AllowedHosts: []string{strings.TrimPrefix(target.URL, "https://")},
+		RootCAs: target.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs})
+	alice, _ := e.Store.AccountPrincipal("alice")
+	account, _ := e.Store.Account("alice")
+	sessionID, _, err := e.Store.CreateAccountSession(account, time.Hour, store.SessionInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice = alice.InConsoleSession(sessionID)
+	name, ep, sec := "Team API", target.URL, secret
+	item, err := rest.Vault.CreateItem(t.Context(), alice, "console", vault.ItemInput{Type: vault.TypeAPI, Name: &name, Content: vault.Content{API: &vault.API{Endpoint: &ep, Secret: &sec}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := map[string]*mcp.ClientSession{}
+	for agent, mode := range map[string]string{"first": vault.ModeUse, "second": vault.ModeUse, "manager": vault.ModeManage} {
+		sessions[agent] = connect(t, url+"/mcp", newAgent(t, e, agent, "operator"))
+		if _, err := rest.Vault.CreateGrant(t.Context(), alice, "console", vault.GrantInput{Agent: agent, ItemID: item.ID, Mode: mode, Until: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	use := func(agent, path string) (bool, string) {
+		t.Helper()
+		res, text := call(t, sessions[agent], "use_secret", args{"id": item.ID, "path": path})
+		return !res.IsError, text
+	}
+	resume := func(agent string) (called, bool, string) {
+		t.Helper()
+		return callAPIWith(t, sessions[agent], args{"method": "POST", "path": "/api/v1/vault/items/" + item.ID + "/use/resume"})
+	}
+	if ok, text := use("first", "/me"); !ok || !strings.Contains(text, "the answer held a secret") {
+		t.Fatalf("the first: %s", text)
+	}
+	for _, agent := range []string{"first", "second"} {
+		if ok, text := use(agent, "/x"); ok || !strings.Contains(text, "secret.reflected: ") || !strings.Contains(text, "your owner, alice, ") ||
+			!strings.Contains(text, "/api/v1/vault/items/"+item.ID+"/use/resume") {
+			t.Errorf("%s goes on: %s", agent, text)
+		}
+		if out, failed, text := resume(agent); out.Status != http.StatusForbidden && !failed || !strings.Contains(text, "vault.denied") {
+			t.Errorf("%s resumes it: %s", agent, text)
+		}
+	}
+	if ok, text := use("manager", "/x"); !ok || !strings.Contains(text, "fine") {
+		t.Errorf("one that may read it: %s", text)
+	}
+	if out, failed, text := resume("manager"); failed || out.Status != http.StatusOK || strings.Contains(text, "use_suspended_at") || strings.Contains(text, secret) {
+		t.Errorf("resumed: %s", text)
+	}
+	for _, agent := range []string{"first", "second"} {
+		if ok, text := use(agent, "/x"); !ok || !strings.Contains(text, "fine") {
+			t.Errorf("%s, once it is resumed: %s", agent, text)
+		}
+	}
+	for _, entry := range e.Store.AuditLog(20) {
+		if entry.Action == "vault.item.use_resumed" {
+			if entry.Actor != "alice / manager" || entry.Target != item.ID {
+				t.Errorf("recorded: %+v", entry)
+			}
+			return
+		}
+	}
+	t.Error("it is not on record")
 }

@@ -108,7 +108,7 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
-            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported, secret.reflected, secret.too_short,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported, secret.reflected, secret.too_short, secret.too_weak,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -334,6 +334,7 @@ components:
             password_changed_at: {type: string, format: date-time}
             deleted_at: {type: string, format: date-time, description: "Set while in the trash"}
             deleted_by: {type: string}
+            use_suspended_at: {type: string, format: date-time, description: "Set while the item's use in requests is suspended for whoever may use it and not read it, since an answer held its secret (POST /vault/items/{id}/use/resume)"}
             password_history_count: {type: integer}
             totp: {$ref: "#/components/schemas/VaultTOTP"}
             attachments: {type: array, items: {$ref: "#/components/schemas/VaultAttachment"}, description: "A person's view: the item's files, without their content"}
@@ -4215,7 +4216,7 @@ paths:
     post:
       tags: [Governance]
       summary: Send a request with an item's secret
-      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). An API credential goes to its endpoint (plus path and query) with the secret in its header; a login to one of its own https:// addresses, with its username and password as HTTP Basic: anywhere on the host, or for an address matched by exact or starts_with only where it matches. Nowhere else, and a redirect is answered, not followed. The address must be public, whatever its name resolves to, unless an owner allows the host (credentials.allowed_hosts). The answer has the status, the headers a caller goes on from and the body (64 KiB at most, UTF-8 text only). An answer that holds a secret of the item is withheld: status and note alone. It is recorded as vault.item.use_reflected and raises SecretReflected; after 3 within 24 hours the caller's use of the item is refused until 24 hours after the first (secret.reflected). A secret shorter than 8 characters is refused to an agent, a token and a person who may not see it (secret.too_short); an item that asks for a person's password each time, to a person (bad_input). Two entries on the audit log: vault.item.use before it is sent, vault.item.use_result with the status."
+      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). An API credential goes to its endpoint (plus path and query) with the secret in its header; a login to one of its own https:// addresses, with its username and password as HTTP Basic: anywhere on the host, or for an address matched by exact or starts_with only where it matches. Nowhere else, and a redirect is answered, not followed. The address must be public, whatever its name resolves to, unless an owner allows the host (credentials.allowed_hosts). The answer has the status, the headers a caller goes on from and the body (64 KiB at most, UTF-8 text only). An answer that holds a secret of the item is withheld: status and note alone. It is recorded as vault.item.use_reflected, raises SecretReflected and, whoever got it, suspends the item's use in requests for everybody who may use the item and not read it (use_suspended_at). They get secret.reflected until whoever may manage the item resumes it (POST /vault/items/{id}/use/resume). A secret shorter than 8 characters is refused to an agent, a token and a person who may not see it (secret.too_short); a weak one, rated 2 or less of 4 (fewer than about 2^45 guesses), to whoever may not read it (secret.too_weak); an item that asks for a person's password each time, to a person (bad_input). Two entries on the audit log: vault.item.use before it is sent, vault.item.use_result with the status. They have the address as the caller wrote it: the secret is looked for in what the service sends, never in what the caller sent."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4230,7 +4231,7 @@ paths:
                 uri: {type: string, description: "A login with several addresses: which of them, as the item has it; the first https:// one when left out"}
                 path: {type: string, description: "Appended under an API credential's endpoint, or the path on a login's host, by default / or the address matched by exact or starts_with; starts with /, no .., nothing percent-encoded twice"}
                 query: {type: string, description: "Refused, as in a form or a JSON body: a field that names another method (_method)"}
-                headers: {type: object, additionalProperties: {type: string}, maxProperties: 20, description: "Other headers. Refused (bad_input): the header the secret goes in, Authorization, and those that say where a request goes, how it is framed or that it is another method (Host, X-Forwarded-*, X-HTTP-Method-Override and the like), and those that change how the answer is written (Accept-Encoding, Accept-Charset, a charset in Accept, Range, A-IM). Written with _ or another sign for -, a name is the same"}
+                headers: {type: object, additionalProperties: {type: string}, maxProperties: 20, description: "Other headers. Refused (bad_input): the header the secret goes in, Authorization, and those that say where a request goes, how it is framed or compressed or that it is another method (Host, Transfer-Encoding, Content-Encoding, X-Forwarded-*, X-HTTP-Method-Override and the like), and those that change how the answer is written (Accept-Encoding, Accept-Charset, a charset in Accept, Range, A-IM). Written with _ or another sign for -, a name is the same"}
                 body: {type: string, maxLength: 65536}
                 content_type: {type: string}
       responses:
@@ -4239,6 +4240,20 @@ paths:
           content:
             application/json:
               schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, headers: {type: object, additionalProperties: {type: string}, description: "Those a caller goes on from: Content-Type, Link, Location, ETag, Last-Modified, Retry-After, the rate limit's and the request's id"}, body: {type: string}, truncated: {type: boolean, description: "The body is longer, is no text, or could not be read (note)"}, note: {type: string, description: "Why the answer, or its body, is left out: it held the secret, or is not UTF-8"}}}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/use/resume:
+    post:
+      tags: [Governance]
+      summary: Resume the use of an item after a service gave its secret back
+      description: "Manage on the item. Ends what an answer that held the secret began (POST /vault/items/{id}/use): whoever may use the item and not read it can use it in requests again. Look first at why the service gave it back, and change the secret if the request was not meant. Recorded as vault.item.use_resumed; an item whose use is not suspended is answered as it is."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The item, without its secrets
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/attachments:
     get:

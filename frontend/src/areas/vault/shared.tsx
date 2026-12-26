@@ -68,6 +68,7 @@ export type Item = Content & {
   password_changed_at?: string
   deleted_at?: string
   deleted_by?: string
+  use_suspended_at?: string // since an answer to a request held its secret
   password_history_count?: number
   totp?: TOTPCode
   attachments?: Attachment[]

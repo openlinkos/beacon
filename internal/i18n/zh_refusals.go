@@ -120,7 +120,6 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"The file is larger than one attachment may be.":                                           "文件超过单个附件的上限。",
 	"The room for attachments is used up. Delete some first.":                                  "附件空间已用完，请先删除一些。",
 	"The emergency access changed meanwhile. Reload the page.":                                 "紧急访问的状态已变化，请刷新页面。",
-	"The service gave the secret back 3 times. Wait 24 hours.":                                 "服务已 3 次返回这个密钥，请 24 小时后再试。",
 	"The secret is shorter than 8 characters.":                                                 "密钥不足 8 个字符。",
 	"The site has a passkey for this account already.":                                         "这个网站已有此账号的通行密钥。",
 	"You may use this item, but not read it.":                                                  "你可以使用这个条目，但不能查看。",
@@ -557,4 +556,7 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Give at least two domains.":                                                                         "请至少填写两个域名。",
 	"Give an email address or a username.":                                                               "请填写邮箱地址或用户名。",
 	"The time is not valid.":                                                                             "时间格式不正确。",
+
+	"The service gave the secret back. Whoever manages the item can resume its use.": "服务返回了这个密钥，已暂停使用，有管理权限的人可以恢复。",
+	"The secret is too easy to guess. Give the item a generated one.":                "密钥太容易猜到，请换成随机生成的密钥。",
 }

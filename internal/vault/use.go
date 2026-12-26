@@ -22,7 +22,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -155,32 +154,33 @@ const (
 	// shortestUse is the fewest characters a secret has that is sent for someone who may not see it. Whoever
 	// writes what a service gives back can try values against its answers, and all the shorter ones are tried soon.
 	shortestUse = 8
-	// maxReflected is how many answers within reflectedFor may hold a secret before whoever got them uses the
-	// item no more: each may have told them that a value they sent is the secret.
-	maxReflected = 3
-	reflectedFor = 24 * time.Hour
+	// maxUseNoted is how much of a request's address a record of it has.
+	maxUseNoted = 3000
 )
 
 const (
 	noteReflected = "the answer held a secret of this item, so only its status is given. It is recorded, and the recipients of alerts are told. " +
-		"After 3 such answers within 24 hours you cannot use the item until 24 hours after the first: ask for something the service answers without the secret"
+		"Whoever may use the item but not read it cannot use it in requests now, until a person or an agent who may manage it resumes its use"
 	noteUnread = "the body is left out: it is not UTF-8 text, so the secret could not be looked for in it"
 )
 
 var (
-	// ErrReflected refuses an item to who got its secret back too often (maxReflected).
-	ErrReflected = errors.New("the service gave this item's secret back in 3 answers to you, so you cannot use the item until 24 hours after the first of them; " +
-		"a person who may read the secret can look at what the service answers")
+	// ErrReflected refuses an item whose secret a service gave back to who may not read it (itemRow.UseSuspended).
+	ErrReflected = errors.New("a service gave this item's secret back in an answer, so nobody who may not read it can use it in requests; " +
+		"a person or an agent who may manage the item can resume its use")
 	// ErrTooShort refuses a secret of fewer characters than shortestUse to who may not see it.
 	ErrTooShort = errors.New("the secret is shorter than 8 characters, so it could be guessed from what a service answers; " +
 		"an agent or a token cannot use it until whoever may edit the item gives it a longer one")
+	// ErrTooWeak refuses a secret that is easily guessed (weakPassword) to who may not read it.
+	ErrTooWeak = errors.New("the secret is easily guessed, so it could be found by what a service answers: it is rated 2 or less of 4, under about 2^45 guesses. " +
+		"Whoever may use the item but not read it cannot use it in requests until whoever may edit it gives it a generated one")
 )
 
 // refusedHeaders are the headers a caller may not add to a request with a secret, as headerKey writes them:
-// those that say where it goes or how it is framed, those that have a server take it for another method or
-// address than the item allows, and those that have the answer come in a form or in pieces the secret would not
-// be found in.
-var refusedHeaders = []string{"host", "content-length", "transfer-encoding", "connection", "keep-alive", "te", "trailer", "upgrade", "expect",
+// those that say where it goes or how it is framed or compressed, those that have a server take it for another
+// method or address than the item allows, and those that have the answer come in a form or in pieces the secret
+// would not be found in.
+var refusedHeaders = []string{"host", "content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "te", "trailer", "upgrade", "expect",
 	"x-http-method", "x-http-method-override", "x-method-override", "x-original-method", "x-original-url", "x-rewrite-url", "x-original-host", "x-host",
 	"x-http-host-override", "forwarded", "accept-encoding", "accept-charset", "a-im", "range", "if-range"}
 
@@ -425,9 +425,13 @@ func originOf(address string) string {
 // own addresses. A person needs to see the item; an agent a live grant, in any mode. The audit record is
 // committed before the secret is unsealed, and the status in another once there is an answer.
 //
-// A service may give back what a caller wrote, and so say which of the values they tried is the secret. An answer that
-// holds it is withheld whole, recorded as such, which alerts (package watch), and counted: after maxReflected of
-// them the caller uses the item no more until the first is reflectedFor ago.
+// A service may give back what a caller wrote, and so say which of the values they tried is the secret; and each answer
+// that comes back says of thousands that they are not. So the first answer that holds it is withheld whole, recorded as
+// such, which alerts (package watch), and locks the item, as failed sign-ins lock an account: nobody who may not read
+// it uses it in a request, whoever's answer it was, until whoever may manage it resumes that (ResumeUse).
+//
+// The secret is looked for in what the service sent alone. What the caller sent is recorded as they wrote it: they know
+// it, and a record that hid the secret there would say which of their guesses it is.
 func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in UseInput) (UseResult, error) {
 	if err := s.limits.take("use:"+p.Key(), 120, time.Minute); err != nil {
 		return UseResult{}, err
@@ -436,8 +440,9 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 		return UseResult{}, err
 	}
 	var row itemRow
+	var asker who
 	var method, address, query string
-	var blind bool // who asks may not see the secret
+	var sees bool // who asks may read the secret
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) || !it.Deleted.IsZero() {
@@ -453,22 +458,30 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 		if !s.allowedTarget(address) {
 			return inputErr("the address's host is not allowed in the settings now")
 		}
-		if len(st.reflections(p, id)) >= maxReflected {
-			return ErrReflected
+		if sees = st.itemAccess(w, it).canSecrets(); !sees && !it.UseSuspended.IsZero() {
+			return st.suspended(w, it)
 		}
 		st.uses = true
-		st.record(w.innerEvent(via, "vault.item.use", it, method+" "+address))
+		st.record(w.innerEvent(via, "vault.item.use", it, method+" "+cut(address, maxUseNoted)))
 		if w.agent != nil {
 			st.echo(w, "vault.item.use", it, via)
 		}
-		row, blind = *it, w.agent != nil || p.Cred() != "" || !st.itemAccess(w, it).canSecrets()
+		row, asker = *it, w
 		return nil
 	})
 	if err != nil {
 		return UseResult{}, err
 	}
 	in.Query = query
-	out, masks, found, err := s.request(ctx, &row, method, address, in, blind)
+	out, found, err := s.request(ctx, &row, method, address, in, func(secret string) error {
+		switch {
+		case (!sees || p.Agent != "" || p.Cred() != "") && tooShort(secret):
+			return ErrTooShort
+		case !sees && weakPassword(&row, secret):
+			return ErrTooWeak
+		}
+		return nil
+	})
 	outcome := "no answer"
 	switch {
 	case err == nil:
@@ -476,27 +489,33 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 	case !errors.Is(err, ErrUpstream):
 		outcome = "not sent"
 	}
-	spent := false
-	werr := s.write(context.WithoutCancel(ctx), &p, func(st *state, w who) error {
+	var refused error
+	// Beacon's own, of a request that is made: whoever ended their credential meanwhile hides no answer with it
+	werr := s.write(context.WithoutCancel(ctx), nil, func(st *state, _ who) error {
 		it := st.item(id)
 		if it == nil {
 			return nil
 		}
-		address := masks.String(address) // whose path may have been a guess
-		st.record(w.innerEvent(via, "vault.item.use_result", it, method+" "+address+": "+outcome))
-		// requests sent at once may all have begun before the last answer that is too many
-		spent = len(st.reflections(p, id)) >= maxReflected
-		if found {
-			st.record(w.innerEvent(via, "vault.item.use_reflected", it, method+" "+address))
-			if !spent {
-				return st.reflected(p, id)
-			}
+		address := cut(address, maxUseNoted)
+		st.record(asker.innerEvent(via, "vault.item.use_result", it, method+" "+address+": "+outcome))
+		// requests sent at once may all have begun before the first answer that held the secret
+		if !it.UseSuspended.IsZero() && !st.itemAccess(asker, it).canSecrets() {
+			refused = st.suspended(asker, it)
 		}
-		return nil
+		if !found {
+			return nil
+		}
+		st.record(asker.innerEvent(via, "vault.item.use_reflected", it, method+" "+address))
+		if !it.UseSuspended.IsZero() {
+			return nil
+		}
+		next := *it
+		next.UseSuspended = st.now
+		return st.saveItem(&next)
 	})
 	switch {
-	case spent && err == nil:
-		return UseResult{}, ErrReflected
+	case refused != nil && err == nil:
+		return UseResult{}, refused
 	case werr != nil && found: // nobody would hear of it
 		return UseResult{}, werr
 	case werr != nil:
@@ -506,48 +525,57 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 	return out, err
 }
 
-func reflectionKey(p store.Principal, item string) []byte { return []byte(item + "/" + p.Key()) }
-
-// reflections are when answers to p held a secret of the item, within the last reflectedFor.
-func (st *state) reflections(p store.Principal, item string) []time.Time {
-	return st.recent(st.tx.Get(reflectedAt, reflectionKey(p, item)))
+// suspended refuses it to w, who may use it and not read it, since an answer held its secret. An agent hears who can
+// resume it.
+func (st *state) suspended(w who, it *itemRow) error {
+	if w.agent == nil {
+		return ErrReflected
+	}
+	by := "a person or an agent who may manage it, in one of its collections,"
+	if it.Owner != "" {
+		by = "your owner, " + w.user + ", or an agent of theirs that may manage it"
+	}
+	return Refusal{Kind: ErrReflected, Text: "a service gave this item's secret back in an answer, so nobody who may not read it can use it in requests since " +
+		it.UseSuspended.Format(time.RFC3339) + ": " + by + " can resume it, with Resume use on the item's page or POST /api/v1/vault/items/" + it.ID + "/use/resume"}
 }
 
-func (st *state) recent(b []byte) (out []time.Time) {
-	_ = json.Unmarshal(b, &out) // none yet: nothing
-	return slices.DeleteFunc(out, func(at time.Time) bool { return st.now.Sub(at) >= reflectedFor })
-}
-
-// reflected counts one more, and forgets those that no longer count.
-func (st *state) reflected(p store.Principal, item string) error {
-	var old [][]byte
-	st.tx.Range(reflectedAt, kv.Range{}, func(k, v []byte) bool {
-		if len(st.recent(v)) == 0 {
-			old = append(old, slices.Clone(k))
-		}
-		return true
-	})
-	for _, k := range old {
-		if err := st.tx.Delete(reflectedAt, k); err != nil {
+// ResumeUse ends the lock an answer that held the item's secret put on it (Use): those who may use the item and not
+// read it do so again. It takes manage.
+func (s *Service) ResumeUse(ctx context.Context, p store.Principal, via, id string) (Item, error) {
+	var out Item
+	err := s.write(ctx, &p, func(st *state, w who) error {
+		it, err := st.seen(w, id)
+		if err != nil {
 			return err
 		}
-	}
-	b, err := json.Marshal(append(st.reflections(p, item), st.now))
-	if err != nil {
-		return err
-	}
-	return st.tx.Put(reflectedAt, reflectionKey(p, item), b)
+		if !st.itemAccess(w, it).canManage() {
+			return w.lacks(PermManage)
+		}
+		if out = st.view(w, it); it.UseSuspended.IsZero() {
+			return nil
+		}
+		next := *it
+		next.UseSuspended = time.Time{}
+		if err := st.saveItem(&next); err != nil {
+			return err
+		}
+		st.record(w.innerEvent(via, "vault.item.use_resumed", it, ""))
+		st.echo(w, "vault.item.use_resumed", it, via)
+		out = st.view(w, &next)
+		return nil
+	})
+	return out, err
 }
 
-// request sends the request with row's secret and reads its answer: with what finds the item's secrets, and
-// whether they are in it. A blind caller may not see the secret.
-func (s *Service) request(ctx context.Context, row *itemRow, method, address string, in UseInput, blind bool) (out UseResult, masks *mask.Masker, found bool, err error) {
-	no := func(err error) (UseResult, *mask.Masker, bool, error) { return UseResult{}, masks, false, err }
+// request sends the request with row's secret, once fit has nothing against it, and reads its answer. found: the
+// answer held one of the item's secrets.
+func (s *Service) request(ctx context.Context, row *itemRow, method, address string, in UseInput, fit func(secret string) error) (out UseResult, found bool, err error) {
+	no := func(err error) (UseResult, bool, error) { return UseResult{}, false, err }
 	c, err := s.unseal(row)
 	if err != nil {
 		return no(err)
 	}
-	masks = mask.New(slices.DeleteFunc(maskOf(labelOf(row), &c), func(x mask.Secret) bool { return tooShort(x.Value) })...)
+	masks := mask.New(slices.DeleteFunc(maskOf(labelOf(row), &c), func(x mask.Secret) bool { return tooShort(x.Value) })...)
 	if in.Query != "" {
 		address += "?" + in.Query
 	}
@@ -574,18 +602,21 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 		if strings.Contains(user, ":") {
 			return no(inputErr("HTTP Basic takes no username with a colon"))
 		}
-		if blind && tooShort(password) {
-			return no(ErrTooShort)
+		if err := fit(password); err != nil {
+			return no(err)
 		}
 		req.SetBasicAuth(user, password)
 	case c.API == nil || str(c.API.Secret) == "":
 		return no(inputErr("the item has no secret to send"))
-	case blind && tooShort(str(c.API.Secret)):
-		return no(ErrTooShort)
-	case h == "" || strings.EqualFold(h, "Authorization"):
-		req.Header.Set("Authorization", "Bearer "+str(c.API.Secret))
 	default:
-		req.Header.Set(h, str(c.API.Secret))
+		secret := str(c.API.Secret)
+		if err := fit(secret); err != nil {
+			return no(err)
+		}
+		if h == "" || strings.EqualFold(h, "Authorization") {
+			h, secret = "Authorization", "Bearer "+secret
+		}
+		req.Header.Set(h, secret)
 	}
 	res, err := s.http.Do(req)
 	if errors.Is(err, errPrivateAddress) {
@@ -597,7 +628,7 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 	defer func() { _ = res.Body.Close() }()
 	out = UseResult{Status: res.StatusCode}
 	if out.Headers, found = answerHeaders(res.Header, masks); found {
-		return UseResult{Status: res.StatusCode, Note: noteReflected}, masks, true, nil
+		return UseResult{Status: res.StatusCode, Note: noteReflected}, true, nil
 	}
 	out.ContentType = store.CleanText(res.Header.Get("Content-Type"), 200, false)
 	// so much more than is given back that a secret which begins before the cut is found whole
@@ -606,21 +637,21 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 	switch {
 	case !textual(res.Header.Get("Content-Type")):
 		out.Truncated = len(raw) > 0
-		return out, masks, false, nil
+		return out, false, nil
 	case !readText(res.Header, raw):
 		out.Truncated, out.Note = true, noteUnread
-		return out, masks, false, nil
+		return out, false, nil
 	}
 	ended := rerr == nil && len(raw) <= most
 	text, found := masks.Answer(raw[:min(len(raw), most)], ended)
 	if found {
-		return UseResult{Status: res.StatusCode, Note: noteReflected}, masks, true, nil
+		return UseResult{Status: res.StatusCode, Note: noteReflected}, true, nil
 	}
 	if out.Truncated = !ended || len(text) > maxUseBody; out.Truncated {
 		text = text[:min(len(text), maxUseBody)]
 	}
 	out.Body = string(whole(text))
-	return out, masks, false, nil
+	return out, false, nil
 }
 
 // tooShort reports whether a secret has fewer characters than one that may be looked for in answers.

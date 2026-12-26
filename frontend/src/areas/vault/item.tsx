@@ -38,6 +38,7 @@ export const vaultActionWords: Record<string, string> = {
   'vault.item.use_reflected': msg('Answer held the secret'),
   'vault.item.totp': msg('TOTP code shown'),
   'vault.item.takeover': msg('Taken over through emergency access'),
+  'vault.item.use_resumed': msg('Use resumed'),
   'vault.attachment.upload': msg('File attached'),
   'vault.attachment.download': msg('File downloaded'),
   'vault.attachment.delete': msg('File deleted'),
@@ -228,6 +229,16 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
       toast(errorText(err), 'danger')
     }
   }
+  const resumeUse = async () => {
+    try {
+      await api.post(`/vault/items/${item.id}/use/resume`)
+      toast(t('Use resumed'))
+      await detail.reload()
+      onChanged()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
   const purge = () => confirm({
     title: t('Delete {name} for good?', { name: item.name }),
     consequence: t('It cannot be brought back, and its agents\' grants go with it.'),
@@ -298,6 +309,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
       )}
       actions={(
         <>
+          {own && manageable && item.use_suspended_at && <button type="button" className="button" onClick={() => void resumeUse()}><Icon name="play" size="xs" /><span>{t('Resume use')}</span></button>}
           {own && (
             <button type="button" className="icon-button" onClick={() => void favourite()} aria-pressed={item.favourite} aria-label={star} title={star}>
               <Icon name="star" size="sm" className={item.favourite ? 'vault-star' : ''} />

@@ -53,6 +53,12 @@ func (l *logged) String() string {
 // kept.
 func wholeMCP(t *testing.T) (*testutil.Env, *api.Server, string, *logged) {
 	t.Helper()
+	return wholeMCPWith(t, vault.Deps{})
+}
+
+// wholeMCPWith is wholeMCP with what the vault is told of the services it asks.
+func wholeMCPWith(t *testing.T, deps vault.Deps) (*testutil.Env, *api.Server, string, *logged) {
+	t.Helper()
 	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	lines := &logged{}
 	log := slog.New(slog.NewTextHandler(lines, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -70,7 +76,8 @@ func wholeMCP(t *testing.T) (*testutil.Env, *api.Server, string, *logged) {
 	fatal(err)
 	ch, err := channels.New(channels.Deps{Store: e.Store, Bridge: e.Bridge, Key: key})
 	fatal(err)
-	v, err := vault.Open(key, vault.Deps{Store: e.Store, AnchorDir: t.TempDir()})
+	deps.Store, deps.AnchorDir = e.Store, t.TempDir()
+	v, err := vault.Open(key, deps)
 	fatal(err)
 	m, err := mail.New(mail.Deps{Store: e.Store, Key: key})
 	fatal(err)

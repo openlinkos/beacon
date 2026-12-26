@@ -38,6 +38,9 @@ type itemRow struct {
 	Attachments     []attachmentRow `json:"attachments,omitempty"`
 	// Keys holds a login's passkeys' private keys, sealed apart from its content (passkeys.go).
 	Keys []byte `json:"keys,omitempty"`
+	// UseSuspended is when an answer to a request held its secret: nobody who may not read it uses it in one since,
+	// until its use is resumed (use.go).
+	UseSuspended time.Time `json:"use_suspended,omitzero"`
 }
 
 func sealContext(id, typ string) string { return "beacon/vault/item/v2\x00" + id + "\x00" + typ }
@@ -90,6 +93,7 @@ type Item struct {
 	PasswordChangedAt    time.Time  `json:"password_changed_at,omitzero"`
 	DeletedAt            time.Time  `json:"deleted_at,omitzero"`
 	DeletedBy            string     `json:"deleted_by,omitempty"`
+	UseSuspendedAt       time.Time  `json:"use_suspended_at,omitzero"` // when its use in requests stopped for who may not read it (ResumeUse)
 	PasswordHistoryCount int        `json:"password_history_count,omitempty"`
 	TOTP                 *TOTPCode  `json:"totp,omitempty"` // a reveal's current code
 	// SameHost, in a list for a web page's address, says that one of the login's addresses that match it
@@ -137,7 +141,8 @@ func (st *state) setPrefs(user, id string, p prefs) error {
 func (st *state) view(w who, it *itemRow) Item {
 	v := Item{ID: it.ID, Type: it.Type, Name: it.Name, Owner: it.Owner, CollectionIDs: slices.Clone(it.Collections),
 		Reprompt: it.Reprompt, Summary: it.Summary, Revision: it.Version, CreatedAt: it.Created, CreatedBy: it.CreatedBy,
-		UpdatedAt: it.Updated, UpdatedBy: it.UpdatedBy, PasswordChangedAt: it.PasswordChanged, DeletedAt: it.Deleted, DeletedBy: it.DeletedBy}
+		UpdatedAt: it.Updated, UpdatedBy: it.UpdatedBy, PasswordChangedAt: it.PasswordChanged, DeletedAt: it.Deleted, DeletedBy: it.DeletedBy,
+		UseSuspendedAt: it.UseSuspended}
 	if v.CollectionIDs == nil {
 		v.CollectionIDs = []string{}
 	}
