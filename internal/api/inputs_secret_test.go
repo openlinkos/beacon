@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,20 +161,39 @@ func clientKey(t *testing.T) (cert, key string) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: raw}))
 }
 
-// TestFilledSecretIsNowhere: whatever field a secret is asked for, and whether the operation takes the value or
-// refuses it, neither the database in the open, nor a log, the chat, the outcome whoever asked reads, nor any answer
-// about the object has it afterwards. Each field openapi.yaml marks as taking one has to be tried here.
-func TestFilledSecretIsNowhere(t *testing.T) {
-	x := newFilledEnv(t)
-	bad := func(n int) string { return fmt.Sprintf(`Grep-Me <&"'\ 77%d`, n) } // no field's form, and written differently in JSON
-	var seen []string
+// A secretCall is an operation that takes a secret, with the body an agent asks for it in: v stands for the value, and
+// TRY for a letter of its own each time. good is a value it takes, for the field as openapi.yaml marks it.
+type secretCall struct{ route, path, body, good, field string }
+
+func (c secretCall) String() string { return c.route + " " + c.field + " " + c.path }
+
+// askCall has root ask for the value of c.
+func (x *filledEnv) askCall(c secretCall, try string) string {
+	x.t.Helper()
+	method, _, _ := strings.Cut(c.route, " ")
+	return x.ask(method, c.path, strings.ReplaceAll(c.body, "TRY", try))
+}
+
+// everySecret is a filledEnv with something of every kind that keeps a secret, and a call for each field of each
+// operation that takes one.
+type everySecret struct {
+	*filledEnv
+	calls []secretCall
+	items map[string]string // the vault items, by type
+	open  []string          // the values that are no secret themselves: a certificate, and a kubeconfig, mostly its cluster's address
+	seen  atomic.Int32      // the test messages that were sent
+}
+
+func newEverySecret(t *testing.T) *everySecret {
+	t.Helper()
+	x := &everySecret{filledEnv: newFilledEnv(t)}
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // says back what it got
 		b, _ := io.ReadAll(r.Body)
-		seen = append(seen, r.URL.Path+" "+string(b))
+		x.seen.Add(1)
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = fmt.Fprintf(w, "no: %s %v %s", r.URL, r.Header, b)
 	}))
-	defer receiver.Close()
+	t.Cleanup(receiver.Close)
 
 	ch, err := channels.New(channels.Deps{Store: x.e.Store, Bridge: x.e.Bridge, Key: make([]byte, 32), Feishu: func(id, secret, _ string) feishu.API { return quotingFeishu{id: id, secret: secret} }})
 	if err != nil {
@@ -215,8 +235,7 @@ func TestFilledSecretIsNowhere(t *testing.T) {
 	sshKey := string(pem.EncodeToMemory(block))
 	kubeconfig := "apiVersion: v1\nkind: Config\ncurrent-context: c\nclusters: [{name: k, cluster: {server: \"https://other.example.com:6443\"}}]\nusers: [{name: u, user: {token: kube-config-token-7731}}]\ncontexts: [{name: c, context: {cluster: k, user: u}}]\n"
 	const v = `{"$input": "v"}`
-	type call struct{ route, path, body, good, field string } // TRY is a letter of its own each time
-	calls := []call{
+	calls := []secretCall{
 		{"PUT /agents/{name}/callback", "agents/codex/callback", `{"url": "` + receiver.URL + `", "secret": ` + v + `}`, "a-callback-secret-of-24-characters", "secret"},
 		{"PUT /databases/{name}/accounts/{account}/login", "databases/orders/accounts/ro/login", `{"user": "orders_ro", "password": ` + v + `}`, "pa55-for-orders", "password"},
 		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "one-TRY", "server": "https://one.example.com:6443", "token": ` + v + `}`, "token-of-cluster-one", "token"},
@@ -250,15 +269,15 @@ func TestFilledSecretIsNowhere(t *testing.T) {
 				path, field := map[string]string{"PATCH /settings/{section}": "settings/" + section, "PUT /settings": "settings"}[how], "secrets.*"
 				if name == "agent_secrets" {
 					calls = append(calls,
-						call{how, path, `{"secrets": {"agent_secrets": {"oncall": {"secret": ` + v + `}}}}`, "the-hook-s-secret-of-24-characters", "secrets.agent_secrets.*.secret"},
-						call{how, path, `{"secrets": {"agent_secrets": {"oncall": {"header_map": {"X-Api-Key": ` + v + `}}}}}`, "a-header-value-7731", "secrets.agent_secrets.*.header_map.*"})
+						secretCall{how, path, `{"secrets": {"agent_secrets": {"oncall": {"secret": ` + v + `}}}}`, "the-hook-s-secret-of-24-characters", "secrets.agent_secrets.*.secret"},
+						secretCall{how, path, `{"secrets": {"agent_secrets": {"oncall": {"header_map": {"X-Api-Key": ` + v + `}}}}}`, "a-header-value-7731", "secrets.agent_secrets.*.header_map.*"})
 					continue
 				}
 				good := name + "-7731"
 				if strings.HasSuffix(name, "_url") {
 					good = "https://secret.example.com/" + good
 				}
-				calls = append(calls, call{how, path, `{"secrets": {"` + name + `": ` + v + `}}`, good, field})
+				calls = append(calls, secretCall{how, path, `{"secrets": {"` + name + `": ` + v + `}}`, good, field})
 			}
 		}
 	}
@@ -317,10 +336,10 @@ func TestFilledSecretIsNowhere(t *testing.T) {
 			}
 			id := strings.ReplaceAll(typ+"-"+f.Name, "_", "-") + "-TRY"
 			body, _ := json.Marshal(map[string]any{"id": id, "name": id, "type": typ, "settings": settings, "secrets": secrets})
-			calls = append(calls, call{"POST /notification-channels", "notification-channels", string(body), good, "secrets.*"})
+			calls = append(calls, secretCall{"POST /notification-channels", "notification-channels", string(body), good, "secrets.*"})
 		}
 	}
-	calls = append(calls, call{"PUT /notification-channels/{id}", "notification-channels/ops", `{"name": "Ops", "type": "discord", "secrets": {"webhook_url": ` + v + `}}`, "https://discord.example.com/hook-7731", "secrets.*"})
+	calls = append(calls, secretCall{"PUT /notification-channels/{id}", "notification-channels/ops", `{"name": "Ops", "type": "discord", "secrets": {"webhook_url": ` + v + `}}`, "https://discord.example.com/hook-7731", "secrets.*"})
 	x.must(201, x.alice, "POST", "notification-channels", `{"id": "ops", "name": "Ops", "type": "discord", "secrets": {"webhook_url": "https://discord.example.com/first"}}`)
 	contents := []struct{ typ, body, good, field string }{
 		{"login", `"login": {"password": ` + v + `}`, "login-password-7731", "login.password"},
@@ -336,97 +355,144 @@ func TestFilledSecretIsNowhere(t *testing.T) {
 	}
 	for _, c := range contents {
 		calls = append(calls,
-			call{"POST /vault/items", "vault/items", `{"type": "` + c.typ + `", "name": "Another, ` + c.typ + `", "collection_ids": ["` + x.ops + `"], ` + c.body + `}`, c.good, c.field},
-			call{"PATCH /vault/items/{id}", "vault/items/" + items[c.typ], `{` + c.body + `}`, c.good, c.field})
+			secretCall{"POST /vault/items", "vault/items", `{"type": "` + c.typ + `", "name": "Another, ` + c.typ + `", "collection_ids": ["` + x.ops + `"], ` + c.body + `}`, c.good, c.field},
+			secretCall{"PATCH /vault/items/{id}", "vault/items/" + items[c.typ], `{` + c.body + `}`, c.good, c.field})
 	}
 
-	// the longest line of a value says whether a part of it is there
-	mark := func(value string) string {
-		lines := strings.Split(value, "\n")
-		return slices.MaxFunc(lines, func(a, b string) int { return len(a) - len(b) })
+	x.calls, x.items, x.open = calls, items, []string{cert, kubeconfig}
+	for _, o := range x.s.Operations() {
+		if o.Person {
+			continue
+		}
+		for _, field := range secretFields(o.Body) {
+			if !slices.ContainsFunc(calls, func(c secretCall) bool {
+				method, route, _ := strings.Cut(c.route, " ")
+				return o.Name() == method+" "+prefix+strings.TrimPrefix(route, "/") && c.field == field
+			}) {
+				t.Errorf("%s takes a secret in %s, which has no call here", o.Name(), field)
+			}
+		}
 	}
-	forms := func(value string) []string {
-		return []string{mark(value), base64.StdEncoding.EncodeToString([]byte(value))}
-	}
-	tried, took := map[string]bool{}, map[string]bool{}
-	for i, c := range calls {
-		method, route, _ := strings.Cut(c.route, " ")
-		tried[method+" "+prefix+strings.TrimPrefix(route, "/")+" "+c.field] = true
-		what := c.route + " " + c.field + " " + c.path
+	return x
+}
+
+// TestFilledSecretIsNowhere: whatever field a secret is asked for, and whether the operation takes the value or
+// refuses it, neither the database in the open, nor a log, the chat, the outcome whoever asked reads, nor any answer
+// about the object has it afterwards. Each field openapi.yaml marks as taking one is tried (everySecret). Every value is
+// filled in first and all of them are looked for at the end, in all that was written meanwhile: the database is searched
+// once, not once a value.
+func TestFilledSecretIsNowhere(t *testing.T) {
+	x := newEverySecret(t)
+	written := journal(t, x.e)
+	bad := func(n int) string { return fmt.Sprintf(`Grep-Me <&"'\ 77%04d`, n) } // no field's form, and written differently in JSON
+	all, secret := finder{}, finder{}
+	outcomes, took := map[string]string{}, map[string]bool{}
+	for i, c := range x.calls {
+		all.add(c.String()+", refused", bad(i))
+		all.add(c.String(), c.good)
+		secret.add(c.String()+", refused", bad(i))
+		if !slices.Contains(x.open, c.good) {
+			secret.add(c.String(), c.good)
+		}
 		for try, value := range map[string]string{"a": bad(i), "b": c.good} {
-			told := len(x.e.Bot.Texts)
-			id := x.ask(method, c.path, strings.ReplaceAll(c.body, "TRY", try))
+			id := x.askCall(c, try)
 			if id == "" {
 				continue
 			}
 			code, done := x.alice.fill(id, "v", value)
 			refused := done["status"] == 400.0 || done["status"] == 422.0
 			if code != 200 || done["state"] != map[bool]string{false: "done", true: "open"}[refused] {
-				t.Fatalf("%s: %d %v", what, code, done)
+				t.Fatalf("%s: %d %v", c, code, done)
 			}
 			if done["status"].(float64) < 300 && value == c.good {
 				took[c.route+" "+c.field] = true
 			}
 			_, read := x.c.do("GET", "/api/v1/inputs/"+id, x.root, "")
 			if refused && (read["code"] == nil || read["error"] != nil || read["error_input"] != nil || read["status"] != nil || read["use"] != nil) {
-				t.Errorf("%s: whoever asked reads more of the refusal than its code: %v", what, read)
+				t.Errorf("%s: whoever asked reads more of the refusal than its code: %v", c, read)
 			}
 			if a, ok := read["answer"].(map[string]any); ok {
 				for key := range a {
 					if key != "id" && key != "name" && key != "version" {
-						t.Errorf("%s: the outcome has the answer's %s: %v", what, key, a)
+						t.Errorf("%s: the outcome has the answer's %s: %v", c, key, a)
 					}
 				}
 			}
-			for _, form := range forms(value) {
-				found := append(whereKept(t, x.e, form), whereSaid(form, map[string]string{"the outcome": jsonText(read), "the chat": strings.Join(x.e.Bot.Texts[told:], "\n")})...)
-				if len(found) > 0 {
-					t.Errorf("%s: %q is in %q (%v)", what, form, found, read)
-				}
-			}
+			outcomes["the outcome of "+c.String()+" "+try] = jsonText(read)
 			if refused { // an agent has only so many open at once
 				x.must(200, x.alice, "POST", "inputs/"+id+"/decline", "")
 			}
 		}
 	}
-	for _, o := range x.s.Operations() {
-		if o.Person {
-			continue
-		}
-		for _, field := range secretFields(o.Body) {
-			if !tried[o.Name()+" "+field] {
-				t.Errorf("%s takes a secret in %s, which is not tried here", o.Name(), field)
-			}
-		}
-	}
-	for _, c := range calls { // nothing is proved by an operation that refuses what it should take
+	for _, c := range x.calls { // nothing is proved by an operation that refuses what it should take
 		if kept := c.route + " " + c.field; !took[kept] && !strings.HasSuffix(c.route, "/setup") {
 			t.Errorf("%s took no value", kept)
 		}
 	}
+	if x.seen.Load() == 0 {
+		t.Error("no test message was sent")
+	}
 
+	look := func(f finder, where, text string) {
+		for _, found := range f.in(text) {
+			t.Errorf("%s has the value of %s", where, found)
+		}
+	}
+	for where, text := range written() {
+		look(all, where, text)
+	}
+	for where, text := range outcomes {
+		look(all, where, text)
+	}
+	look(all, "the chat", strings.Join(x.e.Bot.Texts, "\n"))
+	look(secret, "the log", x.log.String())
 	// nor does any answer about what was changed have one, for the agent that asked
-	log := x.log.String()
 	for _, path := range []string{"audit?limit=500", "timeline", "agents/codex", "databases", "databases/orders", "kubernetes/clusters", "kubernetes/clusters/prod", "machines", "machines/switch-1", "machines/fresh",
-		"notification-channels", "settings", "settings/alerting", "settings/email", "settings/ssh", "settings/storage", "settings/general", "settings/vault", "vault/items", "vault/items/" + items["login"],
-		"vault/items/" + items["card"], "vault/items/" + items["identity"], "vault/items/" + items["api"], "vault/items/" + items["ssh_key"], "vault/items/" + items["login"] + "/history", "inputs"} {
+		"notification-channels", "settings", "settings/alerting", "settings/email", "settings/ssh", "settings/storage", "settings/general", "settings/vault", "vault/items", "vault/items/" + x.items["login"],
+		"vault/items/" + x.items["card"], "vault/items/" + x.items["identity"], "vault/items/" + x.items["api"], "vault/items/" + x.items["ssh_key"], "vault/items/" + x.items["login"] + "/history", "inputs"} {
 		code, text := x.c.raw("GET", "/api/v1/"+path, x.root)
 		if code != 200 {
 			t.Errorf("GET %s: %d %s", path, code, text)
 		}
-		for i, c := range calls {
-			for _, value := range []string{bad(i), c.good} {
-				if value == cert || value == kubeconfig {
-					continue // a certificate is no secret, and a kubeconfig is mostly its cluster's address
-				}
-				if found := whereSaid(mark(value), map[string]string{"GET " + path: text, "the log": log}); len(found) > 0 {
-					t.Errorf("%s %s: %q is in %q", c.route, c.field, mark(value), found)
-				}
-			}
+		look(secret, "GET "+path, text)
+	}
+}
+
+// TestFinderFinds: what TestFilledSecretIsNowhere looks with finds a value wherever and however it is written.
+func TestFinderFinds(t *testing.T) {
+	e := testutil.New(t)
+	written := journal(t, e)
+	const quoted, lines = `a "quoted" value 7731`, "first\nthe longest line of them\nlast"
+	f := finder{}
+	f.add("quoted", quoted)
+	f.add("lines", lines)
+	for text, want := range map[string]string{
+		"it is " + quoted + ".": "quoted", jsonText(map[string]any{"v": quoted}): "quoted", "x" + base64.StdEncoding.EncodeToString([]byte(quoted)): "quoted",
+		"cut: the longest line of them": "lines", base64.StdEncoding.EncodeToString([]byte(lines)): "lines",
+		quoted + lines: "lines quoted", quoted[1:] + quoted[:len(quoted)-1]: "", "": "", "the ": "",
+	} {
+		if got := f.in(text); strings.Join(got, " ") != want {
+			t.Errorf("in %q: %q, not %q", text, got, want)
 		}
 	}
-	if len(seen) == 0 {
-		t.Error("no test message was sent")
+	// also what is written over and removed before anybody looks, and what is on record
+	const id = "a1b2c3"
+	for _, v := range []string{quoted, "something else"} {
+		if err := e.Store.PutChannel(store.NotificationChannel{ID: id, Name: v}, nil, store.AuditEntry{Actor: "alice", Action: "channel.create", Detail: v + ", said"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.Store.DeleteChannel(id, store.AuditEntry{Actor: "alice", Action: "channel.delete"}); err != nil {
+		t.Fatal(err)
+	}
+	var where []string
+	for in, text := range written() {
+		if len(f.in(text)) > 0 {
+			where = append(where, strings.SplitN(in, "/", 2)[0])
+		}
+	}
+	if slices.Sort(where); len(where) != 2 || !strings.HasPrefix(where[0], "audit_events: channel.create") || where[1] != "notification-channels" {
+		t.Errorf("found in %q", where)
 	}
 }
 

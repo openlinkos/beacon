@@ -41,8 +41,8 @@ func TestAuditSearchKeepsItsFilters(t *testing.T) {
 	add(1, "dave", "vault.item.reveal", "item-1")
 	add(5000, "carol", "vault.item.create", "item-3")
 	middle := time.Now()
-	time.Sleep(2 * time.Millisecond) // the clock may count in microseconds
-	add(5200, "alice", "vault.item.update", "item-2")
+	time.Sleep(2 * time.Millisecond)                 // the clock may count in microseconds
+	add(200, "alice", "vault.item.update", "item-2") // with item-3's, more than one search looks at
 	mux := http.NewServeMux()
 	(&Server{Bridge: e.Bridge, Auth: &Auth{Store: e.Store}, Log: slog.Default()}).Register(mux)
 	srv := httptest.NewServer(mux)

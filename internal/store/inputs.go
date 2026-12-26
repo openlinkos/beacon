@@ -231,13 +231,7 @@ func (s *Store) AskInput(asker Principal, r InputRequest, body []byte, record fu
 		if !live {
 			return ErrNotFound // the credential ended while the request came in
 		}
-		open := 0
-		for _, x := range inputsIn(tx, now) {
-			if x.Asker == r.Asker && x.StateAt(now) == InputOpen {
-				open++
-			}
-		}
-		if open >= MaxOpenInputs {
+		if openInputs(tx, r.Asker, now) >= MaxOpenInputs {
 			return ErrTooManyInputs
 		}
 		r.Live, r.Owner = true, current.User
@@ -250,6 +244,26 @@ func (s *Store) AskInput(asker Principal, r InputRequest, body []byte, record fu
 		return InputRequest{}, err
 	}
 	return r, nil
+}
+
+// openInputs is how many requests of asker's are open. Whose credential still works is read for its own open ones
+// alone, which are few, not for all that are kept.
+func openInputs(tx kv.Tx, asker string, now time.Time) int {
+	var own []InputRequest
+	tx.Range(bucketInputs, kv.Range{}, func(_, v []byte) bool {
+		var r InputRequest
+		if json.Unmarshal(v, &r) == nil && r.Asker == asker && r.State == InputOpen {
+			own = append(own, r)
+		}
+		return true
+	})
+	open := 0
+	for _, r := range own {
+		if _, r.Live = askerIn(tx, r, now); r.StateAt(now) == InputOpen {
+			open++
+		}
+	}
+	return open
 }
 
 func inputsIn(tx kv.Tx, now time.Time) []InputRequest {

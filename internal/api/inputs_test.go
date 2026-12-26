@@ -3,6 +3,8 @@ package api
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -184,6 +186,9 @@ func whereSaid(value string, texts map[string]string) (found []string) {
 	return found
 }
 
+// recordTables are the tables of what happened, beside the keys.
+var recordTables = []string{"audit_events", "secret_uses", "ssh_commands", "ssh_transfers"}
+
 // whereKept are the records of the database that hold value in the open.
 func whereKept(t *testing.T, e *testutil.Env, value string) []string {
 	t.Helper()
@@ -208,7 +213,7 @@ func whereKept(t *testing.T, e *testutil.Env, value string) []string {
 		}
 		in(k, string(v))
 	}
-	for _, table := range []string{"audit_events", "secret_uses", "ssh_commands", "ssh_transfers"} {
+	for _, table := range recordTables {
 		rows, err := db.Query("SELECT action || ' ' || object || ' ' || detail || ' ' || reason || ' ' || context FROM " + table)
 		if err != nil {
 			t.Fatal(err)
@@ -222,6 +227,86 @@ func whereKept(t *testing.T, e *testutil.Env, value string) []string {
 		}
 		_ = rows.Close()
 	}
+	return found
+}
+
+// journal keeps, from now on, every value the database's keys are given, also one that is written over or removed
+// before anybody looks, and answers what reads them all, with what is on record: for a test of many values, which looks
+// once at the end instead of after each.
+func journal(t *testing.T, e *testutil.Env) func() map[string]string {
+	t.Helper()
+	db, ok := e.Store.Storage().(interface{ WriteHandle() *sql.DB })
+	if !ok {
+		t.Fatal("the database has no write handle")
+	}
+	for _, q := range []string{
+		"CREATE TABLE written (k TEXT, v BLOB)",
+		"INSERT INTO written SELECT bucket || '/' || k, v FROM kv",
+		"CREATE TRIGGER written_new AFTER INSERT ON kv BEGIN INSERT INTO written VALUES (NEW.bucket || '/' || NEW.k, NEW.v); END",
+		"CREATE TRIGGER written_over AFTER UPDATE ON kv BEGIN INSERT INTO written VALUES (NEW.bucket || '/' || NEW.k, NEW.v); END",
+	} {
+		if _, err := db.WriteHandle().ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return func() map[string]string {
+		out := map[string]string{}
+		read := func(q string) {
+			rows, err := db.WriteHandle().QueryContext(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var k, v string
+				if err := rows.Scan(&k, &v); err != nil {
+					t.Fatal(err)
+				}
+				out[k] = v
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read("SELECT k || ' ' || rowid, v FROM written")
+		for _, table := range recordTables {
+			const text = "action || ' ' || object || ' ' || detail || ' ' || reason || ' ' || context"
+			read("SELECT '" + table + ": ' || " + text + " || ' ' || rowid, " + text + " FROM " + table)
+		}
+		return out
+	}
+}
+
+// A finder looks for many values in a text at once, each as it is, as JSON writes it and in base64: what they are of, by
+// the form, by its first characters. Of a value of several lines the longest says whether a part of it is there.
+type finder map[string]map[string]string
+
+const finderStart = 6
+
+func (f finder) add(what, value string) {
+	mark := slices.MaxFunc(strings.Split(value, "\n"), func(a, b string) int { return len(a) - len(b) })
+	inJSON, _ := json.Marshal(mark)
+	plainJSON := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(mark) // <, > and & as they are
+	for _, form := range []string{mark, strings.Trim(string(inJSON), `"`), plainJSON, base64.StdEncoding.EncodeToString([]byte(value))} {
+		start := form[:finderStart]
+		if f[start] == nil {
+			f[start] = map[string]string{}
+		}
+		if f[start][form] == "" { // the first that has it is named
+			f[start][form] = what
+		}
+	}
+}
+
+func (f finder) in(text string) (found []string) {
+	for i := range max(0, len(text)-finderStart+1) {
+		for form, what := range f[text[i:i+finderStart]] {
+			if strings.HasPrefix(text[i:], form) && !slices.Contains(found, what) {
+				found = append(found, what)
+			}
+		}
+	}
+	slices.Sort(found)
 	return found
 }
 

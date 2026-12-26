@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -84,15 +85,21 @@ func routeName(method, pattern string) string {
 	return anyPath.ReplaceAllString(pattern, "}")
 }
 
-// describe reads openapi.yaml, once.
+// openAPIDoc is openapi.yaml as encoding/json would decode it, read once for every server there is and changed by none.
+var openAPIDoc = sync.OnceValue(func() map[string]any {
+	var root yaml.Node
+	if yaml.Unmarshal(openAPI, &root) != nil { // TestOperationsAsDescribed: it parses
+		return nil
+	}
+	doc, _ := yamlValue(&root).(map[string]any)
+	return doc
+})
+
+// describe reads the operations of openapi.yaml, once.
 func (s *Server) describe() {
 	s.described.Do(func() {
 		s.opsByName = map[string]*Operation{}
-		var root yaml.Node
-		if yaml.Unmarshal(openAPI, &root) != nil { // TestOperationsAsDescribed: it parses
-			return
-		}
-		doc, _ := yamlValue(&root).(map[string]any)
+		doc := openAPIDoc()
 		d := described{doc: doc}
 		s.codes = map[string]bool{}
 		for _, code := range sequence(d.at(doc, "components", "schemas", "Error", "properties", "code")["enum"]) {
