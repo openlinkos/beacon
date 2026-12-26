@@ -237,7 +237,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 </ApiPart>
 
-<ApiPart of="people groups agents tokens">
+<ApiPart of="people groups agents input-requests tokens">
 
 ## User management {#user-management}
 
@@ -256,6 +256,38 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="agents">
 
 ### Agents {#agents}
+
+</ApiRoutes>
+
+<ApiRoutes name="input-requests">
+
+### Input requests {#input-requests}
+
+An agent prepares a call whose body needs a value it should not see, and a person enters the value on the request's page. The call is then made once, as the agent.
+
+```json
+{
+  "method": "POST",
+  "path": "/api/v1/notification-channels",
+  "body": {
+    "name": "Ops chat",
+    "type": "telegram",
+    "settings": {"chat_id": "-100123"},
+    "secrets": {"bot_token": {"$input": "token"}}
+  },
+  "inputs": [{"name": "token", "label": "Bot token", "hint": "From BotFather"}],
+  "reason": "Alerts should reach the ops chat"
+}
+```
+
+| | |
+| --- | --- |
+| Who fills it in | The agent's owner, or a person with the role **Owner** |
+| Rights | The agent's own, as they are when the value is submitted |
+| The value | Used for the call only. The answer the agent reads and Beacon's records show `[token]` in its place |
+| What the call stores | Whoever may read it there reads the value too, the agent included |
+| Not accepted | Calls that run a command or a statement, save a job or write a file on a machine, because their records keep what was run or written |
+| Limits | Open for 7 days, 20 at a time for each agent |
 
 </ApiRoutes>
 

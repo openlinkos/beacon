@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d6cac26c
+sourceHash: sha256-be3120d6
 description: "Agent 在 Beacon 的 MCP 服务器上能用的工具，以及它们的参数和作用域。"
 pageClass: rf-page
 ---
@@ -22,6 +22,8 @@ import McpTools from '../../.vitepress/reference/McpTools.vue'
 Kubernetes 用 [kubectl](../guide/kubernetes.md)。成员、Agent、授权规则和设置没有对应的工具。[角色](permissions.md#presets)允许时，Agent 可以用自己的令牌通过 [REST API](api.md) 管理。
 
 [导入](api.md#import)密码时，Agent 把文件从磁盘直接发给 REST API，文件里的密钥不会进入对话。
+
+调用 REST API 时，有的值不应由 Agent 看到，可以用 `request_input` 请成员[填写](api.md#input-requests)。
 
 ## 身份 {#identity}
 

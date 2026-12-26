@@ -22,6 +22,8 @@ For Kubernetes, use [kubectl](../guide/kubernetes.md). People, agents, access ru
 
 To [import](api.md#import) passwords, an agent sends the file from its disk to the REST API, so that the secrets in it stay out of the conversation.
 
+When a call of the REST API needs a value the agent should not see, `request_input` has a person [fill it in](api.md#input-requests).
+
 ## Identity {#identity}
 
 <McpTools area="identity" />

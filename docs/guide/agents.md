@@ -50,6 +50,16 @@ Open the item in the **Vault** and open **Access**. Under **Agent**, enter the a
 
 For a whole collection or **My vault**, click the edit button beside its name and use **Agents** there.
 
+## Fill in a value for an agent {#inputs}
+
+An agent that sets something up for you may need a password or a webhook address. It asks for it with an input request, and you enter the value on a page of Beacon instead of in the conversation.
+
+1. Open the address the agent gives you. You also find the request under **To handle** on the overview and, when Beacon can send email, in your mailbox.
+2. Read **Request** and **Body**, and check under each field where the value goes. The agent may be able to read there what the request stores.
+3. Enter the value and click **Submit values**. To refuse, click **Decline request**. The agent reads your note.
+
+The request is then made with the agent's permissions, and the result it reads leaves the value out. You have 7 days, and an owner can fill it in too.
+
 ## See what an agent did {#review}
 
 Open **User management › Agents**, open the agent, and choose **Timeline** from its **⋯** menu. The commands it ran, the files it changed and the sessions it opened are listed in order, and you can replay the sessions.
