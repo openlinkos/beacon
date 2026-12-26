@@ -114,6 +114,75 @@ func TestAgentsEndIsACeiling(t *testing.T) {
 	}
 }
 
+// TestSignInAgentRefuses: the bridge itself keeps a sign-in to an agent of the person who allows it, whatever the
+// consent page offered: nobody signs in as another person's agent, an owner of Beacon included, and the answer
+// does not say that there is one; an agent that has ended takes nobody in; one with the owner role takes a
+// recent sign-in; and no agent or host allows a client. What is refused changes and records nothing.
+func TestSignInAgentRefuses(t *testing.T) {
+	e := newAdminEnv(t)
+	ctx := context.Background()
+	hers := e.agent(bridge.AgentInput{Name: "hers", Owner: "alice", Preset: "readonly"})
+	e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	e.Store.SetClock(func() time.Time { return time.Now().Add(-48 * time.Hour) })
+	_, err := e.Store.CreateAgent(store.Agent{Name: "gone", Owner: "alice", Preset: "readonly", Ends: time.Now().Add(-time.Hour)})
+	e.Store.SetClock(time.Now)
+	e.must(err)
+
+	recent, stale := e.person("alice"), e.person("alice")
+	recent.Recent, stale.Recent = true, false
+	bob, carol := e.person("bob"), e.person("carol") // carol is an owner of Beacon, and manages alice's agents
+	bob.Recent, carol.Recent = true, true
+	until := time.Now().Add(time.Hour)
+	allowed := func() int {
+		n := 0
+		for _, a := range e.Store.AuditLog(1000) {
+			if a.Action == "oauth_allow" {
+				n++
+			}
+		}
+		return n
+	}
+	for _, c := range []struct {
+		what, agent string
+		who         bridge.Actor
+		want        error
+	}{
+		{"another person", "hers", bob, store.ErrNotFound},
+		{"an owner of Beacon who is not its person", "hers", carol, store.ErrNotFound},
+		{"an agent that is not there", "nobody", bob, store.ErrNotFound},
+		{"one that has ended", "gone", recent, bridge.ErrBadInput},
+		{"an owner's, without a recent sign-in", "root", stale, bridge.ErrRecentSignIn},
+		{"an agent, as itself", "hers", hers, bridge.ErrForbidden},
+		{"the host", "hers", e.cli, bridge.ErrForbidden},
+	} {
+		if _, err := e.Bridge.SignInAgent(ctx, c.who, "lbc_x", "Client", c.agent, until); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.what, err, c.want)
+		}
+	}
+	_, other := e.Bridge.SignInAgent(ctx, bob, "lbc_x", "Client", "hers", until)
+	_, none := e.Bridge.SignInAgent(ctx, bob, "lbc_x", "Client", "sers", until)
+	if other == nil || none == nil || strings.ReplaceAll(other.Error(), "hers", "sers") != none.Error() {
+		t.Errorf("another person's agent is told from none: %v, %v", other, none)
+	}
+	for _, name := range []string{"hers", "root", "gone"} {
+		if a, _ := e.Store.Agent(name); a.Client != "" {
+			t.Errorf("a refused client is remembered on %s: %q", name, a.Client)
+		}
+	}
+	if n := allowed(); n != 0 {
+		t.Errorf("%d refused sign-ins are on record as allowed", n)
+	}
+
+	before, _ := e.Store.Agent("hers")
+	if _, err := e.Bridge.SignInAgent(ctx, stale, "lbc_x", "Client", "hers", until); err != nil {
+		t.Errorf("her own agent: %v", err)
+	}
+	after, _ := e.Store.Agent("hers")
+	if after.Preset != before.Preset || after.String() != before.String() || after.Client != "lbc_x" || allowed() != 1 {
+		t.Errorf("signing in changed more than whom it is for: %+v, before %+v", after, before)
+	}
+}
+
 // TestSignInGivesWhatItsAgentHolds: an agent signed in through the browser is held, in what it gives, to what
 // its agent holds at that moment: narrowed, the same sign-in gives no more of what is gone.
 func TestSignInGivesWhatItsAgentHolds(t *testing.T) {
