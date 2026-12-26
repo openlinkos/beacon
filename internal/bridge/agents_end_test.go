@@ -155,12 +155,12 @@ func TestSignInAgentRefuses(t *testing.T) {
 		{"an agent, as itself", "hers", hers, bridge.ErrForbidden},
 		{"the host", "hers", e.cli, bridge.ErrForbidden},
 	} {
-		if _, err := e.Bridge.SignInAgent(ctx, c.who, "lbc_x", "Client", c.agent, until); !errors.Is(err, c.want) {
+		if _, err := e.Bridge.SignInAgent(ctx, c.who, "lbc_x", "Client", c.agent, shown(e.Store, c.agent), until); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.what, err, c.want)
 		}
 	}
-	_, other := e.Bridge.SignInAgent(ctx, bob, "lbc_x", "Client", "hers", until)
-	_, none := e.Bridge.SignInAgent(ctx, bob, "lbc_x", "Client", "sers", until)
+	_, other := e.Bridge.SignInAgent(ctx, bob, "lbc_x", "Client", "hers", shown(e.Store, "hers"), until)
+	_, none := e.Bridge.SignInAgent(ctx, bob, "lbc_x", "Client", "sers", shown(e.Store, "sers"), until)
 	if other == nil || none == nil || strings.ReplaceAll(other.Error(), "hers", "sers") != none.Error() {
 		t.Errorf("another person's agent is told from none: %v, %v", other, none)
 	}
@@ -173,8 +173,20 @@ func TestSignInAgentRefuses(t *testing.T) {
 		t.Errorf("%d refused sign-ins are on record as allowed", n)
 	}
 
+	// one that is not as the page showed it, when nothing else is wrong
+	seen := shown(e.Store, "hers")
+	disabled := true
+	for _, up := range []bridge.AgentUpdate{{Disabled: &disabled}, {Disabled: new(bool)}} {
+		if _, err := e.Bridge.UpdateAgent(ctx, e.cli, "hers", up); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.Bridge.SignInAgent(ctx, stale, "lbc_x", "Client", "hers", seen, until); !errors.Is(err, bridge.ErrAgentChanged) || allowed() != 0 {
+		t.Errorf("an agent that changed since it was shown: %v", err)
+	}
+
 	before, _ := e.Store.Agent("hers")
-	if _, err := e.Bridge.SignInAgent(ctx, stale, "lbc_x", "Client", "hers", until); err != nil {
+	if _, err := e.Bridge.SignInAgent(ctx, stale, "lbc_x", "Client", "hers", shown(e.Store, "hers"), until); err != nil {
 		t.Errorf("her own agent: %v", err)
 	}
 	after, _ := e.Store.Agent("hers")
@@ -192,7 +204,7 @@ func TestSignInGivesWhatItsAgentHolds(t *testing.T) {
 	e.everything("root")
 	alice := e.person("alice")
 	alice.Recent = true
-	if _, err := e.Bridge.SignInAgent(ctx, alice, "lbc_x", "Client", "root", time.Now().Add(time.Hour)); err != nil {
+	if _, err := e.Bridge.SignInAgent(ctx, alice, "lbc_x", "Client", "root", shown(e.Store, "root"), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	g, err := e.Store.CreateGrant(store.Grant{Agent: "root", Client: "lbc_x", ClientName: "Client", MachineAccess: store.AllAccess(), Expires: time.Now().Add(time.Hour)}, false)

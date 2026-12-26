@@ -131,6 +131,8 @@ func TestInputOfEveryChannel(t *testing.T) {
 				secrets[f.Name] = blank
 			case f.Kind == "choice":
 				settings[f.Name] = f.Choices[0]
+			case f.Kind == "url": // where the secret goes, which no person is asked for
+				settings[f.Name] = "https://provider.example.com"
 			default:
 				settings[f.Name] = plain
 			}

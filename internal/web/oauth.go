@@ -27,7 +27,8 @@ import (
 // An agent they have stays as it is, and the page says what it may do. For a new one they choose its name, its
 // role (the strongest their own allows unless the client asked for less, never an owner's by itself) and its
 // machines: all of them, or only those ticked, where ticking none is asked again, never taken for all. What is
-// sent of these with an agent they have is not read.
+// sent of these with an agent they have is not read. The form says which state of each agent it showed
+// (bridge.AgentShown): one that has changed when they allow is given nothing, and shown again as it is now.
 //
 // An agent with the owner role takes a recent sign-in, as an agent's token does: without one the form comes
 // back with what they chose and asks for their password, and their code when they sign in with one
@@ -43,6 +44,7 @@ type consentPage struct {
 	Heading            string
 	Fields             []kv
 	Agents             []option // the person's, to act as; none: the client gets a new one
+	Shown              []kv     // the state each of them is shown in, by its field
 	New                bool     // a new agent is chosen
 	AgentName          string
 	Roles, Durations   []option
@@ -183,6 +185,9 @@ type consentChoice struct {
 	Confirm          *consentConfirm
 }
 
+// shownField begins the name of the form's field for the state an agent is shown in, which its name ends.
+const shownField = "shown."
+
 // asNew is the form's value for a new agent: no agent has such a name (store.ValidAgentName).
 const asNew = "+"
 
@@ -301,6 +306,7 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 	for _, a := range s.Store.Agents(v.Account.Username) {
 		if !a.Ended(s.now()) && !a.Disabled {
 			page.Agents = append(page.Agents, option{Value: a.Name, Label: a.Name, Help: s.agentWords(a), Selected: a.Name == c.As})
+			page.Shown = append(page.Shown, kv{K: shownField + a.Name, V: bridge.AgentShown(a)})
 		}
 	}
 	page.New = page.New || len(page.Agents) == 0
@@ -379,6 +385,11 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		c.Problem = problem
 		s.consentForm(w, r, v, q, status, c)
 	}
+	changed := func() {
+		problem := s.t("Agent %s changed meanwhile. Check it and choose again.", c.As)
+		c.As = "" // to be chosen as it is now
+		again(http.StatusConflict, problem)
+	}
 	owner := false
 	if c.As == asNew {
 		if why := s.consentNew(v, f, &c); why != "" {
@@ -398,6 +409,12 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		case a.Ended(s.now()):
 			again(http.StatusBadRequest, s.t("Agent %s has ended. Choose another.", c.As))
 			return
+		case a.Disabled:
+			again(http.StatusBadRequest, s.consentProblem(store.ErrAgentDisabled, c))
+			return
+		case bridge.AgentShown(a) != f.Get(shownField+c.As):
+			changed()
+			return
 		}
 		owner = a.Preset == store.PresetOwner
 	}
@@ -414,7 +431,11 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	if c.As == asNew {
 		a, err = s.Bridge.OAuthAgent(r.Context(), who, q.ClientID, q.ClientName, c.Name, c.Preset, c.Machines, until)
 	} else {
-		a, err = s.Bridge.SignInAgent(r.Context(), who, q.ClientID, q.ClientName, c.As, until)
+		a, err = s.Bridge.SignInAgent(r.Context(), who, q.ClientID, q.ClientName, c.As, f.Get(shownField+c.As), until)
+	}
+	if errors.Is(err, bridge.ErrAgentChanged) {
+		changed()
+		return
 	}
 	if err != nil {
 		again(http.StatusBadRequest, s.consentProblem(err, c))

@@ -7,6 +7,7 @@
       <form method="post" action="/oauth/authorize" class="ol-stack">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         {{range .Fields}}<input type="hidden" name="{{.K}}" value="{{.V}}">
+        {{end}}{{range .Shown}}<input type="hidden" name="{{.K}}" value="{{.V}}">
         {{end}}
         {{if .Agents}}<fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Agent}}</legend>
           {{range .Agents}}<label class="ol-check"><input class="ol-radio" type="radio" name="as" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span><span class="ol-mono">{{.Label}}</span> <span class="ol-hint">{{.Help}}</span></span></label>

@@ -127,7 +127,8 @@ func TestConsentOnlyOwnAgents(t *testing.T) {
 	}
 	// nor does the bridge give it, asked past the page
 	p, _ := b.env.Store.AccountPrincipal("bob")
-	if _, err := b.env.Bridge.SignInAgent(context.Background(), bridge.ActorOf(p, "console"), c.id, "Alices", "alices", time.Now().Add(24*time.Hour)); err == nil {
+	alices, _ := b.env.Store.Agent("alices")
+	if _, err := b.env.Bridge.SignInAgent(context.Background(), bridge.ActorOf(p, "console"), c.id, "Alices", "alices", bridge.AgentShown(alices), time.Now().Add(24*time.Hour)); err == nil {
 		t.Error("the bridge signs bob's client in as alice's agent")
 	}
 }
@@ -326,5 +327,88 @@ func TestConsentChoosesTheWaitingAgent(t *testing.T) {
 	}
 	if page := alice.page(t, local); chosen(page) != "claude-code" {
 		t.Errorf("the same client again gets %q", chosen(page))
+	}
+}
+
+// TestConsentIsForTheAgentAsShown: a person allows the agent they read about on the page. One that got another role,
+// other scopes, a wider reach or a later end while they read, was disabled and enabled, or was made again under its
+// name, is given no client: the page comes back with what the agent may do now, and nothing chosen.
+func TestConsentIsForTheAgentAsShown(t *testing.T) {
+	operator, custom, later, disabled := "operator", store.PresetCustom, time.Now().Add(90*24*time.Hour), true
+	all := store.AllAccess()
+	scopes := []string{"status:read", "alerts:write"}
+	remake := func(b *beacon) {
+		if err := b.env.Bridge.DeleteAgent(context.Background(), host, "helper"); err != nil {
+			b.t.Fatal(err)
+		}
+		b.agent(bridge.AgentInput{Name: "helper", Owner: "alice", Preset: "readonly", Machines: store.NamedAccess("box")})
+	}
+	update := func(up bridge.AgentUpdate) func(*beacon) { return func(b *beacon) { b.update("helper", up) } }
+	for what, c := range map[string]struct {
+		change func(*beacon)
+		says   string // of the agent, on the page that comes back
+	}{
+		"its role":     {update(bridge.AgentUpdate{Preset: &operator}), "Operator"},
+		"its scopes":   {update(bridge.AgentUpdate{Preset: &custom, Scopes: scopes}), "Custom"},
+		"its machines": {update(bridge.AgentUpdate{Machines: &all}), "All machines"},
+		"its end":      {update(bridge.AgentUpdate{Until: &later}), "until "},
+		"disabled, and enabled": {func(b *beacon) {
+			b.update("helper", bridge.AgentUpdate{Disabled: &disabled})
+			b.update("helper", bridge.AgentUpdate{Disabled: new(bool)})
+		}, "box"},
+		"another of its name": {remake, "box"},
+	} {
+		b := start(t)
+		if err := b.env.Store.PutMachine(store.Machine{Name: "box", Address: "box.example.com:22", User: "beacon"}); err != nil {
+			t.Fatal(err)
+		}
+		b.agent(bridge.AgentInput{Name: "helper", Owner: "alice", Preset: "readonly", Machines: store.NamedAccess("box")})
+		c2 := newClient(t, b, "Helper", "http://127.0.0.1:41000/callback")
+		alice := b.browser()
+		alice.signIn("alice")
+		form := url.Values{"decision": {"allow"}, "duration": {"1"}, "as": {"helper"}}
+		for _, m := range hiddenRe.FindAllStringSubmatch(alice.page(t, c2), -1) {
+			form.Set(m[1], html.UnescapeString(m[2]))
+		}
+		form.Set("as", "helper")
+		c.change(b)
+		code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form)
+		if code != http.StatusConflict || hd.Get("Location") != "" || !strings.Contains(page, "Agent helper changed meanwhile.") || !strings.Contains(page, c.says) || chosen(page) != "" {
+			t.Errorf("%s: %d %q %s", what, code, hd.Get("Location"), page)
+		}
+		if a, _ := b.env.Store.Agent("helper"); len(b.env.Store.Grants("")) != 0 || a.Client != "" {
+			t.Errorf("%s: the client has a sign-in", what)
+		}
+		// the page that came back allows it as it is now
+		for _, m := range hiddenRe.FindAllStringSubmatch(page, -1) {
+			form.Set(m[1], html.UnescapeString(m[2]))
+		}
+		form.Set("as", "helper")
+		if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther || !strings.Contains(hd.Get("Location"), "code=") {
+			t.Errorf("%s, once it was read: %d %s", what, code, page)
+		}
+	}
+}
+
+// TestConsentTellsOfAnOwnersRoleFirst: an agent given the owner role while its person reads is not signed in for the
+// password alone, which an old session is asked for: that it changed is said before.
+func TestConsentTellsOfAnOwnersRoleFirst(t *testing.T) {
+	b := start(t)
+	b.agent(bridge.AgentInput{Name: "helper", Owner: "alice", Preset: "readonly", Machines: store.AllAccess()})
+	c := newClient(t, b, "Helper", "http://127.0.0.1:41000/callback")
+	alice := b.browser()
+	alice.signIn("alice")
+	b.env.Store.SetClock(func() time.Time { return time.Now().Add(time.Hour) }) // the sign-in is no longer recent
+	form := url.Values{}
+	for _, m := range hiddenRe.FindAllStringSubmatch(alice.page(t, c), -1) {
+		form.Set(m[1], html.UnescapeString(m[2]))
+	}
+	for k, v := range map[string]string{"decision": "allow", "duration": "1", "as": "helper"} {
+		form.Set(k, v)
+	}
+	owner := store.PresetOwner
+	b.update("helper", bridge.AgentUpdate{Preset: &owner})
+	if code, page, _ := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusConflict || !strings.Contains(page, "Agent helper changed meanwhile.") || chosen(page) != "" {
+		t.Errorf("an agent that became an owner's: %d %s", code, page)
 	}
 }

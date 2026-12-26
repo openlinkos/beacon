@@ -104,7 +104,7 @@ components:
             token.too_soon, token.not_renewable, token.not_found, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, user.changed, group.not_found, group.exists, group.changed, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
             agent.not_found, agent.exists, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
-            input.not_secret_field, input.ambiguous_key, input.no_target, input.changed,
+            input.not_secret_field, input.destination_blank, input.ambiguous_key, input.no_target, input.changed, input.failed, input.interrupted,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
@@ -158,6 +158,7 @@ components:
             changed_at: {type: string, format: date-time}
             asker_changed: {type: string, format: date-time, description: "When whoever asks last changed it, within the last 7 days"}
             asker_reads: {type: boolean, description: "Whoever asks can read the value where the call keeps it, in the vault"}
+            insecure: {type: boolean, description: "A cluster's: the certificate of its API server is not checked once the call is made. The facts say so too, with the fingerprints of its CA and the TLS server name"}
             gone: {type: boolean, description: "It is not there any more"}
             version: {type: string, description: "What POST /inputs/{id}/fill gives back, so that the value goes to what was shown or nowhere"}
         inputs:
@@ -180,8 +181,8 @@ components:
         answered_at: {type: string, format: date-time}
         note: {type: string, description: "Why it was declined"}
         status: {type: integer, description: "The HTTP status of the call"}
-        code: {type: string, description: "The code of the error the call answered"}
-        error: {type: string, description: "What the call answered when it failed, or that it was interrupted and may have taken effect"}
+        code: {type: string, description: "The code of the error the call answered; input.failed for one without, and for a test that failed though its status is 200; input.interrupted when Beacon stopped meanwhile, so that it may have taken effect"}
+        error: {type: string, description: "What the call answered when it failed, which may repeat a value: only in the answer to the person who filled it in, and kept nowhere"}
         answer:
           type: object
           description: "Of what the call answered, what names the thing, where the answer has it; the rest is read on its own route"
@@ -214,7 +215,7 @@ components:
             username: {type: string}
             password: {type: string, x-secret: true}
             totp: {type: string, x-secret: true, description: "A base32 secret or an otpauth://totp/ URI"}
-            uris: {type: array, items: {$ref: "#/components/schemas/VaultURI"}}
+            uris: {type: array, x-destination: true, items: {$ref: "#/components/schemas/VaultURI"}}
             passkeys:
               type: array
               readOnly: true
@@ -260,7 +261,7 @@ components:
           type: object
           description: "A service secret and the HTTPS requests it may be sent in"
           properties:
-            endpoint: {type: string, description: "A fixed https:// address without a query, on an allowed host"}
+            endpoint: {type: string, x-destination: true, description: "A fixed https:// address without a query, on an allowed host"}
             method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "The method of a use that names none; GET when left out"}
             methods: {type: array, items: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}, description: "The other methods a use may name. In a change, left out they stay, and an empty list clears them"}
             header_name: {type: string, description: "Where the secret goes; Authorization: Bearer when empty"}
@@ -346,8 +347,8 @@ components:
             type: {type: string, enum: [login, note, card, identity, ssh_key, api], description: "Required to create; cannot change"}
             name: {type: string, minLength: 1, maxLength: 200}
             reprompt: {type: boolean}
-            collection_ids: {type: array, items: {type: string}, description: "Empty: the caller's own vault. Each collection added or removed needs edit there; a shared item never returns to a personal vault"}
-            folder_id: {type: string}
+            collection_ids: {type: array, x-destination: true, items: {type: string}, description: "Empty: the caller's own vault. Each collection added or removed needs edit there; a shared item never returns to a personal vault"}
+            folder_id: {type: string, x-destination: true}
             favourite: {type: boolean}
             archived: {type: boolean, description: "Archive the item for the caller, or take it out of their archive; recorded (vault.item.archive, vault.item.unarchive). Needs only that they see it"}
             generate_key: {type: boolean, description: "An SSH key item: make a new Ed25519 pair"}
@@ -1891,19 +1892,19 @@ components:
       required: [name]
       description: "The server, its CA and a credential (a token, or a client certificate and key), or a kubeconfig alone, of which context's cluster and user are taken (none: its current context). A user that runs an exec or auth-provider plugin is refused (kube.plugin), as are files and passwords."
       properties:
-        name: {type: string}
-        server: {type: string}
-        ca: {type: string}
-        insecure_skip_tls_verify: {type: boolean}
-        tls_server_name: {type: string}
+        name: {type: string, x-destination: true}
+        server: {type: string, x-destination: true}
+        ca: {type: string, x-destination: true}
+        insecure_skip_tls_verify: {type: boolean, x-destination: true}
+        tls_server_name: {type: string, x-destination: true}
         token: {type: string, writeOnly: true}
         client_certificate: {type: string, writeOnly: true, description: PEM}
         client_key: {type: string, writeOnly: true, description: PEM}
         kubeconfig: {type: string, writeOnly: true, description: YAML}
-        context: {type: string}
+        context: {type: string, x-destination: true}
         impersonate: {type: boolean}
-        labels: {type: object, additionalProperties: {type: string}}
-        groups: {type: array, items: {type: string}}
+        labels: {type: object, x-destination: true, additionalProperties: {type: string}}
+        groups: {type: array, x-destination: true, items: {type: string}}
         critical: {type: boolean}
         note: {type: string}
         replace: {type: boolean, description: Replace a cluster of the same name (what is open on it closes)}
@@ -1912,16 +1913,16 @@ components:
       additionalProperties: false
       description: What is given changes; a token, or a client certificate and key, replaces the credential kept.
       properties:
-        server: {type: string}
-        ca: {type: string}
-        insecure_skip_tls_verify: {type: boolean}
-        tls_server_name: {type: string}
+        server: {type: string, x-destination: true}
+        ca: {type: string, x-destination: true}
+        insecure_skip_tls_verify: {type: boolean, x-destination: true}
+        tls_server_name: {type: string, x-destination: true}
         token: {type: string, writeOnly: true}
         client_certificate: {type: string, writeOnly: true, description: PEM}
         client_key: {type: string, writeOnly: true, description: PEM}
         impersonate: {type: boolean}
-        labels: {type: object, additionalProperties: {type: string}}
-        groups: {type: array, items: {type: string}}
+        labels: {type: object, x-destination: true, additionalProperties: {type: string}}
+        groups: {type: array, x-destination: true, items: {type: string}}
         critical: {type: boolean}
         note: {type: string}
         if_version: {type: integer, description: Refuse the change if the cluster's version has changed (kube.changed)}
@@ -2857,9 +2858,9 @@ components:
       additionalProperties: false
       required: [name]
       properties:
-        id: {type: string, description: "Made from the name when left out on create"}
+        id: {type: string, x-destination: true, description: "Made from the name when left out on create"}
         name: {type: string}
-        type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
+        type: {type: string, x-destination: true, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields, as providers of GET /notification-channels lists them; of a webhook, version is the payload it sends, 2 when left out or 1"}
         secrets: {type: object, additionalProperties: {type: string, writeOnly: true}, description: "Secret fields to set; written, never read back"}
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
@@ -4008,7 +4009,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [uri, password], properties: {uri: {type: string, description: "The http or https page the form was on"}, username: {type: string}, password: {type: string, writeOnly: true}, name: {type: string, maxLength: 200}}}
+            schema: {type: object, additionalProperties: false, required: [uri, password], properties: {uri: {type: string, x-destination: true, description: "The http or https page the form was on"}, username: {type: string}, password: {type: string, writeOnly: true}, name: {type: string, maxLength: 200}}}
       responses:
         "201":
           description: The new login, without its secrets
@@ -4959,7 +4960,7 @@ paths:
               type: object
               required: [channel]
               properties:
-                channel: {type: string, enum: [feishu_app, feishu_group_bot, pushover, bark]}
+                channel: {type: string, x-destination: true, enum: [feishu_app, feishu_group_bot, pushover, bark]}
                 if_version: {type: integer, minimum: 0, description: "Refuse the test if the settings' version has changed (settings.conflict)"}
                 settings:
                   type: object
@@ -9597,7 +9598,7 @@ paths:
               additionalProperties: false
               required: [url]
               properties:
-                url: {type: string, format: uri, description: "http or https, without a user name or password"}
+                url: {type: string, format: uri, x-destination: true, description: "http or https, without a user name or password"}
                 kinds: {type: array, items: {$ref: "#/components/schemas/ActivityKind"}, description: "What to send; left out or empty, everything"}
                 secret: {type: string, minLength: 24, maxLength: 200, writeOnly: true, description: "What the calls are signed with"}
                 new_secret: {type: boolean, description: "Have Beacon make another secret"}
@@ -9764,12 +9765,17 @@ paths:
         stands where a value goes, always as a whole JSON value. The answer's url is the page to give the
         person. Once they fill it in, the call is made once, with the rights of the credential that asked as
         they are then: a token revoked since, or a role made smaller, makes it fail. GET /inputs/{id} gives
-        the outcome: the status, code and error of the call, and the id, name and version it answered. This is no
+        the outcome: the status of the call and the code of its error, and the id, name and version it answered. What
+        the error says is shown to the person alone, since it may repeat a value. This is no
         approval: the person gives a value and no right of theirs.
         A value is a secret unless its input says secret: false, and may then stand only in a field no answer and no
         record holds: one marked writeOnly in this description, or x-secret (given as an object, beside fields of these
         values). Anywhere else it is refused (input.not_secret_field, 400), as it is where the person could not be shown
-        what the call changes. What the call changes, or keeps the secret in, has to be there (input.no_target, 404). A
+        what the call changes. Where the secret goes is for the body to say, so that the person reads it there: a request
+        that asks for a secret asks for no field marked x-destination here, nor for a channel's address or region or a
+        setting that is one (input.destination_blank, 400). What the call changes, or keeps the secret in, has to be
+        there (input.no_target, 404). The call is held to the version of that which the person was shown, and one the
+        body or the path gives (if_version, revision) is checked now and left out of it. A
         body with a key twice, or with keys that only case or Unicode folding tells apart from each other or from a
         field of the operation, is refused (input.ambiguous_key, 400).
         path is any route under /api/v1/ that takes a JSON body from an agent or a token, but /inputs itself
@@ -10660,9 +10666,9 @@ paths:
             schema:
               type: object
               properties:
-                id: {type: string, description: "A saved channel's, whose secrets fill those left empty"}
+                id: {type: string, x-destination: true, description: "A saved channel's, whose secrets fill those left empty"}
                 name: {type: string, description: "Said in the test message; the channel's, or its type, when left out"}
-                type: {type: string}
+                type: {type: string, x-destination: true}
                 settings: {type: object, additionalProperties: {type: string}}
                 secrets: {type: object, additionalProperties: {type: string, writeOnly: true}}
       responses:

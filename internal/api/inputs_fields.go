@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/openlinkos/beacon/internal/channels"
 )
 
 // A secret a person fills in may stand only where the operation takes one: in a field that the API seals and
@@ -69,12 +72,19 @@ func fieldOf(forms []map[string]any, name string) (out []map[string]any) {
 
 // blank is a place of a body where a value goes, and what the operation says of it.
 type blank struct {
-	name, at    string
-	secret, own bool // it takes a secret; it takes the person's own password
+	name, at string
+	taken
+}
+
+// taken is what an operation makes of a field, and of every field in it.
+type taken struct {
+	secret      bool // it takes a secret
+	own         bool // it takes the person's own password
+	destination bool // it says where a secret goes (checkDestinations)
 }
 
 // blanksOf are the blanks of v, a body or a part of one at a place, which has the schemas forms.
-func blanksOf(forms []map[string]any, v any, at string, secret, own bool) (out []blank) {
+func blanksOf(forms []map[string]any, v any, at string, as taken) (out []blank) {
 	switch v := v.(type) {
 	case []any:
 		var items []map[string]any
@@ -82,17 +92,19 @@ func blanksOf(forms []map[string]any, v any, at string, secret, own bool) (out [
 			items = append(items, formsOf(s["items"])...)
 		}
 		for i, x := range v {
-			out = append(out, blanksOf(items, x, at+"["+strconv.Itoa(i)+"]", secret, own)...)
+			out = append(out, blanksOf(items, x, at+"["+strconv.Itoa(i)+"]", as)...)
 		}
 	case map[string]any:
 		if name, is, _ := blankOf(v); is {
-			return []blank{{name, at, secret, own}}
+			return []blank{{name, at, as}}
 		}
 		for _, name := range slices.Sorted(maps.Keys(v)) {
 			field := fieldOf(forms, name)
-			out = append(out, blanksOf(field, v[name], placeOf(at, name),
-				secret || slices.ContainsFunc(field, func(s map[string]any) bool { return takesSecret(s, v) }),
-				own || slices.ContainsFunc(field, personsOwn))...)
+			out = append(out, blanksOf(field, v[name], placeOf(at, name), taken{
+				secret:      as.secret || slices.ContainsFunc(field, func(s map[string]any) bool { return takesSecret(s, v) }),
+				own:         as.own || slices.ContainsFunc(field, personsOwn),
+				destination: as.destination || slices.ContainsFunc(field, isDestination),
+			})...)
 		}
 	}
 	return out
@@ -155,7 +167,7 @@ func checkSecretPlaces(o *Operation, in InputAsk) error {
 	for _, f := range in.Inputs {
 		secret[f.Name] = f.Secret == nil || *f.Secret
 	}
-	for _, b := range blanksOf(formsOf(o.Body), any(in.Body), "", false, false) {
+	for _, b := range blanksOf(formsOf(o.Body), any(in.Body), "", taken{}) {
 		if b.own {
 			return &InputProblem{http.StatusBadRequest, "input.not_secret_field", b.at + " is the person's own password, which nobody asks them for"}
 		}
@@ -170,6 +182,69 @@ func checkSecretPlaces(o *Operation, in InputAsk) error {
 			"%s of %s can be read later, so it takes no secret; %s. Ask for a value that is no secret with secret: false", placeName(b.at), o.Name(), takes)}
 	}
 	return nil
+}
+
+// Where a secret goes is for whoever asks to say, in the body, where the person reads it beside what is there now. A
+// person asked for it too would type what the label tells them to, and see that nowhere. openapi.yaml marks the fields
+// with x-destination: true, that say where a secret is kept, to which server it is sent and what tells that server from
+// another, and who reads it. Two more kinds of fields it cannot tell: a notification channel's, by its type, and the
+// settings'.
+
+func isDestination(s map[string]any) bool { return s["x-destination"] == true }
+
+// plainSettings are the settings that say nothing of where a secret of the settings goes. Any other does, for all that
+// is known here.
+var plainSettings = map[string]bool{
+	"email.username": true, "email.from": true, "email.from_name": true, "victoriametrics.username": true, "ssh.recordings_s3.bucket": true,
+	"feishu.chat_id": true, "feishu.webhook_keyword": true, "pushover.retry": true, "pushover.expire": true,
+}
+
+// checkDestinations refuses a request for a secret that asks for where a secret goes as well. A field that is both,
+// such as a webhook's address, may be asked for when no other secret goes with it.
+func (s *Server) checkDestinations(o *Operation, c inputCall, in InputAsk) error {
+	secret := map[string]bool{}
+	for _, f := range in.Inputs {
+		secret[f.Name] = f.Secret == nil || *f.Secret
+	}
+	blanks := blanksOf(formsOf(o.Body), any(in.Body), "", taken{})
+	var sent []blank // the secrets that go somewhere
+	for i, b := range blanks {
+		setting, isSetting := strings.CutPrefix(b.at, "settings.")
+		onlySigns := false
+		switch {
+		case strings.HasPrefix(o.Path, prefix+"notification-channels"):
+			name := setting
+			if !isSetting {
+				if name, isSetting = strings.CutPrefix(b.at, "secrets."); !isSetting {
+					break
+				}
+			}
+			blanks[i].destination, onlySigns = channels.Destination(s.channelType(c), name)
+		case strings.HasPrefix(o.Path, prefix+"settings") && isSetting:
+			blanks[i].destination = !plainSettings[setting]
+		}
+		if secret[b.name] && !onlySigns {
+			sent = append(sent, b)
+		}
+	}
+	for _, b := range blanks {
+		if b.destination && slices.ContainsFunc(sent, func(other blank) bool { return other.at != b.at }) {
+			return &InputProblem{http.StatusBadRequest, "input.destination_blank", fmt.Sprintf(
+				"%s of %s says where a secret goes or who reads it, so no person is asked for it with a secret: write it in the body, where they see it, or ask for the secret in a request of its own",
+				placeName(b.at), o.Name())}
+		}
+	}
+	return nil
+}
+
+// channelType is the type of the notification channel a call is about: the body's, or the saved one's.
+func (s *Server) channelType(c inputCall) string {
+	if typ, ok := c.body["type"].(string); ok {
+		return typ
+	}
+	id, _ := c.body["id"].(string)
+	x, _ := s.Auth.Store.Channel(cmp.Or(c.path["id"], id))
+	return x.Type
 }
 
 // foldKey is a key as encoding/json compares it with a field's name where the two differ: without case, by

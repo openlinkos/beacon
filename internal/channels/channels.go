@@ -539,6 +539,17 @@ func sameDestination(f Field, was, now string) bool {
 	return true
 }
 
+// Destination reports whether the field name of a channel of type typ says to which server its secrets go, and else
+// whether it is a secret that goes to none, since it only signs. Of a field or a type there is not, it may.
+func Destination(typ, name string) (destination, signs bool) {
+	for _, f := range Providers[typ] {
+		if f.Name == name {
+			return f.Kind == "url" || f.Name == "region" || typ == "email" && (name == "host" || name == "port" || name == "security"), f.Signs
+		}
+	}
+	return true, false
+}
+
 // mailServer is where an email channel sends.
 func mailServer(settings map[string]string) secrets.MailServer {
 	return secrets.MailServer{Host: get(settings, "host", ""), Port: get(settings, "port", "587"), Security: get(settings, "security", "starttls")}
@@ -704,7 +715,9 @@ func (s *Service) Delete(ctx context.Context, who Actor, id string) (string, err
 	warning := s.Watch()
 	if err := s.change(id, nil, "", func() error {
 		return s.d.Store.DeleteChannel(id, store.AuditEntry{Time: s.d.Now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "channel_remove", Target: id, Detail: c.Type + ": " + c.Name})
-	}); err != nil {
+	}); errors.Is(err, store.ErrConflict) {
+		return "", ErrChanged
+	} else if err != nil {
 		return "", err
 	}
 	s.echo(ctx, i18n.T(s.lang(), "%s removed notification channel %s via %s", who.Name, c.Name, who.Via))
@@ -809,6 +822,9 @@ func (s *Service) try(ctx context.Context, who Actor, target, name, typ, note st
 	if err != nil {
 		res.Error = bridge.NoticeError(err, secrets...)
 		result = "failed: " + res.Error
+		if who.Via == store.ViaInput { // a provider may repeat what a person filled in, in words of its own
+			result = "failed"
+		}
 	}
 	if note != "" {
 		result = note + typ + ": " + name + ": " + result

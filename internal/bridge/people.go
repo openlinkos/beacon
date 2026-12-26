@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1355,12 +1356,22 @@ func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName
 	return a, nil
 }
 
+// AgentShown says which state of an agent somebody is shown: another once its role, its scopes, its machines or its
+// end changed, it was disabled or enabled, or it was made again under its name.
+func AgentShown(a store.Agent) string {
+	return strconv.FormatInt(a.Created.UnixNano(), 36) + "-" + strconv.FormatInt(a.Version, 10)
+}
+
+// ErrAgentChanged is an agent that is not as the person was shown it.
+var ErrAgentChanged = errors.New("the agent changed since it was shown")
+
 // SignInAgent lets an OAuth client act as an agent the person has, until then, and records it. The agent stays
-// as it is, and the client may do what the agent may, no more and, once the agent is changed, no less. Another
-// person's agent, and one that is not there, get the same answer (store.ErrNotFound); one that has ended is
+// as it is, and the client may do what the agent may, no more and, once the agent is changed, no less. The person
+// allows what they were shown (AgentShown): an agent that changed since is refused (ErrAgentChanged), in the
+// transaction that records the leave. Another person's agent, and one that is not there, get the same answer (store.ErrNotFound); one that has ended is
 // refused (ErrBadInput), as a disabled one is (store.ErrAgentDisabled). An agent with the owner preset takes a recent sign-in (recently), like giving it one.
 // An agent no client signed in as before is remembered as this client's. Audited and echoed to the chat.
-func (b *Bridge) SignInAgent(ctx context.Context, who Actor, clientID, clientName, name string, until time.Time) (store.Agent, error) {
+func (b *Bridge) SignInAgent(ctx context.Context, who Actor, clientID, clientName, name, shown string, until time.Time) (store.Agent, error) {
 	p, ok := b.caller(who)
 	if !ok || !p.Person() {
 		return store.Agent{}, errPersonOnly
@@ -1373,6 +1384,8 @@ func (b *Bridge) SignInAgent(ctx context.Context, who Actor, clientID, clientNam
 			return fmt.Errorf("%w: agent %s has ended; give it a later end first", ErrBadInput, name)
 		case a.Disabled: // its sign-in would be refused from the start
 			return store.ErrAgentDisabled
+		case AgentShown(*a) != shown:
+			return ErrAgentChanged
 		}
 		if a.Preset == store.PresetOwner {
 			if err := b.recently(who); err != nil {
@@ -1413,7 +1426,7 @@ func allowProblem(err error, name string) error {
 		return nil
 	case errors.Is(err, store.ErrUnrecorded):
 		return unrecorded("oauth_allow", name)
-	case errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput), errors.Is(err, ErrRecentSignIn), errors.Is(err, store.ErrAgentDisabled):
+	case errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput), errors.Is(err, ErrRecentSignIn), errors.Is(err, store.ErrAgentDisabled), errors.Is(err, ErrAgentChanged):
 		return err
 	}
 	return fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough

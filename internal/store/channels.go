@@ -148,7 +148,7 @@ func (s *Store) Channel(id string) (NotificationChannel, bool) {
 // PutChannel stores a channel, and then its audit entry; ifVersion is the version it was read at, if it
 // matters (CheckVersion).
 func (s *Store) PutChannel(c NotificationChannel, ifVersion *int64, entry AuditEntry) error {
-	if err := s.update(putChannel(c, ifVersion)); err != nil {
+	if err := s.update(s.putChannel(c, ifVersion)); err != nil {
 		return err
 	}
 	return s.Audit(entry)
@@ -157,14 +157,17 @@ func (s *Store) PutChannel(c NotificationChannel, ifVersion *int64, entry AuditE
 // KeepChannel is PutChannel for a channel that alerts go to whether or not the database takes it: one it
 // refuses is kept in memory (kept.go).
 func (s *Store) KeepChannel(c NotificationChannel, ifVersion *int64, entry AuditEntry) error {
-	return s.keep(putChannel(c, ifVersion), entry)
+	return s.keep(s.putChannel(c, ifVersion), entry)
 }
 
-func putChannel(c NotificationChannel, ifVersion *int64) func(kv.Tx) error {
+func (s *Store) putChannel(c NotificationChannel, ifVersion *int64) func(kv.Tx) error {
 	return func(tx kv.Tx) error {
 		var old NotificationChannel
 		decodeKey(tx, bucketChannels, []byte(c.ID), &old)
 		if err := CheckVersion(ifVersion, old.Version); err != nil {
+			return err
+		}
+		if err := s.unheldVersion(ChannelHold(c.ID)); err != nil {
 			return err
 		}
 		c.Version = old.Version + 1
@@ -180,6 +183,9 @@ func putChannel(c NotificationChannel, ifVersion *int64) func(kv.Tx) error {
 // say so.
 func (s *Store) DeleteChannel(id string, entry AuditEntry) error {
 	err := s.update(func(tx kv.Tx) error {
+		if err := s.unheld(ChannelHold(id)); err != nil {
+			return err
+		}
 		var gone [][]byte
 		var rows []NotificationRecord
 		tx.Range(bucketChannelQueue, kv.Range{}, func(k, v []byte) bool {

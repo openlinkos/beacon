@@ -22,6 +22,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // Input requests: an agent prepares a call of this API with blanks in its body, {"$input": "NAME"} where a
@@ -116,10 +117,10 @@ type InputAnswer struct {
 	Version any `json:"version,omitempty"`
 }
 
-// inputOutcome is what became of a filled call, as it is kept.
+// inputOutcome is what became of a filled call, as it is kept: nothing the call says in words, which may repeat what
+// was filled in.
 type inputOutcome struct {
 	Code   string       `json:"code,omitempty"`
-	Error  string       `json:"error,omitempty"`
 	Answer *InputAnswer `json:"answer,omitempty"`
 }
 
@@ -356,7 +357,14 @@ func (s *Server) AskInput(ctx context.Context, p store.Principal, who bridge.Act
 	if err := s.checkCall(ctx, p, who, route, in, found); err != nil { // first, as it knows only what p may see
 		return InputView{}, err
 	}
+	r.Path = unpinned(route, in.Path, in.Body)
+	if body, err = json.Marshal(in.Body); err != nil {
+		return InputView{}, err
+	}
 	if err := checkSecretPlaces(route, in); err != nil {
+		return InputView{}, err
+	}
+	if err := s.checkDestinations(route, newInputCall(route, r, in.Body, i18n.EN), in); err != nil {
 		return InputView{}, err
 	}
 	r.Vault = s.personalOf(newInputCall(route, r, in.Body, i18n.EN))
@@ -513,7 +521,7 @@ func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal)
 		_ = places(doc, "", found)
 		v.Body = body
 		if routeErr == nil && v.State == store.InputOpen && s.mayFill(r, p) {
-			v.Target = s.inputTarget(newInputCall(route, r, doc, p.Lang))
+			v.Target = s.shown.show(r.ID, s.inputTarget(newInputCall(route, r, doc, p.Lang)), now)
 		}
 	}
 	for _, f := range r.Inputs {
@@ -521,13 +529,13 @@ func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal)
 	}
 	switch {
 	case r.Interrupted(now):
-		v.Error = "the call was interrupted; check whether it took effect"
+		v.Code = "input.interrupted"
 	case v.State == store.InputDone && r.Status == 0:
 		v.State = store.InputOpen // it is being made
 	case v.State == store.InputDone:
 		var out inputOutcome
 		if json.Unmarshal(s.Auth.Store.InputAnswer(r), &out) == nil {
-			v.Code, v.Error, v.Answer = out.Code, out.Error, out.Answer
+			v.Code, v.Answer = out.Code, out.Answer
 		}
 	}
 	return v
@@ -697,14 +705,12 @@ func (s *Server) fillInput(w http.ResponseWriter, r *http.Request, p store.Princ
 		s.Bridge.InputAnswered(r.Context(), who, asked)
 	}
 	v := s.inputView(asked, nil, p)
-	if said != "" { // to the person it is told whole
-		v.Error = said
-	}
+	v.Error = said // to the person alone, who gave the values it may repeat, and now alone: it is not kept
 	writeJSON(w, http.StatusOK, v)
 }
 
-// heldTarget is what the call of r changes, once it is as the person saw it, whose version seen is; and from then on
-// it stays so until release. A call that changes nothing yet has none.
+// heldTarget is what the call of r changes as the person was shown it, whose version seen is, once it is still so; and
+// from then on it stays so until release. A call that changes nothing yet has none.
 func (s *Server) heldTarget(r store.InputRequest, seen string) (t *InputTarget, release func(), err error) {
 	release = func() {}
 	_, body, ok := s.Auth.Store.Input(r.ID)
@@ -720,14 +726,15 @@ func (s *Server) heldTarget(r store.InputRequest, seen string) (t *InputTarget, 
 		}
 		return nil, release, nil
 	}
-	if len(t.hold) > 0 && loginRoutes[o.Name()] {
+	if len(t.hold) > 0 && (t.pin != nil || heldWhole[o.Name()]) {
 		if release, err = s.Auth.Store.Hold(t.hold...); err != nil {
 			return nil, func() {}, err
 		}
 		t = s.inputTarget(c) // as it stays
 	}
+	shown := s.shown.seen(r.ID, seen)
 	switch {
-	case t.Version != seen:
+	case shown == nil || t.Version != shown.Version:
 		err = &InputProblem{http.StatusConflict, "input.changed", "what this call changes is not as you were shown it: nothing was sent; look at it again"}
 	case t.Gone && asksSecret(r):
 		err = errNoTarget
@@ -736,22 +743,11 @@ func (s *Server) heldTarget(r store.InputRequest, seen string) (t *InputTarget, 
 		release()
 		return nil, func() {}, err
 	}
-	return t, release, nil
+	return shown, release, nil
 }
-
-// loginRoutes give a machine or a database a login and take no version of it, so it is held meanwhile.
-var loginRoutes = map[string]bool{
-	"PUT " + prefix + "databases/{name}/accounts/{account}/login": true,
-	"PUT " + prefix + "machines/{name}/accounts/{account}/login":  true,
-	"POST " + prefix + "machines/{name}/setup":                    true,
-}
-
-// quotes are the errors whose message repeats what a machine printed while it had the values: the person who filled
-// them in reads it, and whoever asked reads this instead.
-var quotes = map[string]string{"machine.setup_failed": "the machine was not set up; the person who filled the login in was told why"}
 
 // callFilled makes the call of r as asker with the values, whatever the person's request came with, held to target
-// as the person saw it. It keeps of the answer what whoever asked may read, and returns the error it gave.
+// as the person was shown it. It keeps of the answer what whoever asked may read, and returns the error it gave.
 func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string, target *InputTarget) (store.InputRequest, string, error) {
 	doc, err := decodeBody(body)
 	if err != nil {
@@ -772,18 +768,18 @@ func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Princ
 	defer clear(full)
 	ctx, cancel := context.WithTimeout(context.Background(), inputCallTime)
 	defer cancel()
+	if target != nil {
+		ctx = vault.Expecting(ctx, target.expects...)
+	}
 	a, err := s.Call(ctx, Call{Method: r.Method, Path: at, Body: full, As: &asker, Via: store.ViaInput, Run: r.Run, Reason: r.Reason})
 	var out inputOutcome
+	said := ""
 	switch {
 	case errors.Is(err, ErrAnswerTooLarge): // it was made, and answered more than is read here
 	case err != nil: // the route was there when the agent asked
-		a.Status, out.Code, out.Error = http.StatusNotFound, "not_found", err.Error()
+		a.Status, out.Code, said = http.StatusNotFound, "input.failed", err.Error()
 	default:
-		out = outcomeOf(a)
-	}
-	said := out.Error
-	if instead := quotes[out.Code]; instead != "" {
-		out.Error = instead
+		out, said = s.outcomeOf(a)
 	}
 	answer, err := json.Marshal(out)
 	if err != nil {
@@ -797,20 +793,16 @@ func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Princ
 	return kept, said, nil
 }
 
-// pinned gives the call to o the versions of what it changes, in its body or its query, where o takes them. One the
-// agent wrote itself stays, unless it asks for none; the path answered is the call's.
+// pinned gives the call to o the version of what it changes that the person was shown, in its body or its query, where
+// o takes one, whatever whoever asked wrote there; the path answered is the call's.
 func pinned(o *Operation, at string, body, pin map[string]any) string {
-	none := func(v string) bool { return v == "" || v == "0" }
 	for name, version := range pin {
 		if len(fieldOf(formsOf(o.Body), name)) > 0 {
-			if given, _ := shownValue(body[name]); none(given) {
-				body[name] = version
-			}
+			body[name] = version
 			continue
 		}
 		path, raw, _ := strings.Cut(at, "?")
-		query, err := url.ParseQuery(raw)
-		if err == nil && none(query.Get(name)) && slices.ContainsFunc(o.Parameters, func(p map[string]any) bool { return p["name"] == name && p["in"] == "query" }) {
+		if query, err := url.ParseQuery(raw); err == nil && inQuery(o, name) {
 			query.Set(name, fmt.Sprint(version))
 			at = path + "?" + query.Encode()
 		}
@@ -818,34 +810,50 @@ func pinned(o *Operation, at string, body, pin map[string]any) string {
 	return at
 }
 
-// outcomeOf is what is kept of an answer: its code and its error, and what names the thing. The rest is not for
-// whoever asked, who reads what the call made as anyone may.
-func outcomeOf(a Answer) (out inputOutcome) {
-	var said map[string]any
+// outcomeOf is what is kept of an answer, its code and what names the thing, and the error it gives, which is for the
+// person alone: a server or a machine that had the values may repeat them in its own words, so whoever asked reads
+// words of this API only. The rest it reads as anyone may, on the route of what the call made.
+func (s *Server) outcomeOf(a Answer) (out inputOutcome, words string) {
+	var said struct {
+		OK      *bool       `json:"ok"`
+		Code    string      `json:"code"`
+		Error   string      `json:"error"`
+		ID      any         `json:"id"`
+		Name    any         `json:"name"`
+		Version json.Number `json:"version"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(a.Body))
 	dec.UseNumber()
-	if dec.Decode(&said) != nil {
-		if a.Status >= http.StatusBadRequest {
-			out.Code, out.Error = refusalOf(a)
-		}
-		return out
+	readable := dec.Decode(&said) == nil
+	words = said.Error
+	if s.codes[said.Code] {
+		out.Code = said.Code
 	}
-	out.Code, _ = said["code"].(string)
-	out.Error, _ = said["error"].(string)
 	if a.Status >= http.StatusBadRequest {
-		return out
+		if !readable || words == "" {
+			_, words = refusalOf(a)
+		}
+		out.Code = cmp.Or(out.Code, "input.failed")
+		return out, words
 	}
-	plain := func(name string) any {
-		switch v := said[name].(type) {
+	if said.OK != nil && !*said.OK { // a test, whose answer says how it went
+		out.Code = "input.failed"
+	}
+	plain := func(v any) any {
+		switch v := v.(type) {
 		case string, json.Number:
 			return v
 		}
 		return nil
 	}
-	if x := (InputAnswer{plain("id"), plain("name"), plain("version")}); x != (InputAnswer{}) {
+	x := InputAnswer{ID: plain(said.ID), Name: plain(said.Name)}
+	if said.Version != "" {
+		x.Version = said.Version
+	}
+	if x != (InputAnswer{}) {
 		out.Answer = &x
 	}
-	return out
+	return out, words
 }
 
 func (s *Server) declineInput(w http.ResponseWriter, r *http.Request, p store.Principal) {

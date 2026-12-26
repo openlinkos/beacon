@@ -94,6 +94,12 @@ func (s *Server) describe() {
 		}
 		doc, _ := yamlValue(&root).(map[string]any)
 		d := described{doc: doc}
+		s.codes = map[string]bool{}
+		for _, code := range sequence(d.at(doc, "components", "schemas", "Error", "properties", "code")["enum"]) {
+			if text, ok := code.(string); ok {
+				s.codes[text] = true
+			}
+		}
 		for path, item := range d.at(doc, "paths") {
 			for method, op := range d.at(item) {
 				o := d.operation(strings.ToUpper(method), strings.TrimSuffix(prefix, "/")+path, d.at(op))

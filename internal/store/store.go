@@ -1147,6 +1147,9 @@ func (s *Store) DeleteMachineIf(name string, check func(Machine) error) error {
 				return err
 			}
 		}
+		if err := s.unheld(MachineHold(name)); err != nil {
+			return err
+		}
 		if err := checkGatewayInUse(tx, name); err != nil {
 			return err
 		}

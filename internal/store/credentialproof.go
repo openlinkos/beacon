@@ -119,6 +119,18 @@ func (s *Store) TeamPerson(tx kv.Tx, username string) (Principal, bool) {
 	return personPrincipal(tx, a, s.now()), true
 }
 
+// TeamNames are the usernames of the accounts and the names of the agents the current transaction sees.
+func (s *Store) TeamNames(tx kv.Tx) (people, agents []string) {
+	names := func(bucket []byte) (out []string) {
+		tx.Range(bucket, kv.Range{}, func(k, _ []byte) bool {
+			out = append(out, string(k))
+			return true
+		})
+		return out
+	}
+	return names(bucketAccounts), names(bucketAgents)
+}
+
 // TeamAccount is the account of username as the current transaction sees it, disabled or not: the
 // vault's emergency access binds each person by when their account was made, so that an account made
 // again under the same name inherits nothing.

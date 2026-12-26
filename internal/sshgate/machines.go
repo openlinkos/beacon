@@ -622,7 +622,7 @@ func (g *Gate) remove(ctx context.Context, who Actor, name string) error {
 func (g *Gate) forget(who Actor, name string) error {
 	check := func(m store.Machine) error { return g.mayChange(who, machineChange{critical: m.Critical}) }
 	if err := g.d.Store.DeleteMachineIf(name, check); err != nil {
-		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrGatewayInUse) {
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrGatewayInUse) || errors.Is(err, store.ErrConflict) {
 			return machineVersionError(name, err)
 		}
 		return err

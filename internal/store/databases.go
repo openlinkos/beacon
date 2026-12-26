@@ -438,7 +438,7 @@ func (s *Store) UpdateDatabase(name string, ifVersion int64, actor, via string, 
 		if ifVersion != 0 && ifVersion != old.Version {
 			return ErrConflict
 		}
-		if err := s.unheld(DatabaseTarget(name)); err != nil {
+		if err := s.unheldVersion(DatabaseTarget(name)); err != nil {
 			return err
 		}
 		before = old
