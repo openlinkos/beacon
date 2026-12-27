@@ -116,7 +116,11 @@ func TestImportsAreBounded(t *testing.T) {
 	}
 	code(t, e.gzipImport(e.probe, b.String()), http.StatusBadRequest, "import.too_large")
 	code(t, e.do("POST", "/api/v1/import/prometheus", e.host, b.String()), http.StatusBadRequest, "import.too_large")
-	// at the limit it goes through, decompressed
+	// at the limit it goes through, decompressed; the race detector on a busy machine takes longer over so many lines
+	// than the gateway gives VictoriaMetrics
+	wait := storeWait
+	storeWait = time.Hour
+	defer func() { storeWait = wait }()
 	var ok strings.Builder
 	for i := range maxImportSamples {
 		fmt.Fprintf(&ok, "s{i=\"%d\"} 1\n", i)

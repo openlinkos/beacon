@@ -526,7 +526,7 @@ func protocol(r *http.Request) int {
 
 // storeWait is how long an import waits for VictoriaMetrics to take it: less than a probe waits for the
 // gateway's answer, so that a store that hangs costs the probe one queued batch and not its next checks.
-const storeWait = 15 * time.Second
+var storeWait = 15 * time.Second
 
 // importText takes samples in the Prometheus text format (what beacon-probe pushes, and heartbeats),
 // labelled like remote write: a probe's with its location, a host's with its name. A probe or a host
