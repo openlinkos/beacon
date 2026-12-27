@@ -967,11 +967,13 @@ func (s *Service) read(p store.Principal, fn func(*state, who) error) error {
 		return err
 	}
 	return s.d.Store.Storage().View(func(tx kv.Tx) error {
-		w, err := s.resolve(tx, p)
+		// first, as a transaction sees the database as it is when it first reads it: one that began to read before
+		// a change was anchored would find the head older than its anchor
+		st, err := s.newState(tx)
 		if err != nil {
 			return err
 		}
-		st, err := s.newState(tx)
+		w, err := s.resolve(tx, p)
 		if err != nil {
 			return err
 		}
