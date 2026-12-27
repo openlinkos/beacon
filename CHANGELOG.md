@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.68 (2026-12-27)
+
 #### New
 
 - An agent that may use all machines can now use every cluster and database its owner may use too, including those added later. The choice is now called **All machines, clusters and databases**, and `-machines all` means the same.
@@ -73,8 +77,6 @@
 - Only an owner can now change who receives alerts and the keys of Feishu's callbacks, and turn on the buttons of a Telegram channel with an API address of its own. A script's token with `config:write` is refused.
 - Nobody but you can now make a token or add an SSH key for an agent that has access to **My vault**, not even an owner.
 - A token that an agent makes after signing in through the browser now ends with that sign-in. For a script that runs on its own, make the token on the agent's page. Tokens made before the upgrade are not affected.
-
-## 0.3.0
 
 ### rc.67 (2026-12-24)
 

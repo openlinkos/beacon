@@ -301,20 +301,20 @@ func TestLooksAreKeptAWhile(t *testing.T) {
 func TestKubeconfigsWordsStayWithThePerson(t *testing.T) {
 	x := newFilledEnv(t)
 	config := func(cluster, user, context string) string {
-		return "apiVersion: v1\nkind: Config\ncurrent-context: ctx-7731\nclusters: [{name: cluster-7731, cluster: {" + cluster + "}}]\nusers: [{name: user-7731, user: {" + user + "}}]\ncontexts: [{name: " + context + "}]\n"
+		return "apiVersion: v1\nkind: Config\ncurrent-context: ctx-zq7731kx\nclusters: [{name: cluster-zq7731kx, cluster: {" + cluster + "}}]\nusers: [{name: user-zq7731kx, user: {" + user + "}}]\ncontexts: [{name: " + context + "}]\n"
 	}
-	const server, token = `server: "https://k8s.example.com:6443"`, "token: token-7731"
-	whole := "ctx-7731, context: {cluster: cluster-7731, user: user-7731}"
+	const server, token = `server: "https://k8s.example.com:6443"`, "token: token-zq7731kx"
+	whole := "ctx-zq7731kx, context: {cluster: cluster-zq7731kx, user: user-zq7731kx}"
 	for what, c := range map[string]struct{ kubeconfig, words string }{
-		"a proxy":            {config(server+`, proxy-url: "http://egress:Proxy-Pa55-7731@proxy.example.com:3128"`, token, whole), "Proxy-Pa55-7731"},
-		"a CA by its file":   {config(server+`, certificate-authority: "/home/bob-7731/ca.pem"`, token, whole), "bob-7731"},
-		"a plugin":           {config(server, `exec: {command: "/opt/login-7731", args: ["a-key-7731"]}`, whole), "login-7731"},
-		"an auth provider":   {config(server, `auth-provider: {name: "provider-7731"}`, whole), "provider-7731"},
-		"a password":         {config(server, `username: admin, password: Pa55-7731`, whole), "user-7731"},
-		"no such context":    {config(server, token, "other-7731"), "ctx-7731"},
-		"no such cluster":    {config(server, token, "ctx-7731, context: {cluster: gone-7731, user: user-7731}"), "gone-7731"},
-		"no such user":       {config(server, token, "ctx-7731, context: {cluster: cluster-7731, user: gone-7731}"), "gone-7731"},
-		"a server of no use": {config(`server: "http://admin:Pa55-7731@k8s.example.com"`, token, whole), ""},
+		"a proxy":            {config(server+`, proxy-url: "http://egress:Proxy-Pa55-zq7731kx@proxy.example.com:3128"`, token, whole), "Proxy-Pa55-zq7731kx"},
+		"a CA by its file":   {config(server+`, certificate-authority: "/home/bob-zq7731kx/ca.pem"`, token, whole), "bob-zq7731kx"},
+		"a plugin":           {config(server, `exec: {command: "/opt/login-zq7731kx", args: ["a-key-zq7731kx"]}`, whole), "login-zq7731kx"},
+		"an auth provider":   {config(server, `auth-provider: {name: "provider-zq7731kx"}`, whole), "provider-zq7731kx"},
+		"a password":         {config(server, `username: admin, password: Pa55-zq7731kx`, whole), "user-zq7731kx"},
+		"no such context":    {config(server, token, "other-zq7731kx"), "ctx-zq7731kx"},
+		"no such cluster":    {config(server, token, "ctx-zq7731kx, context: {cluster: gone-zq7731kx, user: user-zq7731kx}"), "gone-zq7731kx"},
+		"no such user":       {config(server, token, "ctx-zq7731kx, context: {cluster: cluster-zq7731kx, user: gone-zq7731kx}"), "gone-zq7731kx"},
+		"a server of no use": {config(`server: "http://admin:Pa55-zq7731kx@k8s.example.com"`, token, whole), ""},
 	} {
 		told := len(x.e.Bot.Texts)
 		id := x.ask("POST", "kubernetes/clusters", `{"name": "prod", "kubeconfig": {"$input": "v"}}`)
@@ -328,11 +328,11 @@ func TestKubeconfigsWordsStayWithThePerson(t *testing.T) {
 		}
 		_, audit := x.c.raw("GET", "/api/v1/audit?limit=500", x.root)
 		for where, text := range map[string]string{"what the agent reads": jsonOf(read), "the operation log": audit, "the chat": strings.Join(x.e.Bot.Texts[told:], "\n"), "the log": x.log.String()} {
-			if strings.Contains(text, "7731") {
+			if strings.Contains(text, "zq7731kx") {
 				t.Errorf("%s: %s has a part of it", what, where)
 			}
 		}
-		if kept := whereKept(t, x.e, "7731"); len(kept) > 0 {
+		if kept := whereKept(t, x.e, "zq7731kx"); len(kept) > 0 {
 			t.Errorf("%s: a part of it is kept in %v", what, kept)
 		}
 	}
