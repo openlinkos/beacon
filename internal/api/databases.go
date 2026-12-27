@@ -95,7 +95,7 @@ func (s *Server) setDatabaseLogin(w http.ResponseWriter, r *http.Request, who br
 	}
 	v, err := s.SSH.SetDatabaseLogin(r.Context(), gateActor(who), r.PathValue("name"), r.PathValue("account"), in)
 	if err != nil {
-		s.gateError(w, err)
+		s.keptLoginError(w, in.FromItem, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, v)

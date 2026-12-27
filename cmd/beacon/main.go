@@ -753,8 +753,8 @@ func serve(args []string, stderr io.Writer) int {
 	go gate.RunPending(ctx)
 	// The places whose credential may come from a vault item register before anyone is served, and before the vault
 	// first looks at its links. vlt may be nil: a standby has no open vault, and what is linked keeps its copy.
-	//
-	// links-b: "telnet" and "database" (gate)
+	gate.LinkTelnetLogins(vlt)
+	gate.LinkDatabaseLogins(vlt)
 	// links-c: "cluster" (kubeSvc, which may be nil)
 	// links-d: "channel" (notifyChannels) and "setting" (mgr)
 	if vlt != nil {

@@ -260,7 +260,7 @@ func gate(ctx context.Context, scopes ...string) (sshgate.Actor, error) {
 }
 
 func gateOf(who bridge.Actor) sshgate.Actor {
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason, Address: who.Address}
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason, Address: who.Address, As: who.As}
 }
 
 // clientOf is the IP a request came from, through trusted proxies; none where it is not known.

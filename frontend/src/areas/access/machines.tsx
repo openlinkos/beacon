@@ -20,8 +20,10 @@ import { openTerminal, takeScreen, toMachines, useTerminals } from '../../lib/st
 import { useCan, useMe } from '../../lib/session'
 import { Card, DataTable, Dialog, EmptyState, Field, Fold, FormProblem, HeartbeatBar, Mark, Menu, Moment, ObjectPage, PageHeader, SkeletonRows, Tag, Tree, Who, copyText, toast, useConfirm, useDraft, useNarrow, useOpen } from '../../ui'
 import type { Beat, Column, Labels, MenuItem, TreeNode } from '../../ui'
+import { VaultSource, useVaultSource } from '../vault/link'
 import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
+import { LoginKept } from './login'
 import { barredBy } from './reach'
 import { CommandTable } from './records'
 import { SessionPage, SessionTable } from './sessions'
@@ -1139,7 +1141,7 @@ function DeviceAccounts({ m, editable, onLogin, onChanged }: { m: Machine; edita
   const columns: Column<MachineAccountView>[] = [
     { key: 'name', header: t('Account'), primary: true, render: a => <strong>{a.name}</strong> },
     { key: 'note', header: t('Note'), render: a => a.note ?? null },
-    { key: 'state', header: t('Login'), value: a => (a.login_set ? 'kept' : ''), render: a => a.login_set ? <span className="pill-status success">{t('Kept by Beacon')}</span> : <span className="pill-status warning">{t('Not kept')}</span> },
+    { key: 'state', header: t('Login'), value: a => (a.login_set ? 'kept' : ''), render: a => <LoginKept login={a} /> },
     ...(editable ? [{
       key: 'actions', header: '', align: 'end', width: '210px', sortable: false, searchable: false, className: 'row-does',
       render: a => <>
@@ -1586,7 +1588,7 @@ function DiscoverAccounts({ name, canAdd, onClose, onAdded }: { name: string; ca
 }
 
 // DeviceLogin gives Beacon the login of a Telnet device's account, or changes it: write-only, so the
-// form starts empty and a field left empty keeps what Beacon keeps.
+// form starts empty and a field left empty keeps what Beacon keeps. Or it comes from an item of the vault.
 function DeviceLogin({ name, account, onClose, onSaved }: { name: string; account: MachineAccountView; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n()
   const kept = !!account.login_set
@@ -1595,6 +1597,7 @@ function DeviceLogin({ name, account, onClose, onSaved }: { name: string; accoun
   const [loginPrompt, setLoginPrompt] = useState(account.login_prompt ?? '')
   const [passwordPrompt, setPasswordPrompt] = useState(account.password_prompt ?? '')
   const [shellPrompt, setShellPrompt] = useState(account.shell_prompt ?? '')
+  const from = useVaultSource(account.link)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   async function submit(e: FormEvent) {
@@ -1603,9 +1606,9 @@ function DeviceLogin({ name, account, onClose, onSaved }: { name: string; accoun
     setProblem('')
     try {
       const body: Record<string, string> = { login_prompt: loginPrompt.trim(), password_prompt: passwordPrompt.trim(), shell_prompt: shellPrompt.trim() }
-      if (!kept || username) body.username = username
-      if (!kept || password) body.password = password
-      await api.put('/machines/' + enc(name) + '/accounts/' + enc(account.name) + '/login', body)
+      if (from.typed && (!kept || username)) body.username = username
+      if (from.typed && (!kept || password)) body.password = password
+      await api.put('/machines/' + enc(name) + '/accounts/' + enc(account.name) + '/login', { ...body, ...from.body })
       setPassword('')
       toast(t('Beacon keeps the login for {account}', { account: account.name }))
       await onSaved()
@@ -1619,15 +1622,17 @@ function DeviceLogin({ name, account, onClose, onSaved }: { name: string; accoun
     <Dialog title={t('Login for {account} on {name}', { account: account.name, name })} onClose={onClose}
       footer={<>
         <button type="button" className="button" onClick={() => shut(onClose)}>{t('Cancel')}</button>
-        <button type="submit" form="device-login" className="button primary" disabled={busy || (!kept && !username && !password)}>{t('Save')}</button>
+        <button type="submit" form="device-login" className="button primary" disabled={busy || !from.ready || from.typed && !username && !password && (!kept || !!account.link)}>{t('Save')}</button>
       </>}>
       <form id="device-login" className="ws-form" onSubmit={e => void submit(e)}>
-        <Field label={t('Username')} htmlFor="dl-user" help={kept ? t('Leave a field empty to keep what is saved.') : t('Empty if the device asks only for a password')}>
-          <input id="dl-user" value={username} autoComplete="off" spellCheck={false} onChange={e => setUsername(e.target.value)} />
-        </Field>
-        <Field label={t('Password')} htmlFor="dl-pw">
-          <input id="dl-pw" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
-        </Field>
+        <VaultSource from={from} id="device-login" types={['login']} disabled={busy}>
+          <Field label={t('Username')} htmlFor="dl-user" help={kept ? t('Leave a field empty to keep what is saved.') : t('Empty if the device asks only for a password')}>
+            <input id="dl-user" value={username} autoComplete="off" spellCheck={false} onChange={e => setUsername(e.target.value)} />
+          </Field>
+          <Field label={t('Password')} htmlFor="dl-pw">
+            <input id="dl-pw" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+          </Field>
+        </VaultSource>
         <Fold title={t('Device prompts')} open={!!(account.login_prompt || account.password_prompt || account.shell_prompt)}>
           <div className="ws-form">
           <p className="field-help">{t('Regular expressions, empty for the default shown')}</p>

@@ -29,6 +29,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -96,8 +97,10 @@ type Gate struct {
 	savedRuns  sync.Mutex    // starts one run of a saved job at a time (schedules.go, alertjobs.go)
 	// itemNames are the names of the vault's items a reader sees (SetItemNames).
 	itemNames atomic.Pointer[func(store.Principal) map[string]string]
-	visits    visitSet // the file manager's visits open now (filevisit.go)
-	filing    filing   // the sessions open here, not on record as ended yet (ending.go)
+	// vault is where kept logins may come from (login_links.go).
+	vault  atomic.Pointer[vault.Service]
+	visits visitSet // the file manager's visits open now (filevisit.go)
+	filing filing   // the sessions open here, not on record as ended yet (ending.go)
 
 	cfgMu    sync.RWMutex
 	leaderMu sync.Mutex
@@ -118,6 +121,9 @@ type Actor struct {
 	Reason string
 	// Address is the IP the client connected to Beacon from, which the sessions it opens keep.
 	Address string
+	// As is the principal as it came with the request, with the credential the vault checks itself
+	// (login_links.go); none for the command line and for what Beacon does later.
+	As *store.Principal
 }
 
 // Errors the API and MCP turn into answers. They are wrapped with details.

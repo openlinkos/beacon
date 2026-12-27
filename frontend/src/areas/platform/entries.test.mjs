@@ -99,6 +99,8 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('machine_update', 'web-01', 'version 21; note "" -> ""; critical false -> false; user ops -> ops; groups  -> web; gateway edge -> '), ['web-01', 'Machine group – → web · Gateway edge → –'])
   assert.deepEqual(says('machine_update', 'switch-1', 'version 22; note "" -> ""; critical false -> false; user ops -> ops; gateway edge -> core; kept logins forgotten (the route changed)'), ['switch-1', 'Gateway edge → core · kept logins deleted'])
   assert.deepEqual(says('machine_login_clear', 'switch-1', 'kept logins forgotten (edge was registered again with another host key)'), ['switch-1', 'edge was registered again with another host key'])
+  assert.deepEqual(says('database_login_set', 'database:orders', 'account app: linked to a vault item'), ['orders', 'Account app · linked to a vault item'])
+  assert.deepEqual(says('machine_login_set', 'switch-1', 'account admin: updated from its vault item'), ['switch-1', 'Account admin · updated from its vault item'])
   assert.deepEqual(says('database_add', 'database:shop', 'postgres at db.example.com:5432; TLS require; TLS name db; accounts app,ro'), ['shop', 'postgres db.example.com:5432 · TLS, certificate not checked · TLS server name db · Accounts app,ro'])
   assert.deepEqual(says('database_update', 'database:shop', 'accounts app; groups '), ['shop', 'Accounts app · Machine group –'])
   assert.deepEqual(says('silence', '52a765f932ed', '1h30m0s: working; back soon', 'Shop is down'), ['Shop is down', '90 min · working; back soon'])

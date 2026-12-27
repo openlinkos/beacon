@@ -85,12 +85,23 @@ type Database struct {
 
 // DatabaseAccount is one of a database's accounts: its name, a note on what it may do, and the login
 // Beacon keeps for it, sealed (none: Beacon cannot sign in as it yet), with when and by whom it was set.
+// Link is the mark of the vault's link the login came by (internal/vault/links.go), "" for a typed one: it
+// stays with the sealed login and goes with it.
 type DatabaseAccount struct {
 	Name   string    `json:"name"`
 	Note   string    `json:"note,omitempty"`
 	Sealed []byte    `json:"sealed,omitempty"`
 	Set    time.Time `json:"set,omitzero"`
 	SetBy  string    `json:"set_by,omitempty"`
+	Link   string    `json:"link,omitempty"`
+}
+
+// forget takes away the login kept for the account.
+func (a *DatabaseAccount) forget() { a.take(DatabaseAccount{}) }
+
+// take gives the account the login kept for from.
+func (a *DatabaseAccount) take(from DatabaseAccount) {
+	a.Sealed, a.Set, a.SetBy, a.Link = from.Sealed, from.Set, from.SetBy, from.Link
 }
 
 // DatabaseLogin is the login Beacon signs in to a database server with: the server's user name and its
@@ -228,7 +239,7 @@ func normalDatabase(d *Database) {
 	for i := range d.Accounts {
 		d.Accounts[i].Note = strings.TrimSpace(d.Accounts[i].Note)
 		if len(d.Accounts[i].Sealed) == 0 {
-			d.Accounts[i].Sealed, d.Accounts[i].Set, d.Accounts[i].SetBy = nil, time.Time{}, ""
+			d.Accounts[i].forget()
 		}
 	}
 }
@@ -387,7 +398,7 @@ func sameRoute(a, b Database) bool {
 // login is kept with PutDatabaseLogin. The change and its audit entry are one write.
 func (s *Store) AddDatabase(d Database, replace bool, actor, via string, check DatabaseCheck, why ...Cause) (before *Database, after Database, err error) {
 	for i := range d.Accounts {
-		d.Accounts[i].Sealed = nil
+		d.Accounts[i].forget()
 	}
 	normalDatabase(&d)
 	now := s.now().UTC()
@@ -451,9 +462,9 @@ func (s *Store) UpdateDatabase(name string, ifVersion int64, actor, via string, 
 		d.Version, d.Updated, d.UpdatedBy = old.Version+1, now, actor
 		keep := sameRoute(old, d)
 		for i, a := range d.Accounts {
-			d.Accounts[i].Sealed, d.Accounts[i].Set, d.Accounts[i].SetBy = nil, time.Time{}, ""
+			d.Accounts[i].forget()
 			if was, ok := old.Account(a.Name); ok && keep {
-				d.Accounts[i].Sealed, d.Accounts[i].Set, d.Accounts[i].SetBy = was.Sealed, was.Set, was.SetBy
+				d.Accounts[i].take(was)
 			}
 		}
 		normalDatabase(&d)
@@ -510,11 +521,12 @@ func databaseLoginContext(d Database, account string) string {
 }
 
 // DatabaseLoginChange is what PutDatabaseLogin keeps: the user name and the password (nil keeps the one
-// kept).
+// kept). Link is the mark of the vault's link they come by, "" for typed ones.
 type DatabaseLoginChange struct {
 	User     *string
 	Password *string
 	By       string
+	Link     string
 }
 
 // PutDatabaseLogin keeps a login for the database's account, or changes the one kept, writing the audit
@@ -564,7 +576,9 @@ func (s *Store) PutDatabaseLogin(name, account string, c DatabaseLoginChange, ch
 		if err != nil {
 			return err
 		}
-		d.Accounts[i].Sealed, d.Accounts[i].Set, d.Accounts[i].SetBy = sealed, s.now().UTC(), c.By
+		if d.Accounts[i].Sealed = sealed; c.User != nil || c.Password != nil { // else it is as it was
+			d.Accounts[i].Set, d.Accounts[i].SetBy, d.Accounts[i].Link = s.now().UTC(), c.By, c.Link
+		}
 		if err := putDatabase(tx, d); err != nil {
 			return err
 		}
@@ -600,7 +614,7 @@ func (s *Store) DeleteDatabaseLogin(name, account string, check func(Database) e
 		if found = len(d.Accounts[i].Sealed) > 0; !found {
 			return nil
 		}
-		d.Accounts[i].Sealed, d.Accounts[i].Set, d.Accounts[i].SetBy = nil, time.Time{}, ""
+		d.Accounts[i].forget()
 		if err := putDatabase(tx, d); err != nil {
 			return err
 		}
@@ -611,6 +625,22 @@ func (s *Store) DeleteDatabaseLogin(name, account string, check func(Database) e
 		return s.appendRecords(raw, record())
 	})
 	return out, found, err
+}
+
+// UnlinkDatabaseLogin takes the mark link off the login kept for the database's account, if it still has it; the
+// login stays, as a typed one. It reports whether a login is kept.
+func (s *Store) UnlinkDatabaseLogin(name, account, link string) (bool, error) {
+	found := false
+	err := s.db.Update(func(tx kv.Tx) error {
+		d, ok := getDatabase(tx, name)
+		i := slices.IndexFunc(d.Accounts, func(a DatabaseAccount) bool { return a.Name == account })
+		if found = ok && i >= 0 && len(d.Accounts[i].Sealed) > 0; !found || link == "" || d.Accounts[i].Link != link {
+			return nil
+		}
+		d.Accounts[i].Link = ""
+		return putDatabase(tx, d)
+	})
+	return found, err
 }
 
 // OpenDatabaseLogin is the login kept for the database's account, for Beacon to sign in with, and the

@@ -139,6 +139,7 @@ printf '%s\n' 'PASSWORD' | docker compose exec -T beacon beacon machine login co
 - It has a terminal and commands only: no files, no port forwarding, no setup script.
 - Commands have no exit code.
 - After changing the gateway, set the login again.
+- If the login is in the vault, click **Use vault item** in place of entering it. Beacon then [follows the item](vault.md#links) when its password changes.
 - When the device's prompts differ from these, or Beacon fails to sign in, change **Device prompts** in the login. They are regular expressions:
 
 | Device prompt | Default |

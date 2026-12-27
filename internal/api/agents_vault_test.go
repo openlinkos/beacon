@@ -34,6 +34,8 @@ func agentsAndVault(t *testing.T) (*testutil.Env, client, map[string]*browser, f
 	}
 	e.Bridge.SetVault(v.MayRead)
 	e.Bridge.SetPersonal(v.HoldsPersonal)
+	gate.LinkTelnetLogins(v)
+	gate.LinkDatabaseLogins(v)
 	s := &Server{Bridge: e.Bridge, SSH: gate, Auth: &Auth{Store: e.Store, Now: now}, Log: slog.Default(), Vault: v}
 	s.Console = cookieConsole{s}
 	mux := http.NewServeMux()

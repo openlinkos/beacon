@@ -1,4 +1,5 @@
 // The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
+import type { VaultLink } from '../vault/shared'
 
 // Cluster is a Kubernetes cluster whose credential Beacon keeps (never shown: only its kind and that it
 // is set). url is where kubectl reaches it through Beacon; use, whether the reader may use it now.
@@ -34,10 +35,10 @@ export type KubeRequest = {
 }
 
 // Database is a database server whose logins Beacon keeps (never shown: each account says only whether
-// one is kept, when and by whom). use: whether the reader may use it now, as an account whose use
+// one is kept, when and by whom, and the vault item it comes from, if one). use: whether the reader may use it now, as an account whose use
 // is set; forward, the ssh command that forwards a local port to it for the reader's own client.
 export type DatabaseEngine = 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis'
-export type DatabaseAccount = { name: string; note?: string; login_set: boolean; login_set_at?: string; login_set_by?: string; use: boolean }
+export type DatabaseAccount = { name: string; note?: string; login_set: boolean; login_set_at?: string; login_set_by?: string; link?: VaultLink; use: boolean }
 export type Database = {
   name: string
   engine: DatabaseEngine
@@ -108,7 +109,7 @@ export type MachineAccount = { name: string; note?: string }
 // An account as a machine shows it: on a Telnet device, whether Beacon keeps its login (never the login)
 // and the prompts it waits for when they are not the defaults.
 export type MachineAccountView = MachineAccount & {
-  login_set?: boolean; login_prompt?: string; password_prompt?: string; shell_prompt?: string
+  login_set?: boolean; link?: VaultLink; login_prompt?: string; password_prompt?: string; shell_prompt?: string
   connectivity?: Connectivity // its last check of SSH
   connectivity_history?: ConnectivityRun[] // on the machine's own page: its checks in runs of the same outcome, oldest first
 }

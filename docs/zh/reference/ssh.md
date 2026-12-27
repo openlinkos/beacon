@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6c0daf4e
+sourceHash: sha256-338c456a
 ---
 
 # SSH
@@ -143,6 +143,7 @@ printf '%s\n' 'PASSWORD' | docker compose exec -T beacon beacon machine login co
 - 只有终端和命令。不能传文件、转发端口或运行安装脚本。
 - 命令没有退出码。
 - 更换网关后，要重新设置登录信息。
+- 登录信息已经在密码库里时，点**使用密码库条目**选择，无需填写。以后修改条目的密码，Beacon 会[自动使用新密码](vault.md#links)。
 - 设备的提示符与下表不同，或 Beacon 登录失败时，在登录信息的**设备提示符**里修改。写成正则表达式：
 
 | 设备提示符 | 默认值 |

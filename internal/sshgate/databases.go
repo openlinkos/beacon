@@ -42,6 +42,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sqlwire"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // KindDatabase is the kind of a session on a database Beacon keeps the login of: one connection.
@@ -87,14 +88,16 @@ type DatabaseView struct {
 }
 
 // DatabaseAccountView is one account of a database: whether Beacon keeps a login for it (never the
-// login), when and by whom it was set, and whether the caller may use it.
+// login), when and by whom it was set, and whether the caller may use it. Link says that the login comes from
+// a vault item, and whether it has the item's value.
 type DatabaseAccountView struct {
-	Name     string    `json:"name"`
-	Note     string    `json:"note,omitempty"`
-	LoginSet bool      `json:"login_set"`
-	SetAt    time.Time `json:"login_set_at,omitzero"`
-	SetBy    string    `json:"login_set_by,omitempty"`
-	Use      bool      `json:"use"`
+	Name     string          `json:"name"`
+	Note     string          `json:"note,omitempty"`
+	LoginSet bool            `json:"login_set"`
+	SetAt    time.Time       `json:"login_set_at,omitzero"`
+	SetBy    string          `json:"login_set_by,omitempty"`
+	Link     *vault.LinkView `json:"link,omitempty"`
+	Use      bool            `json:"use"`
 }
 
 // localPort is the local port the ssh command a view gives forwards for an engine.
@@ -130,14 +133,15 @@ func (g *Gate) forwardCommand(who Actor, d store.Database) string {
 	return fmt.Sprintf("ssh -N -o HostKeyAlias=beacon -L %s:%s:%s -p %s %s@%s", lp, d.Name, store.DatabasePort(d.Engine), port, name, host)
 }
 
-func (g *Gate) databaseView(who Actor, p store.Principal, known bool, d store.Database) DatabaseView {
+func (g *Gate) databaseView(who Actor, p store.Principal, known bool, d store.Database, links linkViews) DatabaseView {
 	v := DatabaseView{Name: d.Name, Engine: d.Engine, Address: d.Address, Via: d.Via, TLS: d.TLS, CA: d.CA, TLSServerName: d.TLSServerName,
 		Default: d.Default, AuthSource: d.AuthSource, Accounts: []DatabaseAccountView{}, Labels: d.Labels, Groups: d.Groups, Critical: d.Critical, Note: d.Note,
 		Version: d.Version, Added: d.Added, AddedBy: d.AddedBy, Updated: d.Updated, UpdatedBy: d.UpdatedBy}
 	for _, a := range d.Accounts {
 		use := known && p.UsesDatabase(d, a.Name)
 		v.Use = v.Use || use
-		v.Accounts = append(v.Accounts, DatabaseAccountView{Name: a.Name, Note: a.Note, LoginSet: len(a.Sealed) > 0, SetAt: a.Set, SetBy: a.SetBy, Use: use})
+		v.Accounts = append(v.Accounts, DatabaseAccountView{Name: a.Name, Note: a.Note, LoginSet: len(a.Sealed) > 0, SetAt: a.Set, SetBy: a.SetBy, Use: use,
+			Link: links(placeID(d.Name, a.Name), a.Link)})
 	}
 	if v.Use {
 		v.Forward = g.forwardCommand(who, d)
@@ -157,9 +161,10 @@ func (g *Gate) Databases(who Actor) ([]DatabaseView, error) {
 	}
 	p, ok := g.livePrincipal(who)
 	out := []DatabaseView{}
+	links := g.linksFor(who, PlaceDatabase)
 	for _, d := range g.d.Store.Databases() {
 		if cli(who) || ok && (p.CoversDatabase(d) || dbManager(p) || p.Owner()) {
-			out = append(out, g.databaseView(who, p, ok, d))
+			out = append(out, g.databaseView(who, p, ok, d, links))
 		}
 	}
 	return out, nil
@@ -177,7 +182,7 @@ func (g *Gate) Database(who Actor, name string) (DatabaseView, error) {
 	if !ok || !sees {
 		return DatabaseView{}, fmt.Errorf("%w called %q", ErrNoDatabase, name)
 	}
-	return g.databaseView(who, p, known, d), nil
+	return g.databaseView(who, p, known, d, g.linksFor(who, PlaceDatabase)), nil
 }
 
 // livePrincipal resolves who afresh, with a credential that still works.
@@ -322,6 +327,7 @@ func (g *Gate) AddDatabase(ctx context.Context, who Actor, in DatabaseInput) (Da
 	if err := g.localDatabase(d, cli(who)); err != nil {
 		return DatabaseView{}, err
 	}
+	defer g.endLinks(ctx, who)()
 	_, after, err := g.d.Store.AddDatabase(d, in.Replace, who.Name, who.Via, func(before, after *store.Database) error {
 		return g.mayManageDatabase(who, after.Critical || before != nil && before.Critical || g.criticalVia(after))
 	}, store.Cause{Run: who.Run, Reason: who.Reason})
@@ -331,7 +337,7 @@ func (g *Gate) AddDatabase(ctx context.Context, who Actor, in DatabaseInput) (Da
 	g.Recheck() // what was open on a database replaced closes
 	g.post(ctx, i18n.T(g.lang(), "%s added database %s (%s at %s)", who.Name, after.Name, after.Engine, after.Address))
 	p, ok := g.livePrincipal(who)
-	return g.databaseView(who, p, ok, after), nil
+	return g.databaseView(who, p, ok, after, g.linksFor(who, PlaceDatabase)), nil
 }
 
 // UpdateDatabase changes database name for who.
@@ -344,6 +350,7 @@ func (g *Gate) UpdateDatabase(ctx context.Context, who Actor, name string, in Da
 			return DatabaseView{}, err
 		}
 	}
+	defer g.endLinks(ctx, who)()
 	before, after, err := g.d.Store.UpdateDatabase(name, in.IfVersion, who.Name, who.Via, func(d *store.Database) error {
 		was := *d
 		if in.Address != nil {
@@ -417,7 +424,7 @@ func (g *Gate) UpdateDatabase(ctx context.Context, who Actor, name string, in Da
 		g.post(ctx, i18n.T(g.lang(), "%s changed database %s: %s", who.Name, name, strings.Join(what, ", ")))
 	}
 	p, ok := g.livePrincipal(who)
-	return g.databaseView(who, p, ok, after), nil
+	return g.databaseView(who, p, ok, after, g.linksFor(who, PlaceDatabase)), nil
 }
 
 // RemoveDatabase removes database name for who: its logins go, and what is open on it closes.
@@ -425,6 +432,7 @@ func (g *Gate) RemoveDatabase(ctx context.Context, who Actor, name string) error
 	if g == nil {
 		return ErrDisabled
 	}
+	defer g.endLinks(ctx, who)()
 	_, err := g.d.Store.DeleteDatabase(name, who.Name, who.Via, func(before, _ *store.Database) error {
 		return g.mayManageDatabase(who, before.Critical)
 	}, store.Cause{Run: who.Run, Reason: who.Reason})
@@ -437,10 +445,11 @@ func (g *Gate) RemoveDatabase(ctx context.Context, who Actor, name string) error
 }
 
 // DatabaseLoginInput is the login Beacon keeps for a database's account: the server's user name and its
-// password. Either left out keeps the one kept.
+// password, either left out to keep the one kept; or in their place the vault item they come from.
 type DatabaseLoginInput struct {
 	User     *string `json:"user,omitempty"`
 	Password *string `json:"password,omitempty"`
+	vault.FromItem
 }
 
 // mayKeepDatabaseLogin reports whether who may give Beacon a database's login: a person or an agent who may
@@ -452,42 +461,108 @@ func (g *Gate) mayKeepDatabaseLogin(who Actor, d store.Database) error {
 	return g.mayManageDatabase(who, d.Critical || g.criticalVia(&d))
 }
 
-// checkDatabaseLoginField reads a user name or password as given: at most 1024 bytes of valid UTF-8,
-// without a NUL, which neither protocol carries.
-func checkDatabaseLoginField(name string, v *string) error {
-	if v == nil {
-		return nil
-	}
-	if len(*v) > 1024 || !utf8.ValidString(*v) || strings.ContainsRune(*v, 0) || name == "user" && strings.ContainsFunc(*v, unicode.IsControl) {
-		return fmt.Errorf("%w: %s is at most 1024 bytes of text, without control characters in a user name", ErrBadInput, name)
+// checkDatabaseLogin reads a user name and a password as given, or nil: each at most 1024 bytes of valid
+// UTF-8, without a NUL, which neither protocol carries.
+func checkDatabaseLogin(user, password *string) error {
+	for _, f := range []struct {
+		name string
+		v    *string
+	}{{"user", user}, {"password", password}} {
+		if v := f.v; v != nil && (len(*v) > 1024 || !utf8.ValidString(*v) || strings.ContainsRune(*v, 0) || f.name == "user" && strings.ContainsFunc(*v, unicode.IsControl)) {
+			return fmt.Errorf("%w: %s is at most 1024 bytes of text, without control characters in a user name", ErrBadInput, f.name)
+		}
 	}
 	return nil
 }
 
 // SetDatabaseLogin keeps the login Beacon signs in to database name's account with, or changes the one
-// kept. The audit log and the chat say that it was set, and by whom: never the login.
+// kept, or has it come from a vault item. The audit log and the chat say that it was set, and by whom: never
+// the login.
 func (g *Gate) SetDatabaseLogin(ctx context.Context, who Actor, name, account string, in DatabaseLoginInput) (DatabaseView, error) {
 	if g == nil {
 		return DatabaseView{}, ErrDisabled
 	}
-	for _, f := range []struct {
-		name string
-		v    *string
-	}{{"user", in.User}, {"password", in.Password}} {
-		if err := checkDatabaseLoginField(f.name, f.v); err != nil {
-			return DatabaseView{}, err
+	var d store.Database
+	var err error
+	if in.Item != "" || len(in.Fields) > 0 {
+		d, err = g.linkDatabaseLogin(ctx, who, name, account, in)
+	} else {
+		after := g.endLinks(ctx, who)
+		d, err = g.keepDatabaseLogin(ctx, who, name, account, store.DatabaseLoginChange{User: in.User, Password: in.Password, By: who.Name}, nil)
+		after()
+		if err == nil && !store.Rehearsing(ctx) { // the vault tells the chat of a link
+			g.post(ctx, i18n.T(g.lang(), "%s set the login Beacon keeps for account %s of database %s", who.Name, account, name))
 		}
 	}
-	d, err := g.d.Store.PutDatabaseLogin(name, account, store.DatabaseLoginChange{User: in.User, Password: in.Password, By: who.Name},
-		func(d store.Database) error { return g.mayKeepDatabaseLogin(who, d) },
+	if err != nil {
+		return DatabaseView{}, err
+	}
+	g.Recheck()
+	p, ok := g.livePrincipal(who)
+	return g.databaseView(who, p, ok, d, g.linksFor(who, PlaceDatabase)), nil
+}
+
+// loginOf is database name, when who may give Beacon its account's login.
+func (g *Gate) loginOf(who Actor, name, account string) (store.Database, error) {
+	d, ok := g.d.Store.Database(name)
+	if !ok {
+		return d, fmt.Errorf("%w called %q", ErrNoDatabase, name)
+	}
+	if err := g.mayKeepDatabaseLogin(who, d); err != nil {
+		return d, err
+	}
+	if !d.HasAccount(account) {
+		return d, fmt.Errorf("%w: %s has no account %q", ErrBadInput, name, account)
+	}
+	return d, nil
+}
+
+// linkDatabaseLogin has the login of database name's account come from the vault item in names.
+func (g *Gate) linkDatabaseLogin(ctx context.Context, who Actor, name, account string, in DatabaseLoginInput) (store.Database, error) {
+	if err := checkFrom(who, in.FromItem, in.User, in.Password); err != nil {
+		return store.Database{}, err
+	}
+	d, err := g.loginOf(who, name, account) // before the vault is asked for anything
+	if err != nil {
+		return d, err
+	}
+	at := func(d store.Database) vault.At { a, _ := d.Account(account); return databaseAt(d, a) }
+	asked := at(d)
+	err = g.linkFrom(ctx, who, PlaceDatabase, name, account, in.FromItem, func(ctx context.Context, v vault.LinkValue) (vault.At, error) {
+		v.Destination, v.Registration = asked.Destination, asked.Registration // not where somebody moved it meanwhile
+		var err error
+		d, err = g.keepDatabaseLogin(ctx, who, name, account, databaseChange(v), func(now store.Database) error { return v.Fits(at(now)) })
+		return at(d), err
+	})
+	return d, err
+}
+
+// keepDatabaseLogin stores c as the login of database name's account, for who, with its audit entry. fits, when
+// given, is asked in the transaction and may refuse it.
+func (g *Gate) keepDatabaseLogin(ctx context.Context, who Actor, name, account string, c store.DatabaseLoginChange, fits func(store.Database) error) (store.Database, error) {
+	if err := checkDatabaseLogin(c.User, c.Password); err != nil {
+		return store.Database{}, err
+	}
+	if store.Rehearsing(ctx) {
+		return g.loginOf(who, name, account)
+	}
+	d, err := g.d.Store.PutDatabaseLogin(name, account, c,
+		func(d store.Database) error {
+			if err := g.mayKeepDatabaseLogin(who, d); err != nil || fits == nil {
+				return err
+			}
+			return fits(d)
+		},
 		func(had bool) []store.AuditEntry {
 			what := "kept a login"
-			if had {
+			if c.Link != "" {
+				what = loginLinked
+			} else if had {
 				var parts []string
-				if in.User != nil {
+				if c.User != nil {
 					parts = append(parts, "user name changed")
 				}
-				if in.Password != nil {
+				if c.Password != nil {
 					parts = append(parts, "password changed")
 				}
 				what = strings.Join(parts, "; ")
@@ -499,12 +574,9 @@ func (g *Gate) SetDatabaseLogin(ctx context.Context, who Actor, name, account st
 				Detail: "account " + account + ": " + what}}
 		})
 	if err != nil {
-		return DatabaseView{}, dbStoreError(err)
+		return store.Database{}, dbStoreError(err)
 	}
-	g.Recheck()
-	g.post(ctx, i18n.T(g.lang(), "%s set the login Beacon keeps for account %s of database %s", who.Name, account, name))
-	p, ok := g.livePrincipal(who)
-	return g.databaseView(who, p, ok, d), nil
+	return d, nil
 }
 
 // ClearDatabaseLogin forgets the login Beacon keeps for database name's account.
@@ -512,6 +584,7 @@ func (g *Gate) ClearDatabaseLogin(ctx context.Context, who Actor, name, account 
 	if g == nil {
 		return DatabaseView{}, ErrDisabled
 	}
+	defer g.endLinks(ctx, who)()
 	d, found, err := g.d.Store.DeleteDatabaseLogin(name, account, func(d store.Database) error { return g.mayKeepDatabaseLogin(who, d) },
 		func() []store.AuditEntry {
 			return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "database_login_clear", Target: store.DatabaseTarget(name),
@@ -524,7 +597,7 @@ func (g *Gate) ClearDatabaseLogin(ctx context.Context, who Actor, name, account 
 		g.post(ctx, i18n.T(g.lang(), "%s cleared the login Beacon kept for account %s of database %s", who.Name, account, name))
 	}
 	p, ok := g.livePrincipal(who)
-	return g.databaseView(who, p, ok, d), nil
+	return g.databaseView(who, p, ok, d, g.linksFor(who, PlaceDatabase)), nil
 }
 
 // ---- reaching a database

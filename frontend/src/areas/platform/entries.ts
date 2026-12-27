@@ -103,6 +103,8 @@ const wordings: [string, string[], Say][] = [
   ['sshgate: .login', ['user name changed'], msg('user name changed')],
   ['sshgate: .login', ['password changed'], msg('password changed')],
   ['sshgate: .login', ['kept as it was'], msg('unchanged')],
+  ['sshgate: .login', ['linked to a vault item'], msg('linked to a vault item')],
+  ['sshgate: .login', ['updated from its vault item'], msg('updated from its vault item')],
   ['store: machine_restore machine_update', ['restored version {a} as {b}'], (v, w) => changed(w.t('Version'), v.a, v.b) || ''],
   ['store: machine_restore machine_update', ['version {n}; note {quoted1} -> {quoted2}; critical {c1} -> {c2}; user {u1} -> {u2}', '?; accounts {a1} -> {a2}', '?; groups {g1} -> {g2}', '?; labels {l1} -> {l2}', '?; platform {p1} -> {p2}', '?; databases {d1} -> {d2}', '?; gateway {w1} -> {w2}', '?; kept logins forgotten (the route changed)'], (v, w) => wide(
     changed(w.t('Note'), v.quoted1, v.quoted2), changed(w.t('Core'), yes(v.c1, w), yes(v.c2, w)), changed(w.t('Default account'), v.u1, v.u2),
