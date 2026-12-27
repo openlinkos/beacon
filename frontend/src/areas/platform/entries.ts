@@ -285,6 +285,16 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.item.reveal vault.item.copy vault.item.fill', ['{field}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(field(v.field, w), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(usedOn(v, w), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use_result', ['{method} {address}: {outcome}'], (v, w) => wide(v.method + ' ' + v.address, part('.answer', v.outcome, w))],
+  ['vault: vault.item.link', ['{fields} to {at}'], (v, w) => wide(fields(v.fields, w), linkedTo(v.at, w))],
+  ['vault: vault.item.push', ['{fields} to {at}, revision {n} by {who}'], (v, w) => wide(fields(v.fields, w), linkedTo(v.at, w))],
+  ['vault: vault.item.push_result', ['{at}: updated'], (v, w) => wide(linkedTo(v.at, w), w.t('Delivered'))],
+  ['vault: vault.item.push_result', ['{at}: not updated, {why}'], (v, w) => wide(linkedTo(v.at, w), w.t('Not updated'), w.t(v.why))],
+  ['vault: vault.item.push_result', ['{at}: not linked'], (v, w) => wide(linkedTo(v.at, w), w.t('Not linked'))],
+  ['vault: vault.item.unlink', ['{at}: {why}'], (v, w) => wide(linkedTo(v.at, w), v.why !== 'unlinked' && part('.unlinked', v.why, w))],
+  ['vault: .unlinked', ['another item was linked there'], msg('another item was linked there')],
+  ['vault: .unlinked', ['its value or its address was changed there'], msg('its value or its address was changed there')],
+  ['vault: .unlinked', ['it is no longer there'], msg('it is no longer there')],
+  ['vault: .unlinked', ['the item is gone'], msg('the item is gone')],
   ['vault: .answer', ['no answer'], msg('No answer')],
   ['vault: .answer', ['not sent'], msg('Not sent')],
   ['vault: vault.item.totp vault.attachment.download', [' (emergency access to {who}\'s vault)'], msg('emergency access to {who}\'s vault')],
@@ -422,6 +432,19 @@ function field(name: string, w: Words): string {
     case 'private_key': return w.t('Private key')
   }
   return name
+}
+
+// placeKinds are the kinds of places whose credential may come from a vault item, as the API names them.
+export const placeKinds: Record<string, string> = {
+  telnet: msg('Telnet device'), database: msg('Database'), cluster: msg('Cluster'), channel: msg('Notification channel'), setting: msg('System settings'),
+}
+
+const fields = (names: string, w: Words) => names.split(', ').map(f => field(f, w)).join(', ')
+
+// linkedTo says a place that uses an item's value, "KIND NAME (DESTINATION)" in the record.
+function linkedTo(text: string, w: Words): string {
+  const [, kind, name] = /^(\S+) ([\s\S]*)$/.exec(text) ?? ['', '', text]
+  return placeKinds[kind] ? w.t(placeKinds[kind]) + ' ' + name : text
 }
 
 // usedOn says what of an item was used on a machine, for a command or for a file: and of which item, where what shows

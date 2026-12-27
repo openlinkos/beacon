@@ -737,3 +737,68 @@ func TestPushesAtOnceLeaveTheLastValue(t *testing.T) {
 		t.Errorf("the item has %q, the place %q: %+v", str(it.Login.Password), e.password(), l)
 	}
 }
+
+// The list of credentials has every place its reader may change, and says of each where its value comes from.
+func TestCredentials(t *testing.T) {
+	e := newLinkEnv(t)
+	e.shelf.records["audit/app"] = shelfRecord{address: "audit.example.com:5432", registration: "r2", values: map[string]string{"password": "by-hand"}, by: "alice"}
+	l := e.link(e.bob)
+	all, err := e.v.Credentials(e.bob)
+	if err != nil || len(all) != 2 || all[0].Name != "audit / app" || all[0].Link != nil || all[0].SetBy != "alice" ||
+		all[1].Place != orders || all[1].Link == nil || all[1].Link.ID != l.ID || all[1].Link.ItemName != "Orders database" || all[1].SetBy != "bob" {
+		t.Fatalf("bob: %+v %v", all, err)
+	}
+	if text := fmt.Sprintf("%+v %+v", all, *all[1].Link); strings.Contains(text, "Horse") || strings.Contains(text, "by-hand") {
+		t.Errorf("the list holds a value: %s", text)
+	}
+	// someone who may change the places and does not see the item is told that there is one, and no more
+	dave := person(t, e.db, "dave", "operator")
+	if all, err := e.v.Credentials(dave); err != nil || len(all) != 0 {
+		t.Fatalf("dave, who may change no place: %+v %v", all, err)
+	}
+	e.shelf.may["dave"] = true
+	all, err = e.v.Credentials(dave)
+	if err != nil || len(all) != 2 || all[1].Link == nil || all[1].Link.ItemID+all[1].Link.ItemName != "" || len(all[1].Link.Fields) != 0 {
+		t.Fatalf("dave: %+v %v", all, err)
+	}
+	// a value typed since: the vault has not looked yet, and the place knows better
+	e.shelf.typed(orders, "typed-by-hand")
+	if all, _ = e.v.Credentials(e.bob); all[1].Link != nil {
+		t.Errorf("a typed value is said to be linked: %+v", all[1].Link)
+	}
+	e.shelf.down = errors.New("closed")
+	if all, err := e.v.Credentials(e.bob); !errors.Is(err, ErrState) {
+		t.Errorf("a list that could not be read: %+v %v", all, err)
+	}
+	if _, err := (*Service)(nil).Credentials(e.bob); !errors.Is(err, ErrState) {
+		t.Errorf("without a vault: %v", err)
+	}
+}
+
+// What a place refuses is told to who asks the vault to link it in the vault's own terms, and never with the value.
+func TestWhatAPlaceRefuses(t *testing.T) {
+	e := newLinkEnv(t)
+	for what, c := range map[string]struct {
+		fails, want error
+		says        string
+	}{
+		"a failure of its own": {errors.New("pq: password \"Correct-Horse-9\" is too weak"), ErrInput, "the item's value was not accepted there"},
+		"a full disk":          {errors.New("database is full"), ErrUpstream, "the item's value was not stored there; try again"},
+		"a move meanwhile":     {ErrPlaceMoved, ErrPlaceMoved, ""},
+		"a place just removed": {ErrNoPlace, ErrInput, "there is no shelf"},
+	} {
+		e.shelf.fails = c.fails
+		_, err := e.v.Link(e.ctx, e.bob, "api", e.input(), nil)
+		if !errors.Is(err, c.want) || !strings.Contains(err.Error(), c.says) || strings.Contains(err.Error(), "Horse") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	e.shelf.fails, e.shelf.down = nil, errors.New("closed")
+	if _, err := e.v.Link(e.ctx, e.bob, "api", e.input(), nil); !errors.Is(err, ErrUpstream) {
+		t.Errorf("a place that cannot be read: %v", err)
+	}
+	e.shelf.down = nil
+	if got := e.shelf.get(orders); got.link != "" || got.values["password"] != "typed-by-hand" || len(e.links()) != 0 {
+		t.Errorf("after the refusals: %+v %+v", got, e.links())
+	}
+}

@@ -11,11 +11,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { errorText, useResource } from '../../lib/api'
+import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Link, href } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { Field, SkeletonRows } from '../../ui'
+import { Field, SkeletonRows, toast, useConfirm } from '../../ui'
+import { placeKinds } from '../platform/entries'
 import { TypeMark, canSeeSecrets, subtitle } from './shared'
 import type { Collection, Item, ItemType, VaultLink } from './shared'
 
@@ -54,6 +55,58 @@ export function LinkedItem({ link }: { link: VaultLink }) {
       {link.item_id ? <Link href={href('/vault/items/' + encodeURIComponent(link.item_id))}>{link.item_name}</Link> : <span>{t('Vault item')}</span>}
       <LinkState link={link} />
     </span>
+  )
+}
+
+// placePage is the console's page of a place that keeps a credential: its object's, by the name the place's id begins
+// with, or the settings' page that has the secret.
+export function placePage(kind: string, place: string): string {
+  const name = encodeURIComponent(place.split('/')[0])
+  switch (kind) {
+    case 'telnet': return href('/machines/' + name)
+    case 'database': return href('/databases/' + name)
+    case 'cluster': return href('/clusters/' + name)
+    case 'channel': return href('/notifications/' + name)
+  }
+  if (/email/.test(place)) return href('/settings/email')
+  if (/s3|victoriametrics/.test(place)) return href('/settings/storage')
+  if (/hibp/.test(place)) return href('/vault/settings')
+  if (/feishu|pushover|bark|healthchecks/.test(place)) return href('/notification-rules')
+  return href('/settings/general')
+}
+
+// UsedBy lists the places that take their credential from an item, with a button to unlink one for whoever manages
+// the item.
+export function UsedBy({ links, manage, onChanged }: { links: VaultLink[]; manage: boolean; onChanged: () => void }) {
+  const { t } = useI18n()
+  const [confirm, confirmDialog] = useConfirm()
+  const unlink = (l: VaultLink) => confirm({
+    title: t('Unlink {name}?', { name: l.name }),
+    consequence: t('It keeps the value it has now, and later changes of the item do not reach it.'),
+    confirmLabel: t('Unlink'),
+    run: async () => {
+      await api.del('/vault/links/' + encodeURIComponent(l.id))
+      toast(t('{name} unlinked', { name: l.name }))
+      onChanged()
+    },
+  })
+  return (
+    <section className="vault-part">
+      <header><h3>{t('Used by')}</h3></header>
+      <ul className="vault-fields vault-used-by">
+        {links.map(l => (
+          <li key={l.id}>
+            <span>
+              <Link href={placePage(l.kind, l.place)}>{l.name}</Link>
+              <small>{[t(placeKinds[l.kind] ?? l.kind), l.destination].filter(Boolean).join(' · ')}</small>
+            </span>
+            <LinkState link={l} />
+            {manage && <button type="button" className="icon-button" onClick={() => unlink(l)} title={t('Unlink')} aria-label={t('Unlink {name}', { name: l.name })}><Icon name="x" size="xs" /></button>}
+          </li>
+        ))}
+      </ul>
+      {confirmDialog}
+    </section>
   )
 }
 
