@@ -67,9 +67,15 @@ func (e *env) start() {
 }
 
 // run lets d pass, judging every ten seconds, with the locations that report every minute.
-func (e *env) run(d time.Duration, reporting ...string) {
+func (e *env) run(d time.Duration, reporting ...string) { e.step(d, 10*time.Second, reporting...) }
+
+// pass lets hours pass in which nothing is measured to the second: it judges once a minute, the longest pause that is
+// not taken for an absence.
+func (e *env) pass(d time.Duration) { e.step(d, away) }
+
+func (e *env) step(d, every time.Duration, reporting ...string) {
 	for end := e.now.Add(d); e.now.Before(end); {
-		e.now = e.now.Add(10 * time.Second)
+		e.now = e.now.Add(every)
 		if e.now.Second() == 0 {
 			for _, id := range reporting {
 				e.w.Heard(id, e.now)
