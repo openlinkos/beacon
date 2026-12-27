@@ -11,7 +11,7 @@ import { useLocation } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Changed, DurationInput, Field, SkeletonRows, toast, useDraft } from '../../ui'
 import type { Labels } from '../../ui'
-import { LinkedSecret, brings, useSecretSources } from '../vault/linked-secrets'
+import { GivenField, LinkedSecret, brings, useSecretSources } from '../vault/linked-secrets'
 import type { ItemType, VaultLink } from '../vault/shared'
 import { SettingsGroup, SettingsPage } from './parts'
 
@@ -201,13 +201,25 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
             }
             const own = value(f.path)
             const given = giver(f) // it comes with the vault item of its password
-            if (given) return <Field key={fid} label={f.label} htmlFor={fid} error={error}><input id={fid} value={given.value} placeholder={given.value ? '' : '••••••••'} disabled /></Field>
-            const link = f.items && data.links?.[f.secret!]
-            const field = (
-              <Field key={fid} label={f.label} help={moved(f) ? t('The destination changed. Give its secrets again.') : isSet(f) && !alone(f) && !link ? t('Set. Leave empty to keep it.') : f.help} htmlFor={fid} error={error}>
-                {f.kind === 'secret' ? (
-                  <input id={fid} type="password" autoComplete="off" required={moved(f) || !!link && !alone(f)} placeholder={isSet(f) && !moved(f) && !link ? '••••••••' : ''} value={secrets[f.secret ?? ''] ?? ''} onChange={e => setSecrets({ ...secrets, [f.secret ?? '']: e.target.value })} disabled={!canSave} />
-                ) : f.kind === 'select' ? (
+            if (given) return <GivenField key={fid} label={f.label} value={given.value} error={error} />
+            if (f.kind === 'secret') {
+              const link = data.links?.[f.secret!]
+              const kept = isSet(f) && !moved(f) && !link // one from the vault is not kept by leaving this empty
+              const help = moved(f) ? t('The destination changed. Give its secrets again.') : kept && !alone(f) ? t('Set. Leave empty to keep it.') : f.help
+              const input = (
+                <input id={fid} type="password" autoComplete="off" required={moved(f) || !!link && !alone(f)} placeholder={kept ? '••••••••' : ''}
+                  value={secrets[f.secret ?? ''] ?? ''} onChange={e => setSecrets({ ...secrets, [f.secret ?? '']: e.target.value })} disabled={!canSave} />
+              )
+              if (!f.items) return <Field key={fid} label={f.label} help={help} htmlFor={fid} error={error}>{input}</Field>
+              return (
+                <LinkedSecret key={fid + round} id={fid} name={f.secret!} label={f.label} help={help} types={f.items} link={link} stale={moved(f)} error={error} disabled={!canSave} onChange={from.take}>
+                  {input}
+                </LinkedSecret>
+              )
+            }
+            return (
+              <Field key={fid} label={f.label} help={f.help} htmlFor={fid} error={error}>
+                {f.kind === 'select' ? (
                   <select id={fid} value={String(own || f.options?.[0]?.[0] || '')} onChange={e => set(e.target.value)} disabled={!canSave}>
                     {f.options?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                   </select>
@@ -222,12 +234,6 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
                   <input id={fid} value={String(own ?? '')} onChange={e => set(e.target.value)} disabled={!canSave} />
                 )}
               </Field>
-            )
-            if (!f.items) return field
-            return (
-              <LinkedSecret key={fid + round} id={fid} name={f.secret!} label={f.label} types={f.items} link={link} stale={moved(f)} error={error} disabled={!canSave} onChange={from.take}>
-                {field}
-              </LinkedSecret>
             )
           })}
           {g.more}

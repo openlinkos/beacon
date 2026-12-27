@@ -400,17 +400,15 @@ function RuleForm({ rule, fare, rules, services, version, secret, link, onSave, 
           </Field>
         )}
         {kind !== 'job' && <>
-          <LinkedSecret key={kind} id="rule-secret" name="secret" label={github ? t('GitHub token') : t('Signing secret')} types={tokenItems} link={link} stale={moved} error={fe.secret} onChange={from.take}>
-            <Field label={github ? t('GitHub token') : t('Signing secret')} htmlFor="rule-secret" error={fe.secret}
-              help={secretSet ? t('Set. Leave empty to keep it.') : names.length ? undefined : github ? t('A token that may dispatch the workflow.') : t('At least 24 characters.')}>
-              <div className="hook-secret">
-                <input id="rule-secret" type="password" autoComplete="new-password" required={!secretSet && !names.length} placeholder={secretSet ? '••••••••' : ''}
-                  value={newValue} onChange={e => { setNewValue(e.target.value); setGenerated('') }} />
-                {!github && (
-                  <button type="button" className="button btn-sm" onClick={() => { const s = newSecret(); setNewValue(s); setGenerated(s) }}><Icon name="wand" size="xs" /><span>{t('Generate')}</span></button>
-                )}
-              </div>
-            </Field>
+          <LinkedSecret key={kind} id="rule-secret" name="secret" label={github ? t('GitHub token') : t('Signing secret')} types={tokenItems} link={link} stale={moved} error={fe.secret} onChange={from.take}
+            help={secretSet ? t('Set. Leave empty to keep it.') : names.length ? undefined : github ? t('A token that may dispatch the workflow.') : t('At least 24 characters.')}>
+            <div className="hook-secret">
+              <input id="rule-secret" type="password" autoComplete="new-password" required={!secretSet && (!names.length || !!link)} placeholder={secretSet ? '••••••••' : ''}
+                value={newValue} onChange={e => { setNewValue(e.target.value); setGenerated('') }} />
+              {!github && (
+                <button type="button" className="button btn-sm" onClick={() => { const s = newSecret(); setNewValue(s); setGenerated(s) }}><Icon name="wand" size="xs" /><span>{t('Generate')}</span></button>
+              )}
+            </div>
           </LinkedSecret>
           {typed && generated && (
             <div className="callout callout-warning hook-generated" role="status">

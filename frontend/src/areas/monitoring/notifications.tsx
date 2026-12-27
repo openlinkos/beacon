@@ -17,7 +17,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, DurationInput, EmptyState, Field, Fold, FormProblem, PageHeader, SecretInput, Tag, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
-import { LinkedSecret, brings, passwordItems, tokenItems, useSecretSources } from '../vault/linked-secrets'
+import { GivenField, LinkedSecret, brings, passwordItems, tokenItems, useSecretSources } from '../vault/linked-secrets'
 import type { ItemType, VaultLink } from '../vault/shared'
 import { LimitsFields, limitsBody, limitsOf, limitsProblem, limitsText } from './channel-limits'
 import type { ChannelHours } from './channel-limits'
@@ -636,7 +636,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
             const about = fieldHelp[type + '.' + f.name]
             const help = about ? t(about) : undefined
             const other = given(f)
-            if (other) return <Field key={f.name} label={field} htmlFor={id} error={error}><input id={id} value={other.value} placeholder={other.value ? '' : '••••••••'} disabled /></Field>
+            if (other) return <GivenField key={f.name} label={field} value={other.value} error={error} />
             if (f.secret) {
               const link = channel?.links?.[f.name]
               const isSet = set.includes(f.name) && !link // one from the vault is not kept by leaving this empty
@@ -644,14 +644,15 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
                 id, required: need && (!isSet || again(f)) || !!link && !again(f), value: secrets[f.name] ?? '', placeholder: isSet && !again(f) ? '••••••••' : '',
                 onChange: (v: string) => { right(); setSecrets(s => ({ ...s, [f.name]: v })) },
               }
+              const note = again(f) ? t('The destination changed. Give its secrets again.') : isSet ? t('Set. Leave empty to keep it.') : help
+              const typing = f.kind === 'url' // an address is read as it is typed, and shown to nobody once it is saved
+                ? <input {...input} type="url" autoComplete="off" spellCheck={false} onChange={e => input.onChange(e.target.value)} />
+                : <SecretInput {...input} />
+              if (f.with) return <Field key={f.name} label={label} htmlFor={id} error={error} help={note}>{typing}</Field> // it has no item of its own
               return (
-                <LinkedSecret key={type + f.name} id={id} name={f.name} label={field} types={f.items ?? (f.name === 'password' ? passwordItems : tokenItems)}
-                  link={link} stale={moved} error={error} disabled={!editable} onChange={from.take}>
-                  <Field label={label} htmlFor={id} error={error} help={again(f) ? t('The destination changed. Give its secrets again.') : isSet ? t('Set. Leave empty to keep it.') : help}>
-                    {f.kind === 'url' // an address is read as it is typed, and shown to nobody once it is saved
-                      ? <input {...input} type="url" autoComplete="off" spellCheck={false} onChange={e => input.onChange(e.target.value)} />
-                      : <SecretInput {...input} />}
-                  </Field>
+                <LinkedSecret key={type + f.name} id={id} name={f.name} label={field} typedLabel={label} types={f.items ?? (f.name === 'password' ? passwordItems : tokenItems)}
+                  link={link} stale={moved} error={error} help={note} disabled={!editable} onChange={from.take}>
+                  {typing}
                 </LinkedSecret>
               )
             }

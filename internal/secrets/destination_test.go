@@ -48,3 +48,24 @@ func TestSameMailServer(t *testing.T) {
 		t.Error("a relay without TLS")
 	}
 }
+
+// TestServerOf: a server has one name however its address is written, and what the path, the query or the user's part
+// may hold is not in it.
+func TestServerOf(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://hooks.example.com/services/a-secret?key=another": "https://hooks.example.com",
+		"https://HOOKS.example.com:443":                           "https://hooks.example.com",
+		"https://hooks.example.com:80/a":                          "https://hooks.example.com:80",
+		"http://hooks.example.com:80/a":                           "http://hooks.example.com",
+		"https://name:a-secret@hooks.example.com:8443/a":          "https://hooks.example.com:8443",
+		"http://[2001:db8::1]/a":                                  "http://[2001:db8::1]",
+		"http://[2001:db8::1]:8080/a":                             "http://[2001:db8::1]:8080",
+		"smtp.example.com:587":                                    "",
+		"ftp://files.example.com":                                 "",
+		"":                                                        "",
+	} {
+		if got := ServerOf(address); got != want {
+			t.Errorf("%q is %q, not %q", address, got, want)
+		}
+	}
+}

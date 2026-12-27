@@ -640,10 +640,9 @@ function SettingsForm({ s, reload }: { s: Settings; reload: () => Promise<unknow
               <input type="checkbox" checked={v.twoFactor} onChange={e => set({ twoFactor: e.target.checked })} />
               <span>{t('Check sites for two-step login (2fa.directory)')}</span>
             </label>
-            <LinkedSecret key={round} id="vault-hibp" name="hibp_api_key" label={t('Have I Been Pwned API key')} types={tokenItems} link={link} onChange={from.take}>
-              <Field label={t('Have I Been Pwned API key')} htmlFor="vault-hibp" help={hasKey ? t('Saved. Enter a new key to replace it.') : t('Without a key the breach report is off.')}>
-                <SecretInput id="vault-hibp" required={!!link} value={key} onChange={setKey} />
-              </Field>
+            <LinkedSecret key={round} id="vault-hibp" name="hibp_api_key" label={t('Have I Been Pwned API key')} types={tokenItems} link={link} onChange={from.take}
+              help={hasKey ? t('Saved. Enter a new key to replace it.') : t('Without a key the breach report is off.')}>
+              <SecretInput id="vault-hibp" required={!!link} value={key} onChange={setKey} />
             </LinkedSecret>
           </SettingsGroup>
           <SettingsGroup title={t('Size limits')}>

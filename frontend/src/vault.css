@@ -258,9 +258,9 @@ button.vault-folder-caret:hover { color: var(--ink); }
 /* ---- a credential that comes from an item, in the form of the place that uses it (link.tsx) */
 .vault-source { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .vault-source > .form-field + .form-field { margin-top: 6px; }
-/* one of a form's several secrets: its own name stands over the item, in place of the word for one */
-.linked-secret { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.linked-secret > .vault-source > .form-field > label { display: none; }
+/* one of a form's several secrets (linked-secrets.tsx): its own name stands for the item's, and its help comes first */
+.form-field > .vault-source > .form-field > label { display: none; }
+.form-field > .vault-source-switch { order: 1; }
 .vault-source-switch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; width: fit-content; font-size: 13px; }
 button.vault-source-switch { gap: 4px; }
 .vault-linked { display: inline-flex; flex-wrap: wrap; vertical-align: middle; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; }

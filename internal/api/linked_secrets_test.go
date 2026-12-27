@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -313,11 +314,11 @@ func TestMovedPlaceGetsNothing(t *testing.T) {
 	late := vault.LinkValue{Link: at.Link, Destination: at.Destination, Registration: at.Registration, Fields: map[string]string{"app_token": "a-late-token"}, By: "alice"}
 	moved := late
 	moved.Destination = theirs.URL
-	if err := place.Apply(t.Context(), at.ID, moved); err != vault.ErrPlaceMoved {
+	if err := place.Apply(t.Context(), at.ID, moved); !errors.Is(err, vault.ErrPlaceMoved) {
 		t.Errorf("a value for another server: %v", err)
 	}
 	put(gotify(theirs.URL, `, "secrets": {"app_token": "a-token-of-theirs"}`), 200)
-	if err := place.Apply(t.Context(), at.ID, late); err != vault.ErrPlaceTaken {
+	if err := place.Apply(t.Context(), at.ID, late); !errors.Is(err, vault.ErrPlaceTaken) {
 		t.Errorf("a push after the move: %v", err)
 	}
 	x.test("phones")
@@ -657,18 +658,18 @@ func TestLinkFromTheItem(t *testing.T) {
 		"an agent of the owner role":  {who(x.root), nil, nil, nil},
 		"a token of its own, as ever": {who(x.script), nil, nil, nil},
 	} {
-		if err := channel.MayChange(c.p, "phones/app_token"); err != c.channel {
+		if err := channel.MayChange(c.p, "phones/app_token"); !errors.Is(err, c.channel) {
 			t.Errorf("%s, a channel: %v", what, err)
 		}
-		if err := settings.MayChange(c.p, "pushover_token"); err != c.alerting {
+		if err := settings.MayChange(c.p, "pushover_token"); !errors.Is(err, c.alerting) {
 			t.Errorf("%s, what alerts are sent with: %v", what, err)
 		}
-		if err := settings.MayChange(c.p, "email_password"); err != c.mail {
+		if err := settings.MayChange(c.p, "email_password"); !errors.Is(err, c.mail) {
 			t.Errorf("%s, the mail server: %v", what, err)
 		}
 	}
 	for _, id := range []string{"rules_token", "feishu_encrypt_key", "s3_access_key_id", "agent_secrets/none", "agent_secrets", ""} {
-		if err := settings.MayChange(x.principal("alice"), id); err != vault.ErrNoPlace {
+		if err := settings.MayChange(x.principal("alice"), id); !errors.Is(err, vault.ErrNoPlace) {
 			t.Errorf("%q is a place: %v", id, err)
 		}
 	}

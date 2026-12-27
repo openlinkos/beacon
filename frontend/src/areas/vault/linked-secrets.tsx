@@ -1,14 +1,15 @@
 // The secrets of a form that has several, a notification channel's or those of the settings, each typed or from a vault
-// item of its own (link.tsx). LinkedSecret goes around the field of one and tells the form where its value comes from;
-// the form sends the typed ones as ever, and the others by the same names in vault_secrets:
+// item of its own (link.tsx). LinkedSecret is the field of one and tells the form where its value comes from; the form
+// sends the typed ones as ever, and the others by the same names in vault_secrets:
 //
 //	const from = useSecretSources()
-//	<LinkedSecret name="bot_token" link={channel.links?.bot_token} onChange={from.take} …>…its typed field…</LinkedSecret>
+//	<LinkedSecret name="bot_token" link={channel.links?.bot_token} onChange={from.take} …><input id=… /></LinkedSecret>
 //	disabled={!from.ready}
 //	const body = { secrets: from.typed(secrets), vault_secrets: from.body() }
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useI18n } from '../../lib/i18n'
+import { Field } from '../../ui'
 import { VaultSource, useVaultSource } from './link'
 import type { VaultChoice } from './link'
 import type { Item, ItemType, VaultLink } from './shared'
@@ -49,12 +50,14 @@ export function useSecretSources(): SecretSources {
 // brings reports whether a link gives a place's field too, as a login its user name.
 export const brings = (link: VaultLink | undefined, field: string): boolean => !!link?.fields.some(f => f.to === field)
 
-// LinkedSecret is a secret's field: the typed one it is given, or the item its value comes from and when that last
-// came. stale: the form sends it elsewhere than it was linked to go, so that it is typed or chosen again.
-export function LinkedSecret({ id, name, label, types, link, stale = false, error, disabled, onChange, children }: {
+// LinkedSecret is a secret's field: the input it is given for typing one, or the item its value comes from and when that
+// last came. stale: the form sends it elsewhere than it was linked to go, so that it is typed or chosen again.
+export function LinkedSecret({ id, name, label, typedLabel, help, types, link, stale = false, error, disabled, onChange, children }: {
   id: string
   name: string
   label: string
+  typedLabel?: string // while it is typed: whether it is needed, for one
+  help?: ReactNode // of the typed one
   types: ItemType[]
   link?: VaultLink
   stale?: boolean
@@ -70,15 +73,17 @@ export function LinkedSecret({ id, name, label, types, link, stale = false, erro
   const ready = from.ready && !(linked && stale)
   useEffect(() => onChange(name, { typed, ready, item, body: from.body }), [name, typed, ready, item, onChange]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onChange(name, null), [name, onChange])
-  const source = <VaultSource from={from} id={id} types={types} disabled={disabled}>{children}</VaultSource>
-  if (typed) return <div className="linked-secret">{source}</div>
+  const moved = linked && stale ? t('The destination changed. Give its secrets again.') : undefined
+  const updated = linked && link?.pushed_at ? t('Updated {when}', { when: format.dateTime(link.pushed_at) }) : undefined
   return (
-    <div className="form-field linked-secret" role="group" aria-label={label} data-invalid={error ? 'true' : undefined}>
-      <span className="form-field-name">{label}</span>
-      {source}
-      {error ? <small className="form-field-error" role="alert">{error}</small>
-        : linked && stale ? <small className="form-field-error" role="status">{t('The destination changed. Give its secrets again.')}</small>
-          : linked && link?.pushed_at && <small className="form-field-help">{t('Updated {when}', { when: format.dateTime(link.pushed_at) })}</small>}
-    </div>
+    <Field label={typed && typedLabel || label} htmlFor={typed ? id : linked || item ? undefined : id + '-item'} help={typed ? help : updated} error={error ?? moved}>
+      <VaultSource from={from} id={id} types={types} disabled={disabled}>{children}</VaultSource>
+    </Field>
   )
+}
+
+// GivenField is a field that comes with the item of a secret, such as the user name of its password: it is shown, a
+// secret one by dots, and changed in the item.
+export function GivenField({ label, value, error }: { label: string; value: string; error?: string }) {
+  return <Field label={label} error={error}><span className="vault-linked">{value || '••••••••'}</span></Field>
 }

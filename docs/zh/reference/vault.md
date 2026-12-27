@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6c9eba63
+sourceHash: sha256-3496c3a6
 ---
 
 # 密码库
@@ -202,7 +202,7 @@ Beacon 登录你的数据库、集群、邮件服务器和通知服务时，要�
 | 值未被接受 | 改正条目里的值 |
 | 暂时无法连接 | 无需处理，Beacon 一分钟后重试，之后逐渐延长间隔 |
 
-使用 API 时，用 `vault_item` 填写条目的 ID，代替密钥。不使用默认字段时，在 `vault_fields` 里指定条目的字段。
+使用 API 时，用 `vault_item` 填写条目的 ID，代替密钥。不使用默认字段时，在 `vault_fields` 里指定条目的字段。[通知渠道](channels.md#common)和[系统设置](config.md#vault-secrets)可以有多个密钥，在 `vault_secrets` 里按密钥分别填写这两项。
 
 ```bash
 curl -X PUT https://beacon.example.com/api/v1/databases/orders/accounts/app/login \
