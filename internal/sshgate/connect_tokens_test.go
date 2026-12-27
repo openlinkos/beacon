@@ -29,7 +29,7 @@ func (e *env) tokenClient(t *testing.T, user, secret string, kbd bool) (*ssh.Cli
 		})
 	}
 	return ssh.Dial("tcp", e.addr, &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{auth},
-		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: 5 * time.Second})
+		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: testWait})
 }
 
 // runOn runs cmd on a client's connection and returns its stdout, its stderr and its exit status.
@@ -70,10 +70,13 @@ func openOn(t *testing.T, cl *ssh.Client) <-chan struct{} {
 // signInLog waits for n entries of the SSH sign-in log and returns them, the newest first.
 func signInLog(t *testing.T, st *store.Store, n int) []store.SignIn {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(testWait); ; time.Sleep(10 * time.Millisecond) {
 		got, total, _ := st.SignIns(store.SignInFilter{Kind: store.SignInSSH})
-		if total >= n || time.Now().After(deadline) {
+		if total >= n {
 			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d entries in the SSH sign-in log, want %d: %+v", total, n, got)
 		}
 	}
 }

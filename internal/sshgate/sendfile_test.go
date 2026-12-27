@@ -13,7 +13,7 @@ import (
 // waitJob waits until the job id has ended, and returns it as filed.
 func (e *env) waitJob(t *testing.T, id string) store.Job {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for time.Now().Before(deadline) {
 		if e.g.jobs.get(id) == nil {
 			if j, ok := e.st.Job(id); ok {

@@ -604,14 +604,12 @@ func TestInspectorDroppedWhenBehind(t *testing.T) {
 	s := e.g.newSession(Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}, m, "20261203-120000-abcdef")
 	let := make(chan struct{})
 	tap := e.g.startTap(s, store.DatabasePostgres, &slowReader{dbProtocol: newPostgres(), let: let})
-	start := time.Now()
-	tap.feed(false, pgStartup("user", "app"))
-	for range dbQueueChunks + 8 {
-		tap.feed(false, pgMsg('Q', cstr("SELECT 1")))
-	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("feeding took %v: the relay would have waited", d)
-	}
+	within(t, "feeding a reader that does not read", testWait, func() { // one that waited for it would do so for ever
+		tap.feed(false, pgStartup("user", "app"))
+		for range dbQueueChunks + 8 {
+			tap.feed(false, pgMsg('Q', cstr("SELECT 1")))
+		}
+	})
 	close(let)
 	d := tap.finish()
 	if d.Unrecorded != store.UnrecordedDropped || d.Statements == 0 || d.Statements > dbQueueChunks || d.User != "app" {

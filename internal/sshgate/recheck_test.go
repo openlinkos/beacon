@@ -87,7 +87,7 @@ func (e *env) open(t *testing.T, key ssh.Signer) <-chan struct{} {
 // waitOpen waits until exactly n things are open on the channel.
 func (e *env) waitOpen(t *testing.T, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for {
 		e.g.mu.Lock()
 		got := len(e.g.open)
@@ -106,7 +106,7 @@ func ended(t *testing.T, done <-chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatalf("the session outlived %s", what)
 	}
 }
@@ -233,7 +233,7 @@ func TestRecheckClosesSessions(t *testing.T) {
 	e.g.Recheck()
 	select {
 	case <-res:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("the tool call outlived its grant")
 	}
 

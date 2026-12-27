@@ -90,7 +90,7 @@ func TestAgentsSaveJobs(t *testing.T) {
 	if j, err := e.g.RunScheduleNow(ctx, claude, v.ID); err != nil {
 		t.Errorf("the agent runs it by hand: %v", err)
 	} else {
-		e.g.AlertJobEnd(ctx, j.ID, 10*time.Second)
+		e.g.AlertJobEnd(ctx, j.ID, testWait)
 	}
 
 	// its person oversees it, and does not run what it wrote with their own rights

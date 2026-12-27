@@ -343,7 +343,7 @@ func TestShellWithoutATerminalGetsNone(t *testing.T) {
 		if !ok {
 			t.Fatal("a terminal was given to a shell that runs")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("the request for a terminal went on to the machine")
 	}
 	_, _ = io.WriteString(ch, "true sent-after-it\n")

@@ -317,7 +317,7 @@ func TestTelnetRun(t *testing.T) {
 
 	start := time.Now()
 	r, err = e.g.Run(ctx, telnetAgent, "switch-1", RunInput{Command: "show version\nhang\nshow version", Timeout: 2})
-	if err != nil || !r.TimedOut || r.ExitCode != nil || r.Stdout != "Beacon test switch 1.0\nUptime 3 days" || time.Since(start) > 10*time.Second {
+	if err != nil || !r.TimedOut || r.ExitCode != nil || r.Stdout != "Beacon test switch 1.0\nUptime 3 days" || time.Since(start) > testWait {
 		t.Errorf("a command that does not end: %+v %v", r, err)
 	}
 

@@ -120,18 +120,18 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 		if time.Now().After(deadline) {
 			t.Fatalf("waited in vain for %s", what)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
-// closed reports whether the client's connection ends within a few seconds.
+// closed reports whether the client's connection ends.
 func closed(cl *ssh.Client) bool {
 	done := make(chan struct{})
 	go func() { _ = cl.Wait(); close(done) }()
 	select {
 	case <-done:
 		return true
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		return false
 	}
 }

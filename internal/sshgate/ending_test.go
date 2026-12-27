@@ -178,8 +178,8 @@ func TestStopFilesOpenSessions(t *testing.T) {
 	}
 	at := time.Now()
 	e.g.Stop()
-	if d := time.Since(at); d > 5*time.Second {
-		t.Errorf("stopping took %v", d)
+	if d := time.Since(at); d >= stopWait {
+		t.Errorf("stopping took %v: it gave up waiting", d)
 	}
 	recs := e.st.Sessions(100, nil)
 	if len(recs) != want {

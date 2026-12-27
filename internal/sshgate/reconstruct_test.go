@@ -123,7 +123,7 @@ func TestToolsKeepWhatFilesBecame(t *testing.T) {
 		t.Fatalf("the diff's file: %v", err)
 	}
 	e.g.d.Keep = time.Nanosecond
-	time.Sleep(time.Millisecond)
+	later(time.Now())
 	e.g.prune()
 	if _, err := os.Stat(diffFile); !os.IsNotExist(err) {
 		t.Fatalf("a pruned session's diff is still there: %v", err)

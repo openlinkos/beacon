@@ -423,7 +423,7 @@ func (e *env) giveKey(t *testing.T, token string, k ssh.Signer) {
 func (e *env) client(t *testing.T, machine string, key ssh.Signer) (*ssh.Client, error) {
 	t.Helper()
 	return ssh.Dial("tcp", e.addr, &ssh.ClientConfig{User: machine, Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
-		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: 5 * time.Second})
+		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: testWait})
 }
 
 // run runs a command through the channel as an agent's ssh would and returns stdout, stderr and the exit status.
@@ -453,13 +453,16 @@ func (e *env) run(t *testing.T, machine, cmd string) (string, string, int) {
 
 func waitSessions(t *testing.T, st *store.Store, n int) []store.SessionRecord {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for {
 		all := st.Sessions(100, func(r store.SessionRecord) bool { return !r.Ended.IsZero() })
-		if len(all) >= n || time.Now().After(deadline) {
+		if len(all) >= n {
 			return all
 		}
-		time.Sleep(20 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sessions ended, want %d: %+v", len(all), n, all)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
@@ -815,7 +818,7 @@ func TestPrune(t *testing.T) {
 	e.run(t, "box", "true")
 	recs := waitSessions(t, e.st, 1)
 	e.g.d.Keep = time.Nanosecond
-	time.Sleep(time.Millisecond)
+	later(time.Now())
 	e.g.prune()
 	if len(e.st.Sessions(10, nil)) != 0 {
 		t.Error("the session was kept")

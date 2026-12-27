@@ -635,7 +635,7 @@ func TestSSHSignIns(t *testing.T) {
 		t.Fatal("a key nobody holds signed in")
 	}
 	var got []store.SignIn
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(testWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if got, _, _ = e.st.SignIns(store.SignInFilter{Kind: store.SignInSSH}); len(got) >= 4 {
 			break
 		}

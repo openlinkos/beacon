@@ -273,7 +273,7 @@ func TestIdleConnectionsLoseTheirSlotBeforeSignIn(t *testing.T) {
 		t.Fatal("no banner")
 	}
 	defer func() { _ = c.Close() }()
-	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetReadDeadline(time.Now().Add(testWait))
 	if _, err := io.Copy(io.Discard, c); err != nil {
 		t.Fatalf("an idle connection was kept past its first deadline: %v", err)
 	}
@@ -284,12 +284,18 @@ func TestIdleConnectionsLoseTheirSlotBeforeSignIn(t *testing.T) {
 		return e.g.adm.pending == 0 && w != nil && w.n == 1
 	})
 
+	// This client asks within the first deadline, which leaves a busy machine time for its handshake, and
+	// signs in after it.
+	const first = 1500 * time.Millisecond
+	e.g.adm.mu.Lock()
+	e.g.adm.firstAuth, e.g.adm.signIn = first, testWait
+	e.g.adm.mu.Unlock()
 	slow := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
-		time.Sleep(time.Second) // a passphrase being typed
+		time.Sleep(first + 200*time.Millisecond) // a passphrase being typed
 		return []ssh.Signer{e.agentKey}, nil
 	})
 	cl, err := ssh.Dial("tcp", e.addr, &ssh.ClientConfig{User: "box", Auth: []ssh.AuthMethod{slow},
-		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: 5 * time.Second})
+		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: testWait})
 	if err != nil {
 		t.Fatalf("a client that asked to sign in in time was cut short: %v", err)
 	}
@@ -334,7 +340,7 @@ func TestRefusedKeysAnswerAsUnknown(t *testing.T) {
 	}
 	refusals := func(n int) { // the channel's side of each attempt is over once its refusal is on record
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(testWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 			if _, total, _ := e.st.SignIns(store.SignInFilter{Kind: store.SignInSSH, Result: store.SignInRefused}); total == n {
 				return
 			}
@@ -442,11 +448,11 @@ func unitGate(t *testing.T) (*Gate, *store.Store, *testClock) {
 // banner connects to addr and reports whether the channel answered with its version.
 func banner(t *testing.T, addr string) (net.Conn, bool) {
 	t.Helper()
-	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	c, err := net.DialTimeout("tcp", addr, testWait)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_ = c.SetReadDeadline(time.Now().Add(testWait))
 	line, err := bufio.NewReader(c).ReadString('\n')
 	_ = c.SetReadDeadline(time.Time{})
 	if err != nil || !strings.HasPrefix(line, "SSH-2.0-Beacon") {

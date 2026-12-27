@@ -127,7 +127,7 @@ func TestServingEndsWithItsContext(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- e.g.Serve(ctx, ln) }()
 	cfg := &ssh.ClientConfig{User: "box", Auth: []ssh.AuthMethod{ssh.PublicKeys(e.agentKey)},
-		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: 5 * time.Second}
+		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: testWait}
 	cl, err := ssh.Dial("tcp", ln.Addr().String(), cfg)
 	if err != nil {
 		t.Fatal(err)

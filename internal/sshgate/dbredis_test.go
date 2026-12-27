@@ -68,7 +68,7 @@ func TestRedisPumpBounds(t *testing.T) {
 		if err == nil {
 			t.Error("an AUTH of a million arguments was taken")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("an AUTH of a million arguments was read whole")
 	}
 

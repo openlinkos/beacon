@@ -160,7 +160,7 @@ func TestSavedJobByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := e.st.AccountPrincipal("bob")
-	j, err := e.g.WaitJob(ctx, p, started.ID, 10*time.Second)
+	j, err := e.g.WaitJob(ctx, p, started.ID, testWait)
 	if err != nil || j.State != store.JobDone || j.Schedule != v.ID || j.Actor != "bob" || j.Via != "console" || !strings.Contains(j.Results[0].Output, "by-hand") {
 		t.Fatalf("its run: %+v %v", j, err)
 	}
@@ -237,7 +237,7 @@ func TestSavedJobOneRunAtATime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if j, ok := e.g.AlertJobEnd(ctx, j.ID, 5*time.Second); !ok || j.State != store.JobDone {
+	if j, ok := e.g.AlertJobEnd(ctx, j.ID, testWait); !ok || j.State != store.JobDone {
 		t.Fatalf("the alert's run: %+v", j)
 	}
 	if n := e.g.runDue(ctx, s.Next); n != 0 {
@@ -259,7 +259,7 @@ func TestSavedJobOneRunAtATime(t *testing.T) {
 		t.Errorf("%d runs", n)
 	}
 	p, _ := e.st.AccountPrincipal("alice")
-	if _, err := e.g.WaitJob(ctx, p, first, 10*time.Second); err != nil {
+	if _, err := e.g.WaitJob(ctx, p, first, testWait); err != nil {
 		t.Fatal(err)
 	}
 	if view, _ := e.g.Schedule(alice, v.ID); view.Running {

@@ -384,7 +384,7 @@ func TestSSHEvidenceOnlyAdmitsOneOperationPerChannel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("second execution was not rejected while the first awaited input")
 	}
 	if _, err := io.WriteString(ch, "first operation\n"); err != nil {

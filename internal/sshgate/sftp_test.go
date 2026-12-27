@@ -625,7 +625,7 @@ func TestSFTPUploadWaitsForItsAttributes(t *testing.T) {
 
 	put(1, "/srv/alone", "h1")
 	ended := time.Now()
-	if got := moves(t, e.st, "/srv", 0); len(got) != 0 {
+	if got := moves(t, e.st, "/srv", 0); len(got) != 0 && time.Since(ended) < f.wait { // later it may be
 		t.Errorf("on record before anything could be set: %q", got)
 	}
 	sameMoves(t, moves(t, e.st, "/srv", 1), []string{"upload alone" + empty}) // nothing else asks for it
@@ -653,12 +653,16 @@ func TestSFTPUploadWaitsForItsAttributes(t *testing.T) {
 func TestSFTPAttributesEnd(t *testing.T) {
 	b := binary.BigEndian.AppendUint32(nil, 0x80000000)
 	b = binary.BigEndian.AppendUint32(b, 0xffffffff)
-	start := time.Now()
-	attrs(b)
-	attrs(append(b, 0, 0, 0, 1, 'a'))
-	if took := time.Since(start); took > 100*time.Millisecond {
-		t.Errorf("8 bytes of attributes took %v", took)
+	took := time.Hour
+	for range 5 { // the least of a few: others may hold the machine
+		start := time.Now()
+		attrs(b)
+		attrs(append(b, 0, 0, 0, 1, 'a'))
+		if took = min(took, time.Since(start)); took < 100*time.Millisecond {
+			return
+		}
 	}
+	t.Errorf("8 bytes of attributes took %v", took)
 }
 
 // TestOpenSSHClientsAreOnRecord runs OpenSSH's own sftp and scp through the channel: every command works

@@ -75,7 +75,7 @@ func TestScheduledConnectivity(t *testing.T) {
 	}
 
 	// someone's Check SSH keeps its outcome too
-	time.Sleep(time.Millisecond)
+	later(checked)
 	if _, err := e.g.CheckSSH(t.Context(), Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}, "box", "", ""); err != nil {
 		t.Fatal(err)
 	}

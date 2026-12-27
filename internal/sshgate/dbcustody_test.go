@@ -65,7 +65,7 @@ func serveCustody(t *testing.T, serve func(net.Conn)) string {
 				// the connection fail rather than the answer it was given.
 				if tc, ok := c.(*net.TCPConn); ok {
 					_ = tc.CloseWrite()
-					_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+					_ = c.SetReadDeadline(time.Now().Add(testWait))
 					_, _ = io.Copy(io.Discard, c)
 				}
 			}()

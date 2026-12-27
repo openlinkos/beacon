@@ -216,6 +216,23 @@ func TestMachineSSHCheckNAT(t *testing.T) {
 	waitFor(t, "the connector to disconnect", func() bool { return e.g.connectors.get("nat-box") == nil })
 }
 
+// deadline is a context whose deadline passes when the test closes passed.
+type deadline struct {
+	context.Context
+	passed chan struct{}
+}
+
+func (d deadline) Done() <-chan struct{} { return d.passed }
+
+func (d deadline) Err() error {
+	select {
+	case <-d.passed:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
 func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
@@ -238,10 +255,7 @@ func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
 		out SSHCheck
 		err error
 	}
-	// long enough for the check's audit entry and access re-read before it dials, on a busy runner with
-	// -race and one read connection; the connector below never answers, so it ends at this deadline
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
+	ctx := deadline{t.Context(), make(chan struct{})}
 	done := make(chan attempt, 1)
 	go func() {
 		out, err := e.g.CheckSSH(ctx, who, "nat-box", "", "")
@@ -253,6 +267,7 @@ func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
 	case <-time.After(testWait):
 		t.Fatal("the connector saw no channel open")
 	}
+	close(ctx.passed) // while the connector does not answer
 	select {
 	case check := <-done:
 		if check.err != nil || check.out.Status != SSHCheckTimedOut {
