@@ -22,6 +22,7 @@ import (
 // machines, or in the background, answers with a job that get_job follows; save_machine changes a
 // machine.
 func TestMachineTools(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
@@ -139,6 +140,7 @@ func TestMachineTools(t *testing.T) {
 // TestDatabaseTools: list_machines lists the databases Beacon keeps the logins of that the caller may
 // use, and run_command with one runs a statement there, saying why when it cannot.
 func TestDatabaseTools(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})

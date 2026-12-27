@@ -20,6 +20,7 @@ import (
 )
 
 func TestMCPToolMetadataAndPrompts(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
 	if _, err := cfg.Put(context.Background(), configdb.Actor{Name: "test", Via: "cli"},

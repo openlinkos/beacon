@@ -14,6 +14,7 @@ import (
 )
 
 func TestEvidenceTools(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default()))
 	defer srv.Close()
@@ -69,6 +70,7 @@ func TestEvidenceTools(t *testing.T) {
 
 // get_alert says who was told of an alert, of the incident asked for, and why not where one was not.
 func TestGetAlertSaysWhoWasTold(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default()))
 	defer srv.Close()

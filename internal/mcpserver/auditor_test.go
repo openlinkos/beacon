@@ -12,6 +12,7 @@ import (
 // is a way past its role: not to what its scopes leave out, not to a secret, and not to an input request,
 // neither asked for more than it may do nor filled in.
 func TestAuditorTools(t *testing.T) {
+	t.Parallel()
 	e, _, url, _ := wholeMCP(t)
 	if err := e.Store.PutMachine(store.Machine{Name: "web-1", Address: "192.0.2.7:22", User: "deploy"}); err != nil {
 		t.Fatal(err)

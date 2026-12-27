@@ -20,7 +20,7 @@ import (
 // run_job names the jobs of the agent's owner and runs one with the agent's own rights, on its own machines:
 // never the owner's beyond them.
 func TestRunJob(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	t.Parallel()
 	var gate *sshgate.Gate
 	e := testutil.NewWith(t, func(d *bridge.Deps) {
 		var err error

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,8 +15,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 )
+
+// The tests run side by side, so what is the whole process's is set here, once, and by no test.
+func TestMain(m *testing.M) {
+	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	testutil.ShareLog()
+	os.Exit(m.Run())
+}
 
 type bearer struct {
 	token string
@@ -58,6 +67,7 @@ func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any)
 // TestLockoutNamesTheWait checks that MCP, which can only answer 401, says the address is locked
 // and how long to wait, instead of the bare "invalid token" a bad credential gets.
 func TestLockoutNamesTheWait(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store, Now: func() time.Time { return now }}, slog.Default()))
@@ -91,6 +101,7 @@ func TestLockoutNamesTheWait(t *testing.T) {
 }
 
 func TestMCP(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default()))
 	defer srv.Close()

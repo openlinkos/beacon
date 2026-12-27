@@ -19,6 +19,7 @@ import (
 // TestNoToolForAStoppedAgent: no tool answers an agent that is disabled or past its end, those that reach the
 // whole API, a secret or a person among them; and nothing they were asked for is done.
 func TestNoToolForAStoppedAgent(t *testing.T) {
+	t.Parallel()
 	e, _, url, _ := wholeMCP(t)
 	secret := newAgent(t, e, "root", store.PresetOwner)
 	end := time.Now().Add(30 * time.Minute)
@@ -75,7 +76,7 @@ func TestNoToolForAStoppedAgent(t *testing.T) {
 // TestDisabledAgentOnMCP: a disabled agent is refused with 403 and agent.disabled, not with the 401 at which
 // its client would have someone sign in again; enabled, it works again.
 func TestDisabledAgentOnMCP(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	t.Parallel()
 	e := testutil.New(t)
 	code, _, _ := e.Store.CreateSetupLink()
 	if _, err := e.Bridge.Join(context.Background(), code, "alice", "", "correct horse battery"); err != nil {

@@ -23,6 +23,7 @@ import (
 )
 
 func TestMonitorTools(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
 	if _, err := cfg.Put(context.Background(), configdb.Actor{Name: "test", Via: "cli"}, "locations", "edge-1",
@@ -124,6 +125,7 @@ func TestMonitorTools(t *testing.T) {
 
 // schedule_maintenance plans, changes with id at the version last seen, and ends with end.
 func TestScheduleMaintenanceTool(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithMonitors(&monitors.Service{Config: cfg, Bridge: e.Bridge})))
@@ -160,6 +162,7 @@ func TestScheduleMaintenanceTool(t *testing.T) {
 // get_monitor lists a browser monitor's screenshots with where to read each, and with screenshot shows
 // one as an image, so that an agent sees what the browser saw.
 func TestMonitorScreenshotTool(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
 	for _, id := range []string{"edge-1", "edge-2"} {

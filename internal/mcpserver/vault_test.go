@@ -22,6 +22,7 @@ import (
 )
 
 func TestMCPVaultTools(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	code, _, err := e.Store.CreateSetupLink()
 	if err != nil {
@@ -154,6 +155,7 @@ func TestMCPVaultTools(t *testing.T) {
 // TestMCPSecretWrites: save_secret and delete_secret do what an agent's grant allows and its owner may do
 // themselves, and no answer, a refusal among them, has a secret.
 func TestMCPSecretWrites(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	ctx := context.Background()
 	code, _, err := e.Store.CreateSetupLink()
@@ -324,6 +326,7 @@ func TestMCPSecretWrites(t *testing.T) {
 // TestAReflectedSecretIsResumedOverTheAPI: once a service said the secret back, every agent that may only use the item is
 // refused and hears who can resume it; one that may manage it does so with call_api, as the console's button does.
 func TestAReflectedSecretIsResumedOverTheAPI(t *testing.T) {
+	t.Parallel()
 	const secret = "fixture-credential-api"
 	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")

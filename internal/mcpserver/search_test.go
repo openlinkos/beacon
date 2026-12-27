@@ -22,6 +22,7 @@ import (
 )
 
 func TestFileSearchRESTAndMCPUseCredentialMachineCeilings(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	address, host, calls := searchSSHFixture(t, false)
 	gateway, err := sshgate.New(sshgate.Deps{Store: e.Store, Dir: t.TempDir(), CA: testutil.Signer(t)})
@@ -159,6 +160,7 @@ func TestFileSearchRESTAndMCPUseCredentialMachineCeilings(t *testing.T) {
 }
 
 func TestFileSearchKeepsObservedMatchesAtDeadline(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	address, host, _ := searchSSHFixture(t, true)
 	gateway, err := sshgate.New(sshgate.Deps{Store: e.Store, Dir: t.TempDir(), CA: testutil.Signer(t)})
@@ -171,7 +173,7 @@ func TestFileSearchKeepsObservedMatchesAtDeadline(t *testing.T) {
 	}
 	_ = e.Token(t, "runner", "machines:ssh")
 	who := sshgate.Actor{Name: "runner", Key: "token:runner", Via: "mcp"}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second) // signing in and the match come within it on a busy machine too
 	defer cancel()
 	result, err := gateway.SearchFiles(ctx, who, "fixture", sshgate.SearchInput{Directory: "/project", Query: "needle"})
 	if err != nil || !result.TimedOut || !result.Limited || result.ScannedFiles != nil ||
