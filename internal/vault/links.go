@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -277,9 +278,12 @@ type linkRow struct {
 	Next   time.Time `json:"next,omitzero"`
 }
 
-// at is the place as the vault's records name it: "orders / app (db.example.com:5432)".
-func (l *linkRow) at() string {
-	name := l.Kind + " " + cmp.Or(l.Name, l.Place, "(new)")
+// at is the place as the vault's records name it: "database orders / app (db.example.com:5432)".
+func (l *linkRow) at() string { return l.Kind + " " + l.named() }
+
+// named is at without the kind.
+func (l *linkRow) named() string {
+	name := cmp.Or(l.Name, l.Place, "(new)")
 	if l.Destination != "" {
 		name += " (" + l.Destination + ")"
 	}
@@ -474,13 +478,15 @@ func (s *Service) Link(ctx context.Context, p store.Principal, via string, in Li
 	if err := s.limits.take("link:"+p.Key(), 60, 10*time.Minute); err != nil {
 		return LinkView{}, err
 	}
+	var failed error // what Apply said, asked for by the vault itself
 	if save == nil {
 		if err := place.MayChange(p, in.Place); err != nil {
-			return LinkView{}, noPlace(err, in)
+			return LinkView{}, notHere(err, in, Refusal{Kind: ErrDenied, Text: err.Error()})
 		}
 		at, err := place.Describe(in.Place)
 		if err != nil {
-			return LinkView{}, noPlace(err, in)
+			s.d.Log.ErrorContext(ctx, "could not read a place to link", "kind", in.Kind, "place", in.Place, "err", err)
+			return LinkView{}, notHere(err, in, Refusal{Kind: ErrUpstream, Text: "this place could not be read; try again"})
 		}
 		in.Name = at.Name
 		save = func(ctx context.Context, v LinkValue) (At, error) {
@@ -488,8 +494,8 @@ func (s *Service) Link(ctx context.Context, p store.Principal, via string, in Li
 				return at, nil
 			}
 			v.Destination, v.Registration = at.Destination, at.Registration
-			if err := place.Apply(ctx, in.Place, v); err != nil {
-				return At{}, noPlace(err, in)
+			if failed = place.Apply(ctx, in.Place, v); failed != nil {
+				return At{}, failed
 			}
 			return place.Describe(in.Place)
 		}
@@ -508,6 +514,9 @@ func (s *Service) Link(ctx context.Context, p store.Principal, via string, in Li
 	}
 	fields, err := place.Takes(in.Place, typ, in.Fields)
 	if err != nil {
+		if !errors.Is(err, ErrInput) {
+			err = InvalidLink(err.Error())
+		}
 		return LinkView{}, err
 	}
 	if fields, err = tidyLinkFields(typ, fields); err != nil {
@@ -522,15 +531,25 @@ func (s *Service) Link(ctx context.Context, p store.Principal, via string, in Li
 	if again { // the item changed while the place stored the value it had
 		s.push(ctx, out.ID, beaconItself, false)
 	}
+	if failed != nil && err != nil {
+		s.d.Log.ErrorContext(ctx, "a place did not store the value of an item", "kind", in.Kind, "place", in.Place, "err", err)
+		err = notHere(err, in, Refusal{Kind: ErrUpstream, Text: "the item's value was not stored there; try again"})
+	}
 	return out, err
 }
 
-// noPlace says of ErrNoPlace what is not there.
-func noPlace(err error, in LinkInput) error {
+// notHere is a place's error for whoever asked the vault, not the place's own route: what the vault has an answer
+// for as it is, and any other as other says it.
+func notHere(err error, in LinkInput, other Refusal) error {
 	if errors.Is(err, ErrNoPlace) {
 		return inputErr("there is no " + in.Kind + " " + quoteName(in.Place) + ", or you may not change it")
 	}
-	return err
+	for _, own := range []error{ErrInput, ErrDenied, store.ErrPersonOnly, ErrPlaceTaken, ErrPlaceMoved} {
+		if errors.Is(err, own) {
+			return err
+		}
+	}
+	return other
 }
 
 func tidyLinkFields(typ string, fields []LinkField) ([]LinkField, error) {
@@ -765,4 +784,54 @@ func (s *Service) PlaceLinks(p store.Principal, kind string) map[string]LinkView
 		})
 	}
 	return out
+}
+
+// Credential is a credential Beacon keeps for its own use, typed or linked to an item: where it is, who gave it and
+// when, never what it is.
+type Credential struct {
+	Kind        string    `json:"kind"`
+	Place       string    `json:"place"`
+	Name        string    `json:"name"`
+	Destination string    `json:"destination,omitempty"`
+	SetBy       string    `json:"set_by,omitempty"` // left out where the place did not keep it then
+	SetAt       time.Time `json:"set_at,omitzero"`
+	Link        *LinkView `json:"link,omitempty"` // none for a typed one
+}
+
+// Credentials lists the credentials Beacon keeps for its own use, of every kind of place, in the places p may change:
+// whoever may change nothing gets none. The item one is linked to is named only for who sees it.
+func (s *Service) Credentials(p store.Principal) ([]Credential, error) {
+	if s == nil {
+		return nil, ErrState
+	}
+	if p.Device() {
+		return nil, ErrDenied
+	}
+	s.smu.RLock()
+	places := maps.Clone(s.places)
+	s.smu.RUnlock()
+	out := []Credential{}
+	for _, kind := range slices.Sorted(maps.Keys(places)) {
+		all, err := places[kind].List()
+		if err != nil { // a list that leaves some out would say that there are none
+			s.d.Log.Error("could not list the credentials of a kind of place", "kind", kind, "err", err)
+			return nil, ErrState
+		}
+		links := s.PlaceLinks(p, kind)
+		of := len(out)
+		for _, at := range all {
+			if places[kind].MayChange(p, at.ID) != nil {
+				continue
+			}
+			c := Credential{Kind: kind, Place: at.ID, Name: cmp.Or(at.Name, at.ID), Destination: at.Destination, SetBy: at.SetBy, SetAt: at.SetAt}
+			if l, ok := links[at.ID]; ok && l.ID == at.Link { // a typed value ended the link, which the sweep has not seen yet
+				c.Link = &l
+			}
+			out = append(out, c)
+		}
+		slices.SortFunc(out[of:], func(a, b Credential) int {
+			return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Place, b.Place))
+		})
+	}
+	return out, nil
 }

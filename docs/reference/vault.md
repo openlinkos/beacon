@@ -167,6 +167,52 @@ beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:user
 - The program's exit status is returned. Its output does not go to a terminal directly, so a program with a full screen of its own does not work.
 - `beacon` for Linux and macOS is on the [releases page](https://github.com/openlinkos/beacon/releases).
 
+## System credentials {#links}
+
+Beacon signs in to your databases, clusters, mail server and notification services with logins and tokens of its own. When one of them comes from an item, you change it in the item, and Beacon brings the new value to every place that uses it.
+
+| Used for | Item |
+| --- | --- |
+| The login of a database or a Telnet device | A login |
+| The token of a Kubernetes cluster | An API credential |
+| The client certificate and key of a cluster | An item with both in hidden custom fields |
+| A secret of a notification channel, such as a token or a webhook address | An API credential, or a login for a password |
+| A secret in the settings, such as the mail server's password, or of a self-healing rule | An API credential, or a login for a password |
+
+- **Use vault item** is in the form where the login or the token is entered. It takes **View** on the item, for an agent too, and the right to change the place that will use it.
+- The item is in a collection and does not have **Ask for my password each time**.
+- Each place keeps an encrypted copy, so an alert still goes out while the vault is closed.
+- Entering another value there, or changing its address, ends the link. So does **Unlink** under **Used by** on the item's page, after which the place goes on with the value it has.
+- An item that is in use can go to the trash once you have unlinked it.
+- With a [standby](deployment.md#standby), whose vault is closed, logins and tokens are entered by hand.
+
+**Vault › System credentials** lists every login, token and secret in the places you may change: whether it comes from an item, who set it and when, never the value itself.
+
+When a new value does not arrive, the place goes on with the old one and is marked **Not updated**, with the reason:
+
+| Reason | What to do |
+| --- | --- |
+| Whoever linked it has no working account or credential any more, may not read the item, or may not change the place | Someone who may do both chooses the item again |
+| The address is not the one that was linked | Check the address, then choose the item again |
+| The item asks for a password each time, or has no such field any more | Correct the item, and the value arrives within a minute |
+| The value was not accepted | Correct the value in the item |
+| The place could not be reached | Wait: Beacon tries again, first after a minute and then less often |
+
+With the API, a place takes `vault_item`, the item's ID, instead of the secret. `vault_fields` names the item's fields where they are not the usual ones.
+
+```bash
+curl -X PUT https://beacon.example.com/api/v1/databases/orders/accounts/app/login \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H "Content-Type: application/json" \
+  -d '{"vault_item": "ITEM_ID"}'
+```
+
+| Request | Does |
+| --- | --- |
+| `GET /api/v1/vault/credentials` | Lists the system credentials, with the `kind` and `place` of each |
+| `GET /api/v1/vault/links` | Lists the links, all or those of an `item`, a `kind` or a `place` |
+| `POST /api/v1/vault/links` | Links a place in that list to an item: `item_id`, `kind`, `place` |
+| `DELETE /api/v1/vault/links/{id}` | Unlinks it |
+
 ## Limits {#limits}
 
 | What | Limit |
@@ -189,6 +235,7 @@ beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:user
 | Shortest secret | 8 characters in a request of someone who may not see it, 4 in a command or a file |
 | Weakest secret in a request of someone who may not read it | 3 on a scale from 0 to 4, about 2^45 guesses |
 | Secrets in a command or a file | 20 |
+| Linking a place to an item | 60 in ten minutes for each person or agent |
 | Opening Sends | 60 a minute for each address; 10 wrong passwords in ten minutes for each Send |
 
 ## Password prompts {#password}

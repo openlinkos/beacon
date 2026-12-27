@@ -11,12 +11,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { errorText, useResource } from '../../lib/api'
+import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Link, href } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { Field, SkeletonRows } from '../../ui'
-import { TypeMark, canSeeSecrets, subtitle } from './shared'
+import { Field, SkeletonRows, toast, useConfirm } from '../../ui'
+import { placeKinds } from '../platform/entries'
+import { TypeMark, canSeeSecrets, hostOf, subtitle } from './shared'
 import type { Collection, Item, ItemType, VaultLink } from './shared'
 
 // linkReasons say why a place does not have its item's value (LinkView.reason).
@@ -54,6 +55,64 @@ export function LinkedItem({ link }: { link: VaultLink }) {
       {link.item_id ? <Link href={href('/vault/items/' + encodeURIComponent(link.item_id))}>{link.item_name}</Link> : <span>{t('Vault item')}</span>}
       <LinkState link={link} />
     </span>
+  )
+}
+
+// placePage is the console's page of a place that keeps a credential: its object's, by the name the place's id begins
+// with, or the settings' page that has the secret.
+export function placePage(kind: string, place: string): string {
+  const name = encodeURIComponent(place.split('/')[0])
+  switch (kind) {
+    case 'telnet': return href('/machines/' + name)
+    case 'database': return href('/databases/' + name)
+    case 'cluster': return href('/clusters/' + name)
+    case 'channel': return href('/notifications/' + name)
+  }
+  if (place.startsWith('agent_secrets/')) return href('/self-healing')
+  if (/^email_/.test(place)) return href('/settings/email')
+  if (/^s3_/.test(place)) return href('/ssh-access')
+  if (/^victoriametrics_/.test(place)) return href('/settings/storage')
+  if (/^hibp_/.test(place)) return href('/vault/settings')
+  // what the notification rules send with is among the channels (rule-channels.ts)
+  if (/^feishu_webhook_/.test(place)) return href('/notifications/feishu_bot')
+  if (/^feishu_/.test(place)) return href('/notifications/feishu_app')
+  if (/^pushover_/.test(place)) return href('/notifications/pushover_rule')
+  if (/^bark_/.test(place)) return href('/notifications/bark_rule')
+  return href('/settings/general')
+}
+
+// UsedBy lists the places that take their credential from an item, with a button to unlink one for whoever manages
+// the item.
+export function UsedBy({ links, manage, onChanged }: { links: VaultLink[]; manage: boolean; onChanged: () => void }) {
+  const { t } = useI18n()
+  const [confirm, confirmDialog] = useConfirm()
+  const unlink = (l: VaultLink) => confirm({
+    title: t('Unlink {name}?', { name: l.name }),
+    consequence: t('It keeps the value it has now, and later changes of the item do not reach it.'),
+    confirmLabel: t('Unlink'),
+    run: async () => {
+      await api.del('/vault/links/' + encodeURIComponent(l.id))
+      toast(t('{name} unlinked', { name: l.name }))
+      onChanged()
+    },
+  })
+  return (
+    <section className="vault-part">
+      <header><h3>{t('Used by')}</h3></header>
+      <ul className="vault-fields vault-used-by">
+        {links.map(l => (
+          <li key={l.id}>
+            <span>
+              <Link href={placePage(l.kind, l.place)}>{l.name}</Link>
+              <small>{[t(placeKinds[l.kind] ?? l.kind), l.destination].filter(Boolean).join(' · ')}</small>
+            </span>
+            <LinkState link={l} />
+            {manage && <button type="button" className="icon-button" onClick={() => unlink(l)} title={t('Unlink')} aria-label={t('Unlink {name}', { name: l.name })}><Icon name="x" size="xs" /></button>}
+          </li>
+        ))}
+      </ul>
+      {confirmDialog}
+    </section>
   )
 }
 
@@ -116,7 +175,7 @@ export function VaultSource({ from, id, types, wants, disabled, children }: {
       {mode === 'item' && !item && <ItemPicker id={id + '-item'} types={types} named={!!wants?.length} onPick={picked => from.set({ item: picked })} />}
       {mode === 'item' && item && (
         <>
-          <Field label={t('Vault item')}><span className="vault-linked"><TypeMark type={item.type} /><span>{item.name}</span><small>{subtitle(item)}</small></span></Field>
+          <Field label={t('Vault item')}><span className="vault-linked"><TypeMark type={item.type} /><span>{item.name}</span><small>{told(item)}</small></span></Field>
           {wants && wants.length > 0 && <WantedFields id={id} item={item} wants={wants} value={from.choice.fields} onChange={fields => from.set({ fields })} />}
         </>
       )}
@@ -143,7 +202,7 @@ export function ItemPicker({ id, types, named = false, onPick }: { id: string; t
     (named || x.type !== 'login' && x.type !== 'api' || !!x.summary.has_password))
   const q = query.trim().toLowerCase()
   const within = (x: Item) => x.collection_ids.map(c => nameOf.get(c)).filter(Boolean).join(', ')
-  const shown = fit.filter(x => !q || [x.name, subtitle(x), within(x)].some(s => s.toLowerCase().includes(q)))
+  const shown = fit.filter(x => !q || [x.name, told(x), within(x)].some(s => s.toLowerCase().includes(q)))
   return (
     <Field label={t('Vault item')} htmlFor={id}>
       <div className="vault-picker">
@@ -157,7 +216,7 @@ export function ItemPicker({ id, types, named = false, onPick }: { id: string; t
             {shown.map(x => (
               <li key={x.id}>
                 <button type="button" onClick={() => onPick(x)}>
-                  <TypeMark type={x.type} /><span>{x.name}</span><small>{[subtitle(x), within(x)].filter(Boolean).join(' · ')}</small>
+                  <TypeMark type={x.type} /><span>{x.name}</span><small>{[told(x), within(x)].filter(Boolean).join(' · ')}</small>
                 </button>
               </li>
             ))}
@@ -168,6 +227,9 @@ export function ItemPicker({ id, types, named = false, onPick }: { id: string; t
     </Field>
   )
 }
+
+// told is what tells an item from others of its name: for an API credential the server alone, if it names one.
+const told = (x: Item) => (x.type === 'api' ? hostOf(x.summary.endpoint) : subtitle(x))
 
 // WantedFields asks which of the item's fields goes to each of the place's.
 function WantedFields({ id, item, wants, value, onChange }: {

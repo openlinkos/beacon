@@ -485,12 +485,13 @@ func TestNoBlankSaysWhereASecretGoes(t *testing.T) {
 // goes, by its mark in openapi.yaml, or is known here to say nothing of it. A new field is one or the other.
 func TestEveryFieldBesideASecretIsClassified(t *testing.T) {
 	_, s, _ := wholeServer(t)
-	known := map[string]string{ // what it is
+	const linked = " vault_item vault_fields.*" // the item whose value is taken in place of the secret, which then is not given
+	known := map[string]string{                 // what it is
 		"PUT agents/{name}/callback":                    "kinds[]",
-		"PUT databases/{name}/accounts/{account}/login": "user",
-		"POST kubernetes/clusters":                      "note",
-		"PATCH kubernetes/clusters/{name}":              "note",
-		"PUT machines/{name}/accounts/{account}/login":  "username login_prompt password_prompt shell_prompt",
+		"PUT databases/{name}/accounts/{account}/login": "user" + linked,
+		"POST kubernetes/clusters":                      "note" + linked,
+		"PATCH kubernetes/clusters/{name}":              "note" + linked,
+		"PUT machines/{name}/accounts/{account}/login":  "username login_prompt password_prompt shell_prompt" + linked,
 		"POST machines/{name}/setup":                    "username",
 		"POST notification-channels":                    "name title_template body_template hours[].start_time hours[].end_time severities[] settings.*",
 		"PUT notification-channels/{id}":                "name title_template body_template hours[].start_time hours[].end_time severities[] settings.*",

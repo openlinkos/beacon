@@ -7,6 +7,7 @@ import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
 import type { Me } from '../../lib/session'
+import { CredentialsPage } from './credentials'
 import { EmergencyAccessPage, EmergencyCount } from './emergency'
 import { ItemsPage } from './items'
 import { ReportsPage } from './reports'
@@ -26,6 +27,7 @@ export const vault: Area = {
     { key: 'vault-generator', label: msg('Generator'), path: '/vault/tools/generator', icon: 'wand', when: person },
     { key: 'vault-domains', label: msg('Domain rules'), path: '/vault/tools/domains', icon: 'globe', when: person },
     { key: 'vault-export', label: msg('Export'), path: '/vault/tools/export', icon: 'download', when: person },
+    { key: 'vault-credentials', label: msg('System credentials'), path: '/vault/credentials', icon: 'database', scope: 'machines:write|config:write', when: person },
     { key: 'vault-settings', label: msg('Settings'), path: '/vault/settings', icon: 'settings', when: me => person(me) && me.role === 'owner' && me.features.settings },
     { key: 'vault-reports', label: msg('Reports'), path: '/vault/reports', icon: 'shield-check', when: person },
   ],
@@ -37,6 +39,7 @@ export const vault: Area = {
     { path: '/vault', render: ({ query }) => <ItemsPage query={query} /> },
     { path: '/vault/items/:id', render: ({ params, query }) => <ItemsPage selected={params.id} query={query} /> },
     { path: '/vault/collections/:id', render: ({ params, query }) => <ItemsPage collection={params.id} query={query} /> },
+    { path: '/vault/credentials', scope: 'machines:write|config:write', render: () => <CredentialsPage /> },
     { path: '/vault/sends', render: () => <SendsPage /> },
     { path: '/vault/sends/:id', render: ({ params }) => <SendsPage selected={params.id} /> },
     { path: '/vault/emergency-access', render: () => <EmergencyAccessPage /> },

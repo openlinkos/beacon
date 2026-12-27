@@ -212,7 +212,7 @@ func (s *Server) changeOf(f events.Filter) (store.AuditEntry, bool) {
 // goesTo are the facts told beside the sentence, true for those that say to which server the values are sent; the others
 // tell that server from another, or who reads them where they are kept.
 var goesTo = map[string]bool{"API server": true, "Address": true, "Through": true, "Callback address": true, "Encryption": true,
-	"CA fingerprint": false, "TLS server name": false, "Kept in": false, "Readers": false}
+	"CA fingerprint": false, "TLS server name": false, "Kept in": false, "Readers": false, "Used by": false}
 
 // fact adds what the target is at a place: now, and next, the value of the body for it, if the body has one.
 func (t *InputTarget) fact(c inputCall, label, now string, next any) {
@@ -718,6 +718,9 @@ func (t *InputTarget) kept(c inputCall, now, next vault.Kept) {
 	}
 	t.fact(c, "Kept in", where(now), then)
 	t.fact(c, "Readers", someOf(now.Readers), someOf(next.Readers))
+	if len(now.Links) > 0 { // which get the value too
+		t.fact(c, "Used by", someOf(now.Links), nil)
+	}
 	t.AskerReads = slices.Contains(next.Readers, c.asker)
 }
 

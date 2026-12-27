@@ -31,6 +31,8 @@
 - An agent can have an end, after which its tokens, sign-ins and SSH keys stop working.
 - When you add a notification channel, one choice, **Used for**, decides whose alerts it receives. Each type is listed once, and a webhook URL stays readable while you type it.
 - The record of a command names the vault items it was given and shows the agent's reason. The timeline, an item's activity and the alert chat say which agent used which password for a command on which machine.
+- A database's or Telnet device's login, a cluster's token, a notification channel's secrets and those in the settings can come from a vault item. Choose **Use vault item** where you enter them, and from then on you change the password only in the item, whose page lists the places that use it.
+- **Vault › System credentials** lists every login, token and secret Beacon uses itself: where, whether it comes from an item, who set it and when.
 - `beacon agent add` prints what to paste into each client, and `beacon setup` ends with how to connect your agent. The role is now set with `-role`; `-preset` still works.
 
 #### Fixed
@@ -48,6 +50,7 @@
 - The dialog that pauses SSH access now says that sessions on clusters and databases close too.
 - On a phone, **Disable** is a button on an agent's page, and nothing moves into the place of **Acknowledge** once you have pressed it.
 - An empty list now has the button that adds its first entry, and a count of one is written in the singular.
+- The vault no longer stops with "cannot be verified" when it is read at the very moment it is changed.
 - A change to an agent's role or machines now reaches clients that signed in through the browser at their next request, without signing in again.
 
 #### Before you upgrade
