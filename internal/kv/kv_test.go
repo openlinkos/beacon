@@ -440,9 +440,16 @@ func TestSQLiteOptions(t *testing.T) {
 	if m := db.JournalMode(); m != "wal" {
 		t.Errorf("journal mode: %s", m)
 	}
-	var full int
-	if err := db.WriteHandle().QueryRow("PRAGMA synchronous").Scan(&full); err != nil || full != 2 {
-		t.Errorf("synchronous: %d, want 2 (FULL): %v", full, err)
+	log, err := sql.Open("sqlite", db.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	for what, c := range map[string]*sql.DB{"the writer": db.WriteHandle(), "what empties the log": log} {
+		var full int
+		if err := c.QueryRow("PRAGMA synchronous").Scan(&full); err != nil || full != 2 {
+			t.Errorf("synchronous of %s: %d, want 2 (FULL): %v", what, full, err)
+		}
 	}
 	if _, err := OpenSQLite(SQLiteOptions{}); err == nil {
 		t.Error("no path should fail")
