@@ -11,6 +11,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/testutil/atrest"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // fakeForwarders stands in for the five services, each under its own path, checking what Beacon sends.
@@ -184,7 +185,7 @@ func TestForwardedEmailAliases(t *testing.T) {
 	if _, err := alias(ForwardFastmail); err == nil || err.Error() != "Fastmail refused to make a masked address: rateLimit: too many" {
 		t.Errorf("Fastmail's refusal: %v", err)
 	}
-	srv.Close()
+	e.v.d.ForwarderBase[ForwardEmail] = "http://" + ports.Refusing(t) + "/fe"
 	if _, err := alias(ForwardEmail); err == nil || err.Error() != "Forward Email could not be reached" {
 		t.Errorf("unreachable: %v", err)
 	}

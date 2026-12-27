@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // request is what a provider's server was sent.
@@ -1054,8 +1055,7 @@ func TestNoSecretInErrors(t *testing.T) {
 		t.Errorf("the list: %s", raw)
 	}
 	// a provider that cannot be reached says so, without its address
-	srv.Close()
-	err := Send(ctx, "splunk_oncall", nil, map[string]string{"rest_url": srv.URL + "/alert/" + secret}, sampleFiring)
+	err := Send(ctx, "splunk_oncall", nil, map[string]string{"rest_url": "http://" + ports.Refusing(t) + "/alert/" + secret}, sampleFiring)
 	if err == nil || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "127.0.0.1") {
 		t.Errorf("unreachable: %v", err)
 	}

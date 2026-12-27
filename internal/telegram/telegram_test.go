@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 const token = "123456:secret-token"
@@ -25,6 +27,7 @@ func TestErrorsNeverHoldTheToken(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `<html>a proxy's page</html>`)
 	}))
+	defer srv.Close()
 	ctx := context.Background()
 	c := &Client{API: srv.URL, Token: token}
 	_, err := c.SendMessage(ctx, "-100", "hello", [][]Button{{{Text: "Acknowledge", Data: "beacon:ack:g:e"}}})
@@ -35,7 +38,7 @@ func TestErrorsNeverHoldTheToken(t *testing.T) {
 	if _, err := c.WebhookSet(ctx); err == nil || strings.Contains(err.Error(), token) {
 		t.Errorf("not the Bot API: %v", err)
 	}
-	srv.Close()
+	c.API = "http://" + ports.Refusing(t)
 	for _, err := range []error{
 		func() error { _, err := c.GetUpdates(ctx, 0, 0); return err }(),
 		c.AnswerCallbackQuery(ctx, "q", "Acknowledged", false),
