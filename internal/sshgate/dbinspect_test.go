@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -149,16 +150,26 @@ func (e *env) statements(t *testing.T, session string) []store.CommandRecord {
 }
 
 // noSecrets checks that none of secrets is anywhere Beacon keeps things: its database file and every
-// file beside it, and the recordings.
+// file beside it, and the recordings. A file that cannot be read proves nothing, and fails the test.
 func (e *env) noSecrets(t *testing.T, secrets ...string) {
 	t.Helper()
 	e.quiesce(t)
+	database := false
 	for _, root := range []string{filepath.Dir(e.dbPath), e.dir} {
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil //nolint:nilerr // a file going away under the walk holds nothing
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) || err == nil && (d.IsDir() || strings.HasSuffix(path, "-shm") || strings.HasSuffix(path, ".lock")) {
+				return nil // gone under the walk, or without content and locked, as Windows has it
 			}
-			b, _ := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			database = database || path == e.dbPath && len(b) > 0
 			for _, s := range secrets {
 				if bytes.Contains(b, []byte(s)) {
 					t.Errorf("%s holds %q", path, s)
@@ -166,6 +177,12 @@ func (e *env) noSecrets(t *testing.T, secrets ...string) {
 			}
 			return nil
 		})
+		if err != nil {
+			t.Errorf("what is in %s: %v", root, err)
+		}
+	}
+	if !database {
+		t.Errorf("the database %s was not read", e.dbPath)
 	}
 }
 

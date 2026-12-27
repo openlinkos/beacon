@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -53,8 +52,7 @@ func (e *env) telnetDeviceAt(t *testing.T, name, mode string, routes map[string]
 func (e *env) noSecretAnywhere(t *testing.T) {
 	t.Helper()
 	e.g.echo.flush(context.Background(), true)
-	noSecretIn(t, e.dir)
-	noSecretIn(t, filepath.Dir(e.dbPath))
+	e.noSecrets(t, telnetPassword)
 	for _, en := range e.st.AuditLog(500) {
 		if strings.Contains(en.Detail, telnetPassword) || strings.Contains(en.Detail, "s3cr") {
 			t.Errorf("the audit log holds the password: %+v", en)

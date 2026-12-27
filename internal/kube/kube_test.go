@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -261,7 +262,8 @@ type env struct {
 	api   *fakeAPI
 	proxy *httptest.Server
 	logs  *bytes.Buffer
-	dir   string
+	dir   string // of the recordings
+	data  string // of the database
 	agent string // claude's token
 	bot   *posted
 }
@@ -272,12 +274,13 @@ var host = sshgate.Actor{Name: "beacon", Via: "cli"}
 // claude, olivia's agent, which an access rule lets use prod.
 func setup(t *testing.T) *env {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
+	data := t.TempDir()
+	st, err := store.Open(filepath.Join(data, "beacon.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	e := &env{st: st, api: newFakeAPI(t), logs: &bytes.Buffer{}, dir: t.TempDir(), bot: &posted{}}
+	e := &env{st: st, api: newFakeAPI(t), logs: &bytes.Buffer{}, dir: t.TempDir(), data: data, bot: &posted{}}
 	log := slog.New(slog.NewTextHandler(e.logs, nil))
 	g, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: e.dir, Keep: 24 * time.Hour, Lang: i18n.EN, Log: log, Bot: e.bot})
 	if err != nil {
@@ -772,14 +775,31 @@ func (e *env) noCredential(t *testing.T) {
 	if strings.Contains(e.logs.String(), clusterToken) {
 		t.Fatal("the log holds the cluster's credential")
 	}
-	_ = filepath.Walk(e.dir, func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() {
-			if b, _ := os.ReadFile(p); strings.Contains(string(b), clusterToken) {
-				t.Fatalf("%s holds the cluster's credential", p)
+	for _, dir := range []string{e.dir, e.data} {
+		read := 0
+		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) || err == nil && (d.IsDir() || strings.HasSuffix(p, "-shm") || strings.HasSuffix(p, ".lock")) {
+				return nil // gone under the walk, or without content and locked, as Windows has it
 			}
+			if err != nil {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			read += len(b)
+			if bytes.Contains(b, []byte(clusterToken)) {
+				t.Errorf("%s holds the cluster's credential", p)
+			}
+			return nil
+		})
+		if err != nil || dir == e.data && read == 0 {
+			t.Fatalf("read %d bytes of %s: %v", read, dir, err)
 		}
-		return nil
-	})
+	}
 	p, _ := e.st.AccountPrincipal("olivia")
 	views, _ := json.Marshal(e.svc.Clusters(p))
 	if strings.Contains(string(views), clusterToken) || !strings.Contains(string(views), `"set":true`) {

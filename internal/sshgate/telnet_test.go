@@ -7,10 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -399,20 +396,6 @@ func telnetPeople(t *testing.T) *env {
 	return e
 }
 
-// noSecretIn fails the test when a file under dir holds the password.
-func noSecretIn(t *testing.T, dir string) {
-	t.Helper()
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil //nolint:nilerr // a file vanishing under the walk holds nothing
-		}
-		if b, err := os.ReadFile(path); err == nil && bytes.Contains(b, []byte(telnetPassword)) {
-			t.Errorf("%s holds the password", path)
-		}
-		return nil
-	})
-}
-
 var (
 	consoleAlice = Actor{Name: "alice", Via: "console", Key: "user:alice"}
 	consoleBob   = Actor{Name: "bob", Via: "console", Key: "user:bob"}
@@ -529,8 +512,7 @@ func TestTelnetSession(t *testing.T) {
 	if !slices.Equal(recorded, []string{"admin", "exit", "show clock", "show version"}) {
 		t.Errorf("the command records: %q", recorded)
 	}
-	noSecretIn(t, e.dir)
-	noSecretIn(t, filepath.Dir(e.dbPath))
+	e.noSecrets(t, telnetPassword)
 
 	var audited bool
 	for _, en := range e.st.AuditLog(100) {
@@ -581,7 +563,7 @@ func TestTelnetLineMode(t *testing.T) {
 	if len(full.Commands) != 3 || full.Commands[1].Command != "show version" {
 		t.Errorf("the transcript: %+v", full.Commands)
 	}
-	noSecretIn(t, e.dir)
+	e.noSecrets(t, telnetPassword)
 }
 
 // TestTelnetTerminateRecheck: a session on a Telnet device is ended by a person, and closed by Recheck
@@ -699,7 +681,7 @@ func TestTelnetThroughGateway(t *testing.T) {
 	if _, err := e.g.Add(ctx, n.ops, MachineInput{Name: "db-9", Address: "10.0.0.30", Gateway: "switch-0"}); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "Telnet device") {
 		t.Errorf("a machine through a Telnet device: %v", err)
 	}
-	noSecretIn(t, e.dir)
+	e.noSecrets(t, telnetPassword)
 }
 
 // TestTelnetRefused: a Telnet device has a shell and no files. The file tools, the file manager, sending
