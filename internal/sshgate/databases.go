@@ -203,7 +203,7 @@ func (g *Gate) mayManageDatabase(who Actor, critical bool) error {
 	case !p.IsAll():
 		return fmt.Errorf("%w: changing databases requires access to all machines, as changing machines does", ErrForbidden)
 	case critical && !p.Administers():
-		return fmt.Errorf("%w: only an owner, their agent with the owner preset, or beacon on the host, marks a database critical, changes a critical one or reaches one through a critical machine", ErrForbidden)
+		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon on the host, marks a database critical, changes a critical one or reaches one through a critical machine", ErrForbidden)
 	}
 	return nil
 }
@@ -324,7 +324,7 @@ func (g *Gate) AddDatabase(ctx context.Context, who Actor, in DatabaseInput) (Da
 	}
 	_, after, err := g.d.Store.AddDatabase(d, in.Replace, who.Name, who.Via, func(before, after *store.Database) error {
 		return g.mayManageDatabase(who, after.Critical || before != nil && before.Critical || g.criticalVia(after))
-	})
+	}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return DatabaseView{}, dbStoreError(err)
 	}
@@ -401,7 +401,7 @@ func (g *Gate) UpdateDatabase(ctx context.Context, who Actor, name string, in Da
 			return err
 		}
 		return g.mayMove(who, func(r store.Reach) error { return r.MovesDatabase(*before, *after) })
-	})
+	}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return DatabaseView{}, dbStoreError(err)
 	}
@@ -427,7 +427,7 @@ func (g *Gate) RemoveDatabase(ctx context.Context, who Actor, name string) error
 	}
 	_, err := g.d.Store.DeleteDatabase(name, who.Name, who.Via, func(before, _ *store.Database) error {
 		return g.mayManageDatabase(who, before.Critical)
-	})
+	}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return dbStoreError(err)
 	}
@@ -495,7 +495,7 @@ func (g *Gate) SetDatabaseLogin(ctx context.Context, who Actor, name, account st
 					what = "kept as it was"
 				}
 			}
-			return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "database_login_set", Target: store.DatabaseTarget(name),
+			return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "database_login_set", Target: store.DatabaseTarget(name),
 				Detail: "account " + account + ": " + what}}
 		})
 	if err != nil {
@@ -514,7 +514,7 @@ func (g *Gate) ClearDatabaseLogin(ctx context.Context, who Actor, name, account 
 	}
 	d, found, err := g.d.Store.DeleteDatabaseLogin(name, account, func(d store.Database) error { return g.mayKeepDatabaseLogin(who, d) },
 		func() []store.AuditEntry {
-			return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "database_login_clear", Target: store.DatabaseTarget(name),
+			return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "database_login_clear", Target: store.DatabaseTarget(name),
 				Detail: "account " + account}}
 		})
 	if err != nil {

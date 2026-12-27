@@ -48,12 +48,12 @@ const maxPromptPattern = 200
 // maxLoginField bounds a device's user name and password.
 const maxLoginField = 256
 
-// How long Beacon waits: for the whole sign-in, for a prompt to settle, and for the start of the
-// password it holds back in what a device prints before it lets it pass after all. Tests shorten them.
+// How long Beacon waits: for the whole sign-in, for a prompt to settle, and for more of what a device
+// prints before the last of it, which the password could be in, passes. Tests shorten them.
 var (
 	telnetSignInWait = 20 * time.Second
 	promptSettle     = 150 * time.Millisecond
-	scrubWait        = 200 * time.Millisecond
+	scrubWait        = 50 * time.Millisecond
 )
 
 // ErrTelnetSignIn is a Telnet device Beacon could not sign in to; the message says why.
@@ -157,7 +157,7 @@ func (g *Gate) SetTelnetLogin(ctx context.Context, who Actor, machine, account s
 	change := store.MachineLoginChange{Username: in.Username, Password: in.Password, LoginPrompt: in.LoginPrompt,
 		PasswordPrompt: in.PasswordPrompt, ShellPrompt: in.ShellPrompt, By: who.Name}
 	_, err := g.d.Store.PutMachineLogin(machine, account, change, check, func(before *store.MachineLogin, after store.MachineLogin) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_login_set", Target: machine, Detail: loginChangeText(account, in, before)}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_login_set", Target: machine, Detail: loginChangeText(account, in, before)}}
 	})
 	if err != nil {
 		return MachineView{}, loginError(machine, err)
@@ -219,7 +219,7 @@ func (g *Gate) ClearTelnetLogin(ctx context.Context, who Actor, machine, account
 		return MachineView{}, err
 	}
 	if found { // taking a login away gives nothing: recorded afterwards, as such changes are
-		_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_login_clear", Target: machine, Detail: "account " + account})
+		_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_login_clear", Target: machine, Detail: "account " + account})
 		g.post(ctx, i18n.T(g.lang(), "%s removed the login Beacon kept for account %s on Telnet device %s", who.Name, account, machine))
 	}
 	return g.machineView(who, machine)
@@ -320,8 +320,7 @@ func (l *deviceLine) reset() { l.b, l.newline = l.b[:0], false }
 
 // deviceOutput is what a Telnet device prints, read in the background so that Beacon can wait for a
 // prompt with a deadline, for whoever follows the session next (a terminal, or run). The password
-// Beacon keeps for the device (scrub) is taken out wherever the device prints it: what could be its
-// start is held back until what follows shows it is not, or until scrubWait passes.
+// Beacon keeps for the device (scrub) is taken out wherever the device prints it (scrubber).
 type deviceOutput struct {
 	ch    chan []byte
 	quit  chan struct{}
@@ -434,24 +433,25 @@ func (d *deviceOutput) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// scrubber takes secret out of a stream, however it is split: what could be the start of it is held
-// back until the next part shows whether it is.
+// scrubber takes secret out of a stream, however it is split: what a device prints is held back until it
+// pauses (scrubWait), and of more than scrubHeld bytes as much as the secret could begin in. Were it held back only
+// where the secret does begin, whoever has the device print their guesses would see which are right so far.
 type scrubber struct {
 	secret []byte
 	held   []byte
 }
+
+const scrubHeld = 512
 
 // scrubbed is what stands in for the password where a device printed it.
 var scrubbed = []byte("********")
 
 func (s *scrubber) feed(b []byte) []byte {
 	data := bytes.ReplaceAll(append(s.held, b...), s.secret, scrubbed)
-	k := 0
-	for n := min(len(data), len(s.secret)-1); n > 0; n-- {
-		if bytes.HasPrefix(s.secret, data[len(data)-n:]) {
-			k = n
-			break
-		}
+	k := len(data)
+	if k > max(scrubHeld, len(s.secret)) {
+		const step = 16 // in steps, which do not tell its length
+		k = (len(s.secret) + step - 1) / step * step
 	}
 	s.held = bytes.Clone(data[len(data)-k:])
 	return data[:len(data)-k]

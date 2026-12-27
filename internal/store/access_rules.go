@@ -145,6 +145,17 @@ func (r AccessRule) end(machine string) time.Time {
 	return u
 }
 
+// staysWithin reports whether r, live now or not, gives its subjects no machine or database beyond the ceiling:
+// it selects machines by name alone, each of them named by the ceiling and for no longer, and no database, which
+// a ceiling of named machines never gives. A group or a label may select more by tomorrow.
+func (r AccessRule) staysWithin(ceiling MachineAccess) bool {
+	m := r.Machines
+	return !m.All && len(m.Groups)+len(m.Labels) == 0 && r.Databases.Empty() && !slices.ContainsFunc(m.Names, func(name string) bool {
+		until, end := ceiling.Until(name), r.end(name)
+		return !ceiling.Names(name) || !until.IsZero() && (end.IsZero() || end.After(until))
+	})
+}
+
 // Beyond is what r gives that old does not, for Reach.Gives to hold to whoever changes old into r: rules
 // that select it, none when r keeps or narrows what old gives. A rule switched on, given to more people, or
 // that begins earlier or ends later gives all it says. What a new entry selects counts even where another
@@ -469,7 +480,7 @@ type RuleCheck func(before, after *AccessRule) error
 // SaveAccessRule adds a rule (no ID: one is made) or replaces one, when ifVersion is its current
 // version (0 skips the check). A subject's own rule is not changed here (ErrDirectRule). The change and
 // its audit entry are one write.
-func (s *Store) SaveAccessRule(r AccessRule, ifVersion int64, actor, via string, check RuleCheck) (before *AccessRule, after AccessRule, err error) {
+func (s *Store) SaveAccessRule(r AccessRule, ifVersion int64, actor, via string, check RuleCheck, why ...Cause) (before *AccessRule, after AccessRule, err error) {
 	normalRule(&r)
 	if r.Origin != "" {
 		return nil, AccessRule{}, ErrDirectRule
@@ -509,7 +520,7 @@ func (s *Store) SaveAccessRule(r AccessRule, ifVersion int64, actor, via string,
 			return err
 		}
 		after = r
-		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Action: action, Object: "rule:" + r.ID,
+		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Context: causeContext(why), Action: action, Object: "rule:" + r.ID,
 			Detail: RuleSummary(r)})
 	})
 	return before, after, err
@@ -533,7 +544,7 @@ func keepMachineUntil(r, old AccessRule) map[string]time.Time {
 
 // DeleteAccessRule removes a rule. Taking access away is recorded, and goes ahead whatever the audit
 // log says.
-func (s *Store) DeleteAccessRule(id, actor, via string, check RuleCheck) (AccessRule, error) {
+func (s *Store) DeleteAccessRule(id, actor, via string, check RuleCheck, why ...Cause) (AccessRule, error) {
 	var old AccessRule
 	err := s.db.Update(func(tx kv.Tx) error {
 		if !decodeKey(tx, bucketAccessRules, []byte(id), &old) {
@@ -552,7 +563,7 @@ func (s *Store) DeleteAccessRule(id, actor, via string, check RuleCheck) (Access
 	if err != nil {
 		return AccessRule{}, err
 	}
-	_ = s.Audit(AuditEntry{Actor: actor, Via: via, Action: "access_rule_remove", Target: "rule:" + id, Detail: RuleSummary(old)})
+	_ = s.Audit(AuditEntry{Actor: actor, Via: via, Run: causeOf(why).Run, Reason: causeOf(why).Reason, Action: "access_rule_remove", Target: "rule:" + id, Detail: RuleSummary(old)})
 	return old, nil
 }
 
@@ -684,13 +695,13 @@ func directAccess(tx kv.Tx, key string) MachineAccess {
 func ruleAccess(r AccessRule) MachineAccess {
 	a := MachineAccess{Access: AccessNamed, Machines: slices.Clone(r.Machines.Names), MachineUntil: maps.Clone(r.MachineUntil)}
 	if r.Machines.All {
-		a.Access = AccessAll
+		a.Access, a.Everything = AccessAll, r.Clusters.All && r.Databases.All
 	}
 	return a.normal()
 }
 
 // putDirectAccess makes access the subject's own machine access: its rule lets it use the machines it
-// covers as every account; none removes the rule.
+// covers as every account, and with Everything every cluster and database; none removes the rule.
 func putDirectAccess(tx kv.Tx, key string, access MachineAccess, now time.Time) error {
 	access = access.normal()
 	id := directRuleID(key)
@@ -711,15 +722,16 @@ func putDirectAccess(tx kv.Tx, key string, access MachineAccess, now time.Time) 
 	r.Name = sub.Kind + " " + sub.Name + ": own machine access"
 	r.Origin, r.Subjects = key, []Subject{sub}
 	r.Machines = MachineSelector{All: access.IsAll(), Names: slices.Clone(access.Machines)}
+	r.Clusters, r.Databases = MachineSelector{All: access.IsEverything()}, MachineSelector{All: access.IsEverything()}
 	r.MachineUntil = maps.Clone(access.MachineUntil)
-	r.Accounts = nil
+	r.Accounts, r.DatabaseAccounts = nil, nil
 	normalRule(&r)
 	return putAccessRule(tx, r)
 }
 
 func sameAccess(a, b MachineAccess) bool {
 	a, b = a.normal(), b.normal()
-	return a.Access == b.Access && slices.Equal(a.Machines, b.Machines) && maps.EqualFunc(a.MachineUntil, b.MachineUntil, time.Time.Equal)
+	return a.Access == b.Access && a.Everything == b.Everything && slices.Equal(a.Machines, b.Machines) && maps.EqualFunc(a.MachineUntil, b.MachineUntil, time.Time.Equal)
 }
 
 // ---- who reaches what
@@ -756,8 +768,9 @@ func layerFor(tx kv.Tx, key string, now time.Time) accessLayer {
 	return l
 }
 
-// coarse is the layer as a machine access over the machines there are: all when a rule selects all,
-// and the machines its rules select otherwise, each until the latest end a rule gives it.
+// coarse is the layer as a machine access over the machines there are: all when a rule selects all, with
+// Everything when its rules select every cluster and every database as every account too, and the machines its
+// rules select otherwise, each until the latest end a rule gives it.
 func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) MachineAccess {
 	if l.every {
 		return MachineAccess{Access: AccessEvery}
@@ -786,6 +799,8 @@ func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) M
 			x.until = u
 		}
 	}
+	out.Everything = slices.ContainsFunc(l.rules, func(r AccessRule) bool { return r.Clusters.All }) &&
+		slices.ContainsFunc(l.rules, func(r AccessRule) bool { return r.Databases.All && len(r.DatabaseAccounts) == 0 })
 	if out.Access == AccessAll { // every machine: names add nothing
 		return out.normal()
 	}

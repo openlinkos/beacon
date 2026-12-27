@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -175,14 +174,14 @@ func (st *state) tellBatch(w who, via string) {
 	for _, action := range slices.Sorted(maps.Keys(st.batch)) {
 		names := st.batch[action]
 		if len(names) == 1 {
-			st.tell(i18n.T(st.lang, "%s performed %s on vault item %s via %s", w.name(), action, names[0], via))
+			st.tell(didWords(st.lang, action, w.name(), names[0], via))
 			continue
 		}
 		list := strings.Join(names[:min(len(names), 10)], ", ")
 		if len(names) > 10 {
 			list += ", …"
 		}
-		st.tell(i18n.T(st.lang, "%s performed %s on %d vault items via %s: %s", w.name(), action, len(names), via, list))
+		st.tell(didManyWords(st.lang, action, w.name(), len(names), via, list))
 	}
 	st.batch = nil
 }

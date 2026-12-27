@@ -269,7 +269,8 @@ func (g *Gate) liveFor(id string) (*liveSession, error) {
 }
 
 // mayStop reports whether who may end ls: beacon on the host, a person or an agent with machines:write who
-// may see the session, or the principal own names (the session's own).
+// may see the session (by its machine: an auditor's reading does not count), or the principal own names (the
+// session's own).
 func (g *Gate) mayStop(who Actor, ls *liveSession, own string) bool {
 	if cli(who) {
 		return true
@@ -280,7 +281,7 @@ func (g *Gate) mayStop(who Actor, ls *liveSession, own string) bool {
 		return false
 	case own != "" && p.Key() == own:
 		return true
-	case p.ActsForPerson() && p.Has("machines:write") && g.d.Store.SessionAccess(p).Visible(ls.rec):
+	case p.ActsForPerson() && p.Has("machines:write") && g.d.Store.SessionReach(p).Visible(ls.rec):
 		return true
 	}
 	return false
@@ -319,7 +320,7 @@ func (g *Gate) Terminate(ctx context.Context, who Actor, id, reason string) erro
 	if ls.session.terminate != nil {
 		closeEach([]tracked{{close: ls.session.terminate}})
 	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_terminate", Target: ls.rec.Machine,
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_terminate", Target: ls.rec.Machine,
 		Detail: id + " (" + ls.rec.Agent + "): " + reason})
 	g.post(ctx, i18n.T(g.lang(), "%s ended %s's session on %s: %s", who.Name, ls.rec.Agent, ls.rec.Machine, reason))
 	return nil

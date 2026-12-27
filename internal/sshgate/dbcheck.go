@@ -103,7 +103,7 @@ func (g *Gate) CheckDatabase(ctx context.Context, who Actor, name, account strin
 	if res.TLS == "" {
 		res.TLS = store.DatabaseTLSOff
 	}
-	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "database_check", Target: store.DatabaseTarget(d.Name),
+	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "database_check", Target: store.DatabaseTarget(d.Name),
 		Detail: res.ID + " account " + account + ": started"}
 	if err := g.d.Store.Audit(audit); err != nil {
 		return DatabaseCheck{}, ErrDatabaseCheckUnavailable

@@ -100,6 +100,8 @@ func render(l Lang, format string, args []any) string {
 		if t, ok := zh[format]; ok {
 			f = t
 		}
+	} else {
+		f = one(f, args)
 	}
 	return fmt.Sprintf(strings.ReplaceAll(f, "%w", "%v"), args...)
 }

@@ -3,7 +3,6 @@ package i18n
 // zhAccess holds the Chinese for machines, SSH access, the terminal, sessions and access rules.
 var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of which mention keys and accounts; no credential here
 	"All clusters, clusters added later included":                                                 "全部集群，包括以后添加的集群",
-	"All machines, including ones added later":                                                    "全部机器，包括以后添加的",
 	"All machines, machines added later included":                                                 "全部机器，包括以后添加的机器",
 	"Core machine: only an owner changes it":                                                      "核心机器：只有所有者能修改它",
 	"Everyone: all machines":                                                                      "所有人：全部机器",
@@ -394,7 +393,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"1 row":                           "1 行",
 	"{count} rows":                    "{count} 行",
 	"Local client":                    "本地客户端",
-	"as {account}":                    "以 {account} 身份",
 	"No rows":                         "没有行",
 	"Set by {who} {when}":             "{who} {when}设置",
 	"The login works":                 "可以登录",
@@ -857,11 +855,10 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Revoke all links": "撤销全部链接",
 
 	// What an access rule does not do, and why one cannot connect
-	"“{rule}” already gives {name} more.":            "“{rule}”已经给了 {name} 更多权限。",
-	"{name} has the Viewer role and cannot connect.": "{name} 的角色是只读，不能连接。",
-	"Your role cannot connect":                       "你的角色不能连接",
-	"No access rule lets you connect":                "没有授权规则允许你连接",
-	"Set up machine":                                 "接入机器",
+	"“{rule}” already gives {name} more.": "“{rule}”已经给了 {name} 更多权限。",
+	"Your role cannot connect":            "你的角色不能连接",
+	"No access rule lets you connect":     "没有授权规则允许你连接",
+	"Set up machine":                      "接入机器",
 
 	// Where a list of records looked, and a longer time to look in
 	"Last 24 hours":       "最近 24 小时",
@@ -885,4 +882,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"No certificate used":    "未使用证书",
 	"No answer":              "无响应",
 	"Closed at once":         "立即断开",
+	"{name} has the {role} role and cannot connect.": "{name} 的角色是{role}，不能连接。",
+	"Account {account}": "账号 {account}",
+	"as {account}":      "以 {account} 身份",
 }

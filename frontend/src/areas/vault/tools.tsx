@@ -457,11 +457,10 @@ export function DomainRulesPage() {
 
   const isExcluded = (g: GlobalDomains) => excluded.has(g.id) || !!g.excluded
   const domains = (list: string[], quiet = false) => <span className={quiet ? 'vault-domains muted-text' : 'vault-domains'}>{list.join(', ')}</span>
+  const add = <button type="button" className="button primary" disabled={!p || custom.length >= 100} onClick={() => setEditing(custom.length)}><Icon name="plus" size="xs" /><span>{t('Add domains')}</span></button>
   return (
     <div className="page-stack vault-lists">
-      <PageHeader title={t('Domain rules')} actions={(
-        <button type="button" className="button primary" disabled={!p || custom.length >= 100} onClick={() => setEditing(custom.length)}><Icon name="plus" size="xs" /><span>{t('Add domains')}</span></button>
-      )} />
+      <PageHeader title={t('Domain rules')} actions={add} />
       {preferences.error && <p className="operation-error">{errorText(preferences.error)}</p>}
       <h2>{t('Custom equivalent domains')}</h2>
       <DataTable label={t('Custom equivalent domains')} rows={p && custom} loading={preferences.loading} rowKey={g => String(g.at)} search={false} onRowClick={g => setEditing(g.at)}
@@ -472,7 +471,7 @@ export function DomainRulesPage() {
             render: g => <button type="button" className="icon-button" aria-label={t('Delete')} title={t('Delete')} onClick={() => remove(g)}><Icon name="trash" size="xs" /></button>,
           },
         ]}
-        empty={<EmptyState icon="globe" title={t('No custom groups')} />} />
+        empty={<EmptyState icon="globe" title={t('No custom groups')} action={add} />} />
       <h2>{t('Global equivalent domains')}</h2>
       <DataTable label={t('Global equivalent domains')} rows={p?.global_equivalent_domains} loading={preferences.loading} rowKey={g => g.id} searchPlaceholder={t('Search domains')}
         columns={[

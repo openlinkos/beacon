@@ -4,7 +4,7 @@ The more people and agents need to log in to your servers, the harder the keys y
 
 ## Add a machine {#add-a-machine}
 
-Beacon must be able to reach the machine's SSH port.
+Beacon must be able to reach the machine's SSH port. To add the server Beacon itself runs on, use its LAN or public address: with the Compose installation, `localhost` is Beacon's own container.
 
 1. Open **Bastion › Machines** and click **Add machine**. The **Name** takes lower-case letters, digits and dashes, for example `web-1`. Write the **Address** as `host:port` if the port is not 22. Then click **Add machine**.
 

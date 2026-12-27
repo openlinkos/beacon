@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/i18n"
@@ -59,7 +57,7 @@ func (s *Server) serveSession(w http.ResponseWriter, r *http.Request, cs Console
 		writeError(w, http.StatusForbidden, "auth.cross_origin", "the console's session is accepted only from Beacon's own pages; other clients send a bearer token")
 	case !safeMethod(r.Method) && !equalSecret(r.Header.Get("X-CSRF-Token"), cs.CSRF):
 		writeError(w, http.StatusForbidden, "auth.csrf", "the X-CSRF-Token header is missing or does not match the session; reload the console and try again")
-	case scope != "" && !slices.ContainsFunc(strings.Split(scope, "|"), cs.Principal.Has):
+	case !hasScope(cs.Principal, scope):
 		writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(cs.Principal, scope))
 	default:
 		h(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, cs)), cs.Principal)
@@ -74,8 +72,11 @@ func sessionOf(r *http.Request) (ConsoleSession, bool) {
 }
 
 // viaOf is how the audit log names the way the request came: the console, a browser extension
-// (devices.go), or the API.
+// (devices.go), what a call inside Beacon says (call.go), or the API.
 func viaOf(r *http.Request) string {
+	if c, ok := callOf(r); ok && c.via != "" {
+		return c.via
+	}
 	if _, ok := sessionOf(r); ok {
 		return "console"
 	}

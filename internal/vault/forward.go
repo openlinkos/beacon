@@ -289,7 +289,7 @@ func (s *Service) call(ctx context.Context, f forwarder, method, address string,
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	res, err := s.http.Do(req)
+	res, err := s.web.Do(req)
 	if err != nil {
 		return err
 	}

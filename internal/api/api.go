@@ -10,8 +10,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
@@ -51,7 +54,14 @@ type Server struct {
 	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
 	Kube            *kube.Service     // Kubernetes clusters (kubernetes.go); nil: the proxy is off
 
-	deviceCodes deviceCodes // browser extensions' approvals waiting for their exchange (devices.go)
+	deviceCodes deviceCodes  // browser extensions' approvals waiting for their exchange (devices.go)
+	shown       shownTargets // what people were shown of what input requests change (inputs_held.go)
+
+	innerOnce sync.Once // the routes again, for calls made inside Beacon (call.go)
+	innerMux  *http.ServeMux
+	described sync.Once // the operations openapi.yaml describes (operations.go)
+	opsByName map[string]*Operation
+	codes     map[string]bool // the codes of its errors
 }
 
 // Register adds the API's routes to mux. It also gives the sign-in the server's mailer, for email codes
@@ -60,7 +70,12 @@ func (s *Server) Register(mux *http.ServeMux) {
 	if s.Auth != nil {
 		s.Auth.Mail = s.Mail
 	}
-	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
+	s.routes(mux)
+}
+
+// routes adds the API's routes to mux.
+func (s *Server) routes(mux *http.ServeMux) {
+	mux.HandleFunc(descriptionRoute, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 		_, _ = w.Write(openAPI)
 	})
@@ -73,10 +88,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/alerts", s.withPrincipal("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.withPrincipal("status:read", s.getAlert))
 	mux.Handle("GET /api/v1/alerts/{id}/notifications", s.with("status:read", s.alertNotifications))
+	mux.Handle("POST /api/v1/alerts", s.with("alerts:write|alerts:raise", s.raiseAlert))
 	mux.Handle("POST /api/v1/alerts/bulk", s.with("alerts:write", s.bulkAlerts))
 	mux.Handle("POST /api/v1/alerts/{id}/silence", s.with("alerts:write", s.silenceAlert))
 	mux.Handle("POST /api/v1/alerts/{id}/ack", s.with("alerts:write", s.ackAlert))
-	mux.Handle("POST /api/v1/alerts/{id}/notes", s.with("alerts:write", s.addNote))
+	mux.Handle("POST /api/v1/alerts/{id}/notes", s.with("alerts:write|alerts:raise", s.addNote))
 	mux.Handle("PUT /api/v1/alerts/{id}/agent-runs/{delivery}", s.with(bridge.AgentRunScope, s.reportAgentRun))
 	mux.Handle("GET /api/v1/agent-hooks/{name}/first-drill", s.with(bridge.AgentRunScope, s.checkDrillHook))
 	mux.Handle("GET /api/v1/changes", s.with("status:read", s.listChanges))
@@ -88,6 +104,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerBastion(mux)       // bastion.go: machines, rules, sessions, records, jobs, the pause switch
 	s.registerConnectTokens(mux) // connect_tokens.go: people's own SSH clients with a connection token
 	s.registerOverview(mux)      // overview.go: the console's overview
+	s.registerSetup(mux)         // setup.go: what this Beacon still needs
 	s.registerTimeline(mux)      // timeline.go: what happened, a command's output, a file's diff, the incident bundle
 	s.registerKube(mux)          // kubernetes.go: clusters, their check and kubeconfigs
 	s.registerDatabases(mux)     // databases.go: databases Beacon keeps the logins of, and SQL on them
@@ -101,15 +118,17 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerGroups(mux)
 	s.registerPeople(mux)
 	s.registerAgents(mux)
+	s.registerCallbacks(mux)
 	s.registerShareLinks(mux)
 	mux.Handle("POST /api/v1/probe-now", s.with("alerts:write", s.probeNow))
 	s.registerStatus(mux)
 	s.registerHealing(mux)
+	s.registerInputs(mux) // inputs.go: values a person fills in for a call an agent prepared
 }
 
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
 var Routes = []string{
-	"GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "GET /api/v1/alerts/{id}/notifications", "POST /api/v1/alerts/{id}/ack",
+	"GET /api/v1/alerts", "POST /api/v1/alerts", "GET /api/v1/alerts/{id}", "GET /api/v1/alerts/{id}/notifications", "POST /api/v1/alerts/{id}/ack",
 	"POST /api/v1/alerts/bulk", "GET /api/v1/silences", "POST /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
 	"POST /api/v1/alerts/{id}/silence", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
 	"PUT /api/v1/alerts/{id}/agent-runs/{delivery}", "GET /api/v1/agent-hooks/{name}/first-drill",
@@ -139,6 +158,12 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 		body["docs"] = DocsURL
 	}
 	writeJSON(w, status, body)
+}
+
+// WriteError answers with an error as the REST API does: for the MCP endpoint, where the library has no
+// answer of its own.
+func WriteError(w http.ResponseWriter, status int, code, msg string) {
+	writeError(w, status, code, msg)
 }
 
 // personOnlyError answers err when it says that only a person does this (store.ErrPersonOnly), with the
@@ -199,6 +224,15 @@ func (s *Server) actor(r *http.Request, p store.Principal) (bridge.Actor, error)
 	return who, nil
 }
 
+// actorFor is actor for a handler that answers a request which names no run a record can keep (false).
+func (s *Server) actorFor(w http.ResponseWriter, r *http.Request, p store.Principal) (bridge.Actor, bool) {
+	who, err := s.actor(r, p)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+	}
+	return who, err == nil
+}
+
 // RunOf reads the agent run a request says it acts for (X-Beacon-Run: ALERT/DELIVERY, or one id of its
 // own) and why (X-Beacon-Reason, one line), as Beacon keeps them on what the request does (store.RunHeader).
 func RunOf(h http.Header) (run, reason string, err error) {
@@ -211,7 +245,7 @@ func RunOf(h http.Header) (run, reason string, err error) {
 
 // withPrincipal is with for a handler that needs the principal itself (token.go); an empty scope admits
 // any credential. A request without a bearer credential may come with the console's session instead
-// (session.go).
+// (session.go), and one made inside Beacon for a principal comes without any (call.go).
 func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
 	h := func(w http.ResponseWriter, r *http.Request, p store.Principal) {
 		if _, console := sessionOf(r); console && s.Console != nil {
@@ -221,10 +255,18 @@ func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r 
 		}
 		next(w, s.withClient(r), p)
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return guarded{scope: scope, HandlerFunc: func(w http.ResponseWriter, r *http.Request) {
 		lockedOut := func(d time.Duration) {
 			w.Header().Set("Retry-After", RetryAfter(d))
 			writeError(w, http.StatusTooManyRequests, "auth.too_many_failures", "too many failed attempts from this address; try again in "+WaitWords(d))
+		}
+		if c, ok := callOf(r); ok && c.as != nil {
+			if !hasScope(*c.as, scope) {
+				writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(*c.as, scope))
+				return
+			}
+			h(w, r, *c.as)
+			return
 		}
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || secret == "" {
@@ -249,17 +291,34 @@ func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r 
 			lockedOut(d)
 			return
 		}
+		if errors.Is(err, store.ErrAgentDisabled) { // no 401: its client would drop the credential, and sign in again
+			writeError(w, http.StatusForbidden, "agent.disabled", err.Error())
+			return
+		}
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="beacon", error="invalid_token"`)
 			writeError(w, http.StatusUnauthorized, "auth.invalid", "the token is unknown or has expired")
 			return
 		}
-		if scope != "" && !slices.ContainsFunc(strings.Split(scope, "|"), t.Has) {
+		if !hasScope(t, scope) {
 			writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(t, scope))
 			return
 		}
 		h(w, r, t)
-	})
+	}}
+}
+
+// guarded is a handler behind a credential, with the scope its guard asks for ("a|b": one of them, "":
+// any credential) or that it takes a person's console session, for what tells callers so (operations.go).
+type guarded struct {
+	http.HandlerFunc
+	scope  string
+	person bool
+}
+
+// hasScope reports whether p has the scope a guard asks for.
+func hasScope(p store.Principal, scope string) bool {
+	return scope == "" || slices.ContainsFunc(strings.Split(scope, "|"), p.Has)
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -291,6 +350,14 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, bridge.ErrNotFound):
 		writeError(w, http.StatusNotFound, "alert.not_found", "no alert group with this id")
+	case errors.Is(err, bridge.ErrNotRaised):
+		writeError(w, http.StatusNotFound, "alert.not_raised", err.Error())
+	case errors.Is(err, bridge.ErrRaisedFull):
+		writeError(w, http.StatusConflict, "alert.sender_full", err.Error())
+	case errors.Is(err, bridge.ErrRaisedOften):
+		writeError(w, http.StatusTooManyRequests, "alerts.rate_limited", err.Error())
+	case errors.Is(err, bridge.ErrPublicNote):
+		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, bridge.ErrNotFiring):
 		writeError(w, http.StatusConflict, "alert.not_firing", "the alert group is not firing")
 	case errors.Is(err, bridge.ErrTakeOverDenied):
@@ -349,6 +416,9 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 	if !ok {
 		return
 	}
+	if asCSV && noAfter(w, q) {
+		return
+	}
 	f := store.AuditFilter{Limit: 100, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target"), Person: q.Get("person"), Text: strings.TrimSpace(q.Get("q"))}
 	if !excludeParam(w, q, &f.Exclude) {
 		return
@@ -362,6 +432,16 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 	}
 	if !pageParams(w, q, &f.Limit, &f.Offset) || !timeParams(w, q, &f.From, &f.To) {
 		return
+	}
+	if q.Has("after") {
+		st := s.Auth.Store
+		if !afterParam(w, q, st.AuditHead, st.AuditBefore, &f.After, &f.MaxSeq) {
+			return
+		}
+		if f.Resume = true; f.After == f.MaxSeq { // nothing since
+			writeJSON(w, http.StatusOK, map[string]any{"entries": []store.AuditEntry{}, "total": 0, "resume": f.MaxSeq})
+			return
+		}
 	}
 	names, err := s.auditNames(r.Context(), p, &f)
 	var search *bridge.AuditSearch
@@ -386,7 +466,59 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 	if search.Cut {
 		out["truncated"] = true
 	}
+	if f.Resume {
+		out["resume"] = f.MaxSeq
+		if total > len(entries) && len(entries) > 0 {
+			out["resume"], out["more"] = entries[len(entries)-1].Seq, true
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// noAfter refuses after for a CSV, which is of a window, and reports whether it did.
+func noAfter(w http.ResponseWriter, q url.Values) bool {
+	if q.Has("after") {
+		writeError(w, http.StatusBadRequest, "bad_input", "after goes without format=csv")
+		return true
+	}
+	return false
+}
+
+// afterParam reads after, for a reader that comes back for what a log has had since: the sequence number the
+// last answer gave as resume, or an RFC 3339 time to begin at. head is the log's last number, before what is
+// read, and before the number before a time. It answers what is wrong with it.
+func afterParam(w http.ResponseWriter, q url.Values, head func() (uint64, error), before func(time.Time) (uint64, error), after, max *uint64) bool {
+	bad := func(text string) bool {
+		writeError(w, http.StatusBadRequest, "bad_input", text)
+		return false
+	}
+	if q.Has("offset") {
+		return bad("after goes without offset")
+	}
+	v := q.Get("after")
+	last, err := head()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the records cannot be read")
+		return false
+	}
+	*max = last
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		if *after, err = before(t); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the records cannot be read")
+			return false
+		}
+		*after = min(*after, last)
+		return true
+	}
+	n, err := strconv.ParseUint(v, 10, 63)
+	switch {
+	case err != nil:
+		return bad("after is the resume of the last answer, or an RFC 3339 time to begin at")
+	case n > last: // a database put back from a backup: what is recorded now would be skipped
+		return bad("after is beyond what is recorded; begin again with a time")
+	}
+	*after = n
+	return true
 }
 
 // exportAudit answers with the audit entries f selects as CSV, as p may read them.

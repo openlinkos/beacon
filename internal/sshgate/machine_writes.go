@@ -113,7 +113,7 @@ func (g *Gate) mayChange(who Actor, c machineChange) error {
 		return fmt.Errorf("%w: changing machines requires access to all machines; this credential reaches only the machines it names (%s)", ErrForbidden, reach)
 	}
 	if c.critical && !p.Administers() {
-		return fmt.Errorf("%w: only an owner, their agent with the owner preset, or beacon machine on the host, marks a machine critical or changes a critical one", ErrForbidden)
+		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon machine on the host, marks a machine critical or changes a critical one", ErrForbidden)
 	}
 	if c.root {
 		return fmt.Errorf("%w: only beacon machine on the host has Beacon sign in to a machine as root", ErrForbidden)

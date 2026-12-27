@@ -11,6 +11,7 @@
       {{if .Escalation}}<p class="ol-hint" id="escalation-effect">{{.Escalation}}</p>{{end}}
       {{if .PhoneCancellation}}<div class="ol-cluster"><p id="pushover-cancellation"><a class="{{if .PhoneCancellationPending}}ol-status ol-status-warning{{else}}ol-hint{{end}}" href="#timeline">{{if .PhoneCancellationPending}}<span class="ol-dot" aria-hidden="true"></span>{{end}}{{.PhoneCancellation}}</a></p>
       </div>{{end}}
+      {{if .RaisedBy}}<p class="ol-hint">{{.L.RaisedBy}} <strong>{{.RaisedBy}}</strong></p>{{end}}
       {{if .Service}}<p class="ol-hint">{{.L.Service}} <strong>{{.Service}}</strong></p>
       {{else if .Services}}<p class="ol-cluster">{{range .Services}}<span class="ol-badge">{{.}}</span>{{end}}</p>{{end}}
     </div>
@@ -153,7 +154,7 @@
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Related}}</h2></div>
     <ul class="ol-list">{{range .Related}}<li>
       <span class="ol-list-row"><a class="ol-list-title" href="{{.Href}}">{{.Title}}</a><span class="ol-badge ol-badge-{{.SeverityClass}}">{{.Severity}}</span></span>
-      <span class="ol-list-meta"><span>{{.Why}}</span></span>
+      <span class="ol-list-meta">{{if .RaisedBy}}<span>{{$.L.RaisedBy}} {{.RaisedBy}}</span>{{end}}<span>{{.Why}}</span></span>
     </li>{{end}}</ul>
   </section>{{end}}
 

@@ -71,7 +71,7 @@ func TestConsentOwnerPresetTakesARecentSignIn(t *testing.T) {
 	}
 
 	_, page, _ := alice.do(http.MethodGet, ask, nil)
-	form := url.Values{"decision": {"allow"}, "duration": {"0"}, "agent": {"steward"}, "preset": {"owner"}, "machines": {"all"}}
+	form := url.Values{"decision": {"allow"}, "as": {"+"}, "duration": {"0"}, "agent": {"steward"}, "preset": {"owner"}, "machines": {"all"}}
 	for _, m := range hiddenRe.FindAllStringSubmatch(page, -1) {
 		form.Set(m[1], html.UnescapeString(m[2]))
 	}
@@ -96,6 +96,36 @@ func TestConsentOwnerPresetTakesARecentSignIn(t *testing.T) {
 		t.Errorf("the agent: %+v", a)
 	}
 	alice.consent(ask, url.Values{"agent": {"another"}, "preset": {"owner"}}) // the session counts as recent now
+
+	// to sign in as an agent that has the role is the same: it is never chosen for the person, and takes the
+	// password once the session is no longer recent
+	b.env.Store.SetClock(func() time.Time { return time.Now().Add(3 * time.Hour) })
+	if err := b.env.Store.DeleteAgent("plain"); err != nil {
+		t.Fatal(err)
+	}
+	_, page, _ = alice.do(http.MethodGet, ask, nil)
+	if chosen(page) != "" || !strings.Contains(page, `name="as" value="steward"`) {
+		t.Errorf("an agent with the owner role is chosen for the person: %q", chosen(page))
+	}
+	for _, m := range hiddenRe.FindAllStringSubmatch(page, -1) { // the form of this page, which shows it
+		form.Set(m[1], html.UnescapeString(m[2]))
+	}
+	form.Set("as", "")
+	form.Del("confirm_password")
+	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(page, "Choose which agent it signs in as.") {
+		t.Errorf("no agent chosen: %d %s", code, page)
+	} else if strings.Contains(page, " required") || !strings.Contains(page, " novalidate>") || !strings.Contains(page, `role="alert">Choose which`) {
+		t.Errorf("what is missing is said by the browser and not by the page: %s", page)
+	}
+	form.Set("as", "steward")
+	form.Set("preset", "readonly") // what is sent with an agent they have changes nothing
+	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusForbidden || hd.Get("Location") != "" || !strings.Contains(page, "Enter your password again.") || chosen(page) != "steward" {
+		t.Errorf("signing in as an agent with the owner role in an old session: %d %s", code, page)
+	}
+	form.Set("confirm_password", "correct horse battery")
+	if code, page, _ := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther {
+		t.Errorf("and with the password: %d %s", code, page)
+	}
 }
 
 // TestConsentAsksForTheCode: whoever signs in with a second step gives it with the password: a code from
@@ -124,7 +154,7 @@ func TestConsentAsksForTheCode(t *testing.T) {
 	post := func(agent, code string) (int, string) {
 		t.Helper()
 		_, page, _ := alice.do(http.MethodGet, ask, nil)
-		form := url.Values{"decision": {"allow"}, "duration": {"0"}, "agent": {agent}, "preset": {"owner"}, "machines": {"all"}}
+		form := url.Values{"decision": {"allow"}, "as": {"+"}, "duration": {"0"}, "agent": {agent}, "preset": {"owner"}, "machines": {"all"}}
 		for _, m := range hiddenRe.FindAllStringSubmatch(page, -1) {
 			form.Set(m[1], html.UnescapeString(m[2]))
 		}

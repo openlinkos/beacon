@@ -35,8 +35,8 @@ type Rule = {
   service?: string
   job?: string
   machines?: 'job' | 'alert'
-  external?: boolean // a job's: alerts sent with a token start it too
-  saved_by?: string // user:NAME
+  external?: boolean // alerts that Beacon did not judge, raised or sent with a token, start it too
+  saved_by?: string // user:NAME or agent:NAME
   resolved?: boolean
   resolved_after?: string
   reporter?: string
@@ -190,7 +190,7 @@ function RuleRuns({ rule: r }: { rule: Row }) {
         {failed && callReason(t, failed) && <><br />{callReason(t, failed)}</>}
       </p>
     )}
-    {r.kind === 'job' && r.fare?.saved_by && <p className="muted-text">{t('Runs as {person}', { person: r.fare.saved_by })}</p>}
+    {r.fare?.saved_by && <p className="muted-text">{r.kind === 'job' ? t('Runs as {person}', { person: r.fare.saved_by }) : t('Saved by {person}', { person: r.fare.saved_by })}</p>}
     {r.kind !== 'job' && keyOf(r) !== r.name && <p className="muted-text">ID <Mono copy={v => void copyText(v, t('ID copied'))}>{keyOf(r)}</Mono></p>}
     {runs.length === 0 ? !problem && <p className="muted-text">{t('Not run yet')}</p> : (
       <div className="mon-table-wrap">
@@ -276,8 +276,8 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
     setBusy(true)
     setErrors({ field: {}, rest: [] })
     setTest(null)
-    const next: Rule = { id: rule?.id, name: form.name.trim(), kind, enabled: form.enabled, severities: form.severities, service: form.service?.trim() || undefined }
-    if (kind === 'job') Object.assign(next, { job: form.job, machines: form.machines ?? 'job', external: form.external || undefined })
+    const next: Rule = { id: rule?.id, name: form.name.trim(), kind, enabled: form.enabled, severities: form.severities, service: form.service?.trim() || undefined, external: form.external || undefined }
+    if (kind === 'job') Object.assign(next, { job: form.job, machines: form.machines ?? 'job' })
     else {
       Object.assign(next, { resolved: form.resolved, resolved_after: form.resolved_after, reporter: form.reporter?.trim() || undefined })
       Object.assign(next, github ? { repository: form.repository, workflow: form.workflow, ref: form.ref, api: form.api } : { url: form.url })
@@ -375,10 +375,6 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
           <Field label={t('Machines')} error={fe.machines} help={form.machines === 'alert' ? t('For alerts of machines, and of monitors or heartbeats that name one.') : undefined}>
             <div className="segmented-choice" role="radiogroup" aria-label={t('Machines')}>{where('job', t('The job’s machines'))}{where('alert', t('The alert’s machine'))}</div>
           </Field>
-          <div className="form-field">
-            <label className="checkbox-row"><input type="checkbox" checked={form.external ?? false} onChange={e => set({ external: e.target.checked })} /><span>{t('Also run for external alerts')}</span></label>
-            <small className="form-field-help">{t('Anyone with a token for alerts:send can then start this job.')}</small>
-          </div>
         </>}
         {github && <>
           <Field label={t('Repository')} htmlFor="rule-repository" error={fe.repository}>
@@ -431,6 +427,10 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
             <input id="rule-reporter" className="mono-input" spellCheck={false} placeholder="agent:oncall" value={form.reporter ?? ''} onChange={e => set({ reporter: e.target.value })} />
           </Field>
         </>}
+        <div className="form-field">
+          <label className="checkbox-row"><input type="checkbox" checked={form.external ?? false} onChange={e => set({ external: e.target.checked })} /><span>{t('Also run for external alerts')}</span></label>
+          <small className="form-field-help">{t('Anyone who may raise or send alerts can then start this rule.')}</small>
+        </div>
         <label className="check-line"><input type="checkbox" checked={isOn(form)} onChange={e => set({ enabled: e.target.checked })} /> {t('Enabled')}</label>
         {rule && kind === 'webhook' && (
           <p className="field-help"><a href={docs} target="_blank" rel="noopener noreferrer">{t('If the receiver is beacon-oncall, run beacon-oncall check before the first drill.')}</a></p>

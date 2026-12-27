@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-13bd1674
+sourceHash: sha256-f56862c4
 ---
 
 # 机器
@@ -8,7 +8,7 @@ sourceHash: sha256-13bd1674
 
 ## 添加机器 {#add-a-machine}
 
-先确认 Beacon 可以连接这台机器的 SSH 端口。
+先确认 Beacon 可以连接这台机器的 SSH 端口。添加 Beacon 所在的服务器时，填它的内网或公网地址：用 Compose 安装时，`localhost` 指的是 Beacon 自己的容器。
 
 1. 打开**堡垒机 › 机器**，点**添加机器**。**名称**用小写字母、数字和连字符，例如 `web-1`。SSH 端口不是 22 时，**地址**写成 `主机:端口`。填好后点**添加机器**。
 

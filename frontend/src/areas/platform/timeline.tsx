@@ -19,6 +19,9 @@ import { transferWords } from '../access/records'
 import { reasonText, severityWords, StatusPill } from '../monitoring/shared'
 import { vaultActionWords } from '../vault/items'
 import { useMethodName } from './account'
+import { entryWords, usedText } from './entries'
+import type { AuditEntry } from './entries'
+import { useWords } from './entry-words'
 import { BackTo } from './parts'
 
 export type TimelineEvent = {
@@ -140,7 +143,7 @@ const auditWords: Record<string, string> = {
   kube_credential_issue: msg('kubeconfig issued'),
   // alerts, maintenance and notifications
   ack: msg('Acknowledged'), takeover: msg('Alert taken over'), note: msg('Acknowledged with a note'), silence: msg('Silenced'),
-  expire_silence: msg('Silence ended'), add_note: msg('Note'), probe_now: msg('Checked again'), wake_agent: msg('Healing rule called'), healing_not_run: msg('Healing rule not run'),
+  expire_silence: msg('Silence ended'), add_note: msg('Note'), raise_alert: msg('Alert raised'), end_alert: msg('Raised alert ended'), probe_now: msg('Checked again'), wake_agent: msg('Healing rule called'), healing_not_run: msg('Healing rule not run'),
   report_agent_run: msg('Agent run reported'), notify_people: msg('People notified'), pushover_cancel: msg('Pushover emergency cancelled'),
   maintenance: msg('Maintenance set'), maintenance_update: msg('Maintenance changed'), end_maintenance: msg('Maintenance ended'), timeline_export: msg('Timeline exported'),
   create_page_link: msg('Share link made'), revoke_page_links: msg('Share links revoked'),
@@ -149,7 +152,10 @@ const auditWords: Record<string, string> = {
   channel_give_up: msg('Notification given up'), mail_give_up: msg('Email given up'),
   // agents and apps
   agent_create: msg('Agent made'), agent_update: msg('Agent changed'), agent_delete: msg('Agent removed'),
-  agent_token: msg('Agent token issued'), agent_hook_test: msg('Healing rule tested'),
+  agent_disable: msg('Agent disabled'), agent_enable: msg('Agent enabled'),
+  agent_callback_set: msg('Activity callback set'), agent_callback_remove: msg('Activity callback removed'),
+  agent_callback_test: msg('Activity callback tested'), agent_callback_failed: msg('Activity callback failing'),
+  agent_token: msg('Agent token issued'), input_request: msg('Input requested'), input_fill: msg('Input filled in'), input_decline: msg('Input declined'), agent_hook_test: msg('Healing rule tested'),
   oauth_allow: msg('App allowed to sign in'), oauth_deny: msg('App sign-in refused'), oauth_revoke: msg('App sign-in revoked'),
   oauth_token_revoke: msg('App token revoked'), oauth_replay: msg('App sign-in revoked for a reused code'),
 }
@@ -328,11 +334,16 @@ function EventRow({ e, run, onRun }: { e: TimelineEvent; run?: string; onRun?: (
   const methodName = useMethodName()
   const records = useCan('sessions:read|machines:ssh')
   const [open, setOpen] = useState(false)
+  const kind = e.kind === 'session' && e.type === 'exec' ? 'command' : e.kind // a session of one command is that command
   const expandable = (e.command && (e.kind === 'command' || e.kind === 'sql' || (e.kind === 'session' && e.type === 'exec'))) || (e.kind === 'file' && e.diff && e.transfer) ||
     (e.kind === 'screenshot' && e.url)
   const replay = e.session ? href('/sessions/' + encodeURIComponent(e.session)) + '?tab=replay' + (e.offset !== undefined ? '#t=' + e.offset : '') : ''
-  // A vault event's target is its item's id: the item's name is its text, and the id opens it. What was
-  // done to it, and to settings, is the event's type: in words where the vault has them.
+  // An event of the operation log says what the log says, in the same words. A vault event's target is its item's id,
+  // which opens it; what was done to it is the event's type: in words where the vault has them.
+  const words = useWords()
+  const entry: AuditEntry | undefined = e.audit !== undefined && e.type && (e.kind === 'secret' || e.kind === 'config')
+    ? { seq: e.audit, time: e.at, actor: e.by ?? '', via: e.via ?? '', action: e.type, target: e.target?.replace(/^database /, 'database:'), target_name: e.target_name, detail: e.text } : undefined
+  const logged = entry && entryWords(entry, words)
   const vaultItem = e.kind === 'secret' && e.target && /^vault\.(item|attachment|passkey)\./.test(e.type ?? '') ? e.target : ''
   // An audit entry is called what it records (auditWords), with its action in the title; one whose action
   // has no words yet, and the vault's, say their action beside what the entry is.
@@ -340,28 +351,31 @@ function EventRow({ e, run, onRun }: { e: TimelineEvent; run?: string; onRun?: (
   const action = (e.kind === 'secret' || (e.kind === 'config' && !audited)) && e.type ? (vaultWords[e.type] ? t(vaultWords[e.type]) : e.type) : ''
   const ran = e.kind === 'job' ? jobEventText(t, e) : undefined
   // what a healing rule's callback came to
-  const called = e.kind === 'agent' && e.type !== 'job' && e.result ? { kind: 'webhook' as const, status: e.result, error: e.text } : undefined
-  const words = (called && [callState(t, called).text, callReason(t, called)].filter(Boolean).join(' · ')) || (ran && [ran.title, ran.detail].filter(Boolean).join(' · ')) || shotWords(t, e) || changeWords(t, e) ||
+  const called = e.kind === 'agent' && e.type !== 'job' && e.result ? { kind: 'webhook' as const, status: e.result, reason: e.failure_reason, error: e.text } : undefined
+  const told = (called && [callState(t, called).text, callReason(t, called)].filter(Boolean).join(' · ')) || (ran && [ran.title, ran.detail].filter(Boolean).join(' · ')) || shotWords(t, e) || changeWords(t, e) ||
     (e.kind === 'severity_raised' && e.from && e.result ? t('{from} to {to}', { from: t(severityWords[e.from] ?? e.from), to: t(severityWords[e.result] ?? e.result) }) : '')
+  const text = logged ? logged.detail : e.text
+  const itemName = vaultItem && (logged?.name || t('a personal item'))
+  const used = entry && vaultItem ? usedText(entry, words, itemName) : undefined
   const facts = ran ? '' : [
     e.via && (e.kind === 'sign_in' ? methodName(e.via) : viaText(t, e.via)),
-    !vaultItem && (e.machine || e.target_name || e.target),
+    !vaultItem && (e.machine || (logged ? logged.name : e.target_name || e.target)),
+    vaultItem && !used && logged?.detail,
     e.member_of && t('member of {group}', { group: e.member_of }),
     !called && !['command', 'monitor', 'sign_in', 'severity_raised'].includes(e.kind) && e.result,
   ].filter(Boolean).join(' · ')
   return (
     <li className="tl-event" data-kind={e.kind}>
       <time dateTime={e.at} title={format.dateTime(e.at)}>{format.time(e.at)}</time>
-      <span className="tl-kind" title={audited ? e.type : undefined}>{audited ? t(auditWords[e.type!]) : eventNames[e.kind] ? t(eventNames[e.kind]) : e.kind}</span>
+      <span className="tl-kind" title={audited ? e.type : undefined}>{audited ? t(auditWords[e.type!]) : eventNames[kind] ? t(eventNames[kind]) : kind}</span>
       <span className="tl-who">{e.by && <Who name={e.by} />}</span>
       <div className="tl-what">
         <div className="tl-line">
-          {action && (vaultWords[e.type ?? ''] ? <span>{action}</span> : <code>{action}</code>)}
-          {(words || e.text) && (e.kind === 'command' || e.kind === 'sql' || e.kind === 'session'
-            ? <code className="tl-text">{e.text}</code>
-            : vaultItem && /^vault\.item\./.test(e.type ?? '')
-              ? <Link className="tl-text" href={href('/vault/items/' + encodeURIComponent(vaultItem))}>{e.text}</Link>
-              : <span className="tl-text">{e.kind === 'file' && e.type ? (transferWords(t).operationText[e.type] ?? e.type) + ' ' : ''}{words || e.text}</span>)}
+          {action && !used && (vaultWords[e.type ?? ''] ? <span>{action}</span> : <code>{action}</code>)}
+          {vaultItem ? <Link className="tl-text" href={href('/vault/items/' + encodeURIComponent(vaultItem))}>{used || itemName}</Link>
+            : (told || text) && (e.kind === 'command' || e.kind === 'sql' || e.kind === 'session'
+              ? <code className="tl-text">{text}</code>
+              : <span className="tl-text">{e.kind === 'file' && e.type ? (transferWords(t).operationText[e.type] ?? e.type) + ' ' : ''}{told || text}</span>)}
           {facts && <span className="tl-facts">{facts}</span>}
           {e.exit !== undefined && <span className={'exit ' + (e.exit === 0 ? 'ok' : 'bad')}>{e.exit}</span>}
           {e.result && (e.kind === 'monitor' ? <StatusPill status={e.result} />

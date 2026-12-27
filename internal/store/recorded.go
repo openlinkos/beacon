@@ -30,7 +30,7 @@ func (s *Store) appendRecords(raw *sql.Tx, entries []AuditEntry) error {
 		if e.Time.IsZero() {
 			e.Time = s.now().UTC()
 		}
-		ev := events.Event{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Object: e.Target, Detail: e.Detail}
+		ev := events.Event{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Object: e.Target, Detail: e.Detail, Context: contextOf(e)}
 		if err := s.audit.AppendTx(raw, &ev); err != nil {
 			s.reportAuditFailure(e, err)
 			return fmt.Errorf("%w (%s %s): %v", ErrUnrecorded, e.Action, e.Target, err) //nolint:errorlint // one wrapped error is enough
@@ -50,7 +50,14 @@ func (s *Store) UpdateAccountRecorded(username string, change func(*Account) err
 
 // UpdateAgentRecorded is UpdateAgent, writing what record gives in the same transaction.
 func (s *Store) UpdateAgentRecorded(name string, change func(*Agent) error, record Record[Agent]) (Agent, error) {
-	return s.updateAgent(name, change, record)
+	return s.updateAgent(name, false, change, record)
+}
+
+// UpdateAgentTokensRecorded is UpdateAgentRecorded, after which the tokens that end with the agent end with it
+// still when its end moved: for a person, or beacon on the host. An agent that changes another gives no
+// credential a longer life that way.
+func (s *Store) UpdateAgentTokensRecorded(name string, change func(*Agent) error, record Record[Agent]) (Agent, error) {
+	return s.updateAgent(name, true, change, record)
 }
 
 // UpdateTokenRecorded is UpdateToken, writing what record gives in the same transaction.

@@ -9,7 +9,7 @@ import { Icon } from '../../icons'
 import { api, errorText, refresh, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
-import { href, navigate } from '../../lib/router'
+import { href, navigate, useFormLink } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Card, DataTable, Dialog, EmptyState, Field, FormProblem, HeartbeatBar, Mark, Menu, Modal, ObjectPage, PageHeader, SkeletonRows, copyText, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { BeatStatus, Column, Labels } from '../../ui'
@@ -88,6 +88,7 @@ export function StatusPagesPage({ selected }: { selected?: string }) {
   const canWrite = useCan('config:write')
   const list = useResource<PageList>('/config/status_pages')
   const [adding, toggleAdding, closeAdding] = useOpen()
+  useFormLink('add', () => { if (!adding) toggleAdding() }, canWrite)
   const page = list.data?.status_pages?.find(p => p.name === selected)
   const open = (name: string) => navigate(href('/status-pages/' + encodeURIComponent(name)) + location.search)
   const close = () => navigate(href('/status-pages') + location.search)

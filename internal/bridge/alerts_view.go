@@ -75,7 +75,7 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 			q != "" && !strings.Contains(strings.ToLower(g.Title+"\n"+g.Service+"\n"+g.Annotations["summary"]), q):
 			continue
 		}
-		g.Machines = reached(p, b.alertMachines(&group))
+		g.Machines, g.About = reached(p, b.alertMachines(&group)), b.aboutOf(p, &group)
 		if f.Machine != "" && !slices.Contains(g.Machines, f.Machine) {
 			continue
 		}
@@ -150,10 +150,13 @@ type AlertDetail struct {
 // as 30m, the default) its start, for whoever p is. The timeline is a page: cursor continues from the
 // page before (its next).
 func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before, cursor string) (AlertDetail, error) {
-	g, err := b.groupIn(p.Lang, id)
-	if err != nil {
-		return AlertDetail{}, err
+	group, ok := b.d.Store.Group(id)
+	if !ok {
+		return AlertDetail{}, ErrNotFound
 	}
+	var err error
+	g := b.view(p.Lang, &group)
+	g.About = b.aboutOf(p, &group)
 	out := AlertDetail{Alert: g, Machines: b.reachedAlertMachines(p, id), Silences: []alertmanager.Silence{}, Outcomes: []store.IncidentOutcome{}}
 	if out.Evidence, err = b.EvidenceFor(ctx, p, id, before); err != nil {
 		return AlertDetail{}, err

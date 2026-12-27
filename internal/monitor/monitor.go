@@ -394,6 +394,13 @@ var (
 var reservedLabels = []string{"alertname", "module", "service", "monitor", "severity", "failure_domain", "instance", "job",
 	"location", "region", "network", "host", "sender", "heartbeat", "__name__"}
 
+// ReservedLabel reports whether Beacon, the gateway or the rule engine sets the label, whose value then says
+// what an alert or a result is about: nobody else may, in any case of its letters.
+func ReservedLabel(name string) bool {
+	name = strings.ToLower(name)
+	return strings.HasPrefix(name, "__") || slices.Contains(reservedLabels, name)
+}
+
 // ValidID reports whether s has the form of a monitor's id.
 func ValidID(s string) bool { return idRe.MatchString(s) }
 

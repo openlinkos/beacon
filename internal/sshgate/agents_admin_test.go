@@ -151,7 +151,7 @@ func TestAgentsAdministerByPermission(t *testing.T) {
 		}},
 		{name: "remove another's job", refused: ErrNoSchedule, do: func(who Actor) error { return e.g.DeleteSchedule(ctx, who, job().ID) }},
 		{name: "pause access", tokens: true, undo: func() { must(e.g.SetPaused(ctx, cli, false)) }, do: func(who Actor) error { return e.g.SetPaused(ctx, who, true) }},
-		{name: "resume access", refused: ErrResumeForbidden, undo: func() {}, do: func(who Actor) error {
+		{name: "resume access", owners: true, refused: ErrResumeForbidden, undo: func() {}, do: func(who Actor) error {
 			must(e.g.SetPaused(ctx, cli, true))
 			err := e.g.SetPaused(ctx, who, false)
 			if err != nil {
@@ -270,8 +270,8 @@ func TestRulesGiveNoMoreThanHeld(t *testing.T) {
 	if _, err := save(cli, held); err != nil {
 		t.Fatal(err)
 	}
-	bobs := e.agentOf(t, "helper", "bob", "operator", store.AllAccess())
-	root := e.agentOf(t, "root", "alice", store.PresetOwner, store.AllAccess())
+	bobs := e.agentOf(t, "helper", "bob", "operator", store.AllMachines())
+	root := e.agentOf(t, "root", "alice", store.PresetOwner, store.AllMachines())
 	boxed := e.agentOf(t, "boxed", "alice", store.PresetOwner, store.NamedAccess("box"))
 
 	give := func(change func(*store.AccessRule)) store.AccessRule {
@@ -343,7 +343,7 @@ func TestRulesGiveNoMoreThanHeld(t *testing.T) {
 	if _, err := save(root, cluster); err != nil {
 		t.Errorf("an agent gives a cluster it uses: %v", err)
 	}
-	if _, err := save(e.signedIn(t, "root", store.PresetOwner, store.AllAccess()), cluster); !errors.Is(err, store.ErrBeyondReach) {
+	if _, err := save(e.signedIn(t, "root", store.PresetOwner, store.AllMachines()), cluster); !errors.Is(err, store.ErrBeyondReach) {
 		t.Errorf("an OAuth sign-in, which reaches no cluster, gives one: %v", err)
 	}
 
@@ -395,8 +395,9 @@ func wideAgain(r, was store.AccessRule) store.AccessRule {
 	return was
 }
 
-// TestPauseNeedsNoMachines: whoever holds machines:write pauses access and resumes it, a person and an agent
-// alike, with a rule for some machines, or for none; whoever does not hold it does neither.
+// TestPauseNeedsNoMachines: whoever holds machines:write pauses access, a person and an agent alike, with a
+// rule for some machines, or for none, and does not resume it: an operator's agent that was stopped cannot
+// start itself again. Whoever administers Beacon resumes it, without a machine too.
 func TestPauseNeedsNoMachines(t *testing.T) {
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -413,6 +414,7 @@ func TestPauseNeedsNoMachines(t *testing.T) {
 	hers := e.agentOf(t, "hers", "carol", "operator", store.AllAccess())
 	worker := e.agentOf(t, "worker", "alice", "oncall", store.AllAccess())
 	daves := e.agentOf(t, "daves", "dave", store.PresetOwner, store.AllAccess())
+	root := e.agentOf(t, "root", "alice", store.PresetOwner, store.NamedAccess("box"))
 	for _, who := range []Actor{carol, boxed, hers} {
 		for _, no := range []Actor{dave, worker, daves} {
 			if err := e.g.SetPaused(ctx, no, true); !errors.Is(err, ErrForbidden) || e.g.Paused() {
@@ -422,14 +424,23 @@ func TestPauseNeedsNoMachines(t *testing.T) {
 		if err := e.g.SetPaused(ctx, who, true); err != nil || !e.g.Paused() {
 			t.Errorf("%s pauses it: %v", who.Name, err)
 		}
-		for _, no := range []Actor{dave, worker, daves} {
+		for _, no := range []Actor{dave, worker, daves, who} {
 			if err := e.g.SetPaused(ctx, no, false); !errors.Is(err, ErrResumeForbidden) || !e.g.Paused() {
 				t.Errorf("%s resumes it: %v", no.Name, err)
 			}
 		}
-		if err := e.g.SetPaused(ctx, who, false); err != nil || e.g.Paused() {
-			t.Errorf("%s resumes it: %v", who.Name, err)
+		if err := e.g.SetPaused(ctx, root, false); err != nil || e.g.Paused() {
+			t.Errorf("%s resumes it: %v", root.Name, err)
 		}
+	}
+	// an owner's agent resumes it only while its person is an owner
+	if err := e.g.SetPaused(ctx, root, true); err != nil {
+		t.Fatal(err)
+	}
+	e.role(t, "carol", "owner") // Beacon keeps an owner
+	e.role(t, "alice", "operator")
+	if err := e.g.SetPaused(ctx, root, false); !errors.Is(err, ErrResumeForbidden) || !e.g.Paused() {
+		t.Errorf("the agent of someone who was an owner resumes it: %v", err)
 	}
 }
 

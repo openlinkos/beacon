@@ -169,6 +169,9 @@ func (s *Store) registerMachine(m Machine, previous *Machine, via string, check 
 		case previous != nil && (err != nil || !MachineEqual(old, *previous)):
 			return ErrConflict
 		}
+		if err := s.unheld(MachineHold(m.Name)); err != nil {
+			return err
+		}
 		if err := checkAlias(tx, m); err != nil {
 			return err
 		}
@@ -240,6 +243,9 @@ func (s *Store) updateMachineIdentity(name string, same func(Machine) bool, chan
 		if !same(before) {
 			return ErrConflict
 		}
+		if err := s.unheld(MachineHold(name)); err != nil {
+			return err
+		}
 		m = before
 		change(&m)
 		if err := checkAlias(tx, m); err != nil {
@@ -288,7 +294,7 @@ func (s *Store) MachineMetadataHistory(name string, before int64, limit int) (Ma
 // returned before and after, and the new revision, describe the same atomic update. check, if given,
 // decides in the same transaction whether the change from before to after may be made; its error is
 // returned and nothing is written.
-func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, restore int64, actor, via string, check func(before, after Machine) error) (Machine, Machine, error) {
+func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, restore int64, actor, via string, check func(before, after Machine) error, why ...Cause) (Machine, Machine, error) {
 	var before, after Machine
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		var err error
@@ -326,6 +332,9 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 			return nil
 		}
 		if after.Gateway != before.Gateway { // a change of route: through a gateway that may be one, to no other machine's
+			if err := s.unheldVersion(MachineHold(name)); err != nil {
+				return err
+			}
 			if err := checkGateway(tx, after); err != nil {
 				return err
 			}
@@ -360,6 +369,7 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 			return err
 		}
 		event := machineMetadataAudit(before, after, rev, gone)
+		event.Context = causeContext(why)
 		return s.audit.AppendTx(raw, &event)
 	})
 	return before, after, err

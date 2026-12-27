@@ -10,6 +10,7 @@ package store
 
 import (
 	"context"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -66,6 +67,7 @@ type Group struct {
 	Annotations          map[string]string            `json:"annotations"`
 	Alerts               []Alert                      `json:"alerts"`
 	StartsAt             time.Time                    `json:"starts_at"`
+	Opened               time.Time                    `json:"opened,omitzero"` // when Beacon began this episode, which can be after it started
 	ResolvedAt           time.Time                    `json:"resolved_at,omitzero"`
 	Channel              string                       `json:"channel"`                 // the initial chat route that accepted the alert
 	ChatRouteID          string                       `json:"chat_route_id,omitempty"` // the destination that accepted the initial chat notification
@@ -297,6 +299,10 @@ type AuditEntry struct {
 	Reason string `json:"reason,omitempty"`
 	// Vault says of an entry about the vault what its detail holds: VaultShared, VaultPersonal or VaultOpen.
 	Vault string `json:"-"`
+	// Machine and Session are where a secret of the vault was used: the machine a command or a file had it
+	// on, and the session that did.
+	Machine string `json:"machine,omitempty"`
+	Session string `json:"session,omitempty"`
 }
 
 // Store is the state in the SQL database.
@@ -318,12 +324,15 @@ type Store struct {
 	auditFailed   atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
 	twoFactor     atomic.Pointer[twoFactorKey]            // twofactor.go
 	machineLogins atomic.Pointer[machineLoginKey]         // machine_logins.go
-	signIns       *events.Log                             // signins.go
-	ceremonies    atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
-	keptMu        sync.Mutex                              // one write at a time of an alert's records (kept.go)
-	kept          atomic.Pointer[keptChanges]             // what the database refused of them
-	pruned        atomic.Bool                             // the database's log holds what a retention run deleted (Forget)
-	keepers       []NameKeeper                            // who else keeps records under names (names.go)
+	inputKey      atomic.Pointer[cipher.AEAD]             // inputs.go
+	holdMu        sync.Mutex
+	holds         map[string]int              // what may not move now, by how often it is held (holds.go)
+	signIns       *events.Log                 // signins.go
+	ceremonies    atomic.Int64                // when ended WebAuthn ceremonies were last cleared (webauthn.go)
+	keptMu        sync.Mutex                  // one write at a time of an alert's records (kept.go)
+	kept          atomic.Pointer[keptChanges] // what the database refused of them
+	pruned        atomic.Bool                 // the database's log holds what a retention run deleted (Forget)
+	keepers       []NameKeeper                // who else keeps records under names (names.go)
 }
 
 // Options is how the database is opened: SQLite at Path, or PostgreSQL at DSN.
@@ -653,6 +662,7 @@ func (s *Store) Groups() []Group {
 // Scopes are the token scopes. PeopleScopes also work through human and delegated identities.
 var Scopes = []string{"status:read", "alerts:write", "incidents:write", "maintenance:write",
 	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report", "kubernetes:access",
+	AuditScope, RaiseScope,
 	"probe:write", "host:write", "heartbeat:write", "metrics:read", "alerts:send", "changes:write"}
 
 // SubjectScopes need a subject: the gateway labels everything written with it, and a heartbeat token
@@ -1137,6 +1147,9 @@ func (s *Store) DeleteMachineIf(name string, check func(Machine) error) error {
 				return err
 			}
 		}
+		if err := s.unheld(MachineHold(name)); err != nil {
+			return err
+		}
 		if err := checkGatewayInUse(tx, name); err != nil {
 			return err
 		}
@@ -1308,7 +1321,14 @@ const StoppedUnread = "unread"
 // PutSession stores a session record. IDs begin with the start time, so they sort by it.
 func (s *Store) PutSession(r SessionRecord) error {
 	b, _ := json.Marshal(r)
-	return s.db.Update(func(tx kv.Tx) error { return tx.Put(bucketSessions, []byte(r.ID), b) })
+	return s.db.Update(func(tx kv.Tx) error {
+		if tx.Get(bucketSessions, []byte(r.ID)) == nil {
+			if err := inSessionOrder(tx, r.ID, r.Started); err != nil {
+				return err
+			}
+		}
+		return tx.Put(bucketSessions, []byte(r.ID), b)
+	})
 }
 
 // Session returns the session with id.
@@ -1436,14 +1456,23 @@ type AuditFilter struct {
 	Targets      []string
 	Hides        []events.Hidden
 	Seqs         []uint64 // entries that match the text all the same
+	// Resume reads the entries written after the one with the sequence After, in the order they were
+	// written: what a reader that comes back has not seen.
+	Resume bool
+	After  uint64
+	MaxSeq uint64 // none written after it (0: any)
 }
 
 func (f AuditFilter) events() events.Filter {
-	return events.Filter{
+	out := events.Filter{
 		Actor: f.Actor, Action: f.Action, Object: f.Target, From: f.From, To: f.To,
 		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), NotActions: f.Exclude,
-		Person: f.Person, Text: f.Text, TextObjects: f.Targets, TextHides: f.Hides, TextSeqs: f.Seqs,
+		Person: f.Person, Text: f.Text, TextObjects: f.Targets, TextHides: f.Hides, TextSeqs: f.Seqs, MaxSeq: f.MaxSeq,
 	}
+	if f.Resume {
+		out.Recorded, out.MinSeq = true, f.After+1
+	}
+	return out
 }
 
 // AuditTargets returns the targets of the entries f selects with one of actions, each once with each
@@ -1497,7 +1526,7 @@ func (s *Store) AuditWhere(f events.Filter) ([]AuditEntry, error) {
 func (s *Store) AuditDetails(f AuditFilter, prefix string, before uint64, limit int) ([]AuditEntry, error) {
 	q := f.events()
 	q.DetailContains, q.Text, q.TextObjects, q.TextHides, q.TextSeqs = f.Text, "", nil, nil, nil
-	q.ActionPrefix, q.Ascending, q.Limit, q.Offset = prefix, false, limit, 0
+	q.ActionPrefix, q.Recorded, q.Limit, q.Offset = prefix, false, limit, 0
 	if before > 0 {
 		q.MaxSeq = before - 1
 	}

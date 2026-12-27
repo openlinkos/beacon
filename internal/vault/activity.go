@@ -16,6 +16,12 @@ type Activity struct {
 	Via    string    `json:"via"`
 	Action string    `json:"action"`
 	Detail string    `json:"detail,omitempty"`
+	// Run is the agent run it was done for, and Reason why, as the caller said (store.RunHeader).
+	Run    string `json:"run,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Machine and Session are where a command or a file used the item's secret.
+	Machine string `json:"machine,omitempty"`
+	Session string `json:"session,omitempty"`
 }
 
 // History is what was done with an item, newest first: changes, reveals, copies, uses and agents'
@@ -40,7 +46,7 @@ func (s *Service) History(p store.Principal, id string, limit int) ([]Activity, 
 	}
 	out := make([]Activity, 0, len(es))
 	for _, e := range s.withoutUnread(p, es) {
-		out = append(out, Activity{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Detail: e.Detail})
+		out = append(out, Activity{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Detail: e.Detail, Run: e.Run, Reason: e.Reason, Machine: e.Machine, Session: e.Session})
 	}
 	return out, nil
 }

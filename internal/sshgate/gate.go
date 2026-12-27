@@ -94,8 +94,10 @@ type Gate struct {
 	live       liveSet       // the sessions open now, for watchers (live.go)
 	jobs       jobSet        // the jobs running now (jobs.go)
 	savedRuns  sync.Mutex    // starts one run of a saved job at a time (schedules.go, alertjobs.go)
-	visits     visitSet      // the file manager's visits open now (filevisit.go)
-	filing     filing        // the sessions open here, not on record as ended yet (ending.go)
+	// itemNames are the names of the vault's items a reader sees (SetItemNames).
+	itemNames atomic.Pointer[func(store.Principal) map[string]string]
+	visits    visitSet // the file manager's visits open now (filevisit.go)
+	filing    filing   // the sessions open here, not on record as ended yet (ending.go)
 
 	cfgMu    sync.RWMutex
 	leaderMu sync.Mutex
@@ -293,6 +295,37 @@ func (g *Gate) bot() Poster {
 	return b
 }
 
+// SetItemNames gives the bastion the names of the vault's items whoever reads the command records sees, by
+// their ids: a record keeps the id alone of an item in someone's own vault.
+func (g *Gate) SetItemNames(names func(store.Principal) map[string]string) {
+	if g != nil {
+		g.itemNames.Store(&names)
+	}
+}
+
+// nameItems names the items cs were given, for p.
+func (g *Gate) nameItems(p store.Principal, cs []store.CommandRecord) {
+	ask := g.itemNames.Load()
+	unnamed := func(c store.CommandRecord) bool {
+		return slices.ContainsFunc(c.Secrets, func(u store.UsedSecret) bool { return u.Name == "" })
+	}
+	if ask == nil || !slices.ContainsFunc(cs, unnamed) {
+		return
+	}
+	names := (*ask)(p)
+	for i := range cs {
+		if !unnamed(cs[i]) {
+			continue
+		}
+		cs[i].Secrets = slices.Clone(cs[i].Secrets) // a running command's are the session's own
+		for j := range cs[i].Secrets {
+			if u := &cs[i].Secrets[j]; u.Name == "" {
+				u.Name = names[u.Item]
+			}
+		}
+	}
+}
+
 // SetLeader sets how the channel tells whether this instance holds the HA lease. main calls it
 // after the lease exists; newGate runs earlier. Nil means always leader (no HA).
 func (g *Gate) SetLeader(fn func() bool) {
@@ -467,19 +500,19 @@ func (g *Gate) PausedSince() time.Time {
 }
 
 // ErrResumeForbidden is the answer to whoever may not resume the channel.
-var ErrResumeForbidden = errors.New("resuming SSH access takes the machines:write scope, and not a token of its own; beacon ssh resume on the host resumes it too")
+var ErrResumeForbidden = errors.New("only an owner, or an agent that administers Beacon, resumes SSH access; beacon ssh resume on the host resumes it too")
 
-// mayPause reports whether who may pause the channel or, when resume is set, resume it. It is one rule for
-// people and agents and for both ways: machines:write, read afresh, whichever machines they reach. The pause
-// is the brake, so whoever manages machines can pull it, one whose rules give them some machines or none too,
-// and whoever can pull it can let it go. A token of its own pauses it and never resumes it: nobody stands
-// behind it to decide that work may go on. Beacon on the host does both.
+// mayPause reports whether who may pause the channel or, when resume is set, resume it: one rule for people
+// and agents. The pause is the brake, so whoever manages machines can pull it (machines:write, read afresh,
+// a token of its own too), whichever machines they reach, or none. Letting it go takes whoever administers
+// Beacon (store.Principal.Administers), so that what was stopped, an operator's agent too, cannot start
+// itself again. Beacon on the host does both.
 func (g *Gate) mayPause(who Actor, resume bool) error {
 	if cli(who) {
 		return nil
 	}
 	p, ok := g.livePrincipal(who)
-	if ok && p.Has("machines:write") && (p.ActsForPerson() || !resume) {
+	if ok && p.Has("machines:write") && (p.Administers() || !resume) {
 		return nil
 	}
 	if resume {
@@ -509,7 +542,7 @@ func (g *Gate) SetPaused(ctx context.Context, who Actor, paused bool) error {
 		action = "ssh_pause"
 		g.closeAll()
 	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: action})
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action})
 	if paused {
 		g.post(ctx, i18n.T(g.lang(), "%s paused SSH access to machines", who.Name))
 	} else {

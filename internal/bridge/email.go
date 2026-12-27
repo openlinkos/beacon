@@ -53,7 +53,7 @@ func (b *Bridge) InviteWith(ctx context.Context, who Actor, in InviteInput) (Lin
 		if email != "" {
 			detail = strings.TrimSpace(detail) + ", sent by email to " + email
 		}
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_invite", Target: l.ID(), Detail: detail}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_invite", Target: l.ID(), Detail: detail}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -65,7 +65,7 @@ func (b *Bridge) InviteWith(ctx context.Context, who Actor, in InviteInput) (Lin
 	if email != "" {
 		if err := m.Invite(mail.Invitation{To: email, By: b.displayName(who), Role: l.Role, Note: l.Note, URL: u, Expires: l.Expires}); err != nil {
 			_, _ = b.d.Store.WithdrawLink(l.ID())
-			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_invite_withdraw", Target: l.ID(), Detail: "not sent: " + err.Error()})
+			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_invite_withdraw", Target: l.ID(), Detail: "not sent: " + err.Error()})
 			return LinkView{}, err
 		}
 		b.echo(ctx, b.t("%s invited someone by email to join as %s via %s", who.Name, b.roleName(l.Role), b.viaName(who.Via)))
@@ -112,7 +112,7 @@ func (b *Bridge) ResetLinkWith(ctx context.Context, who Actor, username string, 
 		return LinkView{}, fmt.Errorf("%w: %s has no confirmed email address", mail.ErrNoAddress, username)
 	}
 	code, l, err := b.d.Store.CreateResetLinkRecorded(username, linkMaker(who), func(store.AccountLink) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_reset_link", Target: username, Detail: "sent by email to " + a.Email}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_reset_link", Target: username, Detail: "sent by email to " + a.Email}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -122,7 +122,7 @@ func (b *Bridge) ResetLinkWith(ctx context.Context, who Actor, username string, 
 	}
 	if err := m.ResetLink(a, b.displayName(who), b.consoleURL("/reset", code), l.Expires); err != nil {
 		_, _ = b.d.Store.WithdrawLink(l.ID())
-		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_reset_withdraw", Target: username, Detail: "not sent: " + err.Error()})
+		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_reset_withdraw", Target: username, Detail: "not sent: " + err.Error()})
 		return LinkView{}, err
 	}
 	b.echo(ctx, b.t("%s sent %s a password reset link by email via %s", who.Name, username, b.viaName(who.Via)))
@@ -151,7 +151,7 @@ func (b *Bridge) setEmail(ctx context.Context, who Actor, username, email string
 		if after.Email != "" {
 			detail = after.Email + ", unconfirmed"
 		}
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_email", Target: username, Detail: detail}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_email", Target: username, Detail: detail}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):

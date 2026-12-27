@@ -33,6 +33,9 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 // gateProblem is the HTTP status and the stable code of one of the channel's errors; false for one it
 // does not know.
 func gateProblem(err error) (int, string, bool) {
+	if r, ok := errors.AsType[*sshgate.SecretRefusal](err); ok {
+		return r.Status, r.Code, true
+	}
 	for _, e := range []struct {
 		err    error
 		status int
@@ -67,6 +70,8 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrGatewayInUse, http.StatusConflict, "machine.gateway_in_use"},
 		{sshgate.ErrTelnet, http.StatusConflict, "machine.telnet"},
 		{sshgate.ErrTelnetSignIn, http.StatusServiceUnavailable, "machine.telnet_sign_in"},
+		{sshgate.ErrNoSecrets, http.StatusConflict, "secret.unsupported"},
+		{sshgate.ErrNoVault, http.StatusServiceUnavailable, "vault.unavailable"},
 		{sshgate.ErrResumeForbidden, http.StatusForbidden, "ssh.resume_forbidden"},
 		{sshgate.ErrNoFile, http.StatusNotFound, "file.not_found"},
 		{sshgate.ErrNotRegular, http.StatusBadRequest, "file.not_regular"},
@@ -351,11 +356,12 @@ func (s *Server) clearTelnetLogin(w http.ResponseWriter, r *http.Request, who br
 	writeJSON(w, http.StatusOK, v)
 }
 
-func (s *Server) runCommand(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+func (s *Server) runCommand(w http.ResponseWriter, r *http.Request, who bridge.Actor, secrets sshgate.SecretSource) {
 	var in sshgate.RunInput
 	if !readBody(w, r, &in, 2<<20) {
 		return
 	}
+	in.Vault = secrets
 	out, err := s.SSH.Run(r.Context(), gateActor(who), r.PathValue("name"), in)
 	if err != nil {
 		s.gateError(w, err)
@@ -407,15 +413,13 @@ func (s *Server) readFile(w http.ResponseWriter, r *http.Request, who bridge.Act
 	writeJSON(w, http.StatusOK, v)
 }
 
-func (s *Server) writeFile(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-	}
+func (s *Server) writeFile(w http.ResponseWriter, r *http.Request, who bridge.Actor, secrets sshgate.SecretSource) {
+	var in sshgate.WriteInput
 	if !readBody(w, r, &in, 2<<20) {
 		return
 	}
-	out, err := s.SSH.WriteFile(r.Context(), gateActor(who), r.PathValue("name"), in.Path, in.Content)
+	in.Vault = secrets
+	out, err := s.SSH.WriteFileWith(r.Context(), gateActor(who), r.PathValue("name"), in)
 	if err != nil {
 		s.gateError(w, err)
 		return

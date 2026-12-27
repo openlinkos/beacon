@@ -88,6 +88,14 @@ func (s *Service) AddChannel(ctx context.Context, who Actor, channel string) (st
 			return store.ConfigChange{}, err
 		}
 	}
+	if store.Rehearsing(ctx) { // the channel is not there yet, and who hears of what with it is for the channels to check
+		st := build(next, s.builtin)
+		if st.problem != nil {
+			return store.ConfigChange{}, fmt.Errorf("%w: %w", ErrInvalid, st.problem)
+		}
+		_, err := s.checkMachines(who, cur, st)
+		return store.ConfigChange{}, err
+	}
 	return s.commitChecked(ctx, who, "put", "notification channel "+channel+" for every monitor", 0, next, false, 0, nil)
 }
 

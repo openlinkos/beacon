@@ -93,6 +93,13 @@ func living(t *testing.T, s *Store, now time.Time) (job JobSchedule, session, co
 	ok(err)
 	putRecord(t, s, bucketRemembered, "device", RememberedDevice{Hash: "device", User: "zorro", Created: now, Expires: now.Add(RememberFor)})
 	putRecord(t, s, bucketLinks, "invitation", AccountLink{Hash: strings.Repeat("a", 64), Kind: LinkInvite, Role: "viewer", CreatedBy: "zorro", Maker: "user:zorro", Created: now, Expires: now.Add(time.Hour)})
+	s.SetInputKey(inputKey(t, 1))
+	askedBy(t, s, token, "zorro")
+	script, _, err := s.CreateToken("script", []string{"status:read"}, 24*time.Hour, "olivia")
+	ok(err)
+	asked := askedBy(t, s, script, "zorro") // which others may answer once he is gone
+	asked.By = "zorro"
+	putRecord(t, s, bucketInputs, asked.ID, asked)
 	putRecord(t, s, bucketGrants, "grant", Grant{ID: "grant", Agent: "sidekick", Client: "client", Created: now, Expires: now.Add(24 * time.Hour)})
 	return job, session, connect, token
 }
@@ -103,7 +110,7 @@ func living(t *testing.T, s *Store, now time.Time) (job JobSchedule, session, co
 func TestNothingKeepsAName(t *testing.T) {
 	s, now := openTest(t)
 	living(t, s, *now)
-	if before := named(t, s, "zorro", "sidekick"); len(before) < 16 {
+	if before := named(t, s, "zorro", "sidekick"); len(before) < 18 {
 		t.Fatalf("not every kind of record is there: %q", before)
 	}
 	if _, _, err := s.DeleteAccount("zorro", nil); err != nil {

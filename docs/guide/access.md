@@ -26,7 +26,7 @@ Deleting **Everyone: all machines** immediately disconnects every member no othe
 
 Owners can always use every machine and need no rule.
 
-A member's agent needs a rule of its own, and can use at most the machines that member can.
+An agent's machines are chosen on [its own page](agents.md#change). A rule for an agent only adds machines, clusters or databases to those, so to limit an agent, change its page. It can never use more than its owner can.
 
 ## Take access away {#take-away}
 
@@ -48,7 +48,7 @@ In an emergency, when everyone has to stop, open **Bastion › SSH access** and 
 
 Every session, of people and of agents, is closed, and nobody can reach a machine, a cluster or a database. While access is paused, the **Machines** page shows "SSH access is paused for all machines." at the top, and anyone who tries to connect is told the same.
 
-To resume, click **Resume SSH access** on the same page or beside that message. Pausing and resuming take an operator or an owner. An agent of theirs can do both when it has either role too.
+To resume, click **Resume SSH access** on the same page or beside that message. An operator or an owner can pause access, and so can an agent of theirs with either role. Only an owner, or their agent with the role **Owner**, can resume it, so what was stopped cannot start itself again.
 
 ## Next {#next}
 

@@ -115,7 +115,7 @@ func (s *Store) TakeDefaulted() ([]string, error) {
 
 // CommitSettings atomically updates the runtime settings and encrypted secrets, checking expectVersion (>0)
 // and recording an immutable audit event in the same SQL transaction.
-func (s *Store) CommitSettings(actor, via, detail string, expectVersion int64, cfgBytes, secretBytes []byte) (int64, error) {
+func (s *Store) CommitSettings(actor, via, detail string, expectVersion int64, cfgBytes, secretBytes []byte, why ...Cause) (int64, error) {
 	var next int64
 	err := s.updateBoth(func(tx kv.Tx, raw *sql.Tx) (err error) {
 		if next, err = putSettings(tx, expectVersion, cfgBytes, secretBytes); err != nil {
@@ -126,7 +126,7 @@ func (s *Store) CommitSettings(actor, via, detail string, expectVersion int64, c
 			Via:    via,
 			Action: "settings.update",
 			Object: "system",
-			Detail: detail,
+			Detail: detail, Context: causeContext(why),
 		})
 	})
 	return next, err

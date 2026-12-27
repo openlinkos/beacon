@@ -43,7 +43,7 @@ export type Detail = {
 
 /** The pages of the console, and the routes that belong to each: the first that fits. */
 const pages: [string, RegExp][] = [
-  ['overview', /^\/overview$/],
+  ['overview', /^\/(overview|setup)$/],
   ['timeline', /^\/timeline/],
   ['status-pages', /^\/(status\/|config\/status_pages)/],
   ['maintenance', /^\/maintenance/],
@@ -74,6 +74,7 @@ const pages: [string, RegExp][] = [
   ['people', /^\/(users|invitations|links)/],
   ['groups', /^\/groups/],
   ['agents', /^\/agents/],
+  ['input-requests', /^\/inputs/],
   ['tokens', /^\/tokens?(\/|$)/],
   ['audit-log', /^\/audit/],
   ['sign-ins', /^\/sign-ins/],
@@ -303,12 +304,25 @@ const more: Record<string, Words> = {
   'agent_run.conflict': { en: 'Another outcome was reported for this run already.', zh: '这次运行已经上报过不同的结果。' },
   'agent_run.not_found': { en: 'No such call of a healing rule for this alert.', zh: '这个告警没有对应的一次回调。' },
   'alert.takeover_denied': { en: 'A person or an agent takes an alert over, not a token of its own. Leave takeover out.', zh: '独立的令牌不能接手告警，成员和 Agent 可以。请去掉 takeover。' },
+  'alert.not_raised': { en: 'You raised no alert under this name, on this machine and with these labels, that still stands. Only an owner ends another\'s.', zh: '你没有以这个名称、机器和标签发出过仍在触发的告警。别人发出的告警只有所有者能结束。' },
+  'alert.sender_full': { en: 'You have too many alerts firing. End some first.', zh: '你发出的告警仍在触发的已达上限，请先结束一些。' },
+  'alerts.rate_limited': { en: 'You raised 30 alerts within an hour. Raise one alert for what belongs together.', zh: '你一小时内已发出 30 条告警。相关的问题请合并成一条告警。' },
   'auth.device_scope': { en: "The browser extension's credential reaches only the vault's logins.", zh: '浏览器扩展的凭据只能访问密码库的登录条目。' },
   'auth.forbidden': { en: 'A WebSocket must come from Beacon’s own pages.', zh: 'WebSocket 只能由 Beacon 自己的页面发起。' },
   'device.code_invalid': { en: 'The code expired, was used or does not match. Connect the extension again.', zh: '授权码已过期、已使用或不匹配，请重新连接扩展。' },
   'edit.ambiguous': { en: 'old_string occurs more than once. Give more of the text around it, or replace_all.', zh: 'old_string 出现了多次，请多给一些上下文，或使用 replace_all。' },
   'edit.no_match': { en: 'old_string is not in the file.', zh: '文件里没有 old_string。' },
+  'input.not_secret_field': { en: 'The field can be read later, so it takes no secret. The message names the fields that do, or set "secret": false.', zh: '这个字段的内容以后可以读取，不能填写保密的值。error 会列出可用的字段，也可以设置 "secret": false。' },
+  'input.ambiguous_key': { en: 'The body has a key twice, or written otherwise than the operation has it. Keep one, as in the reference.', zh: '请求内容里有重复的键，或键的写法与参考文档不一致。请只保留一个，并按参考文档书写。' },
+  'input.destination_blank': { en: 'A person is asked for a secret and for where it goes. Write the address, the collection or the folder in the body yourself.', zh: '保密的值要发到哪里、存到哪里，不能也让成员填写。请在请求内容里直接写明地址、集合或文件夹。' },
+  'input.failed': { en: 'Read with an input request: its call failed without a code of its own, or was a test that failed.', zh: '读取填写请求时返回：调用失败但没有错误码，或测试未通过。' },
+  'input.interrupted': { en: 'Read with an input request: Beacon stopped during its call, which may have taken effect.', zh: '读取填写请求时返回：调用期间 Beacon 停止运行，调用可能已经生效。' },
+  'input.too_many': { en: 'Your agent or token has 20 open input requests. Wait until some are answered.', zh: '这个 Agent 或令牌已有 20 个等待处理的填写请求，请等其中一些处理后再试。' },
   'kube.spdy': { en: 'exec and attach need kubectl 1.30 or later.', zh: 'exec 和 attach 需要 kubectl 1.30 或更新的版本。' },
+  'secret.reflected': { en: 'A service gave this secret back, so whoever may not read it cannot use it in a request. Someone who manages the item can resume its use.', zh: '服务在响应里返回了这个密钥，无权查看的人已不能用在请求里。有条目管理权限的人可以恢复使用。' },
+  'secret.too_short': { en: 'The secret has fewer than 8 characters. An agent, a token or anyone who may not see it cannot use it in a request.', zh: '密钥少于 8 个字符，Agent、令牌和其他无权查看的人不能用在请求里。' },
+  'secret.too_weak': { en: 'The secret is easily guessed. Whoever may not read it cannot use it in a request until the item has a stronger one.', zh: '密钥太容易猜到，无权查看的人不能用在请求里，请换成更强的密钥。' },
+  'secret.unsupported': { en: 'Secrets go into commands and files over SSH only, not to a Telnet device or a database.', zh: '密钥只能用在通过 SSH 执行的命令和写入的文件里，Telnet 设备和数据库不支持。' },
   'token.not_renewable': { en: 'This token is not renewed: enrol the machine again, or refresh the sign-in.', zh: '这个令牌不能续期：重新登记机器，或刷新登录。' },
   'token.not_yours': { en: 'A token renews only itself.', zh: '令牌只能为自己续期。' },
   'token.too_soon': { en: 'Renewed less than 24 hours ago.', zh: '24 小时内已经续期过。' },
@@ -333,10 +347,13 @@ const more: Record<string, Words> = {
   not_found: { en: 'No such address.', zh: '没有这个地址。' },
 };
 
-/** The status of the codes whose handlers do not name the two together: those of a list's results have none. */
+/** The status of the codes whose handlers do not name the two together: those of a list's results, or of a call made
+ * for somebody, have none. */
 const statuses: Record<string, string> = {
   'alert.acknowledged': 'results',
   'alert.silenced': 'results',
+  'input.failed': 'results',
+  'input.interrupted': 'results',
   'kube.exec_refused': '4xx, 502',
 };
 

@@ -257,7 +257,7 @@ func (g *Gate) Share(ctx context.Context, who Actor, id string, in ShareInput) (
 		with, withChat = "a link", i18n.T(g.lang(), "anyone signed in with the link")
 	}
 	until := sh.Expires.Format("2006-01-02 15:04 MST")
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_share", Target: rec.Machine,
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_share", Target: rec.Machine,
 		Detail: fmt.Sprintf("%s (%s): share %s with %s, to %s, until %s", id, rec.Agent, sh.ID, with, modeWords(in.Mode), until)})
 	g.post(ctx, i18n.T(g.lang(), "%s shared %s's session on %s with %s (%s) until %s", who.Name, rec.Agent, rec.Machine, withChat,
 		g.modeText(in.Mode), until))
@@ -318,7 +318,7 @@ func (g *Gate) EndShare(ctx context.Context, who Actor, id, shareID string) erro
 	if sh.Link {
 		with, withChat = "a link", i18n.T(g.lang(), "anyone signed in with the link")
 	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_share_end", Target: sh.Machine,
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_share_end", Target: sh.Machine,
 		Detail: fmt.Sprintf("%s (%s): share %s with %s", id, sh.Owner, sh.ID, with)})
 	g.post(ctx, i18n.T(g.lang(), "%s ended the share of %s's session on %s with %s", who.Name, sh.Owner, sh.Machine, withChat))
 	return nil
@@ -346,7 +346,7 @@ func (g *Gate) RemoveParticipant(ctx context.Context, who Actor, id, name string
 	for _, p := range leaving {
 		g.part(ctx, ls, p, who, partRemoved)
 	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_share_remove", Target: ls.rec.Machine,
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_share_remove", Target: ls.rec.Machine,
 		Detail: fmt.Sprintf("%s (%s): removed %s", id, ls.rec.Agent, name)})
 	g.post(ctx, i18n.T(g.lang(), "%s removed %s from %s's session on %s", who.Name, name, ls.rec.Agent, ls.rec.Machine))
 	return nil
@@ -501,7 +501,7 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 	if capped != "" {
 		detail += " (the share allows typing; their access does not: " + capped + ")"
 	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_share_join", Target: ls.rec.Machine, Detail: detail})
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_share_join", Target: ls.rec.Machine, Detail: detail})
 	g.post(ctx, i18n.T(g.lang(), "%s joined %s's session on %s (%s)", pt.Name, ls.rec.Agent, ls.rec.Machine, g.modeText(mode)))
 
 	tell := func(msg string) { ls.tellOne(events, msg) }

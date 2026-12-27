@@ -140,7 +140,7 @@ func TestProbeNowEndToEnd(t *testing.T) {
 	if code, out := post(`{"target":"` + svc.URL + `/ok","wait":20}`); code != http.StatusOK || out["summary"] != "1 OK" || out["complete"] != true {
 		t.Errorf("the working target: %d %v", code, out)
 	}
-	if last := e.Bot.Texts[len(e.Bot.Texts)-1]; last != "claude-code had 1 locations probe "+svc.URL+"/ok again via API: 1 OK" {
+	if last := e.Bot.Texts[len(e.Bot.Texts)-1]; last != "claude-code had 1 location probe "+svc.URL+"/ok again via API: 1 OK" {
 		t.Errorf("echo %q", last)
 	}
 	if a := e.Store.AuditLog(2); len(a) != 2 || a[0].Action != "probe_now" || a[1].Action != "probe_now" || a[1].Detail != "1 failing (http_status)" {

@@ -368,7 +368,7 @@ func (s *Store) SaveMachineGroup(g MachineGroup, actor, via string) (MachineGrou
 // SaveMachineGroupAtVersion is SaveMachineGroup for whoever read the group at ifVersion (CheckVersion). check,
 // when not nil, decides in the same transaction whether the group may be saved as it is given; its error is
 // returned and nothing is written.
-func (s *Store) SaveMachineGroupAtVersion(g MachineGroup, ifVersion *int64, actor, via string, check func(MachineGroup) error) (MachineGroup, error) {
+func (s *Store) SaveMachineGroupAtVersion(g MachineGroup, ifVersion *int64, actor, via string, check func(MachineGroup) error, why ...Cause) (MachineGroup, error) {
 	g.Name = strings.TrimSpace(g.Name)
 	g.Note = strings.TrimSpace(g.Note)
 	if g.Name == "" || utf8.RuneCountInString(g.Name) > 64 || strings.ContainsAny(g.Name, "/\r\n") {
@@ -432,7 +432,7 @@ func (s *Store) SaveMachineGroupAtVersion(g MachineGroup, ifVersion *int64, acto
 			return err
 		}
 		paths := GroupPaths(append(others, g))
-		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Action: action,
+		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Context: causeContext(why), Action: action,
 			Object: "group:" + g.ID, Detail: paths[g.ID]})
 	})
 	return g, err
@@ -440,7 +440,7 @@ func (s *Store) SaveMachineGroupAtVersion(g MachineGroup, ifVersion *int64, acto
 
 // DeleteMachineGroup removes a group with no groups under it: the machines in it leave it, and the access
 // and command rules that select it stop doing so. It reports how many machines left it.
-func (s *Store) DeleteMachineGroup(id, actor, via string) (int, error) {
+func (s *Store) DeleteMachineGroup(id, actor, via string, why ...Cause) (int, error) {
 	n := 0
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		n = 0
@@ -473,7 +473,7 @@ func (s *Store) DeleteMachineGroup(id, actor, via string) (int, error) {
 		if err := tx.Delete(bucketMachineGroups, []byte(id)); err != nil {
 			return err
 		}
-		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Action: "machine_group_remove",
+		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Context: causeContext(why), Action: "machine_group_remove",
 			Object: "group:" + id, Detail: fmt.Sprintf("%d machines left it", len(puts))})
 	})
 	return n, err

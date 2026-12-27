@@ -19,6 +19,8 @@ type options struct {
 	metadata        func(*http.Request) string
 	me              func(store.Principal) api.Me
 	overview        overviewFunc
+	api             *api.Server
+	inputs          Inputs
 }
 
 // WithMe gives whoami the view GET /api/v1/me gives (api.Server.MeOf).
@@ -29,10 +31,6 @@ func WithMe(fn func(store.Principal) api.Me) Option { return func(o *options) { 
 func WithResourceMetadata(url func(*http.Request) string) Option {
 	return func(o *options) { o.metadata = url }
 }
-
-// object is the output schema of tools whose results hold items a schema inferred from the Go types
-// would not describe.
-var object = map[string]any{"type": "object"}
 
 // WithMonitors adds the monitor tools, which read and change the monitors Beacon holds.
 func WithMonitors(m *monitors.Service) Option { return func(o *options) { o.monitors = m } }

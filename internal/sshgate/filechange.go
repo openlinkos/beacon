@@ -50,6 +50,8 @@ type fileChange struct {
 	afterHash    string
 	afterLarge   bool
 	afterUnknown bool // what was written cannot be told (written out of order, say)
+	masked       bool // written with secrets of the vault, which before and after have their labels for
+	hidden       bool // and what was there before could not be told from a secret
 }
 
 func sha256Hex(b []byte) string {
@@ -79,8 +81,11 @@ func (fc fileChange) apply(t *store.TransferRecord, seal func([]byte) string) {
 			t.SHA256After = fc.afterHash
 		}
 	}
+	if fc.masked { // the hash of a file one knows but for a secret says when that secret is guessed
+		t.SHA256Before, t.SHA256After = "", ""
+	}
 	switch {
-	case SecretFile(fc.path):
+	case SecretFile(fc.path), fc.hidden && fc.existed:
 		t.DiffOmitted = store.DiffSecret
 		return
 	case !fc.beforeKnown || !fc.afterKnown || fc.afterUnknown:

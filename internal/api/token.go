@@ -48,8 +48,8 @@ func ScopeProblem(p store.Principal, scope string) string {
 	if allowed == "" {
 		allowed = "nothing"
 	}
-	return p.Name() + " may not use the " + want + " scope: its preset (" + p.Preset + ") within its owner's role allows " + allowed +
-		"; its owner can change the preset on the console's Agents page"
+	return p.Name() + " may not use the " + want + " scope: its role (" + p.Preset + ") within its owner's role allows " + allowed +
+		"; its owner can change it on the console's Agents page"
 }
 
 func (s *Server) whoami(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -76,7 +76,11 @@ func (s *Server) renewToken(w http.ResponseWriter, r *http.Request, p store.Prin
 		writeError(w, http.StatusForbidden, "token.not_yours", "a token renews only itself: send this request with the token named in the path")
 		return
 	}
-	out, err := s.Bridge.RenewToken(r.Context(), p, viaOf(r))
+	who, ok := s.actorFor(w, r, p)
+	if !ok {
+		return
+	}
+	out, err := s.Bridge.RenewToken(r.Context(), p, who)
 	if err != nil {
 		s.tokenError(w, err)
 		return
@@ -102,17 +106,26 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, who bridge.
 	}
 }
 
-// claimToken makes a legacy token an agent's: {owner, agent, preset}.
+// claimToken makes a legacy token an agent's: {owner, agent, role}; preset is the role's earlier name.
 func (s *Server) claimToken(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
-		Owner  string `json:"owner"`
-		Agent  string `json:"agent"`
-		Preset string `json:"preset"`
+		Owner  string  `json:"owner"`
+		Agent  string  `json:"agent"`
+		Role   *string `json:"role"`
+		Preset *string `json:"preset"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	v, err := s.Bridge.ClaimToken(r.Context(), who, r.PathValue("name"), in.Owner, in.Agent, in.Preset)
+	role, err := oneRole(in.Role, in.Preset)
+	if err != nil {
+		s.agentError(w, err, "token.not_found")
+		return
+	}
+	if role == nil {
+		role = new(string)
+	}
+	v, err := s.Bridge.ClaimToken(r.Context(), who, r.PathValue("name"), in.Owner, in.Agent, *role)
 	if err != nil {
 		s.agentError(w, err, "token.not_found")
 		return

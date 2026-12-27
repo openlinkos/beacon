@@ -1,12 +1,14 @@
 package api
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +41,7 @@ const siteURL = "https://beacon.openlinkos.com/"
 type Me struct {
 	Kind        string `json:"kind"`                   // person, agent or token
 	Name        string `json:"name"`                   // as the audit log names the caller
+	Summary     string `json:"summary"`                // the rest in one line of English (summaryOf)
 	Username    string `json:"username,omitempty"`     // the person; for an agent, the person it acts for
 	DisplayName string `json:"display_name,omitempty"` // the person's
 	Agent       string `json:"agent,omitempty"`
@@ -185,12 +188,95 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 			lang = l
 		}
 	}
+	out.Summary = s.summaryOf(p, out.Role)
 	out.Language = string(lang)
 	out.Links = MeLinks{Docs: siteURL, API: DocsURL, OpenAPI: "/api/v1/openapi.yaml", MCP: s.mcpURL(), Repo: buildinfo.Repo, Home: s.home()}
 	if lang == i18n.ZH {
 		out.Links.Docs, out.Links.API = siteURL+"zh/", strings.Replace(DocsURL, siteURL, siteURL+"zh/", 1)
 	}
 	return out
+}
+
+// summaryOf says in one line, in English, what the caller is and may do now, for an agent that does not know
+// Beacon's words for it: "operator role, for alice (owner); all machines, clusters and databases, including those
+// added later; this sign-in works until 2027-01-31T00:00:00Z".
+func (s *Server) summaryOf(p store.Principal, role string) string {
+	var parts []string
+	switch {
+	case p.Agent != "":
+		what := p.Preset + " role"
+		if p.Preset == store.PresetCustom {
+			what += " (" + cmp.Or(strings.Join(p.Scopes, ", "), "no scope") + ")"
+		}
+		parts = append(parts, what+", for "+p.User+" ("+role+")")
+	case p.Person():
+		parts = append(parts, role+" role")
+	default:
+		parts = append(parts, "a token of its own ("+cmp.Or(strings.Join(p.Scopes, ", "), "no scope")+")")
+	}
+	if p.Has(store.AuditScope) && !p.IsEvery() {
+		parts = append(parts, "reads every record")
+	}
+	if p.Subject != "" {
+		parts = append(parts, "writes as "+p.Subject)
+	} else {
+		parts = append(parts, s.reachOf(p))
+	}
+	if s.SSH != nil && s.SSH.Paused() {
+		parts = append(parts, "access is paused for everyone")
+	}
+	if !p.Expires.IsZero() {
+		with := "this token works"
+		if p.Grant != "" && p.Token == "" {
+			with = "this sign-in works"
+		}
+		parts = append(parts, with+" until "+p.Expires.UTC().Format(time.RFC3339))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// reachOf names what p may use now, or counts it where the names would be many.
+func (s *Server) reachOf(p store.Principal) string {
+	if p.IsEverything() && p.Has("machines:ssh") {
+		return "all machines, clusters and databases, including those added later"
+	}
+	var kinds []string
+	add := func(one, many string, names []string) {
+		switch n := len(names); {
+		case n == 1:
+			kinds = append(kinds, one+" "+names[0])
+		case n > 1 && n <= 5:
+			kinds = append(kinds, many+" "+strings.Join(names, ", "))
+		case n > 5:
+			kinds = append(kinds, strconv.Itoa(n)+" "+many)
+		}
+	}
+	if p.Has("machines:ssh") {
+		if p.IsAll() {
+			kinds = append(kinds, "all machines")
+		} else {
+			add("machine", "machines", p.Machines)
+		}
+	}
+	if s.Auth != nil {
+		var clusters, databases []string
+		for _, c := range s.Auth.Store.Clusters() {
+			if p.UsesCluster(c) {
+				clusters = append(clusters, c.Name)
+			}
+		}
+		for _, d := range s.Auth.Store.Databases() {
+			if p.Has("machines:ssh") && p.CoversDatabase(d) {
+				databases = append(databases, d.Name)
+			}
+		}
+		add("cluster", "clusters", clusters)
+		add("database", "databases", databases)
+	}
+	if len(kinds) == 0 {
+		return "no machine, cluster or database"
+	}
+	return strings.Join(kinds, " and ")
 }
 
 // mcpURL is the MCP endpoint at Beacon's public address, or on this site when none is configured.

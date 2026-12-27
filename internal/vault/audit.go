@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/events"
+	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -108,7 +109,39 @@ func (s *Service) MayRead(p store.Principal, entries []store.AuditEntry) []bool 
 		}
 		return nil
 	})
+	if p.Has(store.AuditScope) { // an auditor needs no vault of their own
+		_ = s.d.Store.Storage().View(func(tx kv.Tx) error {
+			st, err := s.newState(tx)
+			if err != nil {
+				return err
+			}
+			for i, e := range entries {
+				out[i] = out[i] || st.audited(e)
+			}
+			return nil
+		})
+	}
 	return out
+}
+
+// audited reports whether an auditor (store.AuditScope) reads e: what was done with a collection, and with
+// an item or a grant that was in one then and is not in someone's own vault now. Nothing of a personal vault
+// is, nor what an entry from before the marks may tell of one.
+func (st *state) audited(e store.AuditEntry) bool {
+	shared := func(id string) bool {
+		it := st.item(id)
+		return it == nil || it.Owner == ""
+	}
+	switch aboutOf(e) {
+	case aboutCollection:
+		return true
+	case aboutItem:
+		return e.Vault == store.VaultShared && shared(e.Target)
+	case aboutGrant:
+		g := st.grants[e.Target]
+		return e.Vault == store.VaultShared && (g == nil || !g.Personal && (g.Item == "" || shared(g.Item)))
+	}
+	return false
 }
 
 func (st *state) mayRead(w who, e store.AuditEntry) bool {
@@ -182,4 +215,22 @@ func (s *Service) withoutUnread(p store.Principal, entries []store.AuditEntry) [
 		}
 	}
 	return entries
+}
+
+// ItemNames are the names of the items p sees, in the trash and the archive too, by their ids: what the
+// records of other parts, which keep an item's id, call it for whoever may see it. None without a vault.
+func (s *Service) ItemNames(p store.Principal) map[string]string {
+	out := map[string]string{}
+	if s == nil || p.Device() {
+		return out
+	}
+	_ = s.read(p, func(st *state, w who) error { // an error: no person nor agent with a vault, who sees none
+		st.eachItem(func(it *itemRow) {
+			if st.visible(w, it) && !st.borrowed(w, it) {
+				out[it.ID] = it.Name
+			}
+		})
+		return nil
+	})
+	return out
 }

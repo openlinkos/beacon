@@ -1,11 +1,13 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
 )
@@ -13,11 +15,11 @@ import (
 // auditNamed are the audit log's actions whose target is only an id, with what the id is of. An entry
 // says what its target is called (target_name) when whoever reads the log may read that where it is kept.
 var auditNamed = map[string]string{
-	"ack": "alert", "takeover": "alert", "note": "alert", "add_note": "alert", "silence": "alert", "wake_agent": "alert", "notify_people": "alert", "report_agent_run": "alert",
+	"ack": "alert", "takeover": "alert", "note": "alert", "add_note": "alert", "silence": "alert", "wake_agent": "alert", "raise_alert": "alert", "end_alert": "alert", "notify_people": "alert", "report_agent_run": "alert",
 	"expire_silence":   "silence",
 	"job_stop":         "job",
 	"create_page_link": "page", "revoke_page_links": "page",
-	"vault.item.copy": "item", "vault.item.reveal": "item", "vault.item.fill": "item", "vault.item.totp": "item", "vault.item.use": "item",
+	"vault.item.read": "item", "vault.item.copy": "item", "vault.item.reveal": "item", "vault.item.fill": "item", "vault.item.totp": "item", "vault.item.use": "item", "vault.item.use_result": "item", "vault.item.use_reflected": "item", "vault.item.use_resumed": "item",
 	"vault.attachment.upload": "item", "vault.attachment.download": "item", "vault.attachment.delete": "item",
 	"vault.send.upload": "send", "vault.send.access": "send",
 }
@@ -126,7 +128,21 @@ func (s *Server) auditNames(ctx context.Context, p store.Principal, f *store.Aud
 
 // fill names the targets of entries.
 func (n *auditNames) fill(entries []store.AuditEntry) {
-	for i := range entries {
-		entries[i].TargetName = n.of(entries[i].Action, entries[i].Target)
+	for i, e := range entries {
+		entries[i].TargetName = cmp.Or(callAsked(n.p.Lang, e.Action, e.Detail), n.of(e.Action, e.Target))
 	}
+}
+
+// callAsked is what the call of a request for a value does, in words, for an entry of the operation log about one: its
+// detail begins with the operation. Empty for any other entry, and for an operation that has no words (inputWords).
+func callAsked(lang i18n.Lang, action, detail string) string {
+	if action != "input_request" && action != "input_fill" && action != "input_decline" {
+		return ""
+	}
+	method, rest, _ := strings.Cut(detail, " ")
+	path, _, _ := strings.Cut(rest, " ")
+	if w, ok := inputWords[method+" "+strings.TrimRight(path, ":;")]; ok {
+		return w.summary(lang)
+	}
+	return ""
 }

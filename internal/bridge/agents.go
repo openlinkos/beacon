@@ -113,7 +113,9 @@ func newDelivery() string {
 // that were woken for it and asked to hear of the end.
 func (b *Bridge) takes(h config.Agent, g *store.Group, event string) bool {
 	if event == "resolved" {
-		return h.Resolved && slices.ContainsFunc(g.Agents, func(c store.AgentCall) bool { return c.Hook == h.Key() && c.Event == "firing" })
+		return h.Resolved && slices.ContainsFunc(g.Agents, func(c store.AgentCall) bool {
+			return c.Hook == h.Key() && c.Event == "firing" && c.Status != store.CallRefused
+		})
 	}
 	if !slices.Contains(h.Severities, g.Severity) {
 		return false
@@ -134,13 +136,22 @@ func (b *Bridge) takes(h config.Agent, g *store.Group, event string) bool {
 // wake calls the hooks that take g for event (firing or resolved), recording each call on g as pending.
 // It is called with b.mu held, before g is saved; the calls run on their own. A resolved call waits the
 // hook's resolved_after (Due), so that a closing note the agent's earlier run writes right after its fix
-// is on the timeline when the agent is told.
-func (b *Bridge) wake(g *store.Group, event string) {
+// is on the timeline when the agent is told. Not are the calls it did not make, for the record: an alert that
+// somebody raised or sent calls only the rules that take those (config.Agent.External).
+func (b *Bridge) wake(g *store.Group, event string) (not []store.AgentCall) {
 	for _, h := range b.d.Config.Agents {
 		if h.Kind == config.RuleJob || !h.On() || !b.takes(h, g, event) { // a job's: heal
 			continue
 		}
 		c := store.AgentCall{Hook: h.Key(), HookName: ruleName(h), Kind: h.Kind, Event: event, Delivery: newDelivery(), Status: "pending", At: b.now(), Reporter: h.Reporter}
+		if event == "firing" && !h.External && !fromRuleEngine(g) {
+			if !slices.ContainsFunc(g.Agents, func(x store.AgentCall) bool { return x.Hook == c.Hook && x.Reason == reasonExternal }) {
+				c.Reporter = ""
+				c = b.unrun(c, store.CallRefused, reasonExternal, reasonText(reasonExternal))
+				g.Agents, not = append(g.Agents, c), append(not, c)
+			}
+			continue
+		}
 		if d := h.ResolvedWait(); event == "resolved" && d > 0 {
 			c.Due = c.At.Add(d)
 		}
@@ -151,6 +162,7 @@ func (b *Bridge) wake(g *store.Group, event string) {
 		}
 		b.startCall(h, g.ID, c, body)
 	}
+	return not
 }
 
 func (b *Bridge) hookBody(g *store.Group, h config.Agent, c store.AgentCall) []byte {
@@ -231,10 +243,17 @@ func (b *Bridge) whenDue(h config.Agent, groupID string, c store.AgentCall, wait
 	return b.hookBody(&g, h, g.Agents[i]), true
 }
 
-// call tries the hook until it answers, it refuses for good, or the retries run out.
+// call tries the hook until it answers, it refuses for good, or the retries run out. What an agent saved is
+// not called once the agent is disabled or has ended.
 func (b *Bridge) call(h config.Agent, groupID string, c store.AgentCall, body []byte) {
 	ctx := context.Background()
 	for {
+		if why := b.stoppedWith(h); why != "" {
+			c.Status, c.Done, c.Code, c.Reason, c.Error = "failed", b.now(), 0, why, reasonText(why)
+			b.count("agent", "error")
+			b.recordCall(ctx, groupID, c)
+			return
+		}
 		code, err := b.send(ctx, h, c, body)
 		c.Attempts++
 		c.Code, c.Error = code, ""
@@ -388,7 +407,7 @@ func (b *Bridge) called(ctx context.Context, g *store.Group, c store.AgentCall, 
 	title := chatSafe(b.title(g))
 	switch {
 	case c.Status != "ok":
-		b.echo(ctx, b.t("Delivery to callback %s for \"%s\" failed: %s", chatSafe(c.Called()), title, chatSafe(c.Error)))
+		b.echo(ctx, b.t("Delivery to callback %s for \"%s\" failed: %s", chatSafe(c.Called()), title, chatSafe(runReason(b.rt().Lang, c.Reason, c.Error))))
 	case c.Event == "resolved":
 		b.echo(ctx, b.t("Delivered recovery notice for \"%s\" to callback %s", title, chatSafe(c.Called())))
 	default:
@@ -439,6 +458,12 @@ func (b *Bridge) resumeWakes(ctx context.Context) {
 				continue
 			}
 			h, ok := b.hook(c.Hook)
+			if ok && c.Event == "firing" && !h.External && !fromRuleEngine(&g) {
+				c = b.unrun(c, store.CallRefused, reasonExternal, reasonText(reasonExternal))
+				g.Agents[i], changed = c, true
+				b.notRun(ctx, &g, c)
+				continue
+			}
 			if ok && b.now().Sub(c.At) < wakeResume {
 				var body []byte // a call that waits waits on, and is made when due
 				if c.Due.IsZero() {

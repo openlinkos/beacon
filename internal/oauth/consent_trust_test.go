@@ -113,7 +113,7 @@ func TestDocumentsFetchedOnlyForSignedInPeople(t *testing.T) {
 	}
 	br := b.browser()
 	br.signIn("bob")
-	if code, body, _ := br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); code != http.StatusOK || !strings.Contains(body, "Codex wants to use Beacon as you") {
+	if code, body, _ := br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); code != http.StatusOK || !strings.Contains(body, "Codex wants to sign in to Beacon") {
 		t.Fatalf("signed in: %d %s", code, body)
 	}
 	if n := fetched.Load(); n != 1 {
@@ -121,8 +121,8 @@ func TestDocumentsFetchedOnlyForSignedInPeople(t *testing.T) {
 	}
 }
 
-// TestConsentPageSaysWhoAsks: the consent page never offers, by default, an existing agent made for
-// another client, says where what the client says about itself comes from, and makes plain when the
+// TestConsentPageSaysWhoAsks: the consent page never chooses, for a website, an existing agent it did not sign
+// in as before, says where what the client says about itself comes from, and makes plain when the
 // answer goes to a website.
 func TestConsentPageSaysWhoAsks(t *testing.T) {
 	b := start(t)
@@ -140,13 +140,16 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 		t.Fatalf("consent: %d %s", code, page)
 	}
 	m := agentFieldRe.FindStringSubmatch(page)
-	if m == nil || m[1] == "claude-code" || !strings.HasPrefix(m[1], "claude-code-") {
-		t.Errorf("the agent offered for a client that names itself after an existing agent: %v", m)
+	if chosen(page) != "+" || m == nil || m[1] == "claude-code" || !strings.HasPrefix(m[1], "claude-code-") {
+		t.Errorf("the agent chosen for a website that names itself after an existing agent: %q, %v", chosen(page), m)
 	}
-	if !strings.Contains(page, "It registered itself at") || !strings.Contains(page, "as anyone can under any name") {
+	if !strings.Contains(page, `name="as" value="claude-code"`) {
+		t.Errorf("bob's agent is not among those to sign in as: %s", page)
+	}
+	if !strings.Contains(page, "This client registered at") || !strings.Contains(page, "and chose its name itself") {
 		t.Errorf("the page does not say the client registered itself: %s", page)
 	}
-	if !strings.Contains(page, "to the website https://client.example.com, not to a program on this computer") {
+	if !strings.Contains(page, "This signs in the website https://client.example.com, not a program on this computer") {
 		t.Errorf("the page does not make plain the answer goes to a website: %s", page)
 	}
 
@@ -165,14 +168,14 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 		t.Fatalf("the agent made for the client: %q", made)
 	}
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
-	if m := agentFieldRe.FindStringSubmatch(page); m == nil || m[1] != made {
-		t.Errorf("the agent made for this client is not offered again: %v, want %s", m, made)
+	if chosen(page) != made {
+		t.Errorf("the agent made for this client is not chosen again: %q, want %s", chosen(page), made)
 	}
 
 	// a client on the loopback: no warning about a website
 	_, reg = register(t, b, `{"redirect_uris": ["http://127.0.0.1:41000/callback"], "client_name": "Local"}`)
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(reg["client_id"].(string), "http://127.0.0.1:41000/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
-	if strings.Contains(page, "not to a program on this computer") || !strings.Contains(page, "Either answer returns you to http://127.0.0.1:41000") {
+	if strings.Contains(page, "not a program on this computer") || !strings.Contains(page, "You go back to http://127.0.0.1:41000 afterwards") {
 		t.Errorf("a loopback client's page: %s", page)
 	}
 
@@ -187,10 +190,18 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	b.oauth.Fetch = doc.Client()
 	host := strings.TrimPrefix(doc.URL, "https://")
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(docURL, "http://localhost:5555/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
-	if !strings.Contains(page, "from a document on "+host) {
+	if !strings.Contains(page, "This client is from "+host) {
 		t.Errorf("a document client's page does not name the document's host %s: %s", host, page)
 	}
-	if m := agentFieldRe.FindStringSubmatch(page); m == nil || m[1] == "claude-code" || m[1] == made {
-		t.Errorf("the agent offered to another client of the same name: %v", m)
+	// a program on this computer: the agent bob made for it, which nothing signs in as yet, not the website's
+	if chosen(page) != "claude-code" {
+		t.Errorf("the agent chosen for a local client named as one nothing uses: %q", chosen(page))
+	}
+	if _, _, err := b.env.Store.CreateAgentToken("claude-code", 24*time.Hour, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(docURL, "http://localhost:5555/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
+	if chosen(page) != "+" {
+		t.Errorf("the agent chosen for a local client named as one in use: %q", chosen(page))
 	}
 }

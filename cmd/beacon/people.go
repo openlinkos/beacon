@@ -18,21 +18,24 @@ import (
 )
 
 // People and their agents on the command line, through the admin socket: the first account's setup
-// link, invitations, roles, disabling, reset links; agents with their first token and the snippets that
-// use it; claiming a legacy token. The links and the secret are printed once, on stdout; the rest goes
+// link, invitations, roles, disabling, reset links; agents with their first token and what connects each
+// kind of client with it, as the console shows it; claiming a legacy token. The links and the secret are printed once, on stdout; the rest goes
 // to stderr.
 
 const userUsage = `user list
-user invite -role viewer|oncall|operator|owner [-note TEXT]
+user invite -role viewer|auditor|oncall|operator|owner [-note TEXT]
 user disable NAME | user enable NAME
-user role NAME viewer|oncall|operator|owner
+user role NAME viewer|auditor|oncall|operator|owner
 user reset NAME                     (a link for a new password; it also removes their SSH keys, passkeys and security keys)
 user two-factor-reset NAME          (for someone who lost their authenticator and recovery codes)`
 
-const agentUsage = `agent add NAME -owner USER [-preset readonly|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
+const agentUsage = `agent add NAME -owner USER [-role readonly|auditor|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
 agent add NAME -owner USER -scopes a,b    (custom scopes, still within USER's role)
 agent list
-agent machines NAME all|a,b|none          (name@72h, name@2026-12-31 or name@never: when its access to a machine ends)
+agent machines NAME all|a,b|none          (all: every machine, cluster and database its owner reaches; name@72h, name@2026-12-31 or name@never: when its access to a machine ends)
+agent disable NAME | agent enable NAME
+agent callback NAME -url URL [-kinds command,secret] [-secret-file FILE | -new-secret]
+agent callback NAME -test | -remove
 agent remove NAME`
 
 // announceSetup writes, while Beacon has no account, a one-time link to make the first one (an owner,
@@ -101,8 +104,17 @@ func setupCmd(args []string, stdout, stderr io.Writer) int {
 	} else if err == nil && loopback(u.Hostname()) {
 		fmt.Fprintf(stderr, "(on another machine, put the https:// address you open Beacon at in front of %s)\n", u.RequestURI())
 	}
+	fmt.Fprint(stderr, connectOwnersAgent)
 	return 0
 }
+
+// connectOwnersAgent says how the first owner's agent connects, once there is an owner for it to act for.
+const connectOwnersAgent = `
+Then connect your agent. In the console: User management › Agents › Connect agent. Or here, with the username you chose:
+  beacon agent add claude-code -owner USERNAME -machines all
+which prints what to paste into Claude Code, Codex, Cursor or another MCP client.
+Add -role owner for an agent that is to set Beacon up and look after it as you do.
+`
 
 func userCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -147,7 +159,7 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 		role := fs.String("role", "", "what the person may do: "+strings.Join(store.Roles, ", "))
 		note := fs.String("note", "", "who the invitation is for, as the list shows it")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || *role == "" {
-			fmt.Fprintln(stderr, "user invite -role viewer|oncall|operator|owner [-note TEXT]")
+			fmt.Fprintln(stderr, "user invite -role viewer|auditor|oncall|operator|owner [-note TEXT]")
 			return 2
 		}
 		l, err := c.Invite(ctx, ctl.InviteRequest{Role: *role, Note: *note})
@@ -173,7 +185,7 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "role":
 		if len(args) != 3 {
-			fmt.Fprintln(stderr, "user role NAME viewer|oncall|operator|owner")
+			fmt.Fprintln(stderr, "user role NAME viewer|auditor|oncall|operator|owner")
 			return 2
 		}
 		u, err := c.UpdateUser(ctx, args[1], bridge.UserChange{Role: &args[2]})
@@ -223,9 +235,10 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		fs := flag.NewFlagSet("agent add", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		owner := fs.String("owner", "", "the person the agent acts for")
-		preset := fs.String("preset", "", "what it may do: "+strings.Join(store.Presets, ", ")+"; by default the strongest the owner's role allows, but "+store.PresetOwner+", which administers Beacon and must be named")
-		scopes := fs.String("scopes", "", "comma-separated scopes instead of a preset (custom), within the owner's role")
-		machines := fs.String("machines", "", "the machines it reaches through the SSH channel: all, or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
+		preset := fs.String("role", "", "what it may do: "+strings.Join(store.Presets, ", ")+"; by default the strongest the owner's role allows, but "+store.PresetOwner+", which administers Beacon and must be named")
+		fs.StringVar(preset, "preset", "", "the same as -role, its name before")
+		scopes := fs.String("scopes", "", "comma-separated scopes instead of a role (custom), within the owner's role")
+		machines := fs.String("machines", "", "the machines it reaches: all (clusters and databases too), or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
 		expires := fs.String("expires", "365d", "its token's lifetime, such as 90d or 720h")
 		sshKey := fs.String("ssh-key", "", "a public key for the SSH channel (an authorized_keys line), or @FILE")
 		pos, ok := positional(fs, args[1:])
@@ -236,7 +249,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		req := ctl.AgentRequest{Name: pos[0], Owner: *owner, Preset: *preset, TTL: *expires}
 		if *scopes != "" {
 			if *preset != "" && *preset != store.PresetCustom {
-				fmt.Fprintln(stderr, "give -preset or -scopes, not both")
+				fmt.Fprintln(stderr, "give -role or -scopes, not both")
 				return 2
 			}
 			req.Preset, req.Scopes = store.PresetCustom, strings.Split(*scopes, ",")
@@ -264,9 +277,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "agent %s (%s, may do %s) made; its token %s expires %s. The secret is shown only now:\n",
 			out.Agent.Actor, out.Agent.Preset, strings.Join(out.Agent.Scopes, ","), out.Token.Name, out.Token.Expires.Local().Format(time.DateOnly))
 		fmt.Fprintln(stdout, out.Secret)
-		for _, sn := range out.Snippets {
-			fmt.Fprintf(stderr, "\n%s:\n%s\n", sn.Title, sn.Text)
-		}
+		printConnect(stderr, out)
 		return 0
 	case "list":
 		c, ok := dial(stderr)
@@ -279,12 +290,26 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "AGENT\tOWNER\tPRESET\tMAY DO\tMACHINES\tTOKENS\tOAUTH\tKEYS")
+		fmt.Fprintln(tw, "AGENT\tOWNER\tROLE\tSTATUS\tMAY DO\tMACHINES\tUNTIL\tTOKENS\tOAUTH\tKEYS")
 		for _, a := range list {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", a.Name, a.Owner, a.Preset, strings.Join(a.Scopes, ","), a.MachineAccess().String(), len(a.Tokens), len(a.Grants), len(a.SSHKeys))
+			until, status := "-", "enabled"
+			if !a.Ends.IsZero() {
+				until = a.Ends.Local().Format(time.DateTime)
+			}
+			if !a.Ends.IsZero() && !time.Now().Before(a.Ends) {
+				status = "ended"
+			}
+			if a.Disabled {
+				status = "disabled"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", a.Name, a.Owner, a.Preset, status, strings.Join(a.Scopes, ","), a.MachineAccess().String(), until, len(a.Tokens), len(a.Grants), len(a.SSHKeys))
 		}
 		_ = tw.Flush()
 		return 0
+	case "disable", "enable":
+		return agentDisable(args[1:], args[0] == "disable", stdout, stderr)
+	case "callback":
+		return agentCallback(args[1:], stdout, stderr)
 	case "machines":
 		if len(args) != 3 {
 			fmt.Fprintln(stderr, agentUsage)
@@ -321,16 +346,31 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
+// printConnect prints what connects an agent just made, for each kind of client: the lines the console's
+// Connect agent ends on, and what stands in the way of using them.
+func printConnect(w io.Writer, out bridge.AgentCreated) {
+	for _, sn := range out.Snippets {
+		fmt.Fprintf(w, "\n%s:\n%s\n", sn.Title, sn.Text)
+	}
+	if out.Private {
+		fmt.Fprintf(w, "\n(a client that somebody else hosts cannot reach %s: set BEACON_PUBLIC_URL to an address it can)\n", out.Address)
+	}
+	if out.Agent.MachineAccess().None() {
+		fmt.Fprintf(w, "\n(the agent reaches no machine: beacon agent machines %s all, or their names, lets it)\n", out.Agent.Name)
+	}
+}
+
 // tokenClaim makes a legacy token an agent of a person.
 func tokenClaim(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("token claim", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	owner := fs.String("owner", "", "the person the agent acts for")
 	agent := fs.String("agent", "", "the agent's name; the token's own by default")
-	preset := fs.String("preset", "", "readonly, oncall, operator or custom (keep its scopes); the token's closest by default")
+	preset := fs.String("role", "", "readonly, oncall, operator or custom (keep its scopes); the token's closest by default")
+	fs.StringVar(preset, "preset", "", "the same as -role, its name before")
 	pos, ok := positional(fs, args)
 	if !ok || len(pos) != 1 || *owner == "" {
-		fmt.Fprintln(stderr, "token claim NAME -owner USER [-agent NAME] [-preset readonly|oncall|operator|custom]")
+		fmt.Fprintln(stderr, "token claim NAME -owner USER [-agent NAME] [-role readonly|oncall|operator|custom]")
 		return 2
 	}
 	c, ok := dial(stderr)

@@ -36,6 +36,7 @@ import (
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/probenow"
+	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 	"github.com/openlinkos/beacon/internal/vm"
@@ -117,6 +118,12 @@ type Deps struct {
 	// Recheck closes what is open on the SSH channel for whoever may no longer reach it, after a
 	// credential, an agent or an account changed (sshgate.Gate.Recheck); nil without the channel.
 	Recheck func() int
+	// Raise gives the router an alert that a person or an agent raised, and answers the key of its group
+	// (raise.go); nil without a router.
+	Raise func(sender string, a router.Postable) (string, error)
+	// EndOwn ends the alert with these labels that Beacon raised about accounts or records (package watch), and
+	// reports whether there is one; nil without a watch.
+	EndOwn func(labels map[string]string) (bool, error)
 	// Jobs runs saved jobs on machines, for the healing rules and from an alert by hand; nil without the SSH
 	// channel.
 	Jobs JobRunner
@@ -150,6 +157,7 @@ type Bridge struct {
 	notReady atomic.Pointer[func() string]
 	// vaultMayRead, when set, says who may read the details of the vault's audit entries (session_audit.go).
 	vaultMayRead atomic.Pointer[mayRead]
+	itemNames    atomic.Pointer[itemNames] // the names of the vault's items (session_audit.go)
 	// personal, when set, says whether an agent opens somebody's own vault (SetPersonal).
 	personal    atomic.Pointer[func(store.Agent) (bool, error)]
 	jobsMayRead atomic.Pointer[mayRead] // the same of the entries about jobs
@@ -164,6 +172,10 @@ type Bridge struct {
 	pushoverCancelCursor int // next group to check for cancellation, protected by mu
 	chatRecoveryCursor   int // next group to check for a pending Feishu recovery, protected by mu
 	sessionCardCursor    int // next group to check for session changes, protected by mu
+
+	activity callbacks // the activity callbacks of agents (activity.go)
+
+	raising sync.Mutex // one alert is raised or ended at a time (raise.go)
 
 	lanes lanes // what goes to the recipients' providers (lanes.go)
 
@@ -405,14 +417,16 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 		switch {
 		case !wasFiring, quiet && b.unheld(&g, n):
 			b.notifyNew(&g)
-			b.wake(&g, "firing")
+			not = b.wake(&g, "firing")
 			b.transition(&g, "firing")
 		case quiet: // a person has it already
-			b.wake(&g, "firing")
+			not = b.wake(&g, "firing")
 		case !b.tellNews(&g, n):
 			b.refresh(&g)
 		}
-		start, not = b.heal(&g, before)
+		var idle []store.AgentCall
+		start, idle = b.heal(&g, before)
+		not = append(not, idle...)
 	case "resolved":
 		if !wasFiring {
 			return nil
@@ -861,7 +875,7 @@ func (b *Bridge) act(ctx context.Context, g *store.Group, who Actor, act, note s
 
 // auditAct records what a button pressed in a chat did: act, or the takeover an acknowledgement was.
 func (b *Bridge) auditAct(g *store.Group, who Actor, act, takenFrom string) {
-	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: act, Target: g.ID, Detail: b.recorded(g)}
+	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: act, Target: g.ID, Detail: b.recorded(g)}
 	if takenFrom != "" {
 		audit.Action, audit.Detail = "takeover", "from "+takenFrom+": "+b.recorded(g)
 	}
@@ -1286,6 +1300,8 @@ type GroupView struct {
 	Title       string            `json:"title"`                 // in the reader's language, for Beacon's own alerts (own_alerts.go)
 	Description string            `json:"description,omitempty"` // the same: what to do, or what its rule says
 	Annotations map[string]string `json:"annotations,omitempty"` // the summary and the description as the rule wrote them, where those differ
+	RaisedBy    string            `json:"raised_by,omitempty"`   // the person, agent or token that raised or sent it; none on what Beacon judged
+	About       []About           `json:"about,omitempty"`       // the people and agents it is about; the addresses and accounts whose sign-ins fail, for whoever may read the sign-in log
 	Service     string            `json:"service,omitempty"`
 	Labels      map[string]string `json:"labels"`
 	Alerts      int               `json:"alerts"`
@@ -1328,7 +1344,7 @@ func (b *Bridge) view(l i18n.Lang, g *store.Group) GroupView {
 	title, description := b.titleIn(l, g), b.descriptionIn(l, g)
 	return GroupView{
 		ID: g.ID, Status: g.Status, Severity: g.Severity, Title: title, Description: description, Annotations: rulesWords(g, title, description),
-		Service: b.service(g), Labels: g.Labels, Alerts: firing, StartsAt: g.StartsAt, ResolvedAt: tp(g.ResolvedAt),
+		RaisedBy: raisedBy(g), Service: b.service(g), Labels: g.Labels, Alerts: firing, StartsAt: g.StartsAt, ResolvedAt: tp(g.ResolvedAt),
 		Channel: g.Channel, Ack: g.Ack, AckVersion: ackVersion(g), Episode: g.Episode, Silence: g.Silence, Buzzed: tp(g.Buzzed), Pushed: acceptedPushoverAt(g),
 		Runbook: b.link(cfg.Links.Runbook, g), Dashboard: b.link(cfg.Links.GrafanaService, g),
 		Notes: g.Notes, Agents: g.Agents, Page: b.incidentPage(g), PushoverCancellation: g.PushoverCancelStatus,
@@ -1493,6 +1509,8 @@ func (b *Bridge) viaName(via string) string {
 		return b.t("the command line")
 	case "console":
 		return b.t("the console")
+	case store.ViaInput:
+		return b.t("an input request")
 	}
 	return "API"
 }

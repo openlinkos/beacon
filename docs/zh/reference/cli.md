@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f4ea8689
+sourceHash: sha256-0d8cb046
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -60,7 +60,7 @@ docker compose exec beacon beacon machine list
 | --- | --- |
 | `beacon ssh status` | 查看访问是否开启，以及主机密钥 |
 | `beacon ssh pause` | 暂停所有人对机器、集群和数据库的访问 |
-| `beacon ssh resume` | 恢复访问 |
+| `beacon ssh resume` | 恢复访问。在控制台和 API 里只有所有者可以恢复 |
 | `beacon ssh terminate SESSION -reason "wrong machine"` | 结束正在进行的会话 |
 
 <CliHelp of="ssh" />
@@ -85,7 +85,7 @@ docker compose exec beacon beacon machine list
 | 令牌 | ServiceAccount 的令牌，或其他短期内不会过期的令牌 |
 | 客户端证书 | 连同私钥，都是 PEM 格式 |
 | 发往哪里 | 只发给添加时填写的服务器。更换服务器要重新填写凭据 |
-| 在 Beacon 所在主机上的集群 | 只能用这个命令添加 |
+| 地址为 Beacon 自身 `localhost` 的集群 | 只能用这个命令添加。填服务器的内网或公网地址时，控制台也可以添加 |
 | 集群日志里显示的操作者 | 使用 `-impersonate`，并且凭据有 impersonate 权限时：用户 `beacon:alice`，属于 `beacon:people` 和 `beacon:group:用户组`；或 `beacon:agent:claude-code`，属于 `beacon:agents` 和 `beacon:agents-of:alice`。否则显示凭据自己的用户 |
 | kubectl | `exec` 需要 1.30 或更新，`port-forward` 需要 1.31 或更新 |
 
@@ -143,9 +143,11 @@ docker compose exec beacon beacon machine list
 
 | 命令 | 作用 |
 | --- | --- |
-| `beacon agent add claude-code -owner alice -preset readonly` | 创建 Agent 并输出令牌 |
+| `beacon agent add claude-code -owner alice -role oncall -machines all` | 创建 Agent，输出令牌和每种客户端要用的内容。`-machines all` 开放 alice 能用的全部机器、集群和数据库，不写 `-machines` 时不能访问任何机器 |
 | `beacon agent list` | 列出 Agent |
 | `beacon agent machines claude-code web-1,web-2@72h` | 设置 Agent 能使用的机器，可以带截止时间 |
+| `beacon agent disable claude-code` | 停用 Agent，它的凭据全部被拒绝，用 `beacon agent enable claude-code` 恢复 |
+| `beacon agent callback supervisor -url https://agent.example.com:17007` | 设置 Agent 的[操作回调](webhooks.md#activity)并输出签名密钥。`-test` 发送测试，`-remove` 移除 |
 | `beacon agent remove claude-code` | 移除 Agent 和它的令牌、密钥 |
 
 <CliHelp of="agent" />
@@ -203,6 +205,7 @@ docker compose exec beacon beacon machine list
 | `beacon vault import -collection Ops -format bitwarden_json export.json` | 把文件导入集合 |
 | `beacon vault export -collection Ops -password-file password -out ops.json` | 导出集合，用密码加密 |
 | `beacon vault purge` | 立即删除回收站里满 30 天的条目和过期的 Send |
+| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [运行程序](vault.md#vault-run)，密钥放在环境变量里。可以在任何电脑上运行，需要设置 `BEACON_URL`，并把 Agent 的令牌放在 `BEACON_TOKEN` 里 |
 
 <CliHelp of="vault" />
 

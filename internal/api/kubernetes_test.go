@@ -48,7 +48,7 @@ func kubeSetup(t *testing.T) (*testutil.Env, client) {
 func TestClusterRoutes(t *testing.T) {
 	e, c := kubeSetup(t)
 	writer := e.Token(t, "writer", "status:read", "machines:write")
-	if _, err := e.Store.UpdateToken("writer", func(tk *store.Token) error { tk.MachineAccess = store.AllAccess(); return nil }); err != nil {
+	if _, err := e.Store.UpdateToken("writer", func(tk *store.Token) error { tk.MachineAccess = store.AllMachines(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	user := e.Token(t, "kubeuser", "status:read", "kubernetes:access")

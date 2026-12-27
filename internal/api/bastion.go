@@ -69,10 +69,10 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/machines/{name}/users", s.with("machines:ssh", s.machineUsers))
 	mux.Handle("PUT /api/v1/machines/{name}/favourite", s.withPrincipal("status:read|machines:ssh", s.favourite(true)))
 	mux.Handle("DELETE /api/v1/machines/{name}/favourite", s.withPrincipal("status:read|machines:ssh", s.favourite(false)))
-	mux.Handle("POST /api/v1/machines/{name}/run", s.with("machines:ssh", s.runCommand))
+	mux.Handle("POST /api/v1/machines/{name}/run", s.withSecrets("machines:ssh", s.runCommand))
 	mux.Handle("POST /api/v1/machines/{name}/search", s.with("machines:ssh", s.searchFiles))
 	mux.Handle("GET /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.readFile))
-	mux.Handle("PUT /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.writeFile))
+	mux.Handle("PUT /api/v1/machines/{name}/files/text", s.withSecrets("machines:ssh", s.writeFile))
 	mux.Handle("PATCH /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.editFile))
 	mux.Handle("GET /api/v1/machines/{name}/files", s.with("machines:ssh", s.listFiles))
 	mux.Handle("POST /api/v1/machines/{name}/files", s.with("machines:ssh", s.changeFiles))
@@ -107,7 +107,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/file-transfers", s.withPrincipal("sessions:read|machines:ssh", s.transferRecords))
 
 	mux.Handle("GET /api/v1/jobs", s.withPrincipal("sessions:read|machines:ssh", s.listJobs))
-	mux.Handle("POST /api/v1/jobs", s.with("machines:ssh", s.startJob))
+	mux.Handle("POST /api/v1/jobs", s.withSecrets("machines:ssh", s.startJob))
 	mux.Handle("POST /api/v1/jobs/files", s.with("machines:ssh", s.sendFile))
 	mux.Handle("GET /api/v1/jobs/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getJob))
 	mux.Handle("POST /api/v1/jobs/{id}/stop", s.with("machines:ssh|machines:write", s.stopJob))
@@ -228,7 +228,7 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Pr
 		writeError(w, http.StatusBadRequest, "bad_input", "format is json or ansible")
 		return
 	}
-	who := gateActor(bridge.ActorOf(p, "api"))
+	who := gateActor(bridge.ActorOf(p, viaOf(r)))
 	l, err := s.SSH.List(who, s.sshAddr())
 	if err != nil {
 		s.gateError(w, err)
@@ -301,7 +301,7 @@ type machineDetail struct {
 }
 
 func (s *Server) getMachine(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	who := gateActor(bridge.ActorOf(p, "api"))
+	who := gateActor(bridge.ActorOf(p, viaOf(r)))
 	d, err := s.SSH.Detail(who, r.PathValue("name"), s.sshAddr())
 	if err != nil {
 		s.gateError(w, err)
@@ -326,7 +326,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request, p store.P
 		writeError(w, http.StatusForbidden, "auth.scope", "who reaches a machine is shown to people, agents and tokens with machines:write")
 		return
 	}
-	who := gateActor(bridge.ActorOf(p, "api"))
+	who := gateActor(bridge.ActorOf(p, viaOf(r)))
 	if _, err := s.SSH.Detail(who, r.PathValue("name"), ""); err != nil {
 		s.gateError(w, err)
 		return
@@ -857,6 +857,16 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 		writeError(w, http.StatusBadRequest, "bad_input", "result is failed")
 		return
 	}
+	if asCSV && noAfter(w, q) {
+		return
+	}
+	if q.Has("after") {
+		st, max := s.SSH.Store(), uint64(0)
+		if !afterParam(w, q, st.CommandHead, st.CommandBefore, &f.ResumeAfter, &max) {
+			return
+		}
+		f.Resume = true
+	}
 	if asCSV {
 		start, limit := f.Offset, f.Limit
 		f.MaxSeq = s.SSH.Store().LastCommand() // what is recorded while the export reads its pages does not move them
@@ -994,11 +1004,12 @@ func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, who bridge.Act
 	writeJSON(w, http.StatusAccepted, j)
 }
 
-func (s *Server) startJob(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+func (s *Server) startJob(w http.ResponseWriter, r *http.Request, who bridge.Actor, secrets sshgate.SecretSource) {
 	var in sshgate.JobInput
 	if !readBody(w, r, &in, 2<<20) {
 		return
 	}
+	in.Vault = secrets
 	j, err := s.SSH.StartJob(r.Context(), gateActor(who), in)
 	if err != nil {
 		s.gateError(w, err)

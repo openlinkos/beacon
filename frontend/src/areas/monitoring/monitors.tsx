@@ -21,7 +21,7 @@ import { Health, ResponseTimes } from './monitor-figures'
 import type { Stats } from './monitor-figures'
 import { MonitorForm } from './monitor-form'
 import {
-  afterDoubleClick, beatStatus, byState, Chips, locationName, monitorTypes, ms, ownAddress, percent, reasonText, regionWords, Screenshots, serviceSummary, severityWords, StatusPill,
+  afterDoubleClick, beatStatus, byState, Chips, locationName, monitorTypes, ms, ownAddress, percent, placeText, reasonText, Screenshots, serviceSummary, severityWords, StatusPill,
   statuses, statusIcons, statusTone, statusWord, Tags, typeMarks, typeWords, useCheckedToast, useLocations,
 } from './shared'
 import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, Screenshot, Status, TagView } from './shared'
@@ -699,7 +699,7 @@ function LocationTable({ rows, locations, upsideDown }: { rows: LocationResult[]
             <tr key={r.location}>
               <td>
                 <strong>{r.name || locationName(locations, r.location)}</strong>
-                {r.region && <small className="muted-text"> {t(regionWords[r.region] ?? r.region)}</small>}
+                {r.region && <small className="muted-text"> {placeText(t, r.location, r.region)}</small>}
               </td>
               <td><StatusPill status={r.status === 'stale' ? 'unknown' : r.status} /></td>
               <td className="nowrap" data-end="" data-label={t('Response')}>{ms(format, r.latency_ms)}</td>

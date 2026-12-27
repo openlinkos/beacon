@@ -26,6 +26,10 @@ import (
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
+// OwnAlerts are the alerts Beacon judges from its own accounts and records (package watch), which can be
+// switched off.
+var OwnAlerts = []string{"OwnerRoleGiven", "SignInFailures", "SecretReadsUnusual", "SecretReflected"}
+
 // Severities are the alert severities the bridge knows, from the most to the least urgent.
 var Severities = []string{"critical", "warning", "info"}
 
@@ -61,7 +65,10 @@ type Config struct {
 	Escalation   map[string]Policy `json:"escalation"`
 	AckTTL       Duration          `json:"ack_ttl"`
 	Agents       []Agent           `json:"agents"`
-	Changes      Changes           `json:"changes"`
+	// OwnAlertsOff are the alerts Beacon judges from its accounts and records that are switched off, by name
+	// (OwnAlerts).
+	OwnAlertsOff []string `json:"own_alerts_off"`
+	Changes      Changes  `json:"changes"`
 
 	Secrets    Secrets             `json:"-"`
 	Location   *time.Location      `json:"-"`
@@ -438,6 +445,12 @@ func cloneSecrets(s Secrets) Secrets {
 	return out
 }
 
+// WithDefaults is c with what it leaves out as Beacon then has it, for settings that are not saved yet.
+func (c Config) WithDefaults() *Config {
+	c.defaults(Secrets{})
+	return &c
+}
+
 func (c *Config) defaults(sec Secrets) {
 	set := func(s *string, v string) {
 		if *s == "" {
@@ -491,6 +504,9 @@ func (c *Config) defaults(sec Secrets) {
 	if c.Agents == nil {
 		c.Agents = []Agent{}
 	}
+	if c.OwnAlertsOff == nil {
+		c.OwnAlertsOff = []string{}
+	}
 	if c.Storage.Audit.CheckpointInterval == 0 {
 		c.Storage.Audit.CheckpointInterval = Duration(24 * time.Hour)
 	}
@@ -507,7 +523,7 @@ func (c *Config) defaults(sec Secrets) {
 	set(&c.Feishu.Domain, "feishu")
 	set(&c.Feishu.Callback, "websocket")
 	set(&c.Feishu.WebhookKeyword, "Beacon")
-	set(&c.Pushover.API, "https://api.pushover.net")
+	set(&c.Pushover.API, pushoverAPI)
 	if c.Feishu.MonthlyBudget == 0 {
 		c.Feishu.MonthlyBudget = 10000
 	}
@@ -824,6 +840,11 @@ func (c *Config) validate() error {
 			bad("escalation.%s: buzz requires the Feishu app channel", sev)
 		}
 	}
+	for _, name := range c.OwnAlertsOff {
+		if !slices.Contains(OwnAlerts, name) {
+			bad("own_alerts_off: %q is not one of %s", name, strings.Join(OwnAlerts, ", "))
+		}
+	}
 	if c.AckTTL.D() < 10*time.Minute {
 		bad("ack_ttl must be at least 10m")
 	}
@@ -858,3 +879,24 @@ func (s SSH) ConnectivityEvery() time.Duration {
 // ConnectivityAll reports whether Beacon's own checks sign in as each of a machine's accounts, not only
 // its default.
 func (s SSH) ConnectivityAll() bool { return s.ConnectivityAccounts == "all" }
+
+// PrivateURL reports whether address, Beacon's public_url, is one that only clients on the same computer or
+// network reach: none, a loopback, private or link-local address, one of a carrier's or an overlay's shared
+// range (100.64.0.0/10), a name without a domain, or one under a domain kept for local use.
+func PrivateURL(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return true
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		return !ip.IsGlobalUnicast() || ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+	}
+	_, domain, named := strings.Cut(host, ".")
+	if !named {
+		return true
+	}
+	last := domain[strings.LastIndex(domain, ".")+1:]
+	return slices.Contains([]string{"localhost", "local", "internal", "lan", "home", "test"}, last) || strings.HasSuffix(host, ".home.arpa")
+}

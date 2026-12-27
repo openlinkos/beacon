@@ -113,6 +113,10 @@ Beacon itself judges the monitors, the probe locations and the expiring resource
 | `DomainExpiring` | `warning`, `critical` | Beacon | The same for a domain |
 | `ProbeLocationDown` | `warning` | Beacon | A location sent nothing for 15 minutes |
 | `ResourceExpiring` | `warning`, `critical` | Beacon | A resource expires within 30 days (`warning`) or within 7 days (`critical`) |
+| `OwnerRoleGiven` | `warning` | Beacon | A person or an agent was given the role **Owner** |
+| `SignInFailures` | `warning` | Beacon | Sign-ins fail repeatedly from one address or on one account |
+| `SecretReadsUnusual` | `warning` | Beacon | An agent reads many secrets |
+| `SecretReflected` | `warning` | Beacon | A service gave a secret back to whoever used it in a request |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | A node works, but its DNS rotation leaves it out |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | A standby node is in the rotation |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | The rotation has an address of no location |
@@ -144,3 +148,26 @@ Point vmalert at Beacon. `beacon config rules-token` prints the token.
 vmalert '-rule=/etc/vmalert/rules/*.yml' -datasource.url=http://victoriametrics:8428 \
   -notifier.url=http://beacon:17006 -notifier.bearerTokenFile=/etc/vmalert/rules-token
 ```
+
+### Security alerts {#security-alerts}
+
+The limits are fixed. Each alert can be turned off under **Monitoring › Notification rules**, or with `own_alerts_off` in the section `alerting` of the settings. What happens while one is off is not told of later.
+
+| Alert | Fires | Ends |
+| --- | --- | --- |
+| `OwnerRoleGiven` | When the role is given, even if it is taken back at once. Not for the first owner, for those who had the role before the upgrade, nor when an owner gives it to an agent of their own | After 24 hours, or when the role is taken back, at the earliest an hour after it was given |
+| `SignInFailures` | At 10 wrong passwords, codes or passkeys within 10 minutes. Each address and each account is counted by itself, and an IPv6 address by its /64. SSH keys that are refused do not count | 30 minutes after there were last as many |
+| `SecretReadsUnusual` | When one agent reads 10 different items within 10 minutes, or exports any. Use without seeing the secret does not count, nor do people's reads | 30 minutes after there were last as many |
+| `SecretReflected` | Each time the answer to a [request with a secret](vault.md#use-request) holds the secret. The answer is withheld, and the item is locked for whoever may not read it until someone [resumes its use](vault.md#use-request) | After an hour |
+
+The alert's page and its Feishu card link to the person or agent it is about, `about` in the API. `SignInFailures` says only how many addresses and accounts are concerned: which ones is shown to whoever may read the sign-in log (`audit:read` or `accounts:write`).
+
+An owner can end such an alert sooner with **End alert** in the **⋯** menu of its page, or with `raise_alert` and `resolved`. It fires again only when it happens anew.
+
+### Raised alerts {#raised-alerts}
+
+People and agents raise alerts too, with `raise_alert` in MCP or `POST /api/v1/alerts`. This needs `alerts:write` or `alerts:raise`.
+
+- Every notification and page says **Raised by** and the name. Nothing that only Beacon says can be set: neither the names of its own alerts nor the labels `monitor`, `service`, `location`, `instance`, `job` and the others that say what a monitor's alert is about.
+- One person, agent or token raises at most 30 alerts an hour, and further ones answer `alerts.rate_limited`. Raising an alert again that still stands does not count.
+- A raised alert starts a self-healing rule only where **Also run for external alerts** is on, whatever the rule's kind. The same goes for an alert sent with an `alerts:send` token.

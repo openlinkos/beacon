@@ -139,7 +139,7 @@ func (g *Gate) checkSSH(ctx context.Context, who Actor, machine, registration, a
 		return SSHCheck{}, err
 	}
 	result := SSHCheck{ID: newID(g.now()), Machine: m.Name, Account: m.User, Route: m.Route(), Gateway: m.Gateway}
-	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_ssh_check", Target: m.Name, Detail: result.ID + " started as " + m.User}
+	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_ssh_check", Target: m.Name, Detail: result.ID + " started as " + m.User}
 	if err := g.d.Store.Audit(audit); err != nil {
 		return SSHCheck{}, ErrSSHCheckUnavailable
 	}

@@ -32,9 +32,9 @@ var ErrSearchUnavailable = errors.New("file search needs awk, head, tr and wc on
 
 // SearchInput asks for literal, case-sensitive matches in an explicit project directory.
 type SearchInput struct {
-	Directory string `json:"directory" jsonschema:"absolute physical project directory"`
-	Query     string `json:"query" jsonschema:"literal case-sensitive text on one line"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"maximum matches (default 25, maximum 50)"`
+	Directory string `json:"directory" jsonschema:"absolute, without symbolic links"`
+	Query     string `json:"query" jsonschema:"case-sensitive, on one line"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"matches; default 25, at most 50"`
 }
 
 type SearchMatch struct {

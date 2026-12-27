@@ -59,7 +59,7 @@ func TestCredentialsAreRecordedOrRefused(t *testing.T) {
 			_, err := e.Bridge.Join(ctx, linkCode(t, inv), "carol", "", "correct horse battery")
 			return err
 		}(),
-		"renewing a token": func() error { _, err := e.Bridge.RenewToken(ctx, renewer, "api"); return err }(),
+		"renewing a token": func() error { _, err := e.Bridge.RenewToken(ctx, renewer, bridge.ActorOf(renewer, "api")); return err }(),
 		"a person's key":   func() error { _, err := e.Bridge.AddSSHKey(ctx, alice, "", key, ""); return err }(),
 		"a token's key":    func() error { _, err := e.Bridge.AddSSHKey(ctx, keyed, "", key, ""); return err }(),
 		"an agent's key":   func() error { _, err := e.Bridge.AddSSHKey(ctx, cli, "codex", key, ""); return err }(),
@@ -101,7 +101,7 @@ func TestCredentialsAreRecordedOrRefused(t *testing.T) {
 	if _, err := e.Bridge.Join(ctx, linkCode(t, inv), "carol", "", "correct horse battery"); err != nil {
 		t.Errorf("joining once the log can be written: %v", err)
 	}
-	if out, err := e.Bridge.RenewToken(ctx, renewer, "api"); err != nil || out.Secret == "" {
+	if out, err := e.Bridge.RenewToken(ctx, renewer, bridge.ActorOf(renewer, "api")); err != nil || out.Secret == "" {
 		t.Errorf("renewing once the log can be written: %+v %v", out, err)
 	}
 }

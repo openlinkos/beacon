@@ -8,7 +8,7 @@ import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { useQueryParam } from '../../lib/router'
 import { useCan } from '../../lib/session'
-import { viaText } from '../../lib/words'
+import { partText, viaText } from '../../lib/words'
 import {
   Choose, ClearFilters, DataTable, Mark, Moment, Mono, NoRecords, PageHeader, setFilter, SkeletonRows, Tabs, TimeRange, toast, useAsked, useConfirm, useFilters, useTimeRange, Who,
 } from '../../ui'
@@ -31,14 +31,6 @@ const kinds: Record<string, [string, string]> = {
 const opMarks: Record<string, string> = {
   added: 'plus', changed: 'edit', put: 'edit', removed: 'minus', delete: 'minus', import: 'upload', revert: 'corner-down-left',
 }
-const itemWords: Record<string, string> = {
-  location: msg('Probe location'), locations: msg('Probe location'), resource: msg('Expiring resource'), resources: msg('Expiring resource'),
-  docker_host: msg('Docker host'), docker_hosts: msg('Docker host'),
-  tag: msg('Tag'), tags: msg('Tag'), status_page: msg('Status page'), status_pages: msg('Status page'), monitor: msg('Monitor'), monitors: msg('Monitor'),
-  heartbeat: msg('Heartbeat'), heartbeats: msg('Heartbeat'), targets: msg('Target set'), module: msg('Check profile'), modules: msg('Check profile'),
-}
-// partText names a kind of the configuration's parts.
-export const partText = (t: (s: string) => string, kind: string) => (itemWords[kind] ? t(itemWords[kind]) : kind)
 
 const opWords: Record<string, string> = {
   added: msg('Add item'), changed: msg('Modify item'), put: msg('Modify item'), removed: msg('Remove item'), delete: msg('Remove item'),

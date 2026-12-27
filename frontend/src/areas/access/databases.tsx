@@ -131,13 +131,13 @@ export function DatabasesPage({ selected, session }: { selected?: string; sessio
     ...(authorised ? [{ key: 'users', header: t('Authorised users'), width: '20%', phone: false, value: d => authorised(d).map(a => a.subject.name ?? '').join(' '), render: d => <AuthorisedNames of={authorised(d)} /> } as Column<Database>] : []),
   ]
   const database = list.data?.databases.find(d => d.name === selected)
+  const addDatabase = writer && <button type="button" className="button primary" aria-expanded={adding !== null} onClick={() => add()}><Icon name="plus" size="xs" /><span>{t('Add database')}</span></button>
   return (
     <div className="page-stack">
-      <PageHeader title={t('Databases')}
-        actions={writer && <button type="button" className="button primary" aria-expanded={adding !== null} onClick={() => add()}><Icon name="plus" size="xs" /><span>{t('Add database')}</span></button>} />
+      <PageHeader title={t('Databases')} actions={addDatabase} />
       <DataTable label={t('Databases')} rows={list.data?.databases?.filter(d => manage || d.use)} loading={list.loading} error={list.error && errorText(list.error)} columns={columns}
         rowKey={d => d.name} urlState searchPlaceholder={t('Search databases')} onRowClick={d => navigate(href('/databases/' + enc(d.name)))} activeKey={selected}
-        empty={<EmptyState icon="database" title={t('No databases')} />} />
+        empty={<EmptyState icon="database" title={t('No databases')} action={addDatabase} />} />
       {selected && (
         <DatabasePage key={selected} name={selected} database={database} missing={!!list.data && !database} writer={writer} lastOf={lastOf} authorised={database && authorised?.(database)}
           onClose={() => navigate(href('/databases'))} onChanged={async () => { await list.reload() }} onChecked={checks.reload} />
@@ -580,7 +580,7 @@ function DatabaseCheckResult({ check }: { check: DatabaseCheck }) {
         <strong>{title}</strong>
         {text && <p>{text}</p>}
         {check.problem && check.status !== 'no_login' && <code className="check-problem">{check.problem}</code>}
-        <small><code>{check.status}</code> · {format.dateTime(check.checked_at)} · {milliseconds(format.number, check.duration_ms)}</small>
+        <small>{format.dateTime(check.checked_at)} · {milliseconds(format.number, check.duration_ms)}</small>
       </div>
     </div>
   )

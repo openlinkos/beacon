@@ -162,7 +162,7 @@ func (b *Bridge) EndUserSessions(ctx context.Context, who Actor, username string
 	}
 	n := b.d.Store.DeleteAccountSessions(username, "")
 	b.Recheck() // what their connection tokens opened closes at once
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_sessions_end", Target: username, Detail: fmt.Sprint(n)})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_sessions_end", Target: username, Detail: fmt.Sprint(n)})
 	if n > 0 {
 		b.echo(ctx, b.t("%s signed %s out everywhere via %s", who.Name, username, b.viaName(who.Via)))
 	}
@@ -187,7 +187,7 @@ func (b *Bridge) DeleteUser(ctx context.Context, who Actor, username string) ([]
 		if len(agents) > 0 {
 			detail += ", with agents " + strings.Join(agents, ", ")
 		}
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_delete", Target: username, Detail: detail}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_delete", Target: username, Detail: detail}}
 	})
 	b.Recheck() // what they and their agents had open on machines closes
 	switch {
@@ -218,14 +218,23 @@ func (b *Bridge) WithdrawResetLinks(ctx context.Context, who Actor, username str
 	return n, nil
 }
 
-// signInsOf narrows f to what who may read of the sign-in log: an administrator (an owner, an agent or a
-// token of its own with accounts:write) reads everyone's; a person only their own, whatever the filter
+// readsSignIns reports whether who reads everyone's sign-ins: an administrator (an owner, an agent or a
+// token of its own with accounts:write) and an auditor (store.AuditScope).
+func (b *Bridge) readsSignIns(who Actor) bool {
+	if b.admin(who) {
+		return true
+	}
+	p, ok := b.caller(who)
+	return ok && p.Has(store.AuditScope)
+}
+
+// signInsOf narrows f to what who may read of the sign-in log: everyone's (readsSignIns); a person only their own, whatever the filter
 // names, since their account was made. Any other agent or token reads none.
 func (b *Bridge) signInsOf(who Actor, f store.SignInFilter) (store.SignInFilter, error) {
-	if !b.admin(who) {
+	if !b.readsSignIns(who) {
 		p, ok := b.caller(who)
 		if !ok || !p.Person() {
-			return f, notAdmin("reading the sign-in log")
+			return f, fmt.Errorf("%w: reading the sign-in log needs %s or accounts:write", ErrForbidden, store.AuditScope)
 		}
 		f.Username = p.User
 		if a, ok := b.d.Store.Account(p.User); ok && f.From.Before(a.Created) { // before it, the name was another's

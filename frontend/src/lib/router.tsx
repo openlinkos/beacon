@@ -12,7 +12,7 @@
 // Paths are relative to /workspace unless a route says absolute (a public page such as /send/:id); a
 // route with shell: false renders without the console's frame (the bar, the menu), and public: true
 // renders without signing in.
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useEffect } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 import { base, Link, listAddress, navigate, useLocation } from '../navigation'
 import type { Me } from './session'
@@ -141,6 +141,12 @@ export function setQuery(changes: Record<string, string | null>) {
   }
   const next = url.pathname + url.search + url.hash
   if (next !== location.pathname + location.search + location.hash) navigate(next, true)
+}
+
+// useFormLink opens a page's form for a link that asks for it (/machines?add=1), once: the address forgets it.
+export function useFormLink(name: string, open: () => void, ready = true) {
+  const asked = useQueryParam(name)
+  useEffect(() => { if (asked && ready) { setQuery({ [name]: null }); open() } }, [asked, ready])
 }
 
 // Own is whether what is drawn belongs to an object's page, whose address is its own: that page's path under

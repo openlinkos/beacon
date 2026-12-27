@@ -10,7 +10,7 @@ import { useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
 import { bothNames } from '../../lib/people'
 import { href, Link, setQuery, useQueryParam } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { roleName, useCan, useMe } from '../../lib/session'
 import { localInput } from '../../lib/zone'
 import { DataTable, Dialog, EmptyState, Few, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
@@ -21,7 +21,7 @@ import { enc, ruleTitle, subjectKey } from './types'
 import type { AccessRule, Cluster, Database, MachineGroup, MachineList, MachineSelector, Subject } from './types'
 
 type Person = { username: string; display_name: string; role?: string; disabled?: boolean }
-type Agent = { name: string; owner: string; scopes?: string[] }
+type Agent = { name: string; owner: string; disabled?: boolean; scopes?: string[] }
 type Group = { name: string; members?: string[] }
 
 // useSubjects is who a rule may name: people, user groups, agents, as far as the reader may list them. Whoever may
@@ -70,13 +70,13 @@ function SubjectName({ s }: { s: Subject }) {
 }
 
 // RuleNotes says for whom a rule does not do what it seems to: somebody another rule gives more, whom this one does
-// not confine, a viewer, who cannot connect whatever a rule gives, and an owner, whom none limits. aside opens the other
+// not confine, a viewer or an auditor, who cannot connect whatever a rule gives, and an owner, whom none limits. aside opens the other
 // rule beside what is being typed.
 function RuleNotes({ rule, rules, subjects, targets, aside }: { rule: RuleReach; rules: AccessRule[]; subjects: ReturnType<typeof useSubjects>; targets: Target[]; aside?: boolean }) {
   const { t } = useI18n()
   const roleOf = (s: Subject) => (s.kind === 'person' ? subjects.people.find(p => p.username === s.name)?.role : undefined)
   const named = (list: Subject[]) => list.map(s => subjectText(s, t)).join(t(', '))
-  const viewers = rule.subjects.filter(s => roleOf(s) === 'viewer')
+  const viewers = rule.subjects.filter(s => ['viewer', 'auditor'].includes(roleOf(s) ?? ''))
   const owners = rule.subjects.filter(s => roleOf(s) === 'owner')
   const others = wider({ ...rule, subjects: rule.subjects.filter(s => !viewers.includes(s) && !owners.includes(s)) }, rules, subjects.groups, targets)
   if (viewers.length + owners.length + others.length === 0) return null
@@ -86,7 +86,10 @@ function RuleNotes({ rule, rules, subjects, targets, aside }: { rule: RuleReach;
         const [before, after] = t('“{rule}” already gives {name} more.', { name: named(o.subjects) }).split('{rule}')
         return <small key={o.rule.id}>{before}<Link href={href('/access-rules?rule=' + enc(o.rule.id))} target={aside ? '_blank' : undefined}>{ruleTitle(t, o.rule)}</Link>{after}</small>
       })}
-      {viewers.length > 0 && <small>{t('{name} has the Viewer role and cannot connect.', { name: named(viewers) })}</small>}
+      {['viewer', 'auditor'].map(role => {
+        const those = viewers.filter(s => roleOf(s) === role)
+        return those.length > 0 && <small key={role}>{t('{name} has the {role} role and cannot connect.', { name: named(those), role: roleName(t, role) })}</small>
+      })}
       {owners.length > 0 && <small>{t('{name} is an owner, whom no access rule limits.', { name: named(owners) })}</small>}
     </span>
   )
@@ -225,10 +228,10 @@ export function AccessRulesPage() {
     return list.length > 0 && <optgroup label={label}>{list.map(x => <option key={x.name} value={kind + ':' + x.name}>{x.name}</option>)}</optgroup>
   }
   const tokens = [...new Set(all.flatMap(r => r.subjects.filter(s => s.kind === 'token').map(s => s.name ?? '')))]
+  const addRule = writer && <button type="button" className="button primary" aria-expanded={adding !== null} onClick={() => add()}><Icon name="plus" size="xs" /><span>{t('Add rule')}</span></button>
   return (
     <div className="page-stack">
-      <PageHeader title={t('Access rules')}
-        actions={writer && <button type="button" className="button primary" aria-expanded={adding !== null} onClick={() => add()}><Icon name="plus" size="xs" /><span>{t('Add rule')}</span></button>} />
+      <PageHeader title={t('Access rules')} actions={addRule} />
       <div className="rule-query" role="search" aria-label={t('Access rules')}>
         <label data-on={who ? 'true' : undefined}>
           <Icon name="user" size="xs" />
@@ -255,7 +258,7 @@ export function AccessRulesPage() {
         rowKey={g => g.rule.id} urlState searchPlaceholder={t('Search rules')} onRowClick={g => setQuery({ rule: g.rule.id })} activeKey={selected?.id}
         empty={who && target
           ? <EmptyState icon="shield" title={unlimited || (answer.role ? t("{name}'s role may not use {target}", { name: whoName, target: target.name }) : t('{name} has no access to {target}', { name: whoName, target: target.name }))} />
-          : <EmptyState icon="shield" title={t('No access rules')} />} />
+          : <EmptyState icon="shield" title={t('No access rules')} action={addRule} />} />
       {selected && (writer && !selected.direct
         ? <RuleDialog key={selected.id} rule={selected} rules={all} machineGroups={machineGroups} subjects={subjects} targets={targets} onClose={close} onSaved={async () => { shut(close); await rules.reload() }} />
         : <RuleFacts rule={selected} paths={paths} accounts={accountPicks({ rule: selected, accounts: target ? accountsOn(selected, target) : [] }, target, t)} notes={<RuleNotes rule={selected} rules={all} subjects={subjects} targets={targets} />} onClose={close} />)}

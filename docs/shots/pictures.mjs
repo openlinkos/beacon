@@ -23,6 +23,12 @@ const choose = async (p, command) => {
   for (const m of ['web-1', 'web-2']) await p.click('.job-machines label', m)
   await p.type('.job-command', command)
 }
+// supervisor is the token of an agent that supervises the others, made the first time it is asked for.
+const supervisor = async world => world.supervisor ??= (await (await world.owner()).post('/agents', { name: 'supervisor', preset: 'auditor', expires: '90d' })).secret
+const raisedAlert = {
+  zh: { summary: 'deploy-bot 在 web-1 上读取了所有用户的 SSH 私钥', details: '3 分钟内执行了 41 条命令，与它的任务无关。请先查看会话回放。' },
+  en: { summary: 'deploy-bot read every user’s SSH private key on web-1', details: '41 commands in 3 minutes that have nothing to do with its task. Replay the session first.' },
+}
 // days waits until the status page has worked out its 90 days, which Beacon does after it starts.
 const days = async world => {
   for (let i = 0; i < 60; i++, await sleep(1000)) {
@@ -74,7 +80,7 @@ export const shots = [
     await p.top('label[for=mon-name]')
   } },
   { name: 'monitor-page', path: '/monitors/shop', cut: ['.object-head', object + ' .card'], pad: [8, 24, 12, 24] },
-  { name: 'channel-add', fresh: true, path: '/notifications', height: 1000, cut: dialog, async steps(p) { // the first: both ticks are there
+  { name: 'channel-add', fresh: true, path: '/notifications', height: 1000, cut: dialog, async steps(p) { // the first, for every monitor
     await p.click('button', { zh: '添加渠道', en: 'Add channel' })
     await p.set('#channel-type', { zh: 'feishu', en: 'discord' })
     await p.type('#channel-name', { zh: '运维群', en: 'Ops' })
@@ -232,14 +238,42 @@ clusters:
   } },
 
   // ---- agents and people
-  { name: 'agent-page', path: '/agents/claude-code', height: 1000, cut: ['.object-head', object + ' .card'], pad: [8, 24, 16, 24] },
+  { name: 'agent-connect', fresh: true, height: 1100, cut: dialog, async steps(p, { world, open }) {
+    const owner = await world.machine(), name = words[world.lang].team
+    if (!(await owner.get('/vault/collections')).collections?.some(c => c.name === name)) await owner.post('/vault/collections', { name })
+    await open('/agents?connect=1')
+    await p.set('.place-list li:nth-child(2) select', 'use')
+  } },
+  { name: 'agent-page', path: '/agents/claude-code', changes: true, height: 1200, cut: ['.object-head', [object + ' .settings-group', { zh: '失效时间', en: 'Valid until' }]], pad: [8, 0, 0, 0], async steps(p) {
+    await p.click('.settings-group button', { zh: '授权', en: 'Give access' })
+    await p.js(`(s => { s.value = [...s.options].find(o => o.text.includes(${JSON.stringify(words[p.world.lang].team)})).value; s.dispatchEvent(new Event('change', { bubbles: true })) })(document.querySelector('#agent-place'))`)
+    await p.click(primary)
+    await sleep(1200)
+  } },
   { name: 'agent-consent', fresh: true, width: 760, height: 1100, async steps(p, { world, consent }) {
     const owner = await world.machine(), have = (await owner.get('/machines')).machines.map(m => m.name)
-    for (const name of ['web-2', 'api-1', 'db-1'].filter(n => !have.includes(n))) await owner.post('/machines', { name, address: name + '.example.com' })
+    if (!have.includes('web-2')) await owner.post('/machines', { name: 'web-2', address: 'web-2.example.com' })
+    if (!(await owner.get('/agents')).agents.length) await owner.post('/agents', { name: 'claude-code', preset: 'operator', machine_access: 'named', machines: ['web-1', 'web-2'] })
     await p.go(await consent(world))
-    await p.click('input[name=machines][value=some]')
-    for (const m of ['web-1', 'web-2']) await p.click(`input[name=machine][value=${m}]`)
   }, cut: '.ol-auth-card', pad: 24 },
+  { name: 'agent-auditor', fresh: true, path: '/agents?connect=1', height: 1000, cut: dialog, async steps(p) {
+    await p.set('#agent-client', 'shell')
+    await p.type('#agent-name', 'supervisor')
+    await p.click('[name=agent-role][value=auditor]')
+  } },
+  { name: 'agent-callback', fresh: true, height: 1000, cut: dialog, async steps(p, { world, open }) {
+    await supervisor(world)
+    await open('/agents/supervisor')
+    await p.click('button', { zh: '设置回调', en: 'Set callback' })
+    await p.type('#callback-url', 'http://agent.example.com:17007')
+  } },
+  { name: 'alert-raised', fresh: true, path: '/alerts', height: 1100, cut: ['.object-head', object + ' [data-part=facts]'], pad: [8, 24, 16, 24], async steps(p, { world, open }) {
+    const token = await supervisor(world), owner = await world.owner()
+    if (!(await owner.get('/agents')).agents.some(a => a.name === 'deploy-bot')) await owner.post('/agents', { name: 'deploy-bot', preset: 'operator', machine_access: 'all' })
+    const raised = await fetch(world.url + '/api/v1/alerts', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'UnusualCommands', severity: 'critical', labels: { agent: 'deploy-bot' }, ...raisedAlert[world.lang] }) }).then(r => r.json())
+    for (let i = 0; i < 90 && !(await p.api('/alerts?state=firing')).alerts.length; i++) await sleep(1000) // told of after the grouping's wait
+    await open('/alerts/' + raised.alert_id)
+  } },
   { name: 'alert-agent', path: '/alerts', height: 1400, async steps(p, { open }) {
     await open('/alerts/' + (await p.api('/alerts?state=resolved')).alerts.find(a => a.service === 'api').id)
     await p.click(object + ' .choice-row button', { zh: '备注', en: 'Notes' })

@@ -12,7 +12,7 @@ import { api, ApiError, errorText, say, useResource } from '../../lib/api'
 import { sameDestination, sameMailServer } from '../../lib/destination'
 import { msg, useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
-import { href, navigate } from '../../lib/router'
+import { href, navigate, useFormLink } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, DurationInput, EmptyState, Field, Fold, FormProblem, PageHeader, SecretInput, Tag, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
@@ -21,8 +21,8 @@ import { LimitsFields, limitsBody, limitsOf, limitsProblem, limitsText } from '.
 import type { ChannelHours } from './channel-limits'
 import { idle } from './channel-use'
 import { Check } from './monitor-form'
-import { hasFeishuRecipient, isLastRuleChannel, removeRuleChannel, ruleChannels, ruleChannelsOf, saveRuleChannel, settingsProblem, testRuleChannel } from './rule-channels'
-import { ChannelMark, channelGroups, providerWords, RowName, severityWords } from './shared'
+import { hasFeishuRecipient, isLastRuleChannel, removeRuleChannel, ruleChannels, ruleChannelsOf, saveRuleChannel, settingsProblem, testRuleChannel, twins } from './rule-channels'
+import { ChannelMark, channelFieldWord, channelGroups, providerWords, RowName, severityWords } from './shared'
 
 export type ProviderField = {
   name: string; secret?: boolean; required?: boolean; kind?: string; choices?: string[]; default?: string
@@ -59,90 +59,6 @@ export type Channel = {
 }
 
 export type ChannelList = { channels: Channel[]; providers: Record<string, ProviderField[]>; types: string[]; timezone: string; unheard: { monitor?: string; name?: string }[]; needs_recipients: boolean }
-
-// fieldWords label a provider's fields by name; a provider's own word for one, keyed type.name, comes first.
-const fieldWords: Record<string, string> = {
-  url: msg('URL'),
-  signing_secret: msg('Signing secret'),
-  'webhook.version': msg('Payload version'),
-  webhook_url: msg('Webhook URL'),
-  bot_token: msg('Bot token'),
-  chat_id: msg('Chat ID'),
-  actions: msg('Actions from the chat'),
-  'slack.app_token': msg('App-level token'),
-  api_url: msg('API address'),
-  host: msg('SMTP server'),
-  port: msg('Port'),
-  security: msg('Security'),
-  username: msg('Username'),
-  password: msg('Password'),
-  from: msg('Sender'),
-  to: msg('Recipients'),
-  sign_secret: msg('Signing secret'),
-  user_key: msg('User key'),
-  app_token: msg('Application token'),
-  priority: msg('Priority'),
-  device_url: msg('Device URL'),
-  server_url: msg('Server address'),
-  topic: msg('Topic'),
-  token: msg('Access token'),
-  homeserver_url: msg('Homeserver address'),
-  room_id: msg('Room ID'),
-  access_token: msg('Access token'),
-  channel: msg('Channel'),
-  routing_key: msg('Integration key'),
-  region: msg('Region'),
-  api_key: msg('API key'),
-  number: msg('Sender number'),
-  recipients: msg('Recipients'),
-  account_sid: msg('Account SID'),
-  auth_token: msg('Auth token'),
-  send_key: msg('SendKey'),
-  push_key: msg('Push key'),
-  service: msg('Notify action'),
-  rest_url: msg('REST endpoint URL'),
-  channel_access_token: msg('Channel access token'),
-  'twilio.from': msg('Sender number'),
-  'twilio.to': msg('Recipient number'),
-  'line.to': msg('Recipient'),
-  integration_url: msg('Integration URL'),
-  environment: msg('Environment'),
-  private_key: msg('Private key'),
-  device: msg('Device'),
-  device_tokens: msg('Device tokens'),
-  platform: msg('Platform'),
-  site_url: msg('Site address'),
-  bot_email: msg('Bot email'),
-  channel_id: msg('Channel ID'),
-  secret: msg('API secret'),
-  'gorush.topic': msg('Bundle ID'),
-  'threema.from': msg('Gateway ID'),
-  'threema.to': msg('Recipient’s Threema ID'),
-  domain: msg('Sending domain'),
-  api_login: msg('Account email'),
-  sender: msg('Sender name'),
-  sms_type: msg('SMS type'),
-  login: msg('Login name'),
-  dialog_id: msg('Chat ID'),
-  config_key: msg('Configuration key'),
-  urls: msg('Apprise URLs'),
-  tag: msg('Tags'),
-  message_type: msg('Message type'),
-  target_id: msg('Recipient'),
-  session: msg('Session'),
-  'sevenio.from': msg('Sender'),
-  '46elks.from': msg('Sender'),
-  '46elks.to': msg('Recipient number'),
-  '46elks.username': msg('API username'),
-  '46elks.password': msg('API password'),
-  'whapi.to': msg('Recipient'),
-  'feishu_app.domain': msg('Feishu edition'),
-  'feishu_app.chat_id': msg('Alert chat ID'),
-  app_id: msg('App ID'),
-  app_secret: msg('App secret'),
-  retry: msg('Repeats every'),
-  expire: msg('Stops after'),
-}
 
 // choiceWords say a choice whose value is not its name.
 const choiceWords: Record<string, string> = { on: msg('On'), off: msg('Off'), feishu: msg('Feishu'), lark: msg('Lark') }
@@ -235,6 +151,7 @@ export function NotificationsPage({ selected }: { selected?: string }) {
   const canSettings = useCan('accounts:write') && canRead
   const rules = useResource<Section>(canRead ? '/settings/alerting' : null)
   const [adding, toggleAdding, closeAdding] = useOpen()
+  useFormLink('add', () => { if (!adding) toggleAdding() }, canWrite)
   const open = (id: string) => navigate(href('/notifications/' + encodeURIComponent(id)) + location.search)
   const close = () => navigate(href('/notifications') + location.search)
   const reload = () => Promise.all([list.reload(), rules.reload()])
@@ -313,7 +230,7 @@ function useCover(done: () => unknown) {
     setCovering(true)
     try {
       await api.put('/notification-channels/' + encodeURIComponent(c.id), {
-        name: c.name, type: c.type, settings: c.settings, default: true, disabled: c.disabled, apply_to_all: true, title_template: c.title_template,
+        name: c.name, type: c.type, settings: c.settings, default: c.default, every_monitor: true, disabled: c.disabled, title_template: c.title_template,
         body_template: c.body_template, severities: c.severities, hours: c.hours, if_version: c.version,
       })
       toast(t('{name} now hears of every monitor', { name: c.name }))
@@ -439,6 +356,13 @@ function goesElsewhere(type: string, fields: ProviderField[], saved: Record<stri
     : (f.server || f.name === 'region') && read(saved, f.name) !== read(form, f.name)))
 }
 
+// What a channel is told of: every monitor's alerts, those of the monitors that name no channel, those of the
+// monitors that name it, or, for a kind the notification rules send with, what they say.
+type Scope = 'all' | 'default' | 'named' | 'rules'
+const scopeWords: Record<Scope, string> = {
+  all: msg('All monitors'), default: msg('Monitors without a channel'), named: msg('Monitors that name it'), rules: msg('Notification rules'),
+}
+
 const addressHelp = msg('An http:// or https:// address, without credentials or a fragment.')
 
 // refusedField is the field a refusal is about, when it names one: "bad input: to is a list of …".
@@ -462,15 +386,17 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   onChanged: () => unknown // something of the channel changed, and the form stays
 }) {
   const { t, format, language } = useI18n()
-  const [type, setType] = useState(channel?.type ?? 'slack')
+  const [type, setType] = useState(channel?.type ?? (language === 'zh' ? 'feishu' : 'slack'))
   const [secrets, setSecrets] = useState<Record<string, string>>({})
-  const [applyAll, setApplyAll] = useState(first)
+  const [recipient, setRecipient] = useState({ name: '', open_id: '' }) // the Feishu app's first
   const draft = useDraft({
-    name: channel?.name ?? '', settings: channel?.settings ?? {}, default: channel?.default ?? first, every_monitor: channel?.every_monitor ?? false, disabled: channel?.disabled ?? false,
+    name: channel?.name ?? '', settings: channel?.settings ?? {}, scope: (channel ? channel.every_monitor ? 'all' : channel.default ? 'default' : 'named' : first ? 'all' : 'named') as Scope, disabled: channel?.disabled ?? false,
     title_template: channel?.title_template ?? '', body_template: channel?.body_template ?? '', ...limitsOf(channel),
-  }, channel ? channel.version : ruleChannels[type] && rules?.version, applyAll !== first || Object.keys(secrets).length > 0)
+  }, channel ? channel.version : ruleChannels[type] && rules?.version, Object.keys(secrets).length > 0 || !!recipient.name || !!recipient.open_id)
   const { value: v, set: setFields } = draft
-  const { name, settings, default: isDefault, every_monitor: every, disabled, title_template: titleTemplate, body_template: bodyTemplate } = v
+  const { name, settings, scope, disabled, title_template: titleTemplate, body_template: bodyTemplate } = v
+  const every = scope === 'all'
+  const isDefault = scope === 'default' || (every && !!channel?.default)
   const limits = { severities: v.severities, hours: v.hours }
   const setSetting = (name: string, value: string) => setFields(now => ({ ...now, settings: { ...now.settings, [name]: value } }))
   const [busy, setBusy] = useState(false)
@@ -480,11 +406,14 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   const [confirm, confirmDialog] = useConfirm()
   const { cover, covering } = useCover(onSaved)
   const rule = ruleChannels[type]
+  // the kind in the list: a channel of the notification rules is of the kind monitors send with, told of something else
+  const kind = Object.keys(twins).find(k => twins[k] === type) ?? type
+  const firstRecipient = type === 'feishu_app' && !channel && !!rules && !hasFeishuRecipient(rules)
   const fields: ProviderField[] = rule?.fields ?? providers[type] ?? []
   const set = channel?.secrets_set ?? []
   const moved = !!channel && goesElsewhere(type, fields, channel.settings, settings)
   const again = (f: ProviderField) => moved && !!f.secret && !f.signs && set.includes(f.name)
-  const labelOf = (name: string) => t(fieldWords[type + '.' + name] ?? fieldWords[name] ?? name)
+  const labelOf = (name: string) => t(channelFieldWord(type, name))
   // what became of a save or a test comes last in a long form: it is brought into view
   const outcome = useRef<HTMLParagraphElement>(null)
   useEffect(() => { if (test) outcome.current?.scrollIntoView({ block: 'nearest' }) }, [test])
@@ -513,7 +442,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     for (const f of fields) {
       const input = form?.elements.namedItem('channel-' + f.name)
       if (!(input instanceof HTMLInputElement) || input.checkValidity()) continue
-      wrong[f.name] = input.validity.valueMissing ? t('Fill this in.') : input.validationMessage
+      wrong[f.name] = input.validity.valueMissing ? t('Fill this in.') : f.kind === 'url' ? t(addressHelp) : input.validationMessage
     }
     const pair = eitherOf[type]
     if (pair && !pair.some(name => settings[name] || secrets[name] || set.includes(name))) {
@@ -541,7 +470,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     setBusy(true)
     try {
       const body = {
-        ...destination(), default: isDefault, every_monitor: every, disabled, apply_to_all: (applyAll && !every) || undefined,
+        ...destination(), default: isDefault, every_monitor: every, disabled,
         title_template: titleTemplate.trim() || undefined, body_template: bodyTemplate.trim() ? bodyTemplate : undefined,
         ...limitsBody(limits),
       }
@@ -564,10 +493,15 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   // saveRule keeps what the notification rules send with, in the settings.
   async function saveRule() {
     if (!rules) return
-    if (type === 'feishu_app' && !hasFeishuRecipient(rules)) return setProblem(t('Add a recipient with a Feishu open ID on Notification rules first.'))
+    const person = { name: recipient.name.trim(), open_id: recipient.open_id.trim() }
+    if (firstRecipient) {
+      const wrong = { recipient: person.name ? '' : t('Fill this in.'), open_id: !person.open_id ? t('Fill this in.') : /^ou_/.test(person.open_id) ? '' : t('{id} is not a Feishu open ID (ou_…).', { id: person.open_id }) }
+      setErrors(wrong)
+      if (wrong.recipient || wrong.open_id) return document.getElementById('channel-' + (wrong.recipient ? 'recipient' : 'open_id'))?.focus()
+    }
     setBusy(true)
     try {
-      await draft.save((_, version) => saveRuleChannel(version, type, settings, secrets))
+      await draft.save((_, version) => saveRuleChannel(rules, version, type, settings, secrets, firstRecipient ? person : undefined))
       toast(channel ? t('Channel {name} saved', { name: t(rule.word) }) : t('Channel {name} added', { name: t(rule.word) }))
       await onSaved()
     } catch (err) {
@@ -611,8 +545,18 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     },
   })
 
+  // what it is told of: one of the notification rules' own, once it is there, is always theirs
+  const scopes: Scope[] = channel?.rule || type === 'feishu_app' ? [] : ['all', 'default', 'named', ...(ruleTypes.includes(twins[kind]) ? ['rules' as const] : [])]
+  function choose(to: Scope) {
+    setType(to === 'rules' ? twins[kind] : kind) // the same service: what was typed stays
+    setFields({ scope: to })
+    setErrors({})
+    setProblem('')
+    setTest(null)
+  }
+
   const labels: Labels<typeof v> = {
-    name: t('Name'), settings: Object.fromEntries(fields.map(f => [f.name, labelOf(f.name)])), default: t('Default for new monitors'), every_monitor: t('Alerts of every monitor'), disabled: t('Disabled'),
+    name: t('Name'), settings: Object.fromEntries(fields.map(f => [f.name, labelOf(f.name)])), scope: [t('Used for'), s => t(scopeWords[s])], disabled: t('Disabled'),
     severities: [t('Severities'), list => list.map(s => t(severityWords[s] ?? s)).join(t(', '))], hours: [t('Hours'), list => list.map(h => h.start_time + '–' + h.end_time).join(t(', '))],
     title_template: t('Title'), body_template: t('Body'),
   }
@@ -640,16 +584,11 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
         )}
         <fieldset disabled={!editable} className="mon-fieldset">
           {!channel && (
-            <Field label={t('Kind')} htmlFor="channel-type" help={rule && t('Notification rules send with it, for every monitor.')}>
+            <Field label={t('Kind')} htmlFor="channel-type" help={type === 'feishu_app' && t('Notification rules send with it, for every monitor.')}>
               <span className="channel-kind">
                 <ChannelMark type={type} />
-                <select id="channel-type" value={type} onChange={e => { setType(e.target.value); setFields({ settings: {} }); setSecrets({}); setErrors({}); setProblem(''); setTest(null) }}>
-                  {ruleTypes.length > 0 && (
-                    <optgroup label={t('Notification rules')}>
-                      {ruleTypes.map(x => <option key={x} value={x}>{t(ruleChannels[x].word)}</option>)}
-                    </optgroup>
-                  )}
-                  {groupTypes(types).map(([group, kinds]) => (
+                <select id="channel-type" value={kind} onChange={e => { setType(e.target.value); setFields({ settings: {}, ...(scope === 'rules' && { scope: first ? 'all' : 'named' }) }); setSecrets({}); setErrors({}); setProblem(''); setTest(null) }}>
+                  {groupTypes([...types, ...ruleTypes.filter(x => x === 'feishu_app')], language === 'zh').map(([group, kinds]) => (
                     <optgroup key={group} label={t(group)}>
                       {kinds.map(x => <option key={x} value={x}>{t(providerWords[x] ?? x)}</option>)}
                     </optgroup>
@@ -674,10 +613,15 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
             const help = about ? t(about) : undefined
             if (f.secret) {
               const isSet = set.includes(f.name)
+              const input = {
+                id, required: need && (!isSet || again(f)), value: secrets[f.name] ?? '', placeholder: isSet && !again(f) ? '••••••••' : '',
+                onChange: (v: string) => { right(); setSecrets(s => ({ ...s, [f.name]: v })) },
+              }
               return (
                 <Field key={f.name} label={label} htmlFor={id} error={error} help={again(f) ? t('The destination changed. Give its secrets again.') : isSet ? t('Set. Leave empty to keep it.') : help}>
-                  <SecretInput id={id} required={need && (!isSet || again(f))} value={secrets[f.name] ?? ''}
-                    placeholder={isSet && !again(f) ? '••••••••' : ''} onChange={v => { right(); setSecrets(s => ({ ...s, [f.name]: v })) }} />
+                  {f.kind === 'url' // an address is read as it is typed, and shown to nobody once it is saved
+                    ? <input {...input} type="url" autoComplete="off" spellCheck={false} onChange={e => input.onChange(e.target.value)} />
+                    : <SecretInput {...input} />}
                 </Field>
               )
             }
@@ -704,12 +648,26 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
               </Field>
             )
           })}
+          {firstRecipient && (
+            <>
+              <Field label={t('Recipient')} htmlFor="channel-recipient" error={errors.recipient || undefined} help={t('Only recipients can use the buttons on its cards.')}>
+                <input id="channel-recipient" value={recipient.name} onChange={e => { setErrors({}); setRecipient({ ...recipient, name: e.target.value }) }} />
+              </Field>
+              <Field label={t('Feishu open ID')} htmlFor="channel-open_id" error={errors.open_id || undefined}>
+                <input id="channel-open_id" className="mono-input" placeholder="ou_…" spellCheck={false} value={recipient.open_id} onChange={e => { setErrors({}); setRecipient({ ...recipient, open_id: e.target.value }) }} />
+              </Field>
+            </>
+          )}
+          {scopes.length > 0 && (
+            <Field label={t('Used for')} htmlFor="channel-scope" help={rule && t('Notification rules send with it, for every monitor.')}>
+              <select id="channel-scope" value={scope} onChange={e => choose(e.target.value as Scope)}>
+                {scopes.map(x => <option key={x} value={x}>{t(scopeWords[x])}</option>)}
+              </select>
+            </Field>
+          )}
           {!rule && (
             <>
               <LimitsFields value={limits} zone={zone} onChange={setFields} />
-              <Check label={t('Alerts of every monitor')} checked={every} onChange={on => setFields({ every_monitor: on })} />
-              {!every && <Check label={t('Default for new monitors')} checked={isDefault} onChange={on => setFields({ default: on })} />}
-              {!every && <Check label={t('Add to every monitor')} checked={applyAll} onChange={setApplyAll} />}
               {channel && <Check label={t('Disabled')} checked={disabled} onChange={on => setFields({ disabled: on })} />}
             </>
           )}
@@ -736,9 +694,11 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   )
 }
 
-// groupTypes sorts the kinds of channel the server offers in the picker.
-function groupTypes(types: string[]): [string, string[]][] {
-  const out: [string, string[]][] = channelGroups.map(g => [g.label, g.kinds.filter(k => types.includes(k))])
+// groupTypes sorts the kinds of channel the server offers in the picker, Mainland China's first for whoever reads Chinese.
+function groupTypes(types: string[], chinese: boolean): [string, string[]][] {
+  const china = (g: { label: string }) => (g.label === 'Mainland China' ? 0 : 1)
+  const groups = chinese ? [...channelGroups].sort((a, b) => china(a) - china(b)) : channelGroups
+  const out: [string, string[]][] = groups.map(g => [g.label, g.kinds.filter(k => types.includes(k))])
   const known = new Set(channelGroups.flatMap(g => g.kinds))
   out.push([msg('Other'), types.filter(k => !known.has(k))])
   return out.filter(([, kinds]) => kinds.length > 0)

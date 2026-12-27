@@ -9,6 +9,8 @@ type T = (text: string, vars?: Record<string, string | number>) => string
 const scopeWords: Record<string, string> = {
   'status:read': msg('See alerts, monitors and history'),
   'alerts:write': msg('Acknowledge, note and silence alerts'),
+  'alerts:raise': msg('Raise alerts and add notes'),
+  'audit:read': msg('Read all records'),
   'incidents:write': msg('Record incident outcomes'),
   'maintenance:write': msg('Schedule maintenance'),
   'machines:ssh': msg('Connect to machines'),
@@ -59,10 +61,15 @@ export function scopesText(t: T, scopes: string[]): string[] {
   return scopes.map(s => scopeText(t, s))
 }
 
-// machineAccessText says which machines an access reaches: access is every, all, named or none.
+// accessOf is a machine access as the texts here take it: everything when all covers clusters and databases too.
+export const accessOf = (a: { machine_access?: string; everything?: boolean }) => a.everything ? 'everything' : a.machine_access
+
+// machineAccessText says what an access reaches: access is every, everything, all (machines alone), named or none.
 export function machineAccessText(t: T, access: string | undefined, machines: string[] = []): string {
   switch (access) {
     case 'every': // an owner's
+    case 'everything':
+      return t('All machines, clusters and databases, including those added later')
     case 'all':
       return t('All machines, including machines added later')
     case 'named':
@@ -77,7 +84,7 @@ const viaWords: Record<string, string> = {
   console: msg('Console'), cli: msg('Command line'), api: 'API', mcp: 'MCP', ssh: 'SSH', oauth: 'OAuth', kube: 'Kubernetes',
   feishu: msg('Feishu'), telegram: 'Telegram', slack: 'Slack', pushover: 'Pushover', send: 'Send',
   extension: msg('Browser extension'), schedule: msg('Job schedule'), hook: msg('Healing rule'), healing: msg('Healing rule'), start: msg('Startup'),
-  system: msg('Internal system'), migration: msg('Migration'),
+  input: msg('Input request'), system: msg('Internal system'), migration: msg('Migration'),
 }
 
 // viaText says what an action came through; a token's or a grant's own name, and an unknown word, as they are.
@@ -85,3 +92,13 @@ export function viaText(t: T, via: string): string {
   const w = viaWords[via]
   return w ? t(w) : via
 }
+
+// The parts of the monitoring configuration.
+const itemWords: Record<string, string> = {
+  location: msg('Probe location'), locations: msg('Probe location'), resource: msg('Expiring resource'), resources: msg('Expiring resource'),
+  docker_host: msg('Docker host'), docker_hosts: msg('Docker host'),
+  tag: msg('Tag'), tags: msg('Tag'), status_page: msg('Status page'), status_pages: msg('Status page'), monitor: msg('Monitor'), monitors: msg('Monitor'),
+  heartbeat: msg('Heartbeat'), heartbeats: msg('Heartbeat'), targets: msg('Target set'), module: msg('Check profile'), modules: msg('Check profile'),
+}
+// partText names a kind of the configuration's parts.
+export const partText = (t: T, kind: string) => (itemWords[kind] ? t(itemWords[kind]) : kind)

@@ -265,6 +265,9 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	if d := b.descriptionIn("", g); d != "" {
 		md = append(md, mdEscape(clean(d, maxLong, true)))
 	}
+	if by := raisedBy(g); by != "" {
+		md = append(md, b.t("**Raised by**: %s", mdEscape(by)))
+	}
 	if svc := b.service(g); svc != "" {
 		md = append(md, b.t("**Service**: %s", mdEscape(cleanLine(svc))))
 	} else if svcs := b.services(g); len(svcs) > 0 {
@@ -310,6 +313,9 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	var links []map[string]any
 	if timelineURL != "" {
 		links = append(links, feishu.LinkButton(b.t("View timeline"), timelineURL))
+	}
+	for _, x := range b.subjectLinks(g) {
+		links = append(links, feishu.LinkButton(x.text, x.url))
 	}
 	if u := b.link(b.d.Config.Links.Runbook, g); u != "" {
 		links = append(links, feishu.LinkButton(b.t("Open runbook"), u))
@@ -392,6 +398,9 @@ func (b *Bridge) plainBody(g *store.Group) string {
 	if s := b.telling(g, chatSafe); s != "" {
 		lines = append(lines, s)
 	}
+	if by := raisedBy(g); by != "" { // before what they wrote, which a phone may cut
+		lines = append(lines, b.t("Raised by %s", chatSafe(by)))
+	}
 	if d := b.descriptionIn("", g); d != "" {
 		lines = append(lines, chatSafe(clean(d, maxLong, true)))
 	}
@@ -405,6 +414,9 @@ func (b *Bridge) plainFiring(g *store.Group) string {
 		lines = append(lines, u)
 	}
 	lines = append(lines, b.plainBody(g))
+	for _, x := range b.subjectLinks(g) {
+		lines = append(lines, chatSafe(x.text)+" "+x.url)
+	}
 	if u := cleanURL(b.link(b.d.Config.Links.Runbook, g)); u != "" {
 		lines = append(lines, u)
 	}
@@ -413,6 +425,9 @@ func (b *Bridge) plainFiring(g *store.Group) string {
 
 func (b *Bridge) plainResolved(g *store.Group) string {
 	text := b.t("Resolved: %s, after %s", chatSafe(cleanLine(b.title(g))), b.dur(g.ResolvedAt.Sub(g.StartsAt)))
+	if by := raisedBy(g); by != "" {
+		text += "\n" + b.t("Raised by %s", chatSafe(by))
+	}
 	if u := b.notificationPage(g); u != "" {
 		text += "\n" + u
 	}
@@ -421,12 +436,34 @@ func (b *Bridge) plainResolved(g *store.Group) string {
 
 // notificationPage takes the recipient back to the alert after sign-in, without handing out read-only access.
 func (b *Bridge) notificationPage(g *store.Group) string {
+	return b.consolePage(link.IncidentPath(g.ID, g.Episode))
+}
+
+// consolePage is the link to a page of the console, after sign-in; empty without a public address.
+func (b *Bridge) consolePage(path string) string {
 	base, err := url.Parse(b.rt().Config.PublicURL)
 	if err != nil {
 		return ""
 	}
 	base.User, base.RawQuery, base.Fragment, base.ForceQuery = nil, "", "", false
-	return cleanURL(strings.TrimSuffix(base.String(), "/") + link.SignInPath(link.IncidentPath(g.ID, g.Episode)))
+	return cleanURL(strings.TrimSuffix(base.String(), "/") + link.SignInPath(path))
+}
+
+type subjectLink struct{ text, url string }
+
+// subjectLinks are the pages of the people and agents g is about, the first few.
+func (b *Bridge) subjectLinks(g *store.Group) []subjectLink {
+	var out []subjectLink
+	for _, x := range b.subjectsOf(g) {
+		l := subjectLink{b.t("Open %s", x.Name), b.consolePage(link.Root + "/people/" + url.PathEscape(x.Name))}
+		if x.Kind == "agent" {
+			l.url = b.consolePage(link.Root + "/agents/" + url.PathEscape(x.Name))
+		}
+		if l.url != "" && len(out) < 3 {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func (b *Bridge) phoneLink(g *store.Group) (string, string) {

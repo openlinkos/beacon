@@ -19,7 +19,7 @@ func (s *Service) record(ctx context.Context, who Actor, ch store.ConfigChange) 
 	if ch.Note != "" {
 		detail += ": " + ch.Note
 	}
-	_ = s.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "config_" + ch.Action, Target: target, Detail: detail})
+	_ = s.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "config_" + ch.Action, Target: target, Detail: detail})
 	if s.d.Bot == nil {
 		return
 	}

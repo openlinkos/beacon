@@ -15,9 +15,9 @@ import (
 
 type (
 	runJobIn struct {
-		Job      string   `json:"job,omitempty" jsonschema:"the saved job, by its id or its name; leave it out to list those you may run"`
-		AlertID  string   `json:"alert_id,omitempty" jsonschema:"the alert group it is for: its commands get the alert as JSON on standard input, and the run is shown on the alert"`
-		Machines []string `json:"machines,omitempty" jsonschema:"the machines to run it on, instead of the job's own"`
+		Job      string   `json:"job,omitempty" jsonschema:"the saved job's id or name"`
+		AlertID  string   `json:"alert_id,omitempty" jsonschema:"the alert group it is for: its commands get the alert as JSON on standard input (a Telnet device gets none), and the alert shows the run"`
+		Machines []string `json:"machines,omitempty" jsonschema:"run it on these instead of the job's own"`
 		Episode  *string  `json:"expected_episode,omitempty" jsonschema:"the episode from get_alert: a newer one is refused"`
 		Wait     int      `json:"wait,omitempty" jsonschema:"seconds to wait for it to end, at most 60"`
 		runArgs
@@ -42,10 +42,8 @@ type (
 // addJobTool adds run_job: a job its owner saved, run by the agent with its own rights.
 func addJobTool(s *mcp.Server, b *bridge.Bridge, g SSH, acts *mcp.ToolAnnotations) {
 	registerTool(s, &mcp.Tool{Name: "run_job", Title: "Run a saved job", Annotations: acts,
-		Description: "Run a job the person you act for has saved: a command with its machines. Without job it lists them. It runs with your own access, " +
-			"on the job's machines or those you name; a machine you may not use is refused, with its code, and the others go on. With alert_id its " +
-			"commands get the alert as JSON on standard input (a Telnet device gets none), and the run is shown on the alert. Answers with the job; get_job follows it. " +
-			"While the job still runs on a machine it is not started there again (job.running)."},
+		Description: "Run a job the person you act for has saved: a command with its machines. Without job, list those you may run. It runs with your own access; a machine you may not " +
+			"use is refused, with its code, and the others go on. It is not started where it still runs (job.running). Answers the job; get_job follows it."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in runJobIn) (*mcp.CallToolResult, runJobOut, error) {
 			who, err := acting(ctx, in.runArgs, "machines:ssh")
 			if err != nil {

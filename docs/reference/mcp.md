@@ -18,9 +18,13 @@ import McpTools from '../.vitepress/reference/McpTools.vue'
 | Error | `isError`. The text says what to do, and often begins with a [code](api.md#error-codes) |
 | An agent's run | Tools that change something accept `run` and `reason`, and `get_timeline` can then find what the run did. The headers `X-Beacon-Run` and `X-Beacon-Reason` do the same |
 
-For Kubernetes, use [kubectl](../guide/kubernetes.md). People, agents, access rules and settings have no tools. An agent whose [role](permissions.md#presets) allows it manages them over the [REST API](api.md) with its token.
+An agent whose [role](permissions.md#presets) allows it can set Beacon up and administer it from here. `get_setup` lists what is still missing, `search_api` finds the [route](api.md) for a task, and `call_api` sends the request with the agent's own permissions.
 
-To [import](api.md#import) passwords, an agent sends the file from its disk to the REST API, so that the secrets in it stay out of the conversation.
+Recordings, attachments and the vault's [import](api.md#import) and export are files. `call_api` returns their address, and the agent sends the request from its own shell, so that the contents stay out of the conversation.
+
+For Kubernetes, use [kubectl](../guide/kubernetes.md).
+
+When a call of the REST API needs a value the agent should not see, `request_input` has a person [fill it in](api.md#input-requests). The agent then reads whether the call worked, never the value.
 
 ## Identity {#identity}
 
@@ -48,7 +52,13 @@ To [import](api.md#import) passwords, an agent sends the file from its disk to t
 
 ## Vault {#vault}
 
+To use a secret in a request, a command or a file without reading it, see [Vault](vault.md#use).
+
 <McpTools area="vault" />
+
+## API {#api}
+
+<McpTools area="api" />
 
 ## Prompts {#prompts}
 

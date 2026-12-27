@@ -51,9 +51,9 @@ var SettingsSections = map[string]settingsSection{
 	// email is the system mailer: the mail server Beacon sends its own email through, and its password.
 	"email": {keys: []string{"email"}, secrets: []string{"email_password"}},
 	// alerting is the way to people (monitoring's): grouping, escalation, the recipients, the Feishu app and
-	// its group bot, Pushover, Bark, the healthchecks.io ping, the healing rules (agents) with their secrets and
-	// change events.
-	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "changes"},
+	// its group bot, Pushover, Bark, the healthchecks.io ping, the healing rules (agents) with their secrets,
+	// the alerts Beacon judges by itself that are switched off, and change events.
+	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "own_alerts_off", "changes"},
 		secrets: []string{"feishu_app_id", "feishu_app_secret", "feishu_verification_token", "feishu_encrypt_key", "feishu_webhook_url", "feishu_webhook_secret",
 			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "agent_secrets"}, monitoring: true},
 }
@@ -220,8 +220,9 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 		return
 	}
 	var in struct {
-		Channel  string `json:"channel"`
-		Settings struct {
+		Channel   string `json:"channel"`
+		IfVersion *int64 `json:"if_version"`
+		Settings  struct {
 			Feishu struct {
 				Domain string `json:"domain"`
 				ChatID string `json:"chat_id"`
@@ -248,8 +249,12 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 		FeishuAppID: in.Secrets.FeishuAppID, FeishuAppSecret: in.Secrets.FeishuAppSecret,
 		FeishuWebhookURL: in.Secrets.FeishuWebhookURL, FeishuSecret: in.Secrets.FeishuWebhookSecret,
 		PushoverUserKey: in.Secrets.PushoverUserKey, PushoverToken: in.Secrets.PushoverToken, BarkURL: in.Secrets.BarkURL}
-	cfg, _ := s.Settings.Current()
-	who := bridge.ActorOf(p, "api")
+	cfg, version := s.Settings.Current()
+	if in.IfVersion != nil && *in.IfVersion != version {
+		writeError(w, http.StatusConflict, "settings.conflict", config.ErrSettingsConflict.Error())
+		return
+	}
+	who := bridge.ActorOf(p, viaOf(r))
 	res, err := s.Channels.TestRule(r.Context(), channels.Actor{Name: who.Name, Via: who.Via}, cfg, form)
 	if err != nil {
 		s.channelError(w, err)
@@ -322,7 +327,11 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	}
 	// the patch is of the settings as read above: a change of another section since is a conflict, never undone
 	upd := config.SettingsInput{IfVersion: cmp.Or(in.IfVersion, view.Version), Settings: &cfg, Note: in.Note}
-	savedBy(p, &upd)
+	who, ok := s.actorFor(w, r, p)
+	if !ok {
+		return
+	}
+	savedBy(p, who, &upd)
 	if len(in.Secrets) > 0 {
 		su, err := secretUpdates(in.Secrets)
 		if err != nil {
@@ -337,11 +346,14 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		}
 		upd.Secrets = &su
 	}
-	who := bridge.ActorOf(p, "api")
 	warning := s.watchAlerts()
-	_, after, err := s.Settings.Update(r.Context(), who.Name, "api", upd)
+	_, after, err := s.Settings.Update(r.Context(), who.Name, who.Via, upd)
 	switch {
 	case err == nil:
+		if store.Rehearsing(r.Context()) {
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
 		if s.Bridge != nil {
 			s.Bridge.AnnounceSettingsChange(r.Context(), who, after.Version)
 		}

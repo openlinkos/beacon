@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -57,15 +58,17 @@ type Agent struct {
 	// whoever last saved what the rule does, whose own the job must be, or an agent's person's. SavedCred is the
 	// OAuth sign-in (grant:ID) an agent saved it through, which may allow less than the agent has; none for a
 	// person's and a token's. They are to a rule what Creator and CreatorCred are to a saved job
-	// (store.JobSchedule). The settings' manager sets both: what a client sends is ignored, and it shows
-	// SavedBy alone.
+	// (store.JobSchedule). A rule that calls out has them too, though its call takes no right of theirs: what an
+	// agent saved stops when the agent, or that sign-in, has ended. The settings' manager sets both: what a
+	// client sends is ignored, and it shows SavedBy alone.
 	Job       string `json:"job,omitempty"`
 	Machines  string `json:"machines,omitempty"`
 	SavedBy   string `json:"saved_by,omitempty"`
 	SavedCred string `json:"saved_cred,omitempty"`
-	// External lets alerts start the job that a token with alerts:send posted (router.SenderLabel), such as a CI
-	// pipeline's: whoever holds the token then chooses the machine, the service and the severity, and with them
-	// when and where the job runs. Without it only the alerts of Beacon's own rules and monitors do.
+	// External lets alerts start the rule that Beacon did not judge itself (router.SenderLabel): those a person
+	// or an agent raised, and those a token with alerts:send posted, such as a CI pipeline's. Whoever raises one
+	// then chooses the machine and the severity, and with them when and where a job runs, or an agent is woken.
+	// Without it only the alerts of Beacon's own rules and monitors do.
 	External bool `json:"external,omitempty"`
 
 	URL string `json:"url,omitempty"` // webhook
@@ -95,6 +98,15 @@ func (a Agent) On() bool { return a.Enabled == nil || *a.Enabled }
 // called, whether they are on and who saved them.
 func (a Agent) sameWork(b Agent) bool {
 	return a.Kind == b.Kind && a.Key() == b.Key() && a.Job == b.Job && a.Machines == b.Machines && a.External == b.External && a.Service == b.Service && slices.Equal(a.Severities, b.Severities)
+}
+
+// sameCall is sameWork for rules that call out: all but their secrets, which a change says of itself.
+func (a Agent) sameCall(b Agent) bool {
+	for _, r := range []*Agent{&a, &b} {
+		r.Name, r.Enabled, r.SavedBy, r.SavedCred = "", nil, "", ""
+		r.fill()
+	}
+	return bytes.Equal(mustJSON(a), mustJSON(b))
 }
 
 // DefaultResolvedAfter and MaxResolvedAfter bound how long a resolved call waits.
@@ -204,28 +216,32 @@ func (c *Config) agentDefaults() {
 		c.Changes.Keep = Duration(30 * 24 * time.Hour)
 	}
 	for i := range c.Agents {
-		a := &c.Agents[i]
-		a.ID = a.Key()
-		if len(a.Severities) == 0 {
-			a.Severities = []string{"critical"}
+		c.Agents[i].fill()
+	}
+}
+
+// fill gives a rule what it leaves out.
+func (a *Agent) fill() {
+	a.ID = a.Key()
+	if len(a.Severities) == 0 {
+		a.Severities = []string{"critical"}
+	}
+	if a.Kind == RuleJob {
+		if a.Machines == "" {
+			a.Machines = OnJobMachines
 		}
-		if a.Kind == RuleJob {
-			if a.Machines == "" {
-				a.Machines = OnJobMachines
-			}
-			continue
+		return
+	}
+	if a.ResolvedAfter == nil {
+		d := Duration(DefaultResolvedAfter)
+		a.ResolvedAfter = &d
+	}
+	if a.Kind == RuleGitHub {
+		if a.Ref == "" {
+			a.Ref = "main"
 		}
-		if a.ResolvedAfter == nil {
-			d := Duration(DefaultResolvedAfter)
-			a.ResolvedAfter = &d
-		}
-		if a.Kind == RuleGitHub {
-			if a.Ref == "" {
-				a.Ref = "main"
-			}
-			if a.API == "" {
-				a.API = githubAPI
-			}
+		if a.API == "" {
+			a.API = githubAPI
 		}
 	}
 }
@@ -324,11 +340,8 @@ func (c *Config) validateAgents() []error {
 			}
 			a.ServiceRe = re
 		}
-		if a.Kind != RuleJob && (a.Job != "" || a.Machines != "" || a.SavedBy != "" || a.SavedCred != "") {
+		if a.Kind != RuleJob && (a.Job != "" || a.Machines != "") {
 			bad("%s: job and machines are for kind job", what)
-		}
-		if a.Kind != RuleJob && a.External {
-			bad("%s: external is for kind job", what)
 		}
 		switch a.Kind {
 		case RuleJob:

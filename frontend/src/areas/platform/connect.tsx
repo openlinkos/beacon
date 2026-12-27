@@ -1,5 +1,5 @@
-// The two ways a program connects to Beacon, a page each: MCP (/mcp: Claude Code, Codex and other
-// clients, and the tools they get) and the REST API (/api: its address, how to authenticate, and the
+// The two ways a program connects to Beacon, a page each: MCP (/mcp: its address and the tools; a client is
+// connected with Connect agent, agents-connect.tsx) and the REST API (/api: its address, how to authenticate, and the
 // routes the tools stand for). Who the caller is and what Beacon offers come from GET /api/v1/me; the
 // tools are listed here, by the areas MCP groups them in (internal/api/tools.go has the same names,
 // which a test keeps in step).
@@ -23,16 +23,19 @@ const machine = (name: string, rest: string, access: Access, summary: string, sc
 
 const areas: Area[] = [
   { id: 'identity', title: msg('Identity'), icon: 'users', tools: [
-    { name: 'whoami', rest: 'GET /api/v1/me', access: 'read', summary: msg('Inspect caller identity, owner, preset, effective scopes, machines and credential expiry.') },
+    { name: 'whoami', rest: 'GET /api/v1/me', access: 'read', summary: msg('Read who the caller is: owner, role, scopes, machines and credential expiry.') },
+    { name: 'request_input', rest: 'POST /api/v1/inputs', access: 'write', summary: msg('Ask a person to fill in a value the agent should not see, for a call it prepared.') },
   ] },
   { id: 'overview', title: msg('Overview'), icon: 'layout-dashboard', tools: [
     { name: 'get_overview', rest: 'GET /api/v1/overview', access: 'read', summary: msg('Read outages, uptime against the period before, changes, sessions and what expires soon.') },
+    { name: 'get_setup', rest: 'GET /api/v1/setup', access: 'read', summary: msg('Read what this Beacon still needs, and how to do each step.') },
   ] },
   { id: 'alerts', title: msg('Alerts'), icon: 'triangle-alert', tools: [
     { name: 'list_alerts', rest: 'GET /api/v1/alerts', access: 'read', scopes: ['status:read'], summary: msg('List alert groups by state: firing, unacknowledged, silenced or resolved.') },
     { name: 'get_alert', rest: 'GET /api/v1/alerts/{id}', access: 'read', scopes: ['status:read'], summary: msg('Read one alert group with its evidence from every location, timeline, silences and outcomes.') },
     { name: 'ack_alert', rest: 'POST /api/v1/alerts/{id}/ack', access: 'write', scopes: ['alerts:write'], summary: msg('Acknowledge a firing alert group with an optional note.') },
-    { name: 'add_note', rest: 'POST /api/v1/alerts/{id}/notes', access: 'write', scopes: ['alerts:write'], summary: msg("Post a note on an alert group (prefix 'public:' for public status pages).") },
+    { name: 'raise_alert', rest: 'POST /api/v1/alerts', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg('Raise an alert about what no monitor watches, or end one.') },
+    { name: 'add_note', rest: 'POST /api/v1/alerts/{id}/notes', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg("Post a note on an alert group (prefix 'public:' for public status pages).") },
     { name: 'silence_alert', rest: 'POST /api/v1/alerts/{id}/silence', access: 'write', scopes: ['alerts:write'], summary: msg('Silence a firing alert group for up to 24 hours with a reason.') },
     { name: 'expire_silence', rest: 'DELETE /api/v1/silences/{id}', access: 'destructive', scopes: ['alerts:write'], summary: msg('End an active silence immediately.') },
     { name: 'probe_now', rest: 'POST /api/v1/probe-now', access: 'write', scopes: ['alerts:write'], feature: 'probe_now', summary: msg('Trigger immediate multi-location checks for an alert, target or service.') },
@@ -63,10 +66,14 @@ const areas: Area[] = [
   ] },
   { id: 'vault', title: msg('Vault'), icon: 'lock', tools: [
     { name: 'list_secrets', rest: 'GET /api/v1/vault/items', access: 'read', scopes: ['secrets:use'], feature: 'vault', summary: msg('List the vault items granted to the caller, without their secrets.') },
-    { name: 'use_secret', rest: 'POST /api/v1/vault/items/{id}/use', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Send a granted API credential's request with its secret, which the caller never sees.") },
+    { name: 'use_secret', rest: 'POST /api/v1/vault/items/{id}/use', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Send a request with a granted login's or API credential's secret, which the caller never sees.") },
     { name: 'read_secret', rest: 'POST /api/v1/vault/items/{id}/reveal', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit.") },
     { name: 'save_secret', rest: 'POST /api/v1/vault/items', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg('Add a vault item, or change one, under an edit grant.') },
     { name: 'delete_secret', rest: 'DELETE /api/v1/vault/items/{id}', access: 'destructive', scopes: ['secrets:use'], feature: 'vault', summary: msg('Move a vault item to the trash under an edit grant.') },
+  ] },
+  { id: 'api', title: msg('API'), icon: 'braces', tools: [
+    { name: 'search_api', rest: 'GET /api/v1/openapi.yaml', access: 'read', summary: msg('Find an operation of the REST API, with what it takes.') },
+    { name: 'call_api', rest: 'GET /api/v1/openapi.yaml', access: 'destructive', summary: msg('Make a request to the REST API, with the caller’s own permissions.') },
   ] },
 ]
 
@@ -111,11 +118,10 @@ export function McpPage() {
   const unavailable = useUnavailable()
   const [query, setQuery] = useState('')
   const [mineOnly, setMineOnly] = useState(false)
-  const mcp = fullURL(me.links.mcp)
 
   const all = areas.flatMap(a => a.tools)
   const usable = all.filter(tool => !unavailable(tool)).length
-  const role = ({ viewer: t('Viewer'), oncall: t('User'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[me.role ?? ''] ?? me.role ?? ''
+  const role = ({ viewer: t('Viewer'), auditor: t('Auditor'), oncall: t('User'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[me.role ?? ''] ?? me.role ?? ''
   let summary
   if (me.kind === 'person') {
     summary = usable === all.length
@@ -132,18 +138,11 @@ export function McpPage() {
 
   return (
     <div className="page-stack">
-      <PageHeader title={t('MCP')} />
+      <PageHeader title={t('MCP')} actions={me.kind === 'person' && <Link className="button primary" href={href('/agents?connect=1')}><Icon name="plus" size="xs" /><span>{t('Connect agent')}</span></Link>} />
 
       <SettingsPage>
-        <SettingsGroup title={t('Connect a client')}>
-          <p className="setting-line">{t('Add Beacon to the client, then sign in from it.')}</p>
-          <CopyRow name="Claude Code" text={`claude mcp add --transport http --scope user beacon ${mcp}`} />
-          <CopyRow name="Codex" text={`codex mcp add beacon --url ${mcp}`} />
-          <CopyRow name={t('Other MCP clients')} text={mcp} />
-          <p className="setting-line">
-            {t('A client that cannot sign in uses an agent’s token.')}{' '}
-            <Link href={href('/agents')}>{t('Agents')}</Link>
-          </p>
+        <SettingsGroup title={t('Address')}>
+          <CopyRow name={t('MCP address')} text={fullURL(me.links.mcp)} />
         </SettingsGroup>
 
         <header className="settings-part">
@@ -212,7 +211,7 @@ export function ApiPage() {
         </SettingsGroup>
 
         <header className="settings-part"><h2>{t('Endpoints')}</h2></header>
-        {areas.map(area => (
+        {areas.filter(area => area.id !== 'api').map(area => (
           <SettingsGroup key={area.id} title={areaTitle(t, area)}>
             <ul className="tool-rows" data-routes="true">
               {area.tools.map(tool => {

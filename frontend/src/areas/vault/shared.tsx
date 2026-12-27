@@ -29,7 +29,7 @@ export type Identity = {
   company?: string; email?: string; phone?: string; username?: string; ssn?: string; passport_number?: string; license_number?: string
 }
 export type SSHKey = { private_key?: string; public_key?: string; fingerprint?: string }
-export type APICredential = { endpoint?: string; method?: string; header_name?: string; secret?: string }
+export type APICredential = { endpoint?: string; method?: string; methods?: string[]; header_name?: string; secret?: string }
 export type TOTPCode = { code: string; period: number; remaining: number; digits: number }
 
 type Content = {
@@ -68,6 +68,7 @@ export type Item = Content & {
   password_changed_at?: string
   deleted_at?: string
   deleted_by?: string
+  use_suspended_at?: string // since an answer to a request held its secret
   password_history_count?: number
   totp?: TOTPCode
   attachments?: Attachment[]
@@ -196,7 +197,7 @@ export type GrantMode = 'use' | 'read' | 'edit' | 'manage'
 export type Grant = {
   id: string; agent: string; owner: string; item_id?: string; item_name?: string; collection_id?: string; collection_name?: string
   personal?: boolean // the owner's personal vault
-  mode: GrantMode; until: string; expired: boolean; created_at: string; created_by?: string
+  mode: GrantMode; until: string; expired: boolean; created_at: string; created_by?: string; last_used?: string
 }
 
 export const itemTypes: { type: ItemType; label: string; icon: string; hue: number }[] = [
@@ -222,15 +223,22 @@ export const permissionLabels: Record<Permission, string> = {
   manage: msg('Manage'),
 }
 
-// permissionHelp says what the permission about to be given lets a member, or an agent, do.
+// permissionHelp says what the permission about to be given lets a member do.
 export const permissionHelp: Record<Permission, string> = {
-  view_without_secrets: msg('Sees the items without their secrets, and may send an API credential\'s request.'),
+  view_without_secrets: msg('Sees the items without their secrets, and may use them in requests, commands and files.'),
   view: msg('Also reveals and copies secrets and sees TOTP codes.'),
   edit: msg('Also adds, changes, trashes and restores items.'),
   manage: msg('Also changes the members, deletes items for good and gives agents access.'),
 }
 
-export const grantModes: Record<GrantMode, Permission> = { use: 'view_without_secrets', read: 'view', edit: 'edit', manage: 'manage' }
+const grantModes: Record<GrantMode, Permission> = { use: 'view_without_secrets', read: 'view', edit: 'edit', manage: 'manage' }
+export const modes = Object.keys(grantModes) as GrantMode[]
+
+// grantLabel names an agent's permission as a member's, but for the lowest: an agent is given that to use what it is
+// not shown. grantHelp says what it lets the agent do; place says whether it is on a collection.
+export const grantLabel = (mode: GrantMode) => (mode === 'use' ? msg('Use only') : permissionLabels[grantModes[mode]])
+export const grantHelp = (mode: GrantMode, place?: 'collection') => (mode === 'use' ? msg('The agent can use it in requests, commands and files without being shown the value.')
+  : mode === 'manage' && place !== 'collection' ? msg('Also deletes items for good and gives agents access.') : permissionHelp[grantModes[mode]])
 
 // capabilities are what each permission lets a person do; each gives what the one before it gives, and
 // more.

@@ -314,6 +314,9 @@ export type CommandRecord = {
   rows?: number // kind sql on a database Beacon keeps the login of: its rows (MongoDB's documents), its reply's type (Redis's), or its error
   reply?: string
   error?: string
+  secrets?: { item: string; name?: string; field?: string; as: string }[] // the vault's, which it was given
+  run?: string // the agent run it was for, and why, as its agent said
+  reason?: string
 }
 
 export type TransferRecord = {

@@ -1,5 +1,6 @@
 // The channels that notification rules send with: the Feishu app, its group bot, Pushover and Bark. There is one of
 // each, for the alerts of every monitor. They are listed, added and changed with the other channels, in the same form,
+// where a kind that monitors send with too is one kind, and what it is told of is a choice (twins);
 // while Beacon keeps them in the settings' alerting section (GET and PATCH /settings/alerting, with if_version, and
 // POST /settings/alerting/test).
 import { api, ApiError, errorText, say } from '../../lib/api'
@@ -67,6 +68,9 @@ export const ruleChannels: Record<string, RuleChannel> = {
   },
 }
 
+// twins are the kinds that monitors send with, each by the notification rules' channel of the same service.
+export const twins: Record<string, string> = { feishu: 'feishu_bot', pushover: 'pushover_rule', bark: 'bark_rule' }
+
 function read(settings: Record<string, unknown>, path: string): string {
   const v = path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], settings)
   return typeof v === 'string' ? v : ''
@@ -118,9 +122,13 @@ function ruleForm(type: string, settings: Record<string, string>, secrets: Recor
   return { settings: patch, secrets: sealed }
 }
 
-// saveRuleChannel keeps what the form says; what is left empty of its secrets stays as it is.
-export async function saveRuleChannel(version: number | undefined, type: string, settings: Record<string, string>, secrets: Record<string, string>): Promise<void> {
-  await api.patch('/settings/alerting', { if_version: version, ...ruleForm(type, settings, secrets) })
+// saveRuleChannel keeps what the form says; what is left empty of its secrets stays as it is. The Feishu app needs
+// somebody who may act on its cards: recipient is the first, saved with it.
+export async function saveRuleChannel(s: Section, version: number | undefined, type: string, settings: Record<string, string>, secrets: Record<string, string>, recipient?: { name: string; open_id: string }): Promise<void> {
+  const form = ruleForm(type, settings, secrets)
+  const people = (s.settings.feishu as { on_call?: object[] | null } | undefined)?.on_call ?? []
+  if (recipient) Object.assign(form.settings.feishu, { on_call: [...people, recipient] })
+  await api.patch('/settings/alerting', { if_version: version, ...form })
 }
 
 // testRuleChannel sends a test with the form as it stands, and keeps nothing.

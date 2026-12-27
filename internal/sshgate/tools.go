@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -61,6 +63,8 @@ type run struct {
 	job                  string
 	beacon               bool
 	started              func(session string)
+	secrets              *lending           // the vault's secrets it is given (secrets.go)
+	masked               func(*mask.Masker) // told what masks a command's secrets, before it starts
 }
 
 // recordKind is the kind of the command record a run has: job for a job's, beacon for Beacon's own, exec
@@ -116,6 +120,15 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 	s.rec.Job, s.recordAs = x.job, x.recordKind()
 	s.stop = func(error) { stop() }
 	s.terminate = func() { stop() }
+	var given placed
+	kept := x.stdin
+	if x.secrets != nil {
+		if given, err = x.secrets.open(ctx, s); err != nil {
+			_ = sess.Close()
+			return Transcript{}, false, err
+		}
+		x.command, x.stdin, kept = given.command, given.stdin, given.kept
+	}
 	if err := s.start(x.kind, x.label); err != nil {
 		_ = sess.Close()
 		return Transcript{}, false, err
@@ -130,9 +143,16 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 		}
 		return err
 	}
+	masked := &maskedOutput{s: s, tap: x.tap}
+	if x.secrets != nil {
+		masked.scrub, out = x.secrets.scrub, masked.write
+	}
 	sess.Stdout = writerFunc(func(p []byte) error { return out(p, false) })
 	sess.Stderr = writerFunc(func(p []byte) error { return out(p, true) })
-	if x.stdin != nil {
+	switch {
+	case x.secrets != nil:
+		sess.Stdin = &keptReader{data: bytes.NewReader(x.stdin), kept: kept, keep: s.input}
+	case x.stdin != nil:
 		sess.Stdin = recordedReader{bytes.NewReader(x.stdin), s.input}
 	}
 	if ctx.Err() != nil { // closed before it could start: nothing runs
@@ -149,22 +169,33 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 	}
 	done := make(chan error, 1)
 	go func() {
+		over := func() {}
+		if given.guard != "" {
+			over = guardFiles(cl, given.guard)
+		}
 		err := sess.Start(x.command)
 		if err == nil {
 			if err = sess.Wait(); errors.Is(err, io.EOF) { // it ended well, before all of its standard input was sent
 				err = nil
 			}
+			if err == nil || errors.As(err, new(*ssh.ExitError)) { // it removed its files itself
+				over()
+			}
 		}
 		done <- err
 	}()
-	timedOut := false
+	timedOut, left := false, false
 	select {
 	case err = <-done:
 	case <-ctx.Done():
 		timedOut = true
 		_ = sess.Signal(ssh.SIGKILL)
+		left = given.cleanup != "" && !removeLent(cl, given.cleanup)
 		_ = cl.Close()
 		err = <-done
+	}
+	if x.secrets != nil { // what is held back until a secret could be told from it
+		_ = masked.end()
 	}
 	var exit *int
 	var ee *ssh.ExitError
@@ -178,18 +209,25 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 		exit = &n
 	}
 	t := s.finish(exit, true)
+	// what is said of the file of a secret goes with the error, where there is one: that is all there is then
+	noted := func(err error) error { return err }
+	if left = left || given.cleanup != "" && !timedOut && exit == nil; left {
+		t.note = secretFileLeft(given.dir)
+		noted = func(err error) error { return fmt.Errorf("%w; %s", err, t.note) }
+		g.d.Log.WarnContext(ctx, "the file of a secret could not be removed from a machine", "machine", m.Name, "session", t.ID)
+	}
 	switch {
 	case t.Stopped == store.StoppedRecordingLimit:
-		return t, false, fmt.Errorf("%w (%d MiB) in session %s; limit what the command prints (head, tail, grep), or copy larger files with scp or sftp",
-			ErrRecordingLimit, maxRecording>>20, t.ID)
+		return t, false, noted(fmt.Errorf("%w (%d MiB) in session %s; limit what the command prints (head, tail, grep), or copy larger files with scp or sftp",
+			ErrRecordingLimit, maxRecording>>20, t.ID))
 	case t.Stopped == store.StoppedRecordingFailed:
-		return t, false, fmt.Errorf("%w in session %s", ErrRecordingFailed, t.ID)
+		return t, false, noted(fmt.Errorf("%w in session %s", ErrRecordingFailed, t.ID))
 	case t.Stopped == store.StoppedTerminated:
-		return t, false, fmt.Errorf("%w: %s ended session %s: %s", ErrTerminated, t.StoppedBy, t.ID, t.StopReason)
+		return t, false, noted(fmt.Errorf("%w: %s ended session %s: %s", ErrTerminated, t.StoppedBy, t.ID, t.StopReason))
 	case ended.Load():
-		return t, false, g.endedError(who, m)
+		return t, false, noted(g.endedError(who, m))
 	case !timedOut && exit == nil:
-		return t, false, fmt.Errorf("%w: %v", ErrUnreachable, err) //nolint:errorlint // one wrapped error is enough
+		return t, false, noted(fmt.Errorf("%w: %v", ErrUnreachable, err)) //nolint:errorlint // one wrapped error is enough
 	}
 	return t, timedOut, nil
 }
@@ -218,13 +256,17 @@ func cut(s string, t Transcript) (string, bool) {
 
 // RunInput runs a command. Timeout is in seconds (default 120, at most 600). Account is the machine's
 // account to run it as; none is the default one the access rules allow. On a Telnet device each line of
-// the command is typed at its prompt in turn (telnet_run.go); it takes neither Cwd nor Stdin.
+// the command is typed at its prompt in turn (telnet_run.go); it takes neither Cwd nor Stdin. Secrets are
+// the vault's, for the command alone (secrets.go), which Vault gives.
 type RunInput struct {
-	Command string `json:"command"`
-	Cwd     string `json:"cwd,omitempty"`
-	Stdin   string `json:"stdin,omitempty"`
-	Timeout int    `json:"timeout,omitempty"`
-	Account string `json:"account,omitempty"`
+	Command string      `json:"command"`
+	Cwd     string      `json:"cwd,omitempty"`
+	Stdin   string      `json:"stdin,omitempty"`
+	Timeout int         `json:"timeout,omitempty"`
+	Account string      `json:"account,omitempty"`
+	Secrets []SecretRef `json:"secrets,omitempty"`
+
+	Vault SecretSource `json:"-"`
 }
 
 // RunResult is what a command did. ExitCode is -1 when it timed out, and null on a Telnet device, which
@@ -242,8 +284,15 @@ type RunResult struct {
 
 	RecordingState  store.EvidenceState `json:"recording_state,omitempty"`
 	TranscriptState store.EvidenceState `json:"transcript_state,omitempty"`
-	// Note says what the result cannot tell: on a Telnet device, the exit status.
+	// Note says what the result cannot tell: on a Telnet device, the exit status; of a command cut short,
+	// that a file with a secret may still be on the machine.
 	Note string `json:"note,omitempty"`
+}
+
+// secretFileLeft is the note on a command with a secret in a file that was cut short, when Beacon does not know
+// that the file in its directory dir is gone.
+func secretFileLeft(dir string) string {
+	return "the file with the secret may still be on the machine, in the directory " + dir + " of the account's runtime directory, /dev/shm or /tmp"
 }
 
 // Run runs a command on a machine, as one of its accounts, in a shell without a terminal; on a Telnet
@@ -254,7 +303,7 @@ func (g *Gate) Run(ctx context.Context, who Actor, machine string, in RunInput) 
 		return RunResult{}, err
 	}
 	out := RunResult{Machine: t.Machine, Account: t.Account, ExitCode: t.Exit, TimedOut: timedOut, Truncated: t.textTruncated, Ms: t.Ended.Sub(t.Started).Milliseconds(), Session: t.ID,
-		RecordingState: t.RecordingState, TranscriptState: t.TranscriptState}
+		RecordingState: t.RecordingState, TranscriptState: t.TranscriptState, Note: t.note}
 	switch {
 	case t.Protocol == store.ProtocolTelnet:
 		out.Note = TelnetNoExit
@@ -282,6 +331,9 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 	if m.Telnet() && (in.Cwd != "" || in.Stdin != "") {
 		return Transcript{}, false, fmt.Errorf("%w: %s is a Telnet device: each line of the command is typed at its prompt, with no working directory (cwd) and no standard input (stdin)", ErrBadInput, m.Name)
 	}
+	if m.Telnet() && len(in.Secrets) > 0 {
+		return Transcript{}, false, fmt.Errorf("%w: %s is a Telnet device, where each line is typed and shown", ErrNoSecrets, m.Name)
+	}
 	timeout := defaultTimeout
 	if in.Timeout > 0 {
 		timeout = min(time.Duration(in.Timeout)*time.Second, maxTimeout)
@@ -293,6 +345,13 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 	var stdin []byte
 	if in.Stdin != "" {
 		stdin = []byte(in.Stdin)
+	}
+	lent, err := in.commandSecrets(cmd)
+	if err != nil {
+		return Transcript{}, false, err
+	}
+	if lent != nil {
+		lent.taken, x.secrets = x.masked, lent
 	}
 	x.kind, x.label, x.command, x.stdin, x.timeout = "exec", in.Command, cmd, stdin, timeout
 	kind := x.recordKind()
@@ -313,7 +372,7 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 	}
 	t, timedOut, err := g.execute(ctx, who, m, x)
 	if t.ID != "" {
-		g.recordCommand(who, t.SessionRecord, kind, in.Command, 0, t.Exit, t.Ended.Sub(t.Started).Milliseconds())
+		g.writeCommand(who, t.SessionRecord, store.CommandRecord{Kind: kind, Command: t.Command, Exit: t.Exit, Ms: t.Ended.Sub(t.Started).Milliseconds(), Secrets: t.used})
 	}
 	return t, timedOut, err
 }
@@ -421,8 +480,10 @@ type Written struct {
 // stderr what was there before (a line beacon-before: none, other, text SIZE followed by the file on
 // stdout, sha256 SIZE HASH, or large SIZE). The content is printed only when $2 is text, for a text file
 // of at most 256 KiB; a file whose name says it holds secrets ($2 hash) has only its hash taken, on the
-// machine, as has a larger one up to 64 MiB.
-const writeScript = `f=$1
+// machine, as has a larger one up to 64 MiB. With $3, what is not printed has only its size taken.
+const writeScript = writeScriptTop + `cat > "$f" || exit 74`
+
+const writeScriptTop = `f=$1
 d=$(dirname -- "$f")
 if [ ! -d "$d" ]; then mkdir -p -- "$d" || exit 73; fi
 if [ -f "$f" ]; then
@@ -430,7 +491,7 @@ if [ -f "$f" ]; then
 	if [ "$2" = text ] && [ "$n" -le 262144 ] && [ "$(head -c 8000 < "$f" | tr -d -c '\000' | wc -c)" -eq 0 ]; then
 		echo "beacon-before text $n" >&2
 		cat < "$f"
-	elif [ "$n" -le 67108864 ]; then
+	elif [ -z "$3" ] && [ "$n" -le 67108864 ]; then
 		echo "beacon-before sha256 $n $( { sha256sum < "$f" || shasum -a 256 < "$f" || openssl dgst -sha256 -r < "$f"; } 2>/dev/null | cut -c1-64)" >&2
 	else
 		echo "beacon-before large $n" >&2
@@ -440,6 +501,12 @@ elif [ -e "$f" ]; then
 else
 	echo "beacon-before none" >&2
 fi
+`
+
+// writeSecretScript is writeScript for content with a secret: a file that is not there yet is made for its
+// account alone.
+const writeSecretScript = `if [ -e "$1" ]; then new=; else new=1; fi
+` + writeScriptTop + `if [ -n "$new" ]; then umask 077; fi
 cat > "$f" || exit 74`
 
 // beforeWrite reads what writeScript said was there before.
@@ -468,7 +535,11 @@ func (g *Gate) beforeWrite(t Transcript) fileChange {
 			}
 			fc.beforeLarge, fc.beforeBinary = n > maxDiffFile, n <= maxDiffFile
 		case "large":
-			fc.beforeLarge = true
+			n := maxDiffFile + 1
+			if len(f) > 2 {
+				n, _ = strconv.Atoi(f[2])
+			}
+			fc.beforeLarge, fc.beforeBinary = n > maxDiffFile, n <= maxDiffFile
 		case "other":
 			fc.beforeKnown = false
 		}
@@ -480,6 +551,23 @@ func (g *Gate) beforeWrite(t Transcript) fileChange {
 // WriteFile writes content to a file, making its directory if needed. An existing file keeps its owner
 // and mode. Its transfer keeps what the file was and became (filechange.go).
 func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content string) (Written, error) {
+	return g.WriteFileWith(ctx, who, machine, WriteInput{Path: path, Content: content})
+}
+
+// WriteInput writes a file. With Secrets, each {{secret:NAME}} of the content becomes the secret of that
+// name, which Vault gives; without any, the content is written as it is.
+type WriteInput struct {
+	Path    string       `json:"path"`
+	Content string       `json:"content"`
+	Secrets []SecretFill `json:"secrets,omitempty"`
+
+	Vault SecretSource `json:"-"`
+}
+
+// WriteFileWith is WriteFile with the vault's secrets in the content: the recording, the transcript and the
+// diff have their labels instead, no hash of the file is kept, and a new file is for its account alone (0600).
+func (g *Gate) WriteFileWith(ctx context.Context, who Actor, machine string, in WriteInput) (Written, error) {
+	path, content := in.Path, in.Content
 	defer g.working()()
 	m, err := g.admit(who, machine, "")
 	if err != nil {
@@ -495,8 +583,35 @@ func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content 
 	if SecretFile(path) {
 		mode = "hash"
 	}
-	t, _, err := g.execute(ctx, who, m, run{kind: "file", label: "write " + path, command: script(writeScript, path, mode), stdin: []byte(content),
-		timeout: time.Minute})
+	x := run{kind: "file", label: "write " + path, command: script(writeScript, path, mode), stdin: []byte(content), timeout: time.Minute}
+	known, size := true, len(content)
+	if len(in.Secrets) > 0 {
+		if m.Telnet() {
+			return Written{}, fmt.Errorf("%w: %s", ErrTelnet, m.Name)
+		}
+		lent, err := fileSecrets(in.Vault, content, in.Secrets)
+		if err != nil {
+			return Written{}, err
+		}
+		var earlier earlierSecrets
+		if earlier, known = newEarlierSecrets(content); !known {
+			mode = "hash" // the file as it was could not be told from its secrets: it stays on the machine
+		}
+		lent.scrub = earlier.scrub
+		lent.place = func(values []SecretValue, masks *mask.Masker) (placed, error) {
+			whole, shown := fill(in.Content, in.Secrets, values), slices.Clone(values)
+			for i := range shown { // the values alone: what else the content says is the caller's, who knows it
+				shown[i].Value = masks.String(shown[i].Value)
+			}
+			if size = len(whole); size > maxFile {
+				return placed{}, fmt.Errorf("%w: content with its secrets is over 1 MiB", ErrTooLarge)
+			}
+			content = fill(in.Content, in.Secrets, shown)
+			return placed{command: script(writeSecretScript, path, mode, "secrets"), stdin: []byte(whole), kept: []byte(content)}, nil
+		}
+		x.secrets = lent
+	}
+	t, _, err := g.execute(ctx, who, m, x)
 	if err != nil {
 		return Written{}, err
 	}
@@ -506,8 +621,9 @@ func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content 
 	}
 	fc := g.beforeWrite(t)
 	fc.wrote([]byte(content))
-	g.writtenTransfer(t.SessionRecord, path, int64(len(content)), fc)
-	return Written{Machine: m.Name, Path: path, Bytes: len(content), Session: t.ID,
+	fc.masked, fc.hidden = x.secrets != nil, !known
+	g.writtenTransfer(t.SessionRecord, path, int64(size), fc)
+	return Written{Machine: m.Name, Path: path, Bytes: size, Session: t.ID,
 		RecordingState: t.RecordingState, TranscriptState: t.TranscriptState}, nil
 }
 

@@ -52,9 +52,10 @@ func (m *Manager) FollowEnvironment(ctx context.Context, s Seed) ([]string, erro
 		}
 	}
 
-	m.mu.RLock()
+	m.mu.Lock()
 	next, version := stripRuntime(m.raw), m.version
-	m.mu.RUnlock()
+	m.givenURL = keep.PublicURL
+	m.mu.Unlock()
 	held := stripRuntime(next)
 	var changed []string
 	if says.PublicURL != "" && says.PublicURL != was.PublicURL {
@@ -83,6 +84,13 @@ func (m *Manager) FollowEnvironment(ctx context.Context, s Seed) ([]string, erro
 		_, err = m.store.SwapString(environmentSeen, mustString(keep))
 	}
 	return changed, err
+}
+
+// AddressGiven reports whether the public address is the one the environment gave, which nobody had to set.
+func (m *Manager) AddressGiven() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.givenURL != "" && m.raw.PublicURL == m.givenURL
 }
 
 func mustString(v any) string { return string(mustJSON(v)) }

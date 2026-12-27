@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -272,12 +273,13 @@ func TestRuleAnAgentSaved(t *testing.T) {
 	}
 }
 
-// An alert a token with alerts:send posted starts no job, whatever machine, service and severity it names:
-// whoever holds the token would run it with the rights of the rule's owner. The alert says so. A rule may take
-// such alerts, and callbacks do as they did.
+// An alert that Beacon did not judge itself, raised by an agent or posted with a token, starts no rule of any
+// kind, whatever machine, service and severity it names: whoever sent it would run a job with the rights of the
+// rule's owner, or have an agent woken with their words. The alert says so. A rule may take such alerts.
 func TestRuleAndAlertsFromOutside(t *testing.T) {
 	const ci = "ci-deploys"
-	receiver := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	var reached atomic.Int32
+	receiver := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Add(1) }))
 	defer receiver.Close()
 	fromCI := func(sets func(w *alertmanager.Webhook)) alertmanager.Webhook {
 		w := alertsOn("web-1")
@@ -290,8 +292,9 @@ func TestRuleAndAlertsFromOutside(t *testing.T) {
 		"the alert's label": fromCI(func(w *alertmanager.Webhook) { w.Alerts[0].Labels[router.SenderLabel] = ci }),
 	} {
 		t.Run(name, func(t *testing.T) {
-			own, callback := jobRule("on-its-own", "job"), config.Agent{Name: "callback", Kind: config.RuleWebhook, URL: receiver.URL, Secret: strings.Repeat("s", 32), Severities: []string{"critical"}}
-			e, f := healEnv(t, jobRule("restart", "alert"), own, callback)
+			own, callback := jobRule("on-its-own", "job"), config.Agent{Name: "callback", Kind: config.RuleWebhook, URL: receiver.URL, Secret: strings.Repeat("s", 32), Severities: []string{"critical"}, Resolved: true}
+			workflow := config.Agent{Name: "workflow", Kind: config.RuleGitHub, API: receiver.URL, Repository: "example/ops", Workflow: "oncall.yml", Ref: "main", Secret: "t", Severities: []string{"critical"}}
+			e, f := healEnv(t, jobRule("restart", "alert"), own, callback, workflow)
 			e.fire(t, w)
 			e.fire(t, w)
 			cs := e.calls(t)
@@ -300,14 +303,28 @@ func TestRuleAndAlertsFromOutside(t *testing.T) {
 			}
 			var rules []string
 			for _, c := range cs {
-				if c.Kind == store.KindJob && (c.Status != store.CallRefused || c.Reason != reasonExternal || len(c.Machines) != 0) {
+				if c.Status != store.CallRefused || c.Reason != reasonExternal || c.Done.IsZero() || len(c.Machines) != 0 {
 					t.Errorf("on the alert: %+v", c)
 				}
 				rules = append(rules, c.Hook)
 			}
 			slices.Sort(rules)
-			if !slices.Equal(rules, []string{"callback", "on-its-own", "restart"}) { // once each, and the callback is called
+			if !slices.Equal(rules, []string{"callback", "on-its-own", "restart", "workflow"}) { // once each
 				t.Errorf("on the alert: %v", rules)
+			}
+			if c := cardText(e.b.card(t.Context(), ptr(e.st.Groups()[0]))); strings.Count(c, "did not run · The alert came from outside") != 4 {
+				t.Errorf("the card: %s", c)
+			}
+			if a, _, err := e.st.AuditQuery(store.AuditFilter{Action: "healing_not_run", Limit: 10}); err != nil || len(a) != 4 {
+				t.Errorf("on the log: %+v %v", a, err)
+			}
+			for i := range w.Alerts {
+				w.Alerts[i].Status = "resolved"
+			}
+			w.Status = "resolved"
+			e.fire(t, w) // nor is a rule told of the end of what it was not told of
+			if e.b.waitWakes(); reached.Load() != 0 {
+				t.Errorf("a callback or a workflow was called %d times", reached.Load())
 			}
 			for _, s := range e.bot.texts {
 				if strings.Contains(s, "did not run") {
@@ -323,7 +340,26 @@ func TestRuleAndAlertsFromOutside(t *testing.T) {
 	if cs, runs := e.calls(t), f.started(); len(runs) != 1 || !slices.Equal(runs[0].Machines, []string{"web-1"}) || len(cs) != 1 || cs[0].Status != "ok" {
 		t.Errorf("a rule that takes them: %+v %+v", runs, cs)
 	}
+	calls := config.Agent{Name: "callback", Kind: config.RuleWebhook, URL: receiver.URL, Secret: strings.Repeat("s", 32), Severities: []string{"critical"}, External: true}
+	e, _ = healEnv(t, calls)
+	e.fire(t, fromCI(func(w *alertmanager.Webhook) { w.GroupLabels[router.SenderLabel] = ci }))
+	if cs := e.calls(t); len(cs) != 1 || cs[0].Status != "ok" || reached.Load() != 1 {
+		t.Errorf("a callback that takes them: %+v, called %d times", cs, reached.Load())
+	}
+	// a call that waited while the rule stopped taking them is not made after a restart
+	e.b.d.Config.Agents[0].External = false
+	g := e.st.Groups()[0]
+	g.Agents[0].Status, g.Agents[0].At = "pending", e.now
+	if err := e.st.PutGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	e.b.resumeWakes(t.Context())
+	if cs := e.calls(t); cs[0].Status != store.CallRefused || cs[0].Reason != reasonExternal || reached.Load() != 1 {
+		t.Errorf("taken up again: %+v, called %d times", cs, reached.Load())
+	}
 }
+
+func ptr[T any](v T) *T { return &v }
 
 // A rule is known by its ID and told by its name: the records keep both, so that a new name parts no rule from
 // what it did, and people read what it was called.
@@ -670,5 +706,98 @@ func TestRunAJobByHand(t *testing.T) {
 	title, detail := JobRunWords(i18n.EN, "", "bob", "Restart", "failed", []string{"web-1"}, "", "exit status 1")
 	if title != "bob ran job Restart" || detail != "Failed · web-1 · exit status 1" {
 		t.Errorf("in words: %q %q", title, detail)
+	}
+}
+
+// What an agent saved stops with the agent, whatever its kind: neither a job nor a call goes out for a rule of
+// an agent that is disabled, or a call once no credential of the agent works; the alert, the rule and the chat
+// say why. A person's rule, and one nobody known saved, go on.
+func TestRulesStopWithTheirAgent(t *testing.T) {
+	fastRetries(t)
+	hs := newHookServer(t, 202)
+	callback := func(name, by string) config.Agent {
+		return config.Agent{Name: name, Kind: config.RuleWebhook, URL: hs.srv.URL, Secret: hookSecret, Severities: []string{"critical"}, SavedBy: by}
+	}
+	job, github := jobRule("restart", "job"), callback("dispatch", "agent:claude")
+	job.SavedBy = "agent:claude"
+	github.Kind, github.URL, github.API, github.Repository, github.Workflow, github.Ref = config.RuleGitHub, "", hs.srv.URL, "example/ops", "oncall.yml", "main"
+	e, f := healEnv(t, job, github, callback("agents", "agent:claude"), callback("persons", "user:gone"), callback("nobodys", ""))
+	code, _, err := e.st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.CreateAgent(store.Agent{Name: "claude", Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.st.CreateAgentToken("claude", 24*time.Hour, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	fired := func() map[string]store.AgentCall {
+		t.Helper()
+		e.fire(t, hook("resolved", "critical", "f0"))
+		e.fire(t, alertsOn("web-1"))
+		e.b.waitWakes()
+		out := map[string]store.AgentCall{}
+		for _, c := range e.calls(t) {
+			out[c.Hook] = c
+		}
+		if len(out) != 5 {
+			t.Fatalf("calls: %+v", out)
+		}
+		return out
+	}
+	disable := func(off bool) {
+		t.Helper()
+		if _, err := e.st.UpdateAgent("claude", func(a *store.Agent) error { a.Disabled = off; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range fired() {
+		if c.Status != "ok" {
+			t.Errorf("%s before: %+v", name, c)
+		}
+	}
+	jobs, calls := len(f.started()), len(hs.reqs)
+
+	disable(true)
+	got := fired()
+	for _, name := range []string{"restart", "dispatch", "agents"} {
+		if c := got[name]; c.Status == "ok" || c.Reason != reasonDisabled || c.Attempts != 0 {
+			t.Errorf("%s of a disabled agent: %+v", name, c)
+		}
+	}
+	for _, name := range []string{"persons", "nobodys"} {
+		if c := got[name]; c.Status != "ok" || c.Reason != "" {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+	if len(f.started()) != jobs || len(hs.reqs) != calls+2 {
+		t.Errorf("%d jobs and %d calls more", len(f.started())-jobs, len(hs.reqs)-calls)
+	}
+	for _, r := range e.b.HealingRules("") {
+		stopped := r.SavedBy == "alice / claude"
+		if stopped != (r.Problem != nil) || stopped && r.Problem.Code != reasonDisabled {
+			t.Errorf("%s, saved by %q: %+v", r.Name, r.SavedBy, r.Problem)
+		}
+	}
+	if !slices.ContainsFunc(e.bot.texts, func(s string) bool {
+		return strings.Contains(s, "callback agents") && strings.HasSuffix(s, "The agent that saved the rule is disabled")
+	}) {
+		t.Errorf("the chat: %q", e.bot.texts)
+	}
+
+	disable(false)
+	if c := fired()["agents"]; c.Status != "ok" {
+		t.Errorf("enabled again: %+v", c)
+	}
+	if _, err := e.st.UpdateAgent("claude", func(a *store.Agent) error { a.Ends = time.Now().Add(time.Hour); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.st.SetClock(func() time.Time { return time.Now().Add(2 * time.Hour) })
+	if got := fired(); got["agents"].Reason != reasonSaverEnded || got["dispatch"].Reason != reasonSaverEnded || got["persons"].Status != "ok" {
+		t.Errorf("after its end: %+v", got)
 	}
 }

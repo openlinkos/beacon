@@ -53,7 +53,7 @@ func TestMachineListsOverTheSocket(t *testing.T) {
 		t.Error("a token made without machines reaches one")
 	}
 	info, err := c.SetTokenMachines(ctx, "plain", []string{"all"})
-	if err != nil || info.Access != store.AccessAll || len(info.Machines) != 0 || info.Summary != "all machines, including machines added later" {
+	if err != nil || info.Access != store.AccessAll || len(info.Machines) != 0 || info.Summary != "all machines, clusters and databases, including those added later" {
 		t.Fatalf("all: %+v %v", info, err)
 	}
 	if p, _ := e.Store.Authenticate(out.Secret); !p.Reaches("ca") || !p.Reaches("box") {

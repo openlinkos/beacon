@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5b22161f
+sourceHash: sha256-a7d68be1
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -114,6 +114,10 @@ import "../../.vitepress/reference/ref.css"
 | `DomainExpiring` | `warning`、`critical` | Beacon | 域名同上 |
 | `ProbeLocationDown` | `warning` | Beacon | 拨测节点 15 分钟没有上报 |
 | `ResourceExpiring` | `warning`、`critical` | Beacon | 资源在 30 天内到期（`warning`），或 7 天内到期（`critical`） |
+| `OwnerRoleGiven` | `warning` | Beacon | 有成员或 Agent 被授予**所有者**角色 |
+| `SignInFailures` | `warning` | Beacon | 同一地址或同一账号登录连续失败 |
+| `SecretReadsUnusual` | `warning` | Beacon | 某个 Agent 大量读取密码 |
+| `SecretReflected` | `warning` | Beacon | 在请求里使用密钥时，服务在响应中返回了密钥 |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | 节点正常，但不在 DNS 轮询里 |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | 备用节点在轮询里 |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | 轮询里有不属于任何拨测节点的地址 |
@@ -145,3 +149,26 @@ groups:
 vmalert '-rule=/etc/vmalert/rules/*.yml' -datasource.url=http://victoriametrics:8428 \
   -notifier.url=http://beacon:17006 -notifier.bearerTokenFile=/etc/vmalert/rules-token
 ```
+
+### 安全告警 {#security-alerts}
+
+触发条件是固定的。每一项都可以在**监控 › 通知规则**里关闭，也可以用设置中 `alerting` 部分的 `own_alerts_off` 关闭。关闭期间发生的事，重新开启后不会补发告警。
+
+| 告警 | 触发 | 结束 |
+| --- | --- | --- |
+| `OwnerRoleGiven` | 授予这个角色时，立即收回也会触发。第一个所有者、升级前已有的所有者，以及所有者授予自己的 Agent 时除外 | 24 小时后，或角色被收回时，但至少持续 1 小时 |
+| `SignInFailures` | 10 分钟内输错密码、验证码或通行密钥验证失败共 10 次。每个地址和每个账号分别计数，IPv6 地址按 /64 计算，被拒绝的 SSH 密钥不计入 | 最后一次达到这个次数的 30 分钟后 |
+| `SecretReadsUnusual` | 同一个 Agent 10 分钟内读取 10 个不同条目，或导出密码库。使用但不查看密钥不计入，成员的读取也不计入 | 最后一次达到这个数量的 30 分钟后 |
+| `SecretReflected` | 每次[使用密钥的请求](vault.md#use-request)在响应中含有密钥时。这个响应不会返回，条目对无权查看它的人锁定，直到有人[恢复使用](vault.md#use-request) | 1 小时后 |
+
+告警页面和飞书卡片上有相关成员或 Agent 的链接，API 里是 `about`。`SignInFailures` 只说明涉及多少个地址和账号，具体是哪些，只有可以查看登录日志的人（`audit:read` 或 `accounts:write`）能看到。
+
+所有者可以提前结束这类告警：在告警页面的 **⋯** 菜单里点**结束告警**，或使用 `raise_alert` 并传入 `resolved`。再次发生时才会重新触发。
+
+### 手动发出的告警 {#raised-alerts}
+
+成员和 Agent 也可以发出告警，使用 MCP 工具 `raise_alert` 或 `POST /api/v1/alerts`，需要 `alerts:write` 或 `alerts:raise`。
+
+- 所有通知和页面都会标明**发出者**。Beacon 自己使用的告警名称，以及 `monitor`、`service`、`location`、`instance`、`job` 等说明监控项告警对象的标签，都不能使用。
+- 同一成员、Agent 或令牌每小时最多发出 30 条，超过后返回 `alerts.rate_limited`。重复发出仍在持续的告警不计入。
+- 只有开启了**外部发来的告警也执行**的自愈规则才会因此执行，三种类型都一样。用 `alerts:send` 令牌发来的告警也是如此。

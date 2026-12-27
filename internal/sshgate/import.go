@@ -137,7 +137,7 @@ func (g *Gate) ImportRows(ctx context.Context, who Actor, rows []ImportRow, comm
 		}
 	}
 	if commit {
-		_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_import",
+		_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_import",
 			Detail: fmt.Sprintf("%d rows: %d added, %d failed, %d with problems left out", len(out.Rows), out.Added, out.Failed, out.Problems)})
 		if out.Added > 0 {
 			g.post(ctx, i18n.T(g.lang(), "%s imported %d machines from a file (%d not added)", who.Name, out.Added, out.Failed+out.Problems))

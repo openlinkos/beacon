@@ -40,7 +40,7 @@ func init() {
 
 // PublicRoutes are the routes open without a credential, for the test that keeps the OpenAPI
 // description in step.
-var PublicRoutes = []string{"GET /api/v1/sign-in", "POST /api/v1/sign-in", "POST /api/v1/sign-in/two-factor"}
+var PublicRoutes = []string{descriptionRoute, "GET /api/v1/sign-in", "POST /api/v1/sign-in", "POST /api/v1/sign-in/two-factor"}
 
 func (s *Server) registerAccount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/sign-in", s.signInInfo)
@@ -100,7 +100,7 @@ func (s *Server) ConsoleSessionOf(r *http.Request) (Session, bool) {
 // in X-CSRF-Token and, when the browser says, a request from Beacon's own pages. What it guards is a
 // person's own (store.ErrPersonOnly): a bearer credential that works is refused with auth.person_required.
 func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Session)) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return guarded{person: true, HandlerFunc: func(w http.ResponseWriter, r *http.Request) {
 		c, ok := s.ConsoleSessionOf(r)
 		if !ok {
 			s.noSession(w, r, "sign in to Beacon")
@@ -116,13 +116,13 @@ func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Se
 		}
 		s.Auth.Store.TouchConsoleSession(c.Session)
 		h(w, s.withClient(r), c)
-	})
+	}}
 }
 
 // noSession answers a request without the console session it takes: an agent or a token, whose credential
 // works, is told that this stays a person's (auth.person_required), anyone else to sign in, as msg says.
 func (s *Server) noSession(w http.ResponseWriter, r *http.Request, msg string) {
-	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+	if c, ok := callOf(r); strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") || ok && c.as != nil {
 		s.withPrincipal("", func(w http.ResponseWriter, _ *http.Request, _ store.Principal) {
 			personOnlyError(w, store.ErrPersonOnly)
 		}).ServeHTTP(w, r)

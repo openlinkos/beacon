@@ -57,13 +57,18 @@ func (s *Server) previewChannel(w http.ResponseWriter, r *http.Request, _ channe
 
 func (s *Server) withChannelActor(h func(w http.ResponseWriter, r *http.Request, who channels.Actor)) http.Handler {
 	return s.withPrincipal("config:write", func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		b := bridge.ActorOf(p, "api")
-		h(w, r, channels.Actor{Name: b.Name, Via: b.Via, Administers: p.Administers()})
+		b, ok := s.actorFor(w, r, p)
+		if !ok {
+			return
+		}
+		h(w, r, channels.Actor{Name: b.Name, Via: b.Via, Run: b.Run, Reason: b.Reason, Administers: p.Administers()})
 	})
 }
 
 func (s *Server) channelError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, channels.ErrNotApplied) && !errors.Is(err, store.ErrUnrecorded): // no refusal: it is saved
+		writeError(w, http.StatusConflict, "config.conflict", err.Error())
 	case errors.Is(err, channels.ErrNotFound):
 		writeError(w, http.StatusNotFound, "channel.not_found", err.Error())
 	case errors.Is(err, channels.ErrExists):

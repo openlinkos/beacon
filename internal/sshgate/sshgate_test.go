@@ -44,6 +44,7 @@ type target struct {
 	network         map[string]string  // addresses in the target's own network: where a forward to each goes (a gateway's private addresses)
 	prohibit        bool               // refuse every forward, as an sshd with AllowTcpForwarding no does
 	sftp            string             // the sftp-server it runs for the sftp subsystem; none: it has no SFTP server
+	asked           []string           // each command asked for, as it was asked
 	refuse          string             // the command whose request it refuses, as an sshd that will not run it does
 	exitDelay       time.Duration      // how long a command's exit status follows the end of its output (sshd sends it soon after, or before)
 	forwardRequests atomic.Int64
@@ -201,6 +202,7 @@ func (tg *target) serve(nc net.Conn) {
 					var p struct{ Command string }
 					_ = ssh.Unmarshal(r.Payload, &p)
 					tg.mu.Lock()
+					tg.asked = append(tg.asked, p.Command)
 					refused := tg.refuse != "" && p.Command == tg.refuse
 					tg.mu.Unlock()
 					if refused {
@@ -366,7 +368,7 @@ func setup(t *testing.T, scopes ...string) *env {
 	if _, _, err := st.CreateToken("claude-code", scopes, 24*time.Hour, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllAccess(); return nil }); err != nil {
+	if _, err := st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllMachines(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	e.giveKey(t, "claude-code", e.agentKey)
@@ -665,7 +667,7 @@ func TestRefusals(t *testing.T) {
 	if _, errOut, code := e.run(t, "box", "true"); code != 1 || !strings.Contains(errOut, "may not reach") {
 		t.Errorf("forbidden: %q %d", errOut, code)
 	}
-	if _, err := e.st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllAccess(); return nil }); err != nil {
+	if _, err := e.st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllMachines(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.client(t, "box", testutil.Signer(t)); err == nil {

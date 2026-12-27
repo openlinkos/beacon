@@ -67,7 +67,7 @@ export function AuthorisedNames({ of }: { of: Authorised[] }) {
 // AuthorisedUsers is all of them, each with the rules that say so and, of a database, the accounts they may use.
 export function AuthorisedUsers({ of, accounts }: { of: Authorised[]; accounts?: boolean }) {
   const { t } = useI18n()
-  const kinds: Record<Subject['kind'], string> = { person: t('Person'), group: t('User group'), everyone: t('Everyone'), agent: t('Agent'), token: t('Token') }
+  const kinds: Record<Subject['kind'], string> = { person: t('Member'), group: t('User group'), everyone: t('Everyone'), agent: t('Agent'), token: t('Token') }
   const columns: Column<Authorised>[] = [
     { key: 'name', header: t('Who'), primary: true, value: a => a.subject.name ?? '', render: a => <SubjectWho s={a.subject} /> },
     { key: 'kind', header: t('Type'), width: '18%', value: a => kinds[a.subject.kind] },

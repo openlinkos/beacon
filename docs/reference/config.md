@@ -9,7 +9,7 @@ import "../.vitepress/reference/ref.css"
 
 # System settings
 
-An owner can change these settings, and so can their agent with the preset [Owner](permissions.md#presets). A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
+An owner can change these settings, and so can their agent with the role [Owner](permissions.md#presets). A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
 
 ## System settings › General {#general}
 
@@ -81,9 +81,9 @@ A check opens a sign-in in the machine's log. With `off`, machines are checked o
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can use the buttons in the chat, so only an owner changes the recipients |
-| **Feishu open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | One recipient needs it for the Feishu app |
-| **Telegram user ID**<br>`feishu.on_call.telegram_id` |  | A number |  |
-| **Slack member ID**<br>`feishu.on_call.slack_id` |  | `U…`, `W…` |  |
+| **Feishu open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | One recipient needs it for the Feishu app, and it is asked for once there is one |
+| **Telegram user ID**<br>`feishu.on_call.telegram_id` |  | A number | Asked for once there is a Telegram channel |
+| **Slack member ID**<br>`feishu.on_call.slack_id` |  | `U…`, `W…` | Asked for once there is a Slack channel |
 | **Critical alerts go to**<br>`escalation.critical.channel` | The first one set up | `app`, `webhook`, `none` | The Feishu app, the group bot, or only the channels of the monitor |
 | **Buzz recipients in Feishu after**<br>`escalation.critical.buzz` | `10m` with the app | `0s`: never | When nobody has acknowledged by then. The same for the two below |
 | **Send to Pushover after**<br>`escalation.critical.pushover` | `15m` with Pushover | `0s`: never |  |
@@ -118,7 +118,7 @@ When Pushover is the only channel, critical alerts go there immediately.
 | **Kind**<br>`agents.kind` |  | `job`, `webhook`, `github` | A job, an HTTP callback, a GitHub workflow |
 | **Job**<br>`agents.job` |  |  | The saved job's ID |
 | **Machines**<br>`agents.machines` | `job` | `job`, `alert` | The job's machines, or the alert's |
-| **Also run for external alerts**<br>`agents.external` | `false` |  | Whoever has an `alerts:send` token can then start the job |
+| **Also run for external alerts**<br>`agents.external` | `false` |  | Whoever has an `alerts:send` token, or may [raise alerts](metrics.md#raised-alerts), can then start the rule, whatever its kind |
 | **URL**<br>`agents.url` |  | A URL | Takes the [signed request](webhooks.md#callback) |
 | **Signing secret**<br>`secrets.agent_secrets.ID.secret` |  | At least 24 characters |  |
 | **Headers**<br>`secrets.agent_secrets.ID.headers` |  | `Name: value` | One a line |
@@ -151,7 +151,7 @@ A rule that runs a job is added and changed by whoever saved the job, or by thei
 | **Largest attachment (MiB)**<br>`credentials.attachment_max_mib` | 100 | 1–4096 |  |
 | **Largest file Send (MiB)**<br>`credentials.send_file_max_mib` | 100 | 1–4096 |  |
 | **Attachments per vault (MiB)**<br>`credentials.attachment_vault_max_mib` | No limit | 0–1048576 | For each personal vault, and for all collections together. `0`: no limit |
-| **Allowed API hosts**<br>`credentials.allowed_hosts` | Any public host | Host names | Where agents may send a request with a secret |
+| **Allowed API hosts**<br>`credentials.allowed_hosts` | Any public host | Host names | Where a request with a secret may go. With hosts listed, all others are refused. A host in your own network has to be listed |
 | **Vault admins**<br>`credentials.admins` |  | `alice`, `group:NAME` | Manage every collection, as owners do |
 
 ## Only through the API {#api-only}
@@ -164,7 +164,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
   -d '{"settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-The token needs `config:write` and `accounts:write`. An agent's, without the preset **Owner**, changes the sections `alerting` and `probe` only. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
+The token needs `config:write` and `accounts:write`. An agent's, without the role **Owner**, changes the sections `alerting` and `probe` only. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
 
 ### Feishu {#feishu}
 
@@ -208,6 +208,7 @@ The token needs `config:write` and `accounts:write`. An agent's, without the pre
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
+| `own_alerts_off` | `[]` | `OwnerRoleGiven`, `SignInFailures`, `SecretReadsUnusual`, `SecretReflected` | The [security alerts](metrics.md#security-alerts) that are turned off. Also under **Notification rules** |
 | `links.grafana_service` |  | A URL with `{service}` | `general`. The dashboard a card links to |
 | `links.runbook` |  | A URL with `{alertname}` | `general`. The runbook |
 | `oauth.client_id_documents` | `true` |  | `general`. `false` where Beacon cannot reach the internet: MCP clients then register themselves |
@@ -217,7 +218,7 @@ The token needs `config:write` and `accounts:write`. An agent's, without the pre
 | `pushover.api` | `https://api.pushover.net` | A URL | For a proxy |
 | `agents.id` | Made from the name | Up to 63 of `a-z0-9._-` | A healing rule's key in the API |
 | `agents.api` | `https://api.github.com` | A URL | For GitHub Enterprise |
-| `agents.saved_by` |  | `user:NAME`, `agent:NAME` | Whose rights a rule's job runs with. When an agent saved the rule after signing in through the browser, the job also keeps to that sign-in. Beacon sets it |
+| `agents.saved_by` |  | `user:NAME`, `agent:NAME` | Who saved the rule, set by Beacon. A job runs with their rights, within the agent's sign-in when it came through the browser. An agent's rule stops while the agent is disabled, and once its access has ended |
 
 ## Secrets {#secrets}
 

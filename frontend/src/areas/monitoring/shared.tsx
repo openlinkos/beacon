@@ -386,6 +386,12 @@ export function beatStatus(b: Beat): BeatStatus {
 // regionWords name the regions of probe locations.
 export const regionWords: Record<string, string> = { overseas: msg('Overseas'), mainland: msg('Mainland') }
 
+// ownLocation is Beacon's own probe location, on the server it runs on.
+export const ownLocation = 'beacon'
+
+// placeText is where a probe location is, beside its name: its region, which nobody chose for Beacon's own.
+export const placeText = (t: (text: string) => string, id: string, region: string) => id === ownLocation ? t('Built-in') : t(regionWords[region] ?? region)
+
 export const typeWords: Record<MonitorType, string> = {
   http: msg('HTTP(s)'),
   browser: msg('Browser (Chromium)'),
@@ -513,7 +519,7 @@ export const providerWords: Record<string, string> = {
   telegram: msg('Telegram'),
   teams: msg('Microsoft Teams'),
   email: msg('E-mail (SMTP)'),
-  feishu: msg('Feishu group bot'),
+  feishu_app: msg('Feishu app'), feishu: msg('Feishu group bot'),
   dingtalk: msg('DingTalk'),
   wecom: msg('WeCom'),
   pushover: msg('Pushover'),
@@ -567,14 +573,100 @@ export const providerWords: Record<string, string> = {
   smseagle: msg('SMSEagle'),
 }
 
+// fieldWords label a provider's fields by name; a provider's own word for one, keyed type.name, comes first.
+const fieldWords: Record<string, string> = {
+  url: msg('URL'),
+  signing_secret: msg('Signing secret'),
+  'webhook.version': msg('Payload version'),
+  webhook_url: msg('Webhook URL'),
+  bot_token: msg('Bot token'),
+  chat_id: msg('Chat ID'),
+  actions: msg('Actions from the chat'),
+  'slack.app_token': msg('App-level token'),
+  api_url: msg('API address'),
+  host: msg('SMTP server'),
+  port: msg('Port'),
+  security: msg('Security'),
+  username: msg('Username'),
+  password: msg('Password'),
+  from: msg('Sender'),
+  to: msg('Recipients'),
+  sign_secret: msg('Signing secret'),
+  user_key: msg('User key'),
+  app_token: msg('Application token'),
+  priority: msg('Priority'),
+  device_url: msg('Device URL'),
+  server_url: msg('Server address'),
+  topic: msg('Topic'),
+  token: msg('Access token'),
+  homeserver_url: msg('Homeserver address'),
+  room_id: msg('Room ID'),
+  access_token: msg('Access token'),
+  channel: msg('Channel'),
+  routing_key: msg('Integration key'),
+  region: msg('Region'),
+  api_key: msg('API key'),
+  number: msg('Sender number'),
+  recipients: msg('Recipients'),
+  account_sid: msg('Account SID'),
+  auth_token: msg('Auth token'),
+  send_key: msg('SendKey'),
+  push_key: msg('Push key'),
+  service: msg('Notify action'),
+  rest_url: msg('REST endpoint URL'),
+  channel_access_token: msg('Channel access token'),
+  'twilio.from': msg('Sender number'),
+  'twilio.to': msg('Recipient number'),
+  'line.to': msg('Recipient'),
+  integration_url: msg('Integration URL'),
+  environment: msg('Environment'),
+  private_key: msg('Private key'),
+  device: msg('Device'),
+  device_tokens: msg('Device tokens'),
+  platform: msg('Platform'),
+  site_url: msg('Site address'),
+  bot_email: msg('Bot email'),
+  channel_id: msg('Channel ID'),
+  secret: msg('API secret'),
+  'gorush.topic': msg('Bundle ID'),
+  'threema.from': msg('Gateway ID'),
+  'threema.to': msg('Recipient’s Threema ID'),
+  domain: msg('Sending domain'),
+  api_login: msg('Account email'),
+  sender: msg('Sender name'),
+  sms_type: msg('SMS type'),
+  login: msg('Login name'),
+  dialog_id: msg('Chat ID'),
+  config_key: msg('Configuration key'),
+  urls: msg('Apprise URLs'),
+  tag: msg('Tags'),
+  message_type: msg('Message type'),
+  target_id: msg('Recipient'),
+  session: msg('Session'),
+  'sevenio.from': msg('Sender'),
+  '46elks.from': msg('Sender'),
+  '46elks.to': msg('Recipient number'),
+  '46elks.username': msg('API username'),
+  '46elks.password': msg('API password'),
+  'whapi.to': msg('Recipient'),
+  'feishu_app.domain': msg('Feishu edition'),
+  'feishu_app.chat_id': msg('Alert chat ID'),
+  app_id: msg('App ID'),
+  app_secret: msg('App secret'),
+  retry: msg('Repeats every'),
+  expire: msg('Stops after'),
+}
+
+export const channelFieldWord = (type: string, name: string) => fieldWords[type + '.' + name] ?? fieldWords[name] ?? name
+
 // channelGroups sort the kinds of notification channel, as Uptime Kuma groups its own, each with its icon; a kind
-// the server offers that is in none of them comes under Other.
+// the server offers that is in none of them comes under Other. Whoever reads Chinese finds Mainland China's first.
 export const channelGroups: { label: string; icon: string; kinds: string[] }[] = [
   { label: msg('Webhook'), icon: 'braces', kinds: ['webhook'] },
   { label: msg('Email services'), icon: 'mail', kinds: ['email', 'mailgun', 'sendgrid', 'resend', 'brevo'] },
   { label: msg('Team chat'), icon: 'users', kinds: ['slack', 'discord', 'teams', 'google_chat', 'mattermost', 'rocket_chat', 'zulip', 'webex', 'flock', 'stackfield', 'bitrix24', 'matrix'] },
   { label: msg('Messengers'), icon: 'send', kinds: ['telegram', 'signal', 'line', 'threema', 'kook', 'onebot', 'whapi', 'waha'] },
-  { label: msg('Mainland China'), icon: 'users', kinds: ['feishu', 'dingtalk', 'wecom', 'serverchan', 'pushplus', 'pushdeer'] },
+  { label: msg('Mainland China'), icon: 'users', kinds: ['feishu', 'feishu_app', 'dingtalk', 'wecom', 'serverchan', 'pushplus', 'pushdeer'] },
   { label: msg('Push notifications'), icon: 'bell', kinds: ['pushover', 'pushbullet', 'pushsafer', 'bark', 'ntfy', 'gotify', 'gorush', 'techulus_push', 'apprise_api', 'home_assistant'] },
   { label: msg('Incident management'), icon: 'life-buoy', kinds: ['pagerduty', 'opsgenie', 'splunk_oncall', 'grafana_oncall', 'goalert', 'pagertree', 'signl4', 'squadcast', 'alerta', 'keep'] },
   { label: msg('SMS'), icon: 'phone', kinds: ['twilio', 'sevenio', '46elks', 'octopush', 'smsc', 'smseagle'] },

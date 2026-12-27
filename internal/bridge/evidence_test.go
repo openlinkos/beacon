@@ -405,7 +405,7 @@ func TestNotes(t *testing.T) {
 		_, _ = e.b.AddNote(ctx, id, Actor{Name: "alice", Via: "api"}, n)
 	}
 	c = plainCard(e.fs.patches[len(e.fs.patches)-1])
-	if !strings.Contains(c, "1 earlier notes") || strings.Contains(c, "relay is") || !strings.Contains(c, "alice (API, 10-30 10:00): four") {
+	if !strings.Contains(c, "1 earlier note") || strings.Contains(c, "relay is") || !strings.Contains(c, "alice (API, 10-30 10:00): four") {
 		t.Errorf("the latest three notes: %s", c)
 	}
 	// notes on a resolved group are kept too

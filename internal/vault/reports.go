@@ -122,6 +122,21 @@ func (st *state) reported(w who, it *itemRow) bool {
 	return it.Deleted.IsZero() && a.sees() && !st.borrowed(w, it) && (w.agent == nil || a.canSecrets())
 }
 
+// weakest is the highest score of a password that is weak: passwords.Strength gives it to one of fewer than some
+// 2^45 guesses.
+const weakest = 2
+
+// strengthOf is how strong a secret of the item is, 0 to 4, to who knows the item's name, username and addresses.
+func strengthOf(it *itemRow, secret string) int {
+	hints := []string{it.Summary.Username, it.Name, it.Summary.Endpoint}
+	for _, u := range it.Summary.URIs {
+		hints = append(hints, u.URI)
+	}
+	return passwords.Strength(secret, hints...)
+}
+
+func weakPassword(it *itemRow, secret string) bool { return strengthOf(it, secret) <= weakest }
+
 // Reports reads the health of the items whose secrets p may see. Passwords are compared and scored
 // on the server and never returned. The exposed-password check sends the first five hexadecimal digits
 // of each password's SHA-1 to the Have I Been Pwned range API, and only if switched on.
@@ -206,11 +221,7 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 		if secret == "" {
 			continue
 		}
-		hints := []string{e.user, e.row.Name}
-		for _, u := range e.uris {
-			hints = append(hints, u.URI)
-		}
-		if score := passwords.Strength(secret, hints...); score <= 2 && e.row.Type == TypeLogin {
+		if score := strengthOf(&e.row, secret); score <= weakest && e.row.Type == TypeLogin {
 			out.Weak = append(out.Weak, WeakItem{ReportItem: e.ref, Score: score})
 		}
 		sum := sha1.Sum([]byte(secret)) //nolint:gosec // a key to group equal passwords, never stored
@@ -310,7 +321,7 @@ func (s *Service) fetchTwoFactorSites(ctx context.Context) (tfaSites, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Beacon")
-	res, err := s.http.Do(req)
+	res, err := s.web.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +426,7 @@ func (s *Service) Breaches(ctx context.Context, p store.Principal, via, account 
 	}
 	req.Header.Set("hibp-api-key", key)
 	req.Header.Set("User-Agent", "Beacon")
-	res, err := s.http.Do(req)
+	res, err := s.web.Do(req)
 	if err != nil {
 		return BreachReport{}, ErrUpstream
 	}

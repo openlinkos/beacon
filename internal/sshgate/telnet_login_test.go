@@ -443,8 +443,8 @@ func TestTelnetJob(t *testing.T) {
 	e.noSecretAnywhere(t)
 }
 
-// TestScrubber: the password is taken out of a stream however it is split, and what only begins like it
-// passes once what follows shows it is not.
+// TestScrubber: the password is taken out of a stream however it is split, and what begins like it passes as
+// anything else does.
 func TestScrubber(t *testing.T) {
 	for _, parts := range [][]string{
 		{"user admin password s3cret-Pa55 end"},
@@ -462,8 +462,13 @@ func TestScrubber(t *testing.T) {
 			t.Errorf("%q: %q", parts, out)
 		}
 	}
-	s := &scrubber{secret: []byte(telnetPassword)}
-	if out := s.feed([]byte("switch-1# s3")); string(out) != "switch-1# " || string(s.flush()) != "s3" {
-		t.Errorf("a start held back: %q", out)
+	for _, before := range []string{"switch-1# echo ", strings.Repeat("a line of the configuration\r\n", 40)} {
+		for n := range len(telnetPassword) {
+			guess, other := &scrubber{secret: []byte(telnetPassword)}, &scrubber{secret: []byte(telnetPassword)}
+			out, plain := guess.feed([]byte(before+telnetPassword[:n])), other.feed([]byte(before+strings.Repeat("~", n)))
+			if len(out) != len(plain) || string(out)+string(guess.flush()) != before+telnetPassword[:n] {
+				t.Errorf("%d characters of the password: %q came out, of others %q", n, out, plain)
+			}
+		}
 	}
 }

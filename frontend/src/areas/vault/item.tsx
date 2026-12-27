@@ -10,6 +10,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { leave } from '../../lib/panels'
 import { useMe } from '../../lib/session'
 import { Dialog, Fold, Menu, SkeletonRows, Who, copyText, hueOf, toast, useConfirm } from '../../ui'
+import { useEntryWords } from '../platform/entry-words'
 import { AttachmentsSection, useAttachmentUploads } from './attachments'
 import { CollectionsDialog, FolderDialog, useBulk } from './bulk'
 import { CloneForm } from './clone'
@@ -18,7 +19,7 @@ import { GrantsPanel } from './grants'
 import { ColouredPassword, TypeMark, canEdit, canManage, canSeeSecrets, hostOf, permissionLabels, typeOf, useFirstClick, useManagesVault, usePassword } from './shared'
 import type { Collection, Folder, Item, ItemType, Passkey, TOTPCode } from './shared'
 
-type Activity = { time: string; actor: string; via: string; action: string; detail?: string }
+type Activity = { time: string; actor: string; via: string; action: string; detail?: string; reason?: string; machine?: string }
 
 // vaultActionWords names what was done to an item, as its activity and the timeline say it.
 export const vaultActionWords: Record<string, string> = {
@@ -31,11 +32,14 @@ export const vaultActionWords: Record<string, string> = {
   'vault.item.clone': msg('Cloned'),
   'vault.item.reveal': msg('Revealed'),
   'vault.item.copy': msg('Copied'),
-  'vault.item.fill': msg('Filled'),
-  'vault.item.read': msg('Read by an agent'),
-  'vault.item.use': msg('Used'),
+  'vault.item.fill': msg('Login filled in'),
+  'vault.item.read': msg('Secrets read'),
+  'vault.item.use': msg('Secret used'),
+  'vault.item.use_result': msg('Request ended'),
+  'vault.item.use_reflected': msg('Answer held the secret'),
   'vault.item.totp': msg('TOTP code shown'),
   'vault.item.takeover': msg('Taken over through emergency access'),
+  'vault.item.use_resumed': msg('Use resumed'),
   'vault.attachment.upload': msg('File attached'),
   'vault.attachment.download': msg('File downloaded'),
   'vault.attachment.delete': msg('File deleted'),
@@ -226,6 +230,16 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
       toast(errorText(err), 'danger')
     }
   }
+  const resumeUse = async () => {
+    try {
+      await api.post(`/vault/items/${item.id}/use/resume`)
+      toast(t('Use resumed'))
+      await detail.reload()
+      onChanged()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
   const purge = () => confirm({
     title: t('Delete {name} for good?', { name: item.name }),
     consequence: t('It cannot be brought back, and its agents\' grants go with it.'),
@@ -296,6 +310,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
       )}
       actions={(
         <>
+          {own && manageable && item.use_suspended_at && <button type="button" className="button" onClick={() => void resumeUse()}><Icon name="play" size="xs" /><span>{t('Resume use')}</span></button>}
           {own && (
             <button type="button" className="icon-button" onClick={() => void favourite()} aria-pressed={item.favourite} aria-label={star} title={star}>
               <Icon name="star" size="sm" className={item.favourite ? 'vault-star' : ''} />
@@ -380,7 +395,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
         {item.type === 'api' && item.api && (
           <Part>
             {plainRow(t('Endpoint'), item.api.endpoint, true, true)}
-            {plainRow(t('Method'), item.api.method || 'GET', false)}
+            {plainRow(t('Method'), [item.api.method || 'GET', ...(item.api.methods ?? [])].join(', '), false)}
             {plainRow(t('Header'), item.api.header_name || 'Authorization: Bearer', false, true)}
             {secretRow('secret', t('Secret'), 'secret', i => i.api?.secret, !!item.summary.has_password)}
             {item.api.endpoint && !trashed && (
@@ -567,18 +582,24 @@ function ItemHistory({ id }: { id: string }) {
   const { t, format } = useI18n()
   const history = useResource<{ activity: Activity[] }>(`/vault/items/${encodeURIComponent(id)}/history`)
   const list = useMemo(() => history.data?.activity ?? [], [history.data])
+  const words = useEntryWords()
   return (
     <>
       {history.loading && <SkeletonRows rows={2} />}
       {history.error && <p className="operation-error">{errorText(history.error)}</p>}
       <ul className="vault-activity">
-        {list.map((a, i) => (
-          <li key={i}>
-            <time dateTime={a.time} title={format.dateTime(a.time)}>{format.relative(a.time)}</time>
-            <span><strong>{a.actor}</strong> {vaultActionWords[a.action] ? t(vaultActionWords[a.action]) : a.action}</span>
-            {a.detail && <small className="muted-text">{a.detail}</small>}
-          </li>
-        ))}
+        {list.map((a, i) => {
+          const { detail } = words({ seq: 0, target: id, ...a })
+          const used = a.action === 'vault.item.use' && !!a.machine // for a command or a file there: the detail says it all
+          return (
+            <li key={i}>
+              <time dateTime={a.time} title={format.dateTime(a.time)}>{format.relative(a.time)}</time>
+              <span><strong>{a.actor}</strong> {used ? detail : vaultActionWords[a.action] ? t(vaultActionWords[a.action]) : a.action}</span>
+              {!used && detail && <small className="muted-text">{detail}</small>}
+              {a.reason && a.reason !== detail && <small className="muted-text">{t('why: {reason}', { reason: a.reason })}</small>}
+            </li>
+          )
+        })}
       </ul>
     </>
   )

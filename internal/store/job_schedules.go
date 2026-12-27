@@ -191,7 +191,7 @@ type ScheduleCheck func(before, after *JobSchedule) error
 // SaveJobSchedule adds a saved job (no ID) or replaces one at version ifVersion (0: whatever it is), with
 // its next run worked out afresh; the change and its audit entry are one write. The history of runs and
 // who made it are kept.
-func (s *Store) SaveJobSchedule(j JobSchedule, ifVersion int64, actor, via string, check ScheduleCheck) (before *JobSchedule, after JobSchedule, err error) {
+func (s *Store) SaveJobSchedule(j JobSchedule, ifVersion int64, actor, via string, check ScheduleCheck, why ...Cause) (before *JobSchedule, after JobSchedule, err error) {
 	normalSchedule(&j)
 	if err := CheckSchedule(j); err != nil {
 		return nil, JobSchedule{}, err
@@ -228,14 +228,14 @@ func (s *Store) SaveJobSchedule(j JobSchedule, ifVersion int64, actor, via strin
 			return err
 		}
 		after = j
-		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Action: action, Object: "schedule:" + j.ID,
+		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Context: causeContext(why), Action: action, Object: "schedule:" + j.ID,
 			Detail: scheduleSummary(j)})
 	})
 	return before, after, err
 }
 
 // DeleteJobSchedule removes a saved job; its runs stay on record.
-func (s *Store) DeleteJobSchedule(id, actor, via string, check ScheduleCheck) (JobSchedule, error) {
+func (s *Store) DeleteJobSchedule(id, actor, via string, check ScheduleCheck, why ...Cause) (JobSchedule, error) {
 	var old JobSchedule
 	err := s.db.Update(func(tx kv.Tx) error {
 		var ok bool
@@ -252,7 +252,7 @@ func (s *Store) DeleteJobSchedule(id, actor, via string, check ScheduleCheck) (J
 	if err != nil {
 		return JobSchedule{}, err
 	}
-	_ = s.Audit(AuditEntry{Actor: actor, Via: via, Action: "job_schedule_remove", Target: "schedule:" + id, Detail: scheduleSummary(old)})
+	_ = s.Audit(AuditEntry{Actor: actor, Via: via, Run: causeOf(why).Run, Reason: causeOf(why).Reason, Action: "job_schedule_remove", Target: "schedule:" + id, Detail: scheduleSummary(old)})
 	return old, nil
 }
 

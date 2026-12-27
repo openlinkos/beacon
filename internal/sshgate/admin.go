@@ -160,7 +160,7 @@ func (g *Gate) SaveAccessRule(ctx context.Context, who Actor, r store.AccessRule
 		}
 		return g.mayGive(who, before, *after)
 	}
-	before, after, err := g.d.Store.SaveAccessRule(r, ifVersion, who.Name, who.Via, check)
+	before, after, err := g.d.Store.SaveAccessRule(r, ifVersion, who.Name, who.Via, check, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return AccessRuleView{}, storeError(err, ErrNoRule)
 	}
@@ -179,7 +179,7 @@ func (g *Gate) DeleteAccessRule(ctx context.Context, who Actor, id string) error
 		return ErrDisabled
 	}
 	check := func(_, _ *store.AccessRule) error { return g.mayRule(who) }
-	old, err := g.d.Store.DeleteAccessRule(id, who.Name, who.Via, check)
+	old, err := g.d.Store.DeleteAccessRule(id, who.Name, who.Via, check, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return storeError(err, ErrNoRule)
 	}
@@ -287,7 +287,7 @@ func (g *Gate) Reachers(name string) ([]Reacher, error) {
 		}
 	}
 	for _, a := range g.d.Store.Agents("") {
-		if p, ok := g.d.Store.AgentPrincipalAnyway(a.Name); ok {
+		if p, ok := g.d.Store.AgentPrincipalAnyway(a.Name); ok && !a.Disabled {
 			add("agent", p)
 		}
 	}
@@ -354,7 +354,7 @@ func (g *Gate) SaveMachineGroupAtVersion(ctx context.Context, who Actor, gr stor
 	adding := gr.ID == ""
 	saved, err := g.d.Store.SaveMachineGroupAtVersion(gr, ifVersion, who.Name, who.Via, func(gr store.MachineGroup) error {
 		return g.mayMove(who, func(r store.Reach) error { return r.MovesGroup(gr) })
-	})
+	}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if errors.Is(err, store.ErrConflict) {
 		return MachineGroupView{}, ErrGroupChanged
 	}
@@ -380,7 +380,7 @@ func (g *Gate) DeleteMachineGroup(ctx context.Context, who Actor, id string) err
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoGroup, id)
 	}
-	if _, err := g.d.Store.DeleteMachineGroup(id, who.Name, who.Via); err != nil {
+	if _, err := g.d.Store.DeleteMachineGroup(id, who.Name, who.Via, store.Cause{Run: who.Run, Reason: who.Reason}); err != nil {
 		return storeError(err, ErrNoGroup)
 	}
 	g.Recheck()
@@ -443,6 +443,7 @@ func (g *Gate) CommandRecords(p store.Principal, f store.RecordFilter) ([]store.
 	}
 	out, total, err := g.d.Store.CommandRecordsOn(f, scope)
 	g.ofSessions(out)
+	g.nameItems(p, out)
 	return out, total, err
 }
 
@@ -460,6 +461,7 @@ func (g *Gate) RunningCommands(p store.Principal, f store.RecordFilter) []store.
 			out = append(out, c)
 		}
 	}
+	g.nameItems(p, out)
 	slices.SortStableFunc(out, func(a, b store.CommandRecord) int { return b.Time.Compare(a.Time) })
 	return out
 }
@@ -470,6 +472,10 @@ type CommandList struct {
 	Commands []store.CommandRecord `json:"commands"`
 	Total    int                   `json:"total"`
 	Running  []store.CommandRecord `json:"running,omitzero"`
+	// Resume and More answer a filter that resumes (store.RecordFilter.Resume): the sequence number to
+	// resume after next time, and whether there is more to read now.
+	Resume *uint64 `json:"resume,omitempty"`
+	More   bool    `json:"more,omitempty"`
 }
 
 // Commands lists the command records p may see and f selects, with those that run now on the first page:
@@ -477,6 +483,9 @@ type CommandList struct {
 func (g *Gate) Commands(p store.Principal, f store.RecordFilter) (CommandList, error) {
 	if g == nil {
 		return CommandList{}, ErrDisabled
+	}
+	if f.Resume {
+		return g.commandsAfter(p, f)
 	}
 	var running []store.CommandRecord
 	if f.Offset == 0 { // read first: one that ends meanwhile is in both, and left out below, rather than in neither
@@ -492,6 +501,31 @@ func (g *Gate) Commands(p store.Principal, f store.RecordFilter) (CommandList, e
 		})
 	})
 	return CommandList{Commands: out, Total: total, Running: running}, nil
+}
+
+// commandsAfter lists the command records written after f.ResumeAfter, in that order. Those that run now
+// are not among them: each has its record when it ends.
+func (g *Gate) commandsAfter(p store.Principal, f store.RecordFilter) (CommandList, error) {
+	head, err := g.d.Store.CommandHead() // first: what is written meanwhile is for the next time
+	if err != nil {
+		return CommandList{}, err
+	}
+	if f.ResumeAfter > head {
+		return CommandList{}, fmt.Errorf("%w: after is beyond what is recorded; begin again with a time", ErrBadInput)
+	}
+	f.MaxSeq, f.Offset = head, 0
+	out := CommandList{Commands: []store.CommandRecord{}, Resume: &head}
+	if f.ResumeAfter == head { // MaxSeq 0 would bound nothing
+		return out, nil
+	}
+	if out.Commands, out.Total, err = g.CommandRecords(p, f); err != nil {
+		return CommandList{}, err
+	}
+	if out.More = out.Total > len(out.Commands); out.More {
+		last := out.Commands[len(out.Commands)-1].Seq
+		out.Resume = &last
+	}
+	return out, nil
 }
 
 // ofSessions says of each record what is there of its session, from one read of the sessions they name.
@@ -595,8 +629,8 @@ func (g *Gate) seesJob(p store.Principal, access store.SessionAccess, j store.Jo
 		return true
 	}
 	return access.Details() && slices.ContainsFunc(j.Results, func(r store.JobResult) bool {
-		if p.IsEvery() || !p.Covers(r.Machine) {
-			return p.IsEvery()
+		if access.Every() || !p.Covers(r.Machine) {
+			return access.Every()
 		}
 		return access.Visible(g.jobSession(j, r))
 	})
@@ -614,7 +648,7 @@ func (g *Gate) jobSession(j store.Job, r store.JobResult) store.SessionRecord {
 // MayReadJobs says of each entry of the operation log about a job (job_*) whether p may read its detail,
 // which tells what was run: as they read the job (Job) or the saved job (Schedule). What a saved job
 // removed since ran, whoever oversees them reads; what a job no longer kept ran, whoever reads the
-// sessions of every machine.
+// sessions of every machine. An auditor (store.AuditScope) reads them all.
 func (g *Gate) MayReadJobs(p store.Principal, entries []store.AuditEntry) []bool {
 	out := make([]bool, len(entries))
 	if g == nil {
@@ -624,7 +658,9 @@ func (g *Gate) MayReadJobs(p store.Principal, entries []store.AuditEntry) []bool
 	for i, e := range entries {
 		may, ok := known[e.Target]
 		if !ok {
-			if id, saved := strings.CutPrefix(e.Target, "schedule:"); saved {
+			if p.Has(store.AuditScope) {
+				may = true
+			} else if id, saved := strings.CutPrefix(e.Target, "schedule:"); saved {
 				s, kept := g.d.Store.JobSchedule(id)
 				may = overseesAll(p) || kept && g.maySee(Actor{Key: p.Key()}, p, s)
 			} else if j, kept := g.d.Store.Job(e.Target); kept {

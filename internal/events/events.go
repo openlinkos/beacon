@@ -143,10 +143,15 @@ type Filter struct {
 	// failed: an exit status that is not 0 ("exit"), or an error ("error").
 	ContextHolds  []string
 	ContextFailed bool
+	// ContextAny are substrings of which the context holds one at least: `"machine":"web-1"`.
+	ContextAny []string
 	// Seq is the one record with this sequence number; MinSeq and MaxSeq bound the sequence (0: open).
 	Seq, MinSeq, MaxSeq uint64
 	// Ascending returns the records oldest first, by time and then sequence, instead of newest first.
 	Ascending bool
+	// Recorded returns the records in the order they were written, by sequence, the oldest first: with
+	// MinSeq, what follows a place in the log, a record of something that began long before among them.
+	Recorded bool
 	// ByTime returns the newest first by time and then sequence, instead of by sequence alone: for records
 	// written when what they record ended, and read by when it began.
 	ByTime bool
@@ -625,6 +630,30 @@ func (l *Log) head(q interface {
 	return seq, hash, nil
 }
 
+// Head is the sequence number of the last record written, whether or not pruning has taken it since; 0
+// before the first.
+func (l *Log) Head() (uint64, error) {
+	seq, _, err := l.head(l.read)
+	return seq, err
+}
+
+// Before is the place in the log before everything of from or later: the sequence number before the first
+// record of that time on, or the head when there is none yet.
+func (l *Log) Before(from time.Time) (uint64, error) {
+	head, err := l.Head() // first: what is written meanwhile comes after it
+	if err != nil {
+		return 0, err
+	}
+	var first sql.NullInt64
+	if err := l.read.QueryRowContext(context.Background(), l.q(`SELECT MIN(seq) FROM "`+l.table+`" WHERE time >= ?`), from.UnixNano()).Scan(&first); err != nil {
+		return 0, err
+	}
+	if !first.Valid || uint64(first.Int64) > head {
+		return head, nil
+	}
+	return uint64(first.Int64) - 1, nil
+}
+
 // lastCheckpoint is the newest checkpoint, with its hash to chain the next one to.
 func (l *Log) lastCheckpoint(q interface {
 	QueryRow(string, ...any) *sql.Row
@@ -811,6 +840,13 @@ func (f Filter) where(d Dialect) (cond string, args []any) {
 	for _, part := range f.ContextHolds {
 		where, args = append(where, d.holds("?")), append(args, part)
 	}
+	if len(f.ContextAny) > 0 {
+		var any []string
+		for _, part := range f.ContextAny {
+			any, args = append(any, d.holds("?")), append(args, part)
+		}
+		where = append(where, "("+strings.Join(any, " OR ")+")")
+	}
 	if f.ContextFailed {
 		where = append(where, d.failed())
 	}
@@ -895,7 +931,7 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	if f.Limit <= 0 {
 		f.Limit = 100
 	}
-	if f.Ascending { // a timeline's page and the one after it
+	if f.Ascending || f.Recorded { // a timeline's page and the one after it
 		f.Limit = min(f.Limit, 5000)
 	} else {
 		f.Limit = min(f.Limit, 1000)
@@ -918,6 +954,8 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	}
 	order := "seq DESC"
 	switch {
+	case f.Recorded:
+		order = "seq ASC"
 	case f.Ascending:
 		order = "time ASC, seq ASC"
 	case f.ByTime && f.ContextFailed: // +: found by the index of those that failed, not by reading back in time for them

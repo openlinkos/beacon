@@ -37,6 +37,12 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	return e
 }
 
+// shown is the state of the agent called name as the consent page shows it now.
+func shown(st *store.Store, name string) string {
+	a, _ := st.Agent(name)
+	return bridge.AgentShown(a)
+}
+
 func (e *adminEnv) join(name, role string) {
 	e.t.Helper()
 	inv, err := e.Bridge.Invite(context.Background(), e.cli, role, "")
@@ -425,7 +431,11 @@ func TestWhatOnlyAPersonDoes(t *testing.T) {
 			"change a password": e.Bridge.ChangePassword(ctx, who, "correct horse battery", "another fine password", ""),
 			"change a profile":  func() error { _, err := e.Bridge.UpdateProfile(ctx, who, "Alice"); return err }(),
 			"allow a client": func() error {
-				_, _, err := e.Bridge.OAuthAgent(ctx, who, "client", "Client", "client", "readonly", store.AllAccess(), time.Now().Add(time.Hour))
+				_, err := e.Bridge.OAuthAgent(ctx, who, "client", "Client", "client", "readonly", store.AllAccess(), time.Now().Add(time.Hour))
+				return err
+			}(),
+			"let a client act as an agent": func() error {
+				_, err := e.Bridge.SignInAgent(ctx, who, "client", "Client", "root", shown(e.Store, "root"), time.Now().Add(time.Hour))
 				return err
 			}(),
 		} {
@@ -474,9 +484,9 @@ func TestAgentsFillGroupsWithinTheirReach(t *testing.T) {
 func TestAgentsGiveRolesWithinTheirReach(t *testing.T) {
 	e := newAdminEnv(t)
 	ctx := context.Background()
-	clerk := e.agent(bridge.AgentInput{Name: "clerk", Owner: "alice", Preset: store.PresetCustom, Machines: store.AllAccess(),
+	clerk := e.agent(bridge.AgentInput{Name: "clerk", Owner: "alice", Preset: store.PresetCustom, Machines: store.AllMachines(),
 		Scopes: []string{"status:read", "sessions:read", "alerts:write", "machines:ssh", "kubernetes:access", "accounts:write"}})
-	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllMachines()})
 	steward := e.agent(bridge.AgentInput{Name: "steward", Owner: "alice", Preset: store.PresetOwner})
 	e.rule(store.SubjectAgent, "steward", store.AccessRule{Machines: store.MachineSelector{All: true}, Accounts: []string{"logs"}})
 	e.agent(bridge.AgentInput{Name: "big", Owner: "carol", Preset: "operator", Machines: store.AllAccess()})
@@ -536,7 +546,7 @@ func TestAgentsGiveRolesWithinTheirReach(t *testing.T) {
 func TestAgentsTakeOverNobodyBeyondThem(t *testing.T) {
 	e := newAdminEnv(t)
 	ctx := context.Background()
-	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllMachines()})
 	link, err := e.Bridge.ResetLink(ctx, root, "bob")
 	e.must(err)
 	e.group("cluster-team", "bob")
@@ -638,7 +648,7 @@ func TestWhatASignInGivesEndsWithIt(t *testing.T) {
 		if me, err := e.Bridge.Whoami(p, "api"); err != nil || me.Credential != "token" || me.Name != own.Token.Name {
 			t.Errorf("who the token is: %+v %v", me, err)
 		}
-		if r, err := e.Bridge.RenewToken(ctx, p, "api"); err != nil || r.Token.Expires.After(g.Expires) {
+		if r, err := e.Bridge.RenewToken(ctx, p, bridge.ActorOf(p, "api")); err != nil || r.Token.Expires.After(g.Expires) {
 			t.Errorf("a renewal goes beyond the sign-in: %+v %v", r.Token, err)
 		} else {
 			tokens["renewed"] = bridge.AgentCreated{Secret: r.Secret, Token: own.Token}
@@ -694,5 +704,54 @@ func TestWhatASignInGivesEndsWithIt(t *testing.T) {
 	}
 	if p, ok := e.Store.Authenticate(next.Secret); !ok || !p.Administers() {
 		t.Error("a token issued with one that was replaced ended with it")
+	}
+}
+
+// TestEnablingIsACredential: enabling an agent makes the token it has work again, and moving its end on makes it
+// work for longer, so either asks for what a new token for it asks for: an agent that reaches one machine gives
+// neither to an agent whose access rules reach more, and what was off stays off.
+func TestEnablingIsACredential(t *testing.T) {
+	e := newAdminEnv(t)
+	ctx := context.Background()
+	clerk := e.agent(bridge.AgentInput{Name: "clerk", Owner: "alice", Preset: store.PresetCustom,
+		Scopes: []string{"status:read", "accounts:write", "machines:ssh"}, Machines: store.NamedAccess("edge-1")})
+	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	out, err := e.Bridge.CreateAgent(ctx, e.cli, bridge.AgentInput{Name: "deploy", Owner: "alice", Preset: store.PresetCustom,
+		Scopes: []string{"status:read", "machines:ssh"}, Machines: store.NamedAccess("edge-1"), TTL: 24 * time.Hour})
+	e.must(err)
+	e.rule(store.SubjectAgent, "deploy", store.AccessRule{Name: "deploys", Machines: store.MachineSelector{Names: []string{"edge-2"}}, Accounts: []string{"*"}})
+	off, on := true, false
+	soon, later := time.Now().Add(10*24*time.Hour), time.Now().Add(20*24*time.Hour)
+	for _, change := range []struct {
+		name         string
+		before, back bridge.AgentUpdate
+	}{
+		{"enabling", bridge.AgentUpdate{Disabled: &off}, bridge.AgentUpdate{Disabled: &on}},
+		{"a later end", bridge.AgentUpdate{Until: &soon}, bridge.AgentUpdate{Until: &later}},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			if _, err := e.Bridge.UpdateAgent(ctx, clerk, "deploy", change.before); err != nil {
+				t.Fatalf("narrowing it: %v", err)
+			}
+			was, _ := e.Store.Agent("deploy")
+			if _, err := e.Bridge.NewAgentToken(ctx, clerk, "deploy", time.Hour); !errors.Is(err, bridge.ErrForbidden) {
+				t.Fatalf("a token for it: %v", err)
+			}
+			if _, err := e.Bridge.UpdateAgent(ctx, clerk, "deploy", change.back); !errors.Is(err, bridge.ErrForbidden) {
+				t.Errorf("clerk, which reaches edge-1 alone, gave deploy its access back: %v", err)
+			}
+			if is, _ := e.Store.Agent("deploy"); is.Disabled != was.Disabled || !is.Ends.Equal(was.Ends) {
+				t.Errorf("a refused change changed it: %+v", is)
+			}
+			if _, works := e.Store.Authenticate(out.Secret); works == was.Disabled {
+				t.Errorf("its token works: %v", works)
+			}
+			if _, err := e.Bridge.UpdateAgent(ctx, root, "deploy", change.back); err != nil {
+				t.Errorf("an owner's agent with the owner role: %v", err)
+			}
+			if p, works := e.Store.Authenticate(out.Secret); !works || !p.Reaches("edge-2") {
+				t.Error("its token does not work again")
+			}
+		})
 	}
 }

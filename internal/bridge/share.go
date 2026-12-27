@@ -78,7 +78,7 @@ func (b *Bridge) CreateShareLink(ctx context.Context, who Actor, kind, id string
 	if !ok {
 		return SharedLink{}, ErrShareDisabled
 	}
-	entry := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "create_page_link", Target: kind + "/" + id}
+	entry := store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "create_page_link", Target: kind + "/" + id}
 	if err := b.d.Store.Audit(entry); err != nil {
 		return SharedLink{}, err
 	}
@@ -91,7 +91,7 @@ func (b *Bridge) RevokeShareLinks(ctx context.Context, who Actor, kind, id strin
 	if _, err := b.ShareTarget(who, kind, id); err != nil {
 		return err
 	}
-	if _, err := b.d.Store.RevokePageLinks(kind, id, store.AuditEntry{Actor: who.Name, Via: who.Via}); err != nil {
+	if _, err := b.d.Store.RevokePageLinks(kind, id, store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason}); err != nil {
 		return err
 	}
 	b.echo(ctx, b.t("%s revoked share links for %s via %s", who.Name, kind+"/"+id, b.viaName(who.Via)))

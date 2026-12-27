@@ -152,7 +152,7 @@ func (s *Service) monitor(t bridge.Transition) (monitor.Monitor, bool) {
 
 // message is what channels are told of a transition, in the chat's language.
 func (s *Service) message(t bridge.Transition) Message {
-	m := Message{Event: t.Event, Subject: t.Title, Severity: t.Severity, Alert: t.Group, Episode: t.Episode, Monitor: t.Monitor, Service: t.Service,
+	m := Message{Event: t.Event, Subject: t.Title, RaisedBy: t.RaisedBy, Severity: t.Severity, Alert: t.Group, Episode: t.Episode, Monitor: t.Monitor, Service: t.Service,
 		Reason: t.Reason, Seen: t.Seen, Expected: t.Expected, URL: t.URL, At: s.d.Now(), Delivery: newID()}
 	severity := s.severity(t.Severity)
 	switch t.Event {
@@ -195,8 +195,13 @@ func (s *Service) message(t bridge.Transition) Message {
 			m.Text += " · " + i18n.T(s.lang(), "from %s", where)
 		}
 	}
+	if t.RaisedBy != "" { // first: some services cut the end
+		m.Text = s.raisedBy(t.RaisedBy) + " · " + m.Text
+	}
 	return m
 }
+
+func (s *Service) raisedBy(who string) string { return i18n.T(s.lang(), "Raised by %s", who) }
 
 // memberWords are a group's monitors failing in a transition, by name with why in words, or "".
 func (s *Service) memberWords(t bridge.Transition) string {
@@ -320,6 +325,9 @@ func (s *Service) prepare(t bridge.Transition, chs []store.NotificationChannel, 
 			var err error
 			if m, err = apply(msg, c.TitleTemplate, c.BodyTemplate, s.templateData(t, msg)); err != nil {
 				s.d.Log.Warn("a notification channel's template failed; its usual words are sent", "channel", c.ID, "err", err)
+			}
+			if m.Templated && m.RaisedBy != "" { // whatever words the channel has
+				m.Text = s.raisedBy(m.RaisedBy) + "\n" + m.Text
 			}
 		}
 		m.First = !h.told[c.ID]

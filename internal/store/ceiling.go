@@ -62,6 +62,27 @@ func (p Principal) MayGiveScope(scope string) bool {
 	return p.Has(scope) || scope == "machines:ssh" && p.Administers()
 }
 
+// ReadsEveryRecord reports whether the principal reads the records of every machine, cluster and database,
+// whatever it reaches: a person who is an owner, and whoever holds AuditScope.
+func (p Principal) ReadsEveryRecord() bool { return p.IsEvery() || p.Has(AuditScope) }
+
+// GivesScope reports whether the principal may give an agent scope: nil, ErrNotHeld or ErrBeyondReach.
+// AuditScope reads the records of everything there is and will be, so an agent that administers and does not
+// hold it gives it only when it reaches everything itself, as it gives the owner role.
+func (r Reach) GivesScope(scope string) error {
+	if scope == AuditScope && !r.p.Has(AuditScope) && r.p.Administers() {
+		every := MachineSelector{All: true}
+		if err := r.Gives(AccessRule{Machines: every, Clusters: every, Databases: every}); err != nil {
+			return fmt.Errorf("%s reads every record, and you give it once a person gives you access to all machines, clusters and databases: %w", scope, err)
+		}
+		return nil
+	}
+	if !r.p.MayGiveScope(scope) {
+		return fmt.Errorf("%w: %s", ErrNotHeld, scope)
+	}
+	return nil
+}
+
 // ErrBeyondReach means whoever would give access to machines, clusters or databases does not have it.
 var ErrBeyondReach = errors.New("you cannot give access beyond your own")
 
@@ -115,9 +136,10 @@ func reachIn(tx kv.Tx, p Principal) Reach {
 //   - everything, a rule on everything;
 //   - every account (none named), a rule on every account.
 //
-// An agent signed in through OAuth is held to its sign-in's consent too: it gives no cluster, and where the
-// consent named machines, no more than those and no database. A rule that is switched off or begins later is
-// held to the same; whether its subjects may be given anything is not asked.
+// An agent signed in through OAuth is held to its sign-in's consent too: it gives a cluster only when the
+// consent covered them (takesClusters), and where the consent named machines, no more than those and no
+// database. A rule that is switched off or begins later is held to the same; whether its subjects may be given
+// anything is not asked.
 func (r Reach) Gives(rule AccessRule) error {
 	p := r.p
 	if p.Owner() {
@@ -132,8 +154,11 @@ func (r Reach) Gives(rule AccessRule) error {
 		}
 	}
 	if !rule.Clusters.Empty() {
-		if !p.Has(ClusterKubeScope) || p.Grant != "" {
+		if !p.Has(ClusterKubeScope) {
 			return fmt.Errorf("%w: you use no cluster", ErrBeyondReach)
+		}
+		if !p.takesClusters() {
+			return fmt.Errorf("%w: your sign-in covers no cluster; once you have access to all machines, clusters and databases, sign in again", ErrBeyondReach)
 		}
 		err := r.gives("cluster", rule.Clusters, nil, func(string) time.Time { return rule.ValidUntil }, func(x AccessRule, name string) bool {
 			c, ok := r.clusters[name]
@@ -161,23 +186,25 @@ func (r Reach) Gives(rule AccessRule) error {
 	return nil
 }
 
-// GivesAccess is Gives for a subject's own machine access, which lets it use its machines as every account.
+// GivesAccess is Gives for a subject's own machine access, which lets it use its machines as every account,
+// and with Everything every cluster and every database.
 func (r Reach) GivesAccess(a MachineAccess) error {
-	return r.Gives(AccessRule{Machines: MachineSelector{All: a.IsAll(), Names: a.Machines}, MachineUntil: a.MachineUntil})
+	more := MachineSelector{All: a.IsEverything()}
+	return r.Gives(AccessRule{Machines: MachineSelector{All: a.IsAll(), Names: a.Machines}, MachineUntil: a.MachineUntil, Clusters: more, Databases: more})
 }
 
 // Why GivesRole refuses, besides ErrNotHeld.
 var (
 	// ErrOwnerRole means the role is owner, which reaches everything and changes what is critical.
-	ErrOwnerRole = errors.New("the owner role reaches every machine and changes core ones; only an owner, their agent with the owner preset, or beacon on the host, gives it or acts on an owner")
+	ErrOwnerRole = errors.New("the owner role reaches every machine and changes core ones; only an owner, their agent with the owner role, or beacon on the host, gives it or acts on an owner")
 	// ErrRoleReach means someone with the role reaches what whoever would give it does not.
 	ErrRoleReach = errors.New("whoever has it reaches more than you do")
 )
 
 // GivesRole reports whether the principal may give someone role, or act on a person who has it. An owner may
 // give every role. Anyone else holds every scope the role gives (ErrNotHeld), and reaches all that the role
-// brings with it (ErrRoleReach): every machine as every account when the role uses machines, since its
-// holder may be given any; what the rules that name one of subjects give (Subject.Key; everyone, for whoever
+// brings with it (ErrRoleReach): everything, for RoleAuditor, which reads the records of everything
+// (GivesScope); every machine as every account when the role uses machines, since its holder may be given any; what the rules that name one of subjects give (Subject.Key; everyone, for whoever
 // is yet to join), as far as the role uses it; and for the owner role, which only who administers gives
 // (ErrOwnerRole), every cluster and database too. Whether it manages people at all (accounts:write) is asked
 // besides.
@@ -185,8 +212,14 @@ func (r Reach) GivesRole(role string, subjects ...string) error {
 	p := r.p
 	scopes := RoleScopes(role)
 	for _, sc := range scopes {
-		if !p.MayGiveScope(sc) {
-			return fmt.Errorf("%w: %s", ErrNotHeld, sc)
+		if role == "owner" && sc == AuditScope && !p.Administers() {
+			continue // refused below, as the owner role is
+		}
+		switch err := r.GivesScope(sc); {
+		case errors.Is(err, ErrBeyondReach):
+			return roleReach(err)
+		case err != nil:
+			return err
 		}
 	}
 	if role == "owner" && !p.Administers() {
@@ -201,7 +234,7 @@ func (r Reach) GivesRole(role string, subjects ...string) error {
 	}
 	machines, clusters := slices.Contains(scopes, "machines:ssh"), slices.Contains(scopes, ClusterKubeScope)
 	if machines {
-		if err := r.GivesAccess(AllAccess()); err != nil {
+		if err := r.Gives(AccessRule{Machines: every}); err != nil {
 			return roleReach(err)
 		}
 	}

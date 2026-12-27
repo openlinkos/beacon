@@ -144,11 +144,11 @@ var inCollection = []struct {
 		return err
 	}},
 	{"set password", ModeEdit, func(e *env, p store.Principal, at place) error {
-		_, err := e.v.SetPassword(e.ctx, p, "api", at.item.ID, "Another-Pass-2")
+		_, err := e.v.SetPassword(e.ctx, p, "api", at.item.ID, "Another-Pass-2", 0)
 		return err
 	}},
 	{"set totp", ModeEdit, func(e *env, p store.Principal, at place) error {
-		_, err := e.v.SetTOTP(e.ctx, p, "api", at.item.ID, "JBSWY3DPEHPK3PXQ")
+		_, err := e.v.SetTOTP(e.ctx, p, "api", at.item.ID, "JBSWY3DPEHPK3PXQ", 0)
 		return err
 	}},
 	{"delete passkey", ModeEdit, func(e *env, p store.Principal, at place) error {
@@ -241,7 +241,7 @@ func (e *env) makePlace(perm string) place {
 		e.fresh(e.alice)
 	}
 	it := e.login(e.alice, "Database", at.coll.ID)
-	if _, err := e.v.SetPassword(e.ctx, e.alice, "console", it.ID, "Correct-Horse-10"); err != nil {
+	if _, err := e.v.SetPassword(e.ctx, e.alice, "console", it.ID, "Correct-Horse-10", 0); err != nil {
 		e.t.Fatal(err)
 	}
 	made, _ := e.passkeyFor(e.alice, it.ID)
@@ -649,7 +649,7 @@ func TestUseGrantTellsNoSecret(t *testing.T) {
 	want(t, err, ErrDenied, "moving it")
 	_, err = e.v.UpdateItem(e.ctx, e.agent, "api", secret.ID, ItemInput{Revision: secret.Revision, Reprompt: b(false)})
 	want(t, err, ErrDenied, "changing it")
-	_, err = e.v.SetPassword(e.ctx, e.agent, "api", secret.ID, "x")
+	_, err = e.v.SetPassword(e.ctx, e.agent, "api", secret.ID, "x", 0)
 	want(t, err, ErrDenied, "its password")
 	_, err = e.v.Reveal(e.ctx, e.agent, "api", secret.ID, RevealInput{Reason: "look"})
 	want(t, err, ErrUseOnly, "a reveal")
@@ -707,7 +707,7 @@ func TestAgentExport(t *testing.T) {
 		t.Fatalf("the agent's export: %+v %v", out, err)
 	}
 	if !slices.ContainsFunc(chat.lines(), func(l string) bool {
-		return l == "bob / bob-bot exported vault collection Ops (1 items) via api"
+		return l == "bob / bob-bot exported vault collection Ops (1 item) via api"
 	}) {
 		t.Errorf("the chat: %q", chat.lines())
 	}
@@ -1120,7 +1120,7 @@ func TestAgentWritesAreRecorded(t *testing.T) {
 	}
 	lines := strings.Join(chat.lines(), "\n")
 	for _, says := range []string{"alice gave agent duty-agent access to Ops until ", ": Manage", "access to a personal vault until",
-		"alice / duty-agent performed vault.item.create on vault item Shop via mcp", "alice / duty-agent performed vault.item.purge on vault item Shop via mcp"} {
+		"alice / duty-agent created vault item Shop via mcp", "alice / duty-agent deleted vault item Shop for good via mcp"} {
 		if !strings.Contains(lines, says) {
 			t.Errorf("the chat lacks %q:\n%s", says, lines)
 		}

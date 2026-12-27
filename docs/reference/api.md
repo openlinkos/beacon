@@ -237,7 +237,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 </ApiPart>
 
-<ApiPart of="people groups agents tokens">
+<ApiPart of="people groups agents input-requests tokens">
 
 ## User management {#user-management}
 
@@ -256,6 +256,47 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="agents">
 
 ### Agents {#agents}
+
+</ApiRoutes>
+
+<ApiRoutes name="input-requests">
+
+### Input requests {#input-requests}
+
+An agent prepares a call whose body needs a value it should not see, and a person enters the value on the request's page. The call is then made as the agent.
+
+```json
+{
+  "method": "POST",
+  "path": "/api/v1/notification-channels",
+  "body": {
+    "name": "Ops chat",
+    "type": "telegram",
+    "settings": {"chat_id": "-100123"},
+    "secrets": {"bot_token": {"$input": "token"}}
+  },
+  "inputs": [{"name": "token", "label": "Bot token", "hint": "From BotFather"}],
+  "reason": "Alerts should reach the ops chat"
+}
+```
+
+| | |
+| --- | --- |
+| Who fills it in | The agent's owner, or the person named in `to`, who needs the role **Owner**. A token without an owner always names one. Nobody else sees the request |
+| Personal vaults | A request about an item in a personal vault is only for that vault's person |
+| Rights | The agent's own, as they are when the value is submitted |
+| Checked first | The route, the agent's rights and the body without its values. A call that could not succeed is refused to the agent, and nobody is asked |
+| Secret values | Accepted only in fields the API never returns, such as passwords, tokens and a channel's `secrets`. For any other field the answer is `input.not_secret_field`, with the fields that do |
+| Where a secret goes | Written in the body, so that the person can read it there. A request for a secret cannot also ask for the address, server, collection or folder it goes to (`input.destination_blank`) |
+| Other values | With `"secret": false` an input may stand in any other field. The person is told that it is not kept secret |
+| What the person sees | The call, the server a secret is sent to, and what the call changes as it is now: where it points, who changed it last, and whether an agent changed it in the last 7 days. What the agent wrote is in quotation marks |
+| Changed meanwhile | Nothing is sent. The answer is `input.changed`, and the person checks the request again. An `if_version` in the body is checked when you ask, and the call then uses the version the person saw |
+| Refused values | A call answered with 400 or 422 that has saved nothing leaves the request open: the person corrects the value, five attempts in all. The asker reads `open` and the last refusal's `code` |
+| The result | `status`, `code`, and from the answer `id`, `name` and `version`. Only the token or sign-in that asked can read it. The text of an error may repeat a value, so it is shown to the person alone |
+| Values stored in the vault | Can be read by everyone with access to the item. The request says when the agent is one of them |
+| Keys in `body` | Written as in the reference. A key that appears twice, or differs only in case, is refused with `input.ambiguous_key` |
+| Not accepted | Calls that run a command or a statement, save a job or write a file on a machine, because their records keep what was run or written |
+| Limits | Open for 7 days, 20 at a time for each agent |
 
 </ApiRoutes>
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-91b6585a
+sourceHash: sha256-9b1b5926
 ---
 
 # 让 Agent 处理告警
@@ -14,7 +14,7 @@ sourceHash: sha256-91b6585a
 
 告警触发时启动 Agent 的是一条自愈规则：规则向一台电脑发出 HTTP 回调，这台电脑上的 `beacon-oncall` 收到后启动 Claude Code。所以需要一台保持开机的 macOS 或 Linux 电脑，上面已经登录 Claude Code，可以访问 Beacon 的**公开地址**（在**系统设置**里查看），Beacon 也可以连接它的 17007 端口。
 
-1. 在**用户管理 › Agent** 点**新建 Agent**，告警启动的 Agent 用这个身份工作。填一个名称，**连接方式**选**令牌**，**机器**选 Agent 可以登录的机器，点**创建 Agent**。令牌只显示这一次，请立即复制。
+1. 在**用户管理 › Agent** 点**连接 Agent**，告警启动的 Agent 用这个身份工作。**客户端**选**命令行**，填一个名称，**机器**选 Agent 可以登录的机器，点**连接 Agent**。**令牌**只显示这一次，请立即复制。
 
 2. 到这台电脑上，从[发布页](https://github.com/openlinkos/beacon/releases)复制适合它的 `beacon-oncall` 链接，下载到一个新文件夹，再把刚才的令牌存成文件 `token`：
 

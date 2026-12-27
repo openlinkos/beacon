@@ -37,7 +37,7 @@ func (b *Bridge) PushToken(ctx context.Context, who Actor, id string, rotate boo
 			if old != nil {
 				action = "push_token_rotate"
 			}
-			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: via, Action: action, Target: t.Name, Detail: "monitor " + id}}
+			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: via, Run: who.Run, Reason: who.Reason, Action: action, Target: t.Name, Detail: "monitor " + id}}
 		})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -57,7 +57,7 @@ func (b *Bridge) RecordStatsCleared(ctx context.Context, who Actor, id string) e
 	if via == "" {
 		via = "api"
 	}
-	if err := b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: via, Action: "monitor_clear_stats", Target: id,
+	if err := b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: via, Run: who.Run, Reason: who.Reason, Action: "monitor_clear_stats", Target: id,
 		Detail: "uptime, response times, latest checks and changes of state kept by Beacon"}); err != nil {
 		return unrecorded("monitor_clear_stats", id)
 	}

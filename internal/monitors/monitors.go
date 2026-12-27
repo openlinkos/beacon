@@ -303,7 +303,7 @@ func (s *Service) create(ctx context.Context, who configdb.Actor, actor bridge.A
 		m.Channels = s.DefaultChannels()
 	}
 	saved, ch, err := s.Config.SaveMonitor(ctx, who, m, note, 0)
-	if err != nil {
+	if err != nil || store.Rehearsing(ctx) {
 		return Saved{}, err
 	}
 	out := Saved{Version: ch.Version, Change: ch}
@@ -347,7 +347,7 @@ func (s *Service) Replace(ctx context.Context, who configdb.Actor, id string, m 
 
 func (s *Service) save(ctx context.Context, who configdb.Actor, m monitor.Monitor, note string, ifVersion int64) (Saved, error) {
 	saved, ch, err := s.Config.SaveMonitor(ctx, who, m, note, ifVersion)
-	if err != nil {
+	if err != nil || store.Rehearsing(ctx) {
 		return Saved{}, err
 	}
 	return Saved{Monitor: s.item(saved, s.summaries([]monitor.Monitor{saved}, 0)[saved.ID]), Version: ch.Version, Change: ch}, nil

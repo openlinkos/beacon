@@ -63,6 +63,8 @@ type CommandRecord struct {
 	// Run is the agent run the client said the command was for, and Reason why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Secrets are the vault's secrets the command was given, which it is recorded without.
+	Secrets []UsedSecret `json:"secrets,omitempty"`
 	// Running says the command runs still, in a session open now: it has no record yet (Seq 0), and none
 	// is stored so.
 	Running bool `json:"running,omitempty"`
@@ -72,6 +74,16 @@ type CommandRecord struct {
 	// RecordingAvailable whether the session keeps a recording that can be played.
 	SessionState       string `json:"session_state,omitempty"`
 	RecordingAvailable *bool  `json:"recording_available,omitempty"`
+}
+
+// UsedSecret is a field of a vault item a command was given: the item's id and name, the field, and As, the
+// environment variable it was in (of a file, the one with its path) or stdin. An item in someone's own vault
+// is named by its id alone.
+type UsedSecret struct {
+	Item  string `json:"item"`
+	Name  string `json:"name,omitempty"`
+	Field string `json:"field,omitempty"`
+	As    string `json:"as,omitempty"`
 }
 
 // The states of a command record's session, as the record is read.
@@ -136,6 +148,8 @@ type commandContext struct {
 	Error        string  `json:"error,omitempty"`
 	Run          string  `json:"run,omitempty"`
 	Reason       string  `json:"reason,omitempty"`
+
+	Secrets []UsedSecret `json:"secrets,omitempty"`
 }
 
 // RecordCommand appends a command record.
@@ -163,7 +177,7 @@ func (s *Store) commandEvent(r CommandRecord) events.Event {
 	}
 	c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
 		Within: r.Within, Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared,
-		Rows: r.Rows, Reply: r.Reply, Error: r.Error, Run: r.Run, Reason: r.Reason})
+		Rows: r.Rows, Reply: r.Reply, Error: r.Error, Run: r.Run, Reason: r.Reason, Secrets: r.Secrets})
 	return events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
 		Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)}
 }
@@ -188,6 +202,11 @@ type RecordFilter struct {
 	AfterSeq                                   uint64
 	Seq                                        uint64 // the one record with this sequence number
 	MaxSeq                                     uint64
+	// Resume reads the records written after the one with the sequence ResumeAfter, in the order they were
+	// written, when what they record ended: a command that ran for an hour comes after those that began and
+	// ended meanwhile, and none is missed.
+	Resume      bool
+	ResumeAfter uint64
 }
 
 func (f RecordFilter) events() events.Filter {
@@ -202,10 +221,14 @@ func (f RecordFilter) events() events.Filter {
 	if f.Account != "" {
 		holds = append(holds, contextField("account", f.Account))
 	}
-	return events.Filter{Actor: f.Actor, ActorOrPart: f.By, OnBehalf: f.Person, Action: f.Kind, NotActions: f.Exclude, Object: f.Machine, Reason: f.Risk,
+	out := events.Filter{Actor: f.Actor, ActorOrPart: f.By, OnBehalf: f.Person, Action: f.Kind, NotActions: f.Exclude, Object: f.Machine, Reason: f.Risk,
 		DetailContains: f.Search, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run),
 		ContextHolds: holds, ContextFailed: f.Failed, Ascending: f.Ascending, After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq,
 		Seq: f.Seq, MaxSeq: f.MaxSeq}
+	if f.Resume {
+		out.Recorded, out.MinSeq = true, f.ResumeAfter+1
+	}
+	return out
 }
 
 // sessionStamp is how a session's id begins.
@@ -239,7 +262,7 @@ func (s *Store) CommandRecordsOn(f RecordFilter, scope *RecordScope) ([]CommandR
 	if scope.none() {
 		return []CommandRecord{}, 0, nil
 	}
-	if r, ok := s.Session(f.Session); ok { // its commands ran on its machine, before it ended: found by index
+	if r, ok := s.Session(f.Session); ok && !f.Resume { // its commands ran on its machine, before it ended: found by index
 		if f.Machine == "" {
 			f.Machine = r.Machine
 		}
@@ -248,7 +271,7 @@ func (s *Store) CommandRecordsOn(f RecordFilter, scope *RecordScope) ([]CommandR
 		}
 	}
 	ef := f.events()
-	ef.ByTime = true
+	ef.ByTime = !f.Resume
 	scope.narrow(&ef)
 	got, total, err := s.cmds.Query(ef)
 	if err != nil {
@@ -267,7 +290,7 @@ func commandOf(e events.Event) CommandRecord {
 	return CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
 		Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
 		Within: c.Within, Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared,
-		Rows: c.Rows, Reply: c.Reply, Error: c.Error, Run: c.Run, Reason: c.Reason}
+		Rows: c.Rows, Reply: c.Reply, Error: c.Error, Run: c.Run, Reason: c.Reason, Secrets: c.Secrets}
 }
 
 // CommandRecordsWhere returns the command records f selects (Object is the machine, Action the kind,
@@ -286,11 +309,8 @@ func (s *Store) CommandRecordsWhere(f events.Filter) ([]CommandRecord, error) {
 
 // LastCommand is the sequence number of the newest command record written; 0 when there is none.
 func (s *Store) LastCommand() uint64 {
-	got, _, err := s.cmds.Query(events.Filter{Limit: 1})
-	if err != nil || len(got) == 0 {
-		return 0
-	}
-	return got[0].Seq
+	seq, _ := s.cmds.Head()
+	return seq
 }
 
 // CommandTallies counts the command records within scope (nil: any) from start to end, the kinds in
@@ -307,6 +327,15 @@ func (s *Store) CommandTallies(ctx context.Context, scope *RecordScope, exclude 
 // CommandsOf counts the command records of each session named, by its id, within scope only (nil: any),
 // in one query. A session without any has no count.
 func (s *Store) CommandsOf(ctx context.Context, sessions []SessionRecord, scope *RecordScope) (map[string]int, error) {
+	return s.countOf(ctx, s.cmds, sessions, scope)
+}
+
+// TransfersOf counts the file transfers of each session named, as CommandsOf counts its commands.
+func (s *Store) TransfersOf(ctx context.Context, sessions []SessionRecord, scope *RecordScope) (map[string]int, error) {
+	return s.countOf(ctx, s.moves, sessions, scope)
+}
+
+func (s *Store) countOf(ctx context.Context, log *events.Log, sessions []SessionRecord, scope *RecordScope) (map[string]int, error) {
 	var f events.Filter
 	of := map[string]bool{}
 	for _, r := range sessions {
@@ -332,7 +361,7 @@ func (s *Store) CommandsOf(ctx context.Context, sessions []SessionRecord, scope 
 		return map[string]int{}, nil
 	}
 	f.From, f.To = f.From.Add(-time.Minute), f.To.Add(time.Minute) // their commands ran while they did
-	out, err := s.cmds.CountByField(ctx, f, "session")
+	out, err := log.CountByField(ctx, f, "session")
 	maps.DeleteFunc(out, func(id string, _ int) bool { return !of[id] })
 	return out, err
 }

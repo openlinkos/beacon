@@ -169,7 +169,7 @@ func (g *Gate) SetupMachine(ctx context.Context, who Actor, name string, in Setu
 	if runErr != nil {
 		detail += ", failed"
 	}
-	if err := g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_setup", Target: m.Name, Detail: detail}); err != nil {
+	if err := g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_setup", Target: m.Name, Detail: detail}); err != nil {
 		return SetupResult{}, err
 	}
 	if runErr != nil {

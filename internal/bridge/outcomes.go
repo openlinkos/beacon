@@ -139,7 +139,7 @@ func (b *Bridge) summariseEpisode(g store.Group) store.IncidentOutcome {
 	slices.SortFunc(participants, func(a, c store.Participation) int { return c.At.Compare(a.At) })
 	return store.IncidentOutcome{
 		Group: g.ID, Title: cleanLine(b.recorded(&g)),
-		Severity: g.Severity, OpeningSeverity: g.OpeningSeverity, Origin: g.Origin, ExerciseRun: g.ExerciseRun, Services: services, Started: g.StartsAt, Resolved: g.ResolvedAt,
+		RaisedBy: raisedBy(&g), Severity: g.Severity, OpeningSeverity: g.OpeningSeverity, Origin: g.Origin, ExerciseRun: g.ExerciseRun, Services: services, Started: g.StartsAt, Resolved: g.ResolvedAt,
 		Participation: participants, Verification: verificationCounts(latest),
 		PassingCheck: passingCheck(&g), AgentDeliveries: outcomeAgentDeliveries(g.Agents), HumanAcknowledgement: human,
 	}

@@ -14,7 +14,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { fullURL, href, Link, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { viaText } from '../../lib/words'
-import { Card, Counts, DataTable, Dialog, EmptyState, Field, Glide, Mark, Modal, ObjectPage, PageHeader, SkeletonRows, Who, copyText, shut, toast, useConfirm, useOpen } from '../../ui'
+import { Card, Counts, DataTable, Dialog, EmptyState, Field, Glide, Mark, Modal, ObjectPage, PageHeader, SkeletonRows, Who, WhoLink, copyText, shut, toast, useConfirm, useOpen } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
 import { HealingRuns, jobEventText, RunJob } from './alert-job'
@@ -36,6 +36,8 @@ export type Alert = {
   severity: string
   title: string
   description?: string
+  raised_by?: string // who raised or sent it, when Beacon did not judge it
+  about?: { kind: string; name: string; owner?: string }[] // the people and agents it is about, and whose sign-ins fail, for whoever may read the sign-in log
   service?: string
   labels: Record<string, string>
   alerts: number
@@ -55,7 +57,7 @@ export type Alert = {
 type Verification = { id: string; at: string; by: string; via: string; passed: number; failed: number; missing: number }
 
 type Outcome = {
-  id: string; group: string; title: string; severity: string; services: string[]; machines?: string[]; started_at: string; resolved_at: string
+  id: string; group: string; title: string; raised_by?: string; severity: string; services: string[]; machines?: string[]; started_at: string; resolved_at: string
   audit_until?: string
   human_acknowledgement?: { by: string; via: string; at: string }
   verification?: Verification
@@ -96,7 +98,7 @@ type TimelineEvent = {
 type EarlierNote = { by: string; via: string; at: string; text: string; episode?: string }
 
 type Related = {
-  id: string; title: string; severity: string; service?: string; starts_at: string; why: string
+  id: string; title: string; severity: string; raised_by?: string; service?: string; starts_at: string; why: string
   acknowledged: boolean; acknowledged_by?: string; acknowledged_kind?: string
 }
 
@@ -119,6 +121,9 @@ type Detail = {
 
 // The alerts that Beacon raises from monitors as failing; their titles come in the reader's language.
 const monitorAlerts = ['ServiceDown', 'ServiceDegraded', 'MainlandPathDegraded']
+
+// The alerts Beacon raises about accounts and secrets, which stand for a time: whoever administers may end them sooner.
+const recordAlerts = ['OwnerRoleGiven', 'SignInFailures', 'SecretReadsUnusual', 'SecretReflected']
 
 // isOwnAlert reports whether Beacon raised the alert from a monitor, so its evidence says what its
 // English description says.
@@ -165,7 +170,7 @@ function episodeTimeline(o: Outcome, entries: AuditEntry[]): TimelineEvent[] {
     }
   }
   for (const d of deliveries) {
-    if (d.saved_job) {
+    if (d.saved_job || d.status === 'refused') {
       events.push({
         at: d.queued_at || d.done_at || o.started_at, kind: 'job', rule: d.hook_name || d.hook || undefined, by: d.by, target_name: d.job_name, result: d.status,
         machines: d.machines, failure_reason: d.reason, job: d.job,
@@ -238,8 +243,8 @@ export function AlertsPage({ query, selected, episode, silence }: {
   const muted = view === 'silenced' || (view === 'firing' && list.data?.alerts.some(activeSilence))
   const every: Column<Alert>[] = [
     {
-      key: 'title', header: t('Alert'), primary: true, value: a => a.title + ' ' + (a.service ?? ''),
-      render: a => <RowName mark={<AlertMark severity={a.severity} />} name={a.title} sub={isOwnAlert(a) ? undefined : a.service} />,
+      key: 'title', header: t('Alert'), primary: true, value: a => a.title + ' ' + (a.raised_by ?? a.service ?? ''),
+      render: a => <RowName mark={<AlertMark severity={a.severity} />} name={a.title} sub={a.raised_by ? t('Raised by {name}', { name: a.raised_by }) : isOwnAlert(a) ? undefined : a.service} />,
     },
     {
       key: 'severity', header: t('Severity'), width: '110px', value: a => severityOrder(a.severity), searchable: false,
@@ -390,7 +395,7 @@ function Incidents({ first, error, severity, machine, filters, onOpen }: {
   const columns: Column<Outcome>[] = [
     {
       key: 'title', header: t('Alert'), primary: true, value: o => o.title,
-      render: o => <RowName mark={<AlertMark severity={o.severity} over />} name={o.title} />,
+      render: o => <RowName mark={<AlertMark severity={o.severity} over />} name={o.title} sub={o.raised_by && t('Raised by {name}', { name: o.raised_by })} />,
     },
     ...incidentColumns(t, format),
   ]
@@ -426,6 +431,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const { t, format } = useI18n()
   const me = useMe()
   const canWrite = useCan('alerts:write')
+  const canNote = useCan('alerts:write|alerts:raise')
   const canShare = useCan('accounts:write') && me.features.share_links && me.kind !== 'agent'
   const d = useResource<Detail>('/alerts/' + encodeURIComponent(id), { interval: 15_000 })
   const canRun = useCan('machines:ssh')
@@ -434,7 +440,6 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const [dating, toggleDating, closeDating] = useOpen()
   const [running, toggleRunning, closeRunning] = useOpen()
   const [takingOver, setTakingOver] = useState(false)
-  const [acked, setAcked] = useState(false) // on this page, just now: the button's place is kept
   const { locations } = useLocations()
   const say = useCheckedToast()
   const [busy, setBusy] = useState(false)
@@ -442,7 +447,8 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   // The alert's monitor, when a monitor raised it. No probe checks a group or a push monitor: it offers no
   // check again, and a group's reason is its monitors'.
   const da = d.data?.alert
-  const mon = useResource<MonitorItem>(da?.service ? '/monitors/' + encodeURIComponent(da.service) : null, { interval: 15_000, query: { beats: 0 } })
+  const watched = da?.about?.length ? undefined : da?.service // one about a person or an agent names Beacon as its service
+  const mon = useResource<MonitorItem>(watched ? '/monitors/' + encodeURIComponent(watched) : null, { interval: 15_000, query: { beats: 0 } })
   const kind = mon.data?.type
   const group = kind === 'group' ? mon.data?.id : undefined
   const members = useResource<MonitorList>(group ? '/monitors' : null, { interval: 15_000, query: { group } })
@@ -457,9 +463,9 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   }
   if (!d.data) return <ObjectPage title={t('Alert')} onClose={onClose}><SkeletonRows rows={10} /></ObjectPage>
   const { alert: a, evidence, outcomes } = d.data
-  const service = a.service && (mon.data
-    ? <Link href={href('/monitors/' + encodeURIComponent(a.service))}>{mon.data.name}</Link>
-    : a.service)
+  const service = watched && (mon.data
+    ? <Link href={href('/monitors/' + encodeURIComponent(watched))}>{mon.data.name}</Link>
+    : watched)
   // A link to an episode (from a card, a notification or the history) shows the alert itself when it
   // names the current episode, and what was kept of an earlier one when Beacon still keeps it.
   const shown = episode && episode !== a.episode ? outcomes.find(o => episodeOf(o) === episode) : undefined
@@ -507,6 +513,19 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   }
 
   const menu: MenuItem[] = []
+  // What a person or an agent raised stands until they, or an owner, end it; the rest ends with its cause.
+  const { alertname, severity: _, machine, sender = '', ...labels } = a.labels
+  const raised = sender.startsWith('user:') || sender.includes(' / ')
+  if (firing && alertname && (sender === 'user:' + me.username || me.role === 'owner' && (raised || !sender && recordAlerts.includes(alertname)))) {
+    menu.push({
+      label: t('End alert'), icon: 'check', onSelect: () => confirm({
+        title: t('End this alert?'),
+        consequence: raised ? t('It can be raised again.') : t('It fires again only when it happens anew.'),
+        confirmLabel: t('End alert'),
+        run: async () => { await api.post('/alerts', { name: alertname, machine, labels, resolved: true }); toast(t('Alert ended')); await reread() },
+      }),
+    })
+  }
   if (canShare) {
     menu.push({
       label: t('Copy share link'), icon: 'external-link', onSelect: () => void (async () => {
@@ -571,6 +590,17 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
             <dl className="facts">
               <div><dt>{t('Started')}</dt><dd><time dateTime={a.starts_at}>{format.dateTime(a.starts_at)}</time></dd></div>
               <div><dt>{t('Duration')}</dt><dd>{format.duration((a.resolved_at ? Date.parse(a.resolved_at) : Date.now()) - Date.parse(a.starts_at))}</dd></div>
+              {a.raised_by && <div><dt>{t('Raised by')}</dt><dd><WhoLink name={a.raised_by} kind={raised ? undefined : 'token'} /></dd></div>}
+              {[['agent', t('Agent')], ['person', t('Member')], ['account', t('Account')], ['address', t('Address')]].map(([kind, label]) => {
+                const about = a.about?.filter(x => x.kind === kind) ?? []
+                return about.length > 0 && (
+                  <div key={kind}>
+                    <dt>{label}</dt>
+                    <dd className="mon-names">{kind === 'address' ? about.map(x => x.name).join(', ')
+                      : about.map(x => <WhoLink key={x.name} name={x.owner ? x.owner + ' / ' + x.name : x.name} kind={kind === 'agent' ? 'agent' : 'person'} />)}</dd>
+                  </div>
+                )
+              })}
               {machines.length > 0 && <div><dt>{t('Machine')}</dt><dd className="mon-names"><MachineLinks names={machines} /></dd></div>}
               {service && <div><dt>{mon.data ? t('Monitor') : t('Service')}</dt><dd>{service}</dd></div>}
               {a.ack && (
@@ -590,7 +620,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
           </Card>
         </div>
         <div className="alert-part" data-part="now">
-          {canWrite && <NoteForm onAdd={text => act(() => api.post(path + '/notes', { text }), t('Note added'))} />}
+          {canNote && <NoteForm publishes={canWrite} onAdd={text => act(() => api.post(path + '/notes', { text }), t('Note added'))} />}
           {evidence.related.length > 0 && <RelatedAlerts alerts={evidence.related} />}
           {otherSilences.length > 0 && (
             <Card title={silence ? t('Other silences') : t('Silences')}>
@@ -639,11 +669,12 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
           </button>
         )}
         {canWrite && !a.ack && (
-          <button type="button" className="button primary" disabled={busy} onClick={() => void act(async () => { await api.post(path + '/ack', {}); setAcked(true) }, t('Acknowledged'))}>
+          <button type="button" className="button primary" disabled={busy} onClick={() => void act(() => api.post(path + '/ack', {}), t('Acknowledged'))}>
             <Icon name="check" size="xs" /><span>{t('Acknowledge')}</span>
           </button>
         )}
-        {canWrite && a.ack && acked && !canTakeOver && <button type="button" className="button" disabled><Icon name="check" size="xs" /><span>{t('Acknowledged')}</span></button>}
+        {/* its place is kept, or what acts next to it moves under the finger */}
+        {canWrite && a.ack && !canTakeOver && <button type="button" className="button" data-first="" disabled><Icon name="check" size="xs" /><span>{t('Acknowledged')}</span></button>}
         {canTakeOver && (
           <button type="button" className="button primary" disabled={busy} onClick={() => setTakingOver(true)}>
             <Icon name="user" size="xs" /><span>{t('Take over alert')}</span>
@@ -707,7 +738,7 @@ function RelatedAlerts({ alerts }: { alerts: Related[] }) {
             <AlertMark severity={r.severity} />
             <span>
               <Link href={href(alertPath(r.id))}>{r.title}</Link>
-              <small className="muted-text">{why(r)} · {format.relative(r.starts_at)}</small>
+              <small className="muted-text">{r.raised_by && t('Raised by {name}', { name: r.raised_by }) + ' · '}{why(r)} · {format.relative(r.starts_at)}</small>
             </span>
             {r.acknowledged_by ? <Who name={r.acknowledged_by} kind={whoKind(r.acknowledged_kind)} /> : <span className="pill-status warning">{t('Unacknowledged')}</span>}
           </li>
@@ -753,7 +784,7 @@ function around(from: string, to?: string): string {
 }
 
 // NoteForm adds a note to the alert, which its timeline then shows. The text stays when it could not be added.
-function NoteForm({ onAdd }: { onAdd: (text: string) => Promise<boolean> }) {
+function NoteForm({ publishes, onAdd }: { publishes: boolean; onAdd: (text: string) => Promise<boolean> }) {
   const { t } = useI18n()
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -767,7 +798,7 @@ function NoteForm({ onAdd }: { onAdd: (text: string) => Promise<boolean> }) {
   return (
     <Card>
       <form className="mon-note" onSubmit={add}>
-        <Field label={t('Notes')} htmlFor="alert-note" help={t('Begin with public: to show it on the status pages.')}>
+        <Field label={t('Notes')} htmlFor="alert-note" help={publishes ? t('Begin with public: to show it on the status pages.') : undefined}>
           <textarea id="alert-note" rows={2} maxLength={2000} value={note} placeholder={t('What was found, what helped')} onChange={e => setNote(e.target.value)} />
         </Field>
         <button type="submit" className="button" disabled={busy || !note.trim()}>{t('Add note')}</button>
@@ -838,6 +869,7 @@ function EarlierIncident({ alert: a, outcome: o, until, service, onClose }: { al
         <div>
           <Card>
             <dl className="facts">
+              {o.raised_by && <div><dt>{t('Raised by')}</dt><dd><WhoLink name={o.raised_by} kind={o.raised_by.includes(' / ') || a.labels.sender === 'user:' + o.raised_by ? undefined : 'token'} /></dd></div>}
               {service && <div><dt>{t('Monitor')}</dt><dd>{service}</dd></div>}
               <div><dt>{t('Started')}</dt><dd><time dateTime={o.started_at}>{format.dateTime(o.started_at)}</time></dd></div>
               <div><dt>{t('Resolved')}</dt><dd><time dateTime={o.resolved_at}>{format.dateTime(o.resolved_at)}</time></dd></div>

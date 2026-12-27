@@ -89,7 +89,7 @@ func (s *Service) TestRule(ctx context.Context, who Actor, cfg *config.Config, i
 				err = errCarried(again)
 			}
 		}
-		secrets = []string{secret}
+		secrets = []string{id, secret} // both are kept as secrets
 		send = func(ctx context.Context, m Message) error {
 			_, err := s.feishu(id, secret, domain).SendCard(ctx, chat, feishu.NewCard(feishu.Header(m.Title, "", feishu.Blue), feishu.Markdown(bridge.CardText(m.Text))), m.Delivery)
 			return err
@@ -119,7 +119,7 @@ func (s *Service) TestRule(ctx context.Context, who Actor, cfg *config.Config, i
 	}
 	note := ""
 	if unsaved {
-		note = "the form, unsaved: "
+		note = unsavedForm
 	}
 	return s.try(ctx, who, in.Channel, name, in.Channel, note, secrets, send), nil
 }

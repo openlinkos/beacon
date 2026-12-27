@@ -152,7 +152,7 @@ func (g *Gate) CreateConnectToken(ctx context.Context, who Actor, in ConnectToke
 	target := store.ConnectTarget{Kind: store.ConnectMachine, Machine: m.Name, Account: m.User}
 	secret, cs, err := g.d.Store.CreateConnectToken(a, target, time.Duration(in.Minutes)*time.Minute, in.Uses, info,
 		func(cs store.ConsoleSession) []store.AuditEntry {
-			return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "connection_token_create", Target: m.Name,
+			return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "connection_token_create", Target: m.Name,
 				Detail: fmt.Sprintf("%s: connection token %s, until %s, at most %d sign-ins", target.User(), cs.ID(), cs.Expires.Format(time.RFC3339), cs.Uses)}}
 		})
 	switch {
@@ -216,7 +216,7 @@ func (g *Gate) RevokeConnectToken(ctx context.Context, who Actor, id string) (Co
 	}
 	g.Recheck()
 	v := connectView(cs)
-	if err := g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "connection_token_revoke", Target: v.Machine,
+	if err := g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "connection_token_revoke", Target: v.Machine,
 		Detail: fmt.Sprintf("%s: connection token %s, after %d of %d sign-ins", v.User, v.ID, v.Used, v.Uses)}); err != nil {
 		g.d.Log.Warn("revoking a connection token was not audited", "err", err)
 	}
@@ -283,7 +283,7 @@ func (g *Gate) tokenSignIn(cfg *ssh.ServerConfig, addr string, refused **store.S
 func (g *Gate) tokenUsed(sc *ssh.ServerConn, who Actor, from string) time.Time {
 	x := sc.Permissions.Extensions
 	_, machine := splitTarget(sc.User())
-	if err := g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "connection_token_use", Target: machine,
+	if err := g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "connection_token_use", Target: machine,
 		Detail: fmt.Sprintf("%s: connection token %s, sign-in %s of %s, from %s", sc.User(), x["connect"], x["connect_used"], x["connect_uses"], from)}); err != nil {
 		g.d.Log.Warn("a sign-in with a connection token was not audited", "err", err)
 	}

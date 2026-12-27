@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -38,6 +39,9 @@ type JobInput struct {
 	Cwd        string   `json:"cwd,omitempty"`
 	Timeout    int      `json:"timeout,omitempty"`
 	Background bool     `json:"-"`
+	// Secrets are the vault's, for the command on each machine (RunInput.Secrets), which Vault gives.
+	Secrets []SecretRef  `json:"secrets,omitempty"`
+	Vault   SecretSource `json:"-"`
 
 	schedule string            // the saved job (store.JobSchedule) whose run this is
 	trigger  *store.JobTrigger // the alert it runs for (alertjobs.go)
@@ -118,6 +122,12 @@ func (g *Gate) StartJob(ctx context.Context, who Actor, in JobInput) (store.Job,
 	machines, err := g.jobMachines(p, in)
 	if err != nil {
 		return store.Job{}, err
+	}
+	if len(in.Secrets) > 0 {
+		if _, err := (RunInput{Stdin: in.stdin, Secrets: in.Secrets, Vault: in.Vault}).commandSecrets(""); err != nil {
+			return store.Job{}, err
+		}
+		in.Vault = checkedSource{in.Vault}
 	}
 	if in.Timeout <= 0 {
 		in.Timeout = int(defaultTimeout / time.Second)
@@ -216,6 +226,7 @@ func (g *Gate) runJobMachine(ctx context.Context, who Actor, in JobInput, rj *ru
 	}
 	update(func(r *store.JobResult) { r.State, r.Started = "running", g.now().UTC() })
 	var out strings.Builder
+	var masks *mask.Masker
 	cut := false
 	tap := func(p []byte, _ bool) {
 		rj.mu.Lock()
@@ -228,14 +239,14 @@ func (g *Gate) runJobMachine(ctx context.Context, who Actor, in JobInput, rj *ru
 			out.WriteString(keep)
 			cut = true
 		}
-		r.Output, r.Truncated = clean(out.String()), cut
+		r.Output, r.Truncated = masks.String(clean(out.String())), cut
 	}
 	stdin := in.stdin
 	if m, ok := g.d.Store.Machine(machine); ok && m.Telnet() {
 		stdin = ""
 	}
-	t, timedOut, err := g.runCommand(ctx, who, machine, RunInput{Command: in.Command, Cwd: in.Cwd, Stdin: stdin, Timeout: in.Timeout, Account: in.Account},
-		run{job: rj.job.ID, tap: tap, started: func(id string) { update(func(r *store.JobResult) { r.Session = id }) }})
+	t, timedOut, err := g.runCommand(ctx, who, machine, RunInput{Command: in.Command, Cwd: in.Cwd, Stdin: stdin, Timeout: in.Timeout, Account: in.Account, Secrets: in.Secrets, Vault: in.Vault},
+		run{job: rj.job.ID, tap: tap, masked: func(m *mask.Masker) { masks = m }, started: func(id string) { update(func(r *store.JobResult) { r.Session = id }) }})
 	rj.mu.Lock()
 	stopped := rj.stopped
 	rj.mu.Unlock()
@@ -420,7 +431,7 @@ func (g *Gate) StopJob(ctx context.Context, who Actor, id string) (store.Job, er
 	rj.stopped, rj.job.StoppedBy = store.JobStopped, who.Name
 	rj.mu.Unlock()
 	rj.cancel()
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "job_stop", Target: id})
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "job_stop", Target: id})
 	select {
 	case <-rj.done:
 	case <-time.After(5 * time.Second):
@@ -472,6 +483,9 @@ func (g *Gate) InterruptJobs() {
 // ErrorCode is the stable code of an error of the channel, as the API answers it: for a job's
 // machine that was refused, or one of several changed at once.
 func ErrorCode(err error) string {
+	if r := (*SecretRefusal)(nil); errors.As(err, &r) {
+		return r.Code
+	}
 	for _, e := range []struct {
 		err  error
 		code string
@@ -483,6 +497,7 @@ func ErrorCode(err error) string {
 		{ErrMachineChanged, "machine.changed"}, {ErrBadInput, "bad_input"}, {ErrExists, "machine.exists"}, {ErrAlias, "machine.alias"},
 		{ErrJobGoesOn, "job.running"}, {ErrJobLimit, "job.limit"}, {ErrNoSchedule, "schedule.not_found"}, {ErrDisabled, "ssh.disabled"},
 		{ErrTelnet, "machine.telnet"}, {ErrTelnetSignIn, "machine.telnet_sign_in"}, {ErrGatewayInUse, "machine.gateway_in_use"},
+		{ErrNoSecrets, "secret.unsupported"}, {ErrNoVault, "vault.unavailable"},
 	} {
 		if errors.Is(err, e.err) {
 			return e.code

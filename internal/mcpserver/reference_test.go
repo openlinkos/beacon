@@ -37,7 +37,7 @@ func TestToolReference(t *testing.T) {
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithMonitors(ms), WithVault(v, true),
 		WithOverview(func(context.Context, store.Principal, string, int) (overview.Overview, error) {
 			return overview.Overview{}, nil
-		})))
+		}), WithAPI(&api.Server{Bridge: e.Bridge, Auth: &api.Auth{Store: e.Store}, Log: slog.Default()}), WithInputs(&api.Server{})))
 	t.Cleanup(srv.Close)
 	session := connect(t, srv.URL, e.Token(t, "reader", "status:read"))
 	tools, err := session.ListTools(context.Background(), nil)

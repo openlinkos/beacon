@@ -95,11 +95,15 @@ func usage(w io.Writer) {
   beacon user reset NAME                      a link for a new password; it also removes their SSH keys,
                                               passkeys and security keys
   beacon user two-factor-reset NAME           for someone who lost their authenticator and recovery codes
-  beacon agent add NAME -owner USER [-preset oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
+  beacon agent add NAME -owner USER [-role oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
-  beacon agent machines NAME all|a,b|none     the machines an agent reaches
-  beacon token claim NAME -owner USER [-agent NAME] [-preset P]
+  beacon agent machines NAME all|a,b|none     the machines an agent reaches; all: every machine, cluster
+                                              and database its owner does, later ones included
+  beacon agent disable NAME | agent enable NAME
+                                              refuse every credential of an agent, and end what it has open
+  beacon agent callback NAME -url URL         tell an agent what people and agents do, as it is recorded
+  beacon token claim NAME -owner USER [-agent NAME] [-role R]
                                               make a legacy token an agent of USER
   beacon token create NAME -scopes status:read,alerts:write [-expires 365d]
          [-ssh-key KEY|@FILE] [-machines all|a,b]
@@ -107,8 +111,9 @@ func usage(w io.Writer) {
   beacon token list
   beacon token revoke NAME
   beacon token ssh-key NAME add KEY|@FILE | token ssh-key NAME remove FINGERPRINT
-  beacon token machines NAME all|a,b|none     all: every machine, machines added later included; a
-                                              machine named may end (name@72h, name@2026-12-31)
+  beacon token machines NAME all|a,b|none     all: every machine, cluster and database, later ones
+                                              included; a machine named may end (name@72h,
+                                              name@2026-12-31)
   beacon machine add NAME HOST[:PORT] [-protocol ssh|telnet] [-user beacon] [-accounts a,b:note]
          [-labels k=v] [-groups g] [-platform linux] [-critical] [-note TEXT] [-replace]
                                               pin a machine's host key; prints what the machine needs
@@ -162,6 +167,10 @@ func usage(w io.Writer) {
   beacon vault export -collection NAME -password-file FILE -out FILE
                                               a collection, without the console (password-protected)
   beacon vault purge                          delete what the trash held for 30 days and expired Sends now
+  beacon vault run -env NAME=ITEM[:FIELD] [-env ...] [--] COMMAND [ARG...]
+                                              run a command here with secrets of the vault in its environment,
+                                              taken out of what it prints: on any machine, with an agent's
+                                              token that may read them in BEACON_TOKEN and BEACON_URL
   beacon audit verify [-data-dir DIR] [-from-seq N]
                                               check the audit log's hash chain from a checkpoint (default: all)
   beacon storage check [-data-dir DIR]        the database's health: integrity, buckets, audit chain
@@ -171,7 +180,7 @@ func usage(w io.Writer) {
   beacon drill fail 15m | drill off | drill status
   beacon healthcheck [-url URL]               exit 0 when the service answers (the image's health check)
   beacon version
-Commands other than serve reach the running service through the data directory: BEACON_DATA_DIR names it
+Commands other than serve and vault run reach the running service through the data directory: BEACON_DATA_DIR names it
 (the -data-dir it was started with; /var/lib/beacon by default).
 Roles: `+strings.Join(store.Roles, ", ")+`; agents' presets: `+strings.Join(store.Presets, ", ")+`
 Scopes (for machines' tokens and experts): `+strings.Join(store.Scopes, ", ")+`
@@ -233,7 +242,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // migrateMachineAccess makes legacy implicit machine access explicit once, then moves machine access
-// onto access rules once, and logs each change; then makes the rules simple (SimplifyAccessRules).
+// onto access rules once, and logs each change; then makes the rules simple (SimplifyAccessRules), and the
+// agents' browser sign-ins follow their agents where that gives them nothing more (MigrateSignInCeilings).
 func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	moved, err := st.MigrateMachineAccess()
 	for _, c := range moved {
@@ -249,7 +259,14 @@ func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return st.SimplifyAccessRules()
+	if err := st.SimplifyAccessRules(); err != nil {
+		return err
+	}
+	n, err := st.MigrateSignInCeilings()
+	if n > 0 {
+		log.Info("agents' browser sign-ins follow their agents", "sign_ins", n)
+	}
+	return err
 }
 
 func buildNotificationSenders(cfg *config.Config, log *slog.Logger, countFeishu func()) (
@@ -350,6 +367,13 @@ func serve(args []string, stderr io.Writer) int {
 		return 1
 	}
 	st.SetMachineLoginKey(loginKey)
+	// So are the calls agents prepared that wait for a person's values, which are kept nowhere.
+	inputKey, err := secrets.DeriveAEAD(masterKey, "beacon/input-requests/v1")
+	if err != nil {
+		log.Error("cannot derive the key for input requests", "err", err)
+		return 1
+	}
+	st.SetInputKey(inputKey)
 
 	mgr, err := config.OpenManager(st, masterKey, boot.Seed)
 	if err != nil {
@@ -420,6 +444,9 @@ func serve(args []string, stderr io.Writer) int {
 		} else if n > 0 {
 			log.Info("the sign-in log was pruned", "entries", n)
 		}
+		if _, err := st.PruneInputs(); err != nil {
+			log.Warn("old input requests could not be removed", "err", err)
+		}
 		pruneScreenshots(cdb, st, log)
 		if done, err := st.Forget(context.Background()); err != nil {
 			log.Warn("the database's log was not emptied of what was deleted; the next run tries again", "err", err)
@@ -470,7 +497,10 @@ func serve(args []string, stderr io.Writer) int {
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
-	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log})
+	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log, Off: func() []string {
+		c, _ := mgr.Current()
+		return c.OwnAlertsOff
+	}})
 	evaluator := newEvaluator(cdb, st, rt, watcher.Reporting, log)
 	evaluator.Metrics(m)
 	var vmWrite atomic.Pointer[vm.Client] // where recordJudged writes, as the settings say
@@ -527,6 +557,8 @@ func serve(args []string, stderr io.Writer) int {
 		Log:            log,
 		Pages:          pages,
 		ProbeNow:       board,
+		Raise:          rt.Raise,
+		EndOwn:         watcher.End,
 	}
 	if vmQuery != nil {
 		deps.VM = vmQuery
@@ -567,6 +599,12 @@ func serve(args []string, stderr io.Writer) int {
 	}
 
 	br = bridge.New(deps)
+	callbackKey, err := secrets.DeriveAEAD(masterKey, "beacon/agent-callbacks/v1")
+	if err != nil {
+		log.Error("cannot start", "err", err)
+		return 1
+	}
+	br.SetCallbackKey(callbackKey)
 	mailer, err := mail.New(mail.Deps{Store: st, Key: masterKey, Log: log})
 	if err != nil {
 		log.Error("cannot start", "err", err)
@@ -632,6 +670,8 @@ func serve(args []string, stderr io.Writer) int {
 		br.SetPersonal(vlt.HoldsPersonal) // one that did not open cannot say
 	}
 	br.SetVault(vlt.MayRead) // without a vault too
+	br.SetItemNames(vlt.ItemNames)
+	gate.SetItemNames(vlt.ItemNames)
 	br.SetJobs(gate.MayReadJobs)
 
 	notifyChannels, err := newChannels(st, br, masterKey, cdb, mgr, log)
@@ -691,7 +731,7 @@ func serve(args []string, stderr io.Writer) int {
 	sd := server.Deps{
 		Bridge:   br,
 		API:      apiSrv,
-		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled), mcpserver.WithOverview(apiSrv.Overview)),
+		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled), mcpserver.WithOverview(apiSrv.Overview), mcpserver.WithAPI(apiSrv), mcpserver.WithInputs(apiSrv)),
 		Metrics:  m,
 		DrillRun: st.DrillRun,
 		Exercise: drillProof,
@@ -940,6 +980,7 @@ func serve(args []string, stderr io.Writer) int {
 			log.Warn("token cache was not refreshed", "err", err)
 		}
 		rt.Restore(watcher.AdoptGroups(st.Groups()))
+		br.RestoreRaised()
 		rt.Run(lctx)
 		_ = st.SaveKept()
 		st.ForgetKept() // whoever leads next begins with the database
@@ -948,7 +989,8 @@ func serve(args []string, stderr io.Writer) int {
 	single(func(lctx context.Context) { watcher.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
 	single(notifyChannels.Run)
-	single(mailer.Run) // Beacon's own email, from the queue in the database
+	single(br.RunCallbacks) // what is recorded, to the agents that supervise
+	single(mailer.Run)      // Beacon's own email, from the queue in the database
 	inv := &inventory.Checker{Catalog: cdb.Catalog}
 	inv.Register(m)
 	go inv.Run(ctx)
@@ -1267,7 +1309,7 @@ func token(args []string, stdout, stderr io.Writer) int {
 		scopes := fs.String("scopes", "status:read", "comma-separated scopes: "+strings.Join(store.Scopes, ", "))
 		expires := fs.String("expires", "365d", "lifetime, such as 90d or 720h")
 		sshKey := fs.String("ssh-key", "", "a public key for the SSH channel (an authorized_keys line), or @FILE")
-		machines := fs.String("machines", "", "the machines the token reaches through the SSH channel: all, or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
+		machines := fs.String("machines", "", "the machines the token reaches: all (clusters and databases too), or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
 		if err := fs.Parse(args[2:]); err != nil {
 			return 2
 		}

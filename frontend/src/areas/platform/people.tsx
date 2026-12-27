@@ -31,12 +31,13 @@ type User = {
 type OneTimeLink = { id: string; kind: string; role?: string; note?: string; user?: string; url?: string; created: string; created_by?: string; expires: string; email?: string }
 type Users = { users: User[]; invitations: OneTimeLink[]; reset_links: OneTimeLink[] }
 
-const roles = ['viewer', 'oncall', 'operator', 'owner']
+const roles = ['viewer', 'auditor', 'oncall', 'operator', 'owner']
 
-// what each role may do; each may do what the one before it may
+// what each role may do; each may do what the one before it may, but an auditor, who only reads
 const roleHelp: Record<string, string> = {
   viewer: msg('Sees alerts, machines, sessions and replays'),
-  oncall: msg('Also handles alerts and uses authorised machines and clusters'),
+  auditor: msg('Reads all records, raises alerts and changes nothing'),
+  oncall: msg('Handles alerts and uses authorised machines and clusters'),
   operator: msg('Also manages machines and schedules maintenance'),
   owner: msg('Everything, with people, agents and settings'),
 }
@@ -320,6 +321,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
   const basic = (
     <Card>
       <dl className="facts">
+        {user.role === 'auditor' && <div><dt>{t('Machines')}</dt><dd>{t('Reads every record, and signs in to no machine')}</dd></div>}
         <div><dt>{t('Two-factor')}</dt><dd><TwoFactorPill on={user.two_factor} /></dd></div>
         <div><dt>{t('Email address')}</dt><dd>{user.email ? <EmailState email={user.email} confirmed={user.email_verified} /> : <span className="muted-text">{t('None')}</span>}</dd></div>
         <div><dt>{t('Groups')}</dt><dd className="tag-list">{memberOf.length ? memberOf.map(g => <Link key={g.name} href={href('/groups/' + encodeURIComponent(g.name))}>{g.name}</Link>) : <span className="muted-text">{t('None')}</span>}</dd></div>
@@ -341,7 +343,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
         onClose={onClose}
         tabs={[
           { key: 'basic', label: t('Basic'), render: () => basic },
-          { key: 'machines', label: t('Authorised machines'), count: access.data?.machines.length, render: () => <AuthorisedMachines access={access.data} loading={access.loading} error={access.problem} /> },
+          { key: 'machines', label: t('Authorised machines'), count: access.data?.machines.length, hidden: user.role === 'auditor', render: () => <AuthorisedMachines access={access.data} loading={access.loading} error={access.problem} /> },
           {
             key: 'agents', label: t('Agents'), count: own?.length,
             render: () => <AgentTable agents={own} loading={agents.loading} error={agents.error && errorText(agents.error)} />,

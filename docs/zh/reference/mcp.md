@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d6cac26c
+sourceHash: sha256-1970c28a
 description: "Agent 在 Beacon 的 MCP 服务器上能用的工具，以及它们的参数和作用域。"
 pageClass: rf-page
 ---
@@ -19,9 +19,13 @@ import McpTools from '../../.vitepress/reference/McpTools.vue'
 | 错误 | `isError`。文字说明该怎么做，多数以[错误码](api.md#error-codes)开头 |
 | Agent 的一次运行 | 会做改动的工具可以带上 `run` 和 `reason`，之后用 `get_timeline` 就能按这次运行查到。也可以用请求头 `X-Beacon-Run` 和 `X-Beacon-Reason` |
 
-Kubernetes 用 [kubectl](../guide/kubernetes.md)。成员、Agent、授权规则和设置没有对应的工具。[角色](permissions.md#presets)允许时，Agent 可以用自己的令牌通过 [REST API](api.md) 管理。
+[角色](permissions.md#presets)允许时，Agent 可以在这里设置和管理 Beacon：`get_setup` 列出还没有完成的设置，`search_api` 查找需要的[接口](api.md)，`call_api` 用 Agent 自己的权限发送请求。
 
-[导入](api.md#import)密码时，Agent 把文件从磁盘直接发给 REST API，文件里的密钥不会进入对话。
+会话录像、附件，以及密码库的[导入](api.md#import)和导出都是文件。`call_api` 只返回地址，由 Agent 在自己的终端里发送请求，文件内容不会进入对话。
+
+Kubernetes 用 [kubectl](../guide/kubernetes.md)。
+
+调用 REST API 时，有的值不应由 Agent 看到，可以用 `request_input` 请成员[填写](api.md#input-requests)，Agent 只会读到调用是否成功。
 
 ## 身份 {#identity}
 
@@ -49,7 +53,13 @@ Kubernetes 用 [kubectl](../guide/kubernetes.md)。成员、Agent、授权规则
 
 ## 密码库 {#vault}
 
+在请求、命令和文件里使用密钥而不读取，见[密码库](vault.md#use)。
+
 <McpTools area="vault" />
+
+## API {#api}
+
+<McpTools area="api" />
 
 ## 提示词 {#prompts}
 

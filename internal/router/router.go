@@ -330,6 +330,27 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 	return nil
 }
 
+// Raise takes one alert that sender raised by name, as Ingest does, and answers the key of its group: where
+// Ingest passes over what a sender may not hold, whoever raised this one is told (ErrSenderFull).
+func (r *Router) Raise(sender string, p Postable) (string, error) {
+	if err := r.Ingest(sender, []Postable{p}); err != nil {
+		return "", err
+	}
+	labels := maps.Clone(p.Labels)
+	labels[SenderLabel] = sender
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	if a := r.alerts[Fingerprint(labels)]; (p.EndsAt.IsZero() || p.EndsAt.After(now)) && (a == nil || !now.Before(a.endsAt)) {
+		return "", ErrSenderFull
+	}
+	key, _, _ := r.groupOf(labels)
+	return key, nil
+}
+
+// ErrSenderFull means that a sender holds as many firing alerts, or groups of them, as one may.
+var ErrSenderFull = fmt.Errorf("at most %d alerts in %d groups fire at once from one sender; end those that are over", SenderAlerts, SenderGroups)
+
 // ErrNotKept is what Ingest returns when a sender's alerts could not be stored.
 var ErrNotKept = errors.New("the alerts could not be stored; send them again")
 

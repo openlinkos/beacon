@@ -1,7 +1,9 @@
 package api
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -37,12 +39,39 @@ func (s *Server) registerAgents(mux *http.ServeMux) {
 type agentBody struct {
 	Name          string    `json:"name"`
 	Owner         string    `json:"owner"`
-	Preset        *string   `json:"preset"`
+	Role          *string   `json:"role"`
+	Preset        *string   `json:"preset"` // the role's earlier name
 	Scopes        []string  `json:"scopes"`
 	MachineAccess *string   `json:"machine_access"`
 	Machines      *[]string `json:"machines"`
 	Expires       string    `json:"expires"`
+	Disabled      *bool     `json:"disabled"`   // of a change
+	Until         *string   `json:"until"`      // when the agent ends, RFC 3339; "" for no end
+	SSHKeys       []string  `json:"ssh_keys"`   // of a new agent: authorized_keys lines
 	IfVersion     *int64    `json:"if_version"` // of a change: the version the agent was read at
+}
+
+// oneRole is what a body says under role or preset, two names of one field; nil when it has neither.
+func oneRole(role, preset *string) (*string, error) {
+	if role != nil && preset != nil && *role != *preset {
+		return nil, fmt.Errorf("%w: role and preset are two names of the same thing; send one", bridge.ErrBadInput)
+	}
+	return cmp.Or(role, preset), nil
+}
+
+// ends reads until: nil when it was not sent, the zero time for no end.
+func (in agentBody) ends() (*time.Time, error) {
+	if in.Until == nil {
+		return nil, nil
+	}
+	if *in.Until == "" {
+		return &time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, *in.Until)
+	if err != nil {
+		return nil, fmt.Errorf("%w: until is a time such as 2027-01-31T00:00:00Z, or empty for no end", bridge.ErrBadInput)
+	}
+	return &t, nil
 }
 
 // agentError maps an agent operation's error. notFound is the code for an agent that does not exist;
@@ -89,7 +118,10 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request, who bridge.Act
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	writeJSON(w, http.StatusOK, v)
+	writeJSON(w, http.StatusOK, struct {
+		bridge.AgentView
+		Connection bridge.Connection `json:"connection"` // for a client that signs in as it
+	}{v, s.Bridge.Connection(v.Name, "")})
 }
 
 func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
@@ -106,11 +138,28 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		}
 		ttl = d
 	}
-	preset := ""
-	if in.Preset != nil {
-		preset = *in.Preset
+	if in.Disabled != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", "disabled is for an agent that exists; PATCH /api/v1/agents/{name} sets it")
+		return
 	}
-	agent := bridge.AgentInput{Name: strings.TrimSpace(in.Name), Owner: in.Owner, Preset: preset, TTL: ttl}
+	role, err := oneRole(in.Role, in.Preset)
+	if err != nil {
+		s.agentError(w, err, "")
+		return
+	}
+	preset := ""
+	if role != nil {
+		preset = *role
+	}
+	agent := bridge.AgentInput{Name: strings.TrimSpace(in.Name), Owner: in.Owner, Preset: preset, TTL: ttl, SSHKeys: in.SSHKeys}
+	until, err := in.ends()
+	if err != nil {
+		s.agentError(w, err, "")
+		return
+	}
+	if until != nil {
+		agent.Until = *until
+	}
 	machines, err := bridge.MachineChoice(in.MachineAccess, in.Machines)
 	if err != nil {
 		s.agentError(w, err, "")
@@ -143,7 +192,17 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Preset: in.Preset, Scopes: in.Scopes, Machines: machines, IfVersion: in.IfVersion})
+	until, err := in.ends()
+	if err != nil {
+		s.agentError(w, err, "agent.not_found")
+		return
+	}
+	role, err := oneRole(in.Role, in.Preset)
+	if err != nil {
+		s.agentError(w, err, "agent.not_found")
+		return
+	}
+	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Disabled: in.Disabled, Preset: role, Scopes: in.Scopes, Machines: machines, Until: until, IfVersion: in.IfVersion})
 	if err != nil {
 		s.agentError(w, err, "agent.not_found")
 		return

@@ -60,8 +60,11 @@ func (s *Server) registerConfig(mux *http.ServeMux) {
 // what the dedicated route needs.
 func (s *Server) withConfigActor(h func(w http.ResponseWriter, r *http.Request, who configdb.Actor)) http.Handler {
 	return s.withPrincipal("config:write", func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		who := bridge.ActorOf(p, viaOf(r))
-		h(w, r, configdb.Actor{Name: who.Name, Via: who.Via, Principal: &p})
+		who, ok := s.actorFor(w, r, p)
+		if !ok {
+			return
+		}
+		h(w, r, configdb.Actor{Name: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Principal: &p})
 	})
 }
 

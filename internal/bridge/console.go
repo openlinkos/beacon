@@ -95,7 +95,7 @@ func (b *Bridge) revokeToken(ctx context.Context, who Actor, name string) error 
 		return err
 	}
 	b.Recheck()
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "revoke_token", Target: name})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "revoke_token", Target: name})
 	b.echo(ctx, b.t("%s revoked token %s via %s", who.Name, name, b.viaName(who.Via)))
 	return nil
 }

@@ -123,8 +123,12 @@ func TestMachineAccessIsShown(t *testing.T) {
 	}
 	code, out = c.do("GET", "/api/v1/token", all, "")
 	if code != 200 || out["machine_scope"] != "all" || out["machine_access"] != "all" ||
-		!strings.Contains(out["machine_summary"].(string), "including machines added later") {
+		out["everything"] != true || out["machine_summary"] != "all machines, clusters and databases, including those added later" {
 		t.Errorf("whoami for all: %d %v", code, out)
+	}
+	code, out = c.do("GET", "/api/v1/token", limited(t, e.Store, "older", store.AllMachines(), "status:read", "machines:ssh"), "")
+	if code != 200 || out["machine_access"] != "all" || out["everything"] != nil || out["machine_summary"] != "all machines, including machines added later" {
+		t.Errorf("whoami for all as it was given before: %d %v", code, out)
 	}
 	admin := e.Token(t, "admin", "status:read", "accounts:write")
 	if _, err := e.Bridge.CreateAgent(context.Background(), bridge.Actor{Name: "cli:root", Via: "cli"}, bridge.AgentInput{Name: "plain", Owner: "alice", Preset: "readonly"}); err != nil {

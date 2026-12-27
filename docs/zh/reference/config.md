@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c62358a8
+sourceHash: sha256-70f09eaf
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -82,9 +82,9 @@ import "../../.vitepress/reference/ref.css"
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
 | **接收人**<br>`feishu.on_call.name` |  |  | 卡片上显示的名字。只有接收人能在聊天里点按钮 |
-| **飞书 open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | 使用飞书应用时至少要有一人填写 |
-| **Telegram 用户 ID**<br>`feishu.on_call.telegram_id` |  | 数字 |  |
-| **Slack 成员 ID**<br>`feishu.on_call.slack_id` |  | `U…`、`W…` |  |
+| **飞书 open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | 有飞书应用后才能填写，至少要有一人填写 |
+| **Telegram 用户 ID**<br>`feishu.on_call.telegram_id` |  | 数字 | 有 Telegram 渠道后才能填写 |
+| **Slack 成员 ID**<br>`feishu.on_call.slack_id` |  | `U…`、`W…` | 有 Slack 渠道后才能填写 |
 | **严重告警发往**<br>`escalation.critical.channel` | 第一个已配置的渠道 | `app`、`webhook`、`none` | 飞书应用、群机器人，或仅监控项的通知渠道 |
 | **多久未认领发送飞书加急**<br>`escalation.critical.buzz` | 有飞书应用时 `10m` | `0s`：不发送 | 到时间还没人认领才发，下面两项也一样 |
 | **多久未认领发送 Pushover**<br>`escalation.critical.pushover` | 有 Pushover 时 `15m` | `0s`：不发送 |  |
@@ -119,7 +119,7 @@ import "../../.vitepress/reference/ref.css"
 | **类型**<br>`agents.kind` |  | `job`、`webhook`、`github` | 作业、HTTP 回调、GitHub 工作流 |
 | **作业**<br>`agents.job` |  |  | 作业的 ID |
 | **机器**<br>`agents.machines` | `job` | `job`、`alert` | 作业的机器，或告警的机器 |
-| **外部发来的告警也执行**<br>`agents.external` | `false` |  | 有 `alerts:send` 令牌的人也能触发这个作业 |
+| **外部发来的告警也执行**<br>`agents.external` | `false` |  | 开启后，有 `alerts:send` 令牌或可以[发出告警](metrics.md#raised-alerts)的人也能触发这条规则，三种类型都一样 |
 | **URL**<br>`agents.url` |  | URL | 接收[带签名的请求](webhooks.md#callback) |
 | **签名密钥**<br>`secrets.agent_secrets.ID.secret` |  | 至少 24 个字符 |  |
 | **请求头**<br>`secrets.agent_secrets.ID.headers` |  | `Name: value` | 每行一个 |
@@ -152,7 +152,7 @@ import "../../.vitepress/reference/ref.css"
 | **单个附件上限（MiB）**<br>`credentials.attachment_max_mib` | 100 | 1–4096 |  |
 | **文件 Send 的上限（MiB）**<br>`credentials.send_file_max_mib` | 100 | 1–4096 |  |
 | **每个密码库的附件总量（MiB）**<br>`credentials.attachment_vault_max_mib` | 不限 | 0–1048576 | 每个个人密码库，以及所有集合合计。`0` 表示不限 |
-| **允许的 API 主机**<br>`credentials.allowed_hosts` | 任何公网主机 | 主机名 | Agent 使用密钥时可以请求的主机 |
+| **允许的 API 主机**<br>`credentials.allowed_hosts` | 任何公网主机 | 主机名 | 使用密钥时可以请求的主机。填写后，其他主机都会被拒绝。内网的主机要填写在这里 |
 | **密码库管理员**<br>`credentials.admins` |  | `alice`、`group:NAME` | 与所有者一样管理所有集合 |
 
 ## 只能通过 API 修改 {#api-only}
@@ -209,6 +209,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
+| `own_alerts_off` | `[]` | `OwnerRoleGiven`、`SignInFailures`、`SecretReadsUnusual`、`SecretReflected` | 已关闭的[安全告警](metrics.md#security-alerts)。也可以在**通知规则**里设置 |
 | `links.grafana_service` |  | 带 `{service}` 的 URL | `general`：卡片链接到的仪表盘 |
 | `links.runbook` |  | 带 `{alertname}` 的 URL | `general`：处理手册 |
 | `oauth.client_id_documents` | `true` |  | `general`：Beacon 无法访问互联网时设为 `false`，MCP 客户端改为自行注册 |
@@ -218,7 +219,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 | `pushover.api` | `https://api.pushover.net` | URL | 使用代理时填写 |
 | `agents.id` | 由名称生成 | 最多 63 个 `a-z0-9._-` | 自愈规则在 API 中的键 |
 | `agents.api` | `https://api.github.com` | URL | 用于 GitHub Enterprise |
-| `agents.saved_by` |  | `user:NAME`、`agent:NAME` | 规则的作业以谁的权限执行，由 Beacon 填写。Agent 在浏览器里登录后保存的规则，作业的权限不超出这次登录 |
+| `agents.saved_by` |  | `user:NAME`、`agent:NAME` | 保存规则的成员或 Agent，由 Beacon 填写。作业以其权限执行，Agent 在浏览器里登录后保存的，不超出这次登录的权限。Agent 停用或授权失效后，它保存的规则不再执行 |
 
 ## 密钥 {#secrets}
 

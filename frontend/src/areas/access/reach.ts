@@ -68,10 +68,10 @@ export function within(own: Grant[], owner: Grant[], x: Target): Grant[] {
 }
 
 // holds reports whether somebody has the permission that using a target takes, without which no rule helps: a
-// person by their role (a viewer has neither), an agent or a token by its scopes. One not known is taken to have it.
+// person by their role (a viewer and an auditor have neither), an agent or a token by its scopes. One not known is taken to have it.
 export function holds(who: { role?: string; disabled?: boolean; scopes?: string[] } | undefined, kind: TargetKind): boolean {
   if (!who) return true
-  if (who.disabled || who.role === 'viewer') return false
+  if (who.disabled || who.role === 'viewer' || who.role === 'auditor') return false
   return !who.scopes || who.scopes.includes(kind === 'cluster' ? 'kubernetes:access' : 'machines:ssh')
 }
 

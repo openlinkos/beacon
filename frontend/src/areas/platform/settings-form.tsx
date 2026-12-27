@@ -25,6 +25,7 @@ type Read = (path: string) => string
 
 export type FieldDef = {
   path: string // key.sub within the section's settings
+  off?: string // for a bool: what the list at path has while it is off
   label: string
   help?: string
   kind: 'text' | 'number' | 'bool' | 'duration' | 'list' | 'select' | 'secret'
@@ -161,20 +162,21 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
     }
   }
 
-  const labels: Labels<Record<string, unknown>> = Object.fromEntries(fields.map(f => [f.path, f.options ? [f.label, (v: unknown) => f.options!.find(([x]) => x === v)?.[1] ?? String(v ?? '')] : f.label]))
+  const labels: Labels<Record<string, unknown>> = Object.fromEntries(groups.flatMap(g => g.fields.map(f => [f.path, f.off ? g.title : f.options ? [f.label, (v: unknown) => f.options!.find(([x]) => x === v)?.[1] ?? String(v ?? '')] : f.label])).filter(([path]) => path))
   return (
     <form ref={root} onSubmit={e => void save(e)}>
       {groups.map(g => (
         <SettingsGroup key={g.title} title={g.title} status={g.configured && (data.configured_secrets?.[g.configured]
           ? <span className="pill-status success">{t('Set')}</span> : <span className="pill-status neutral">{t('Not set')}</span>)}>
           {g.fields.filter(f => !hidden(f)).map(f => {
-            const fid = 'set-' + (f.path || f.secret)
+            const fid = 'set-' + (f.off || f.path || f.secret)
             const set = (v: unknown) => draft.set({ [f.path]: v })
             const error = errors.byKey[f.path || f.secret || '']
             if (f.kind === 'bool') {
+              const off = f.off ? (value(f.path) as string[] | null) ?? [] : []
               return (
                 <label key={fid} className="choice">
-                  <input id={fid} type="checkbox" checked={Boolean(value(f.path))} onChange={e => set(e.target.checked)} disabled={!canSave} />
+                  <input id={fid} type="checkbox" checked={f.off ? !off.includes(f.off) : Boolean(value(f.path))} onChange={e => set(!f.off ? e.target.checked : e.target.checked ? off.filter(x => x !== f.off) : [...off, f.off].sort())} disabled={!canSave} />
                   <span className="choice-text"><span>{f.label}</span>{f.help && <small className="field-help">{f.help}</small>}</span>
                 </label>
               )

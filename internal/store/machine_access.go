@@ -16,9 +16,10 @@ import (
 )
 
 // Machine access: which machines a credential reaches on the SSH channel, and whether it may change
-// machines. It is always explicit. AccessAll is every machine, machines added later included;
-// AccessNamed is only the machines named. Anything else, a missing value included, reaches no machine,
-// and so does an empty list of names: nothing ever falls back to all.
+// machines. It is always explicit. AccessAll is every machine, machines added later included, and with
+// Everything, as whoever chooses all gives it, every Kubernetes cluster and database too; AccessNamed is only
+// the machines named. Anything else, a missing value included, reaches no machine, and so does an empty list
+// of names: nothing ever falls back to all.
 //
 // A named machine can carry an end (MachineUntil): from then on it is not reached, and
 // TidyMachineAccess forgets it. A critical machine (Machine.Critical) is reached as any other: the mark
@@ -46,7 +47,11 @@ type MachineAccess struct {
 	Access       string               `json:"machine_access,omitempty"`
 	Machines     []string             `json:"machine_names,omitempty"`
 	MachineUntil map[string]time.Time `json:"machine_until,omitempty"`
-	Older        olderMachines        `json:"machines"`
+	// Everything says of AccessAll that it covers every cluster and database as well, those added later
+	// included. Access given before all meant that, and a browser sign-in allowed then, are without it: they
+	// cover the machines alone until someone chooses all again.
+	Everything bool          `json:"everything,omitempty"`
+	Older      olderMachines `json:"machines"`
 }
 
 // NoMachineName is the one machine older versions find on every stored credential: MachineName never
@@ -70,8 +75,13 @@ type storedBefore struct {
 	Machines []string `json:"machines"`
 }
 
-// AllAccess is AccessAll.
+// AllAccess is every machine, cluster and database: what all gives.
 func AllAccess() MachineAccess {
+	return MachineAccess{Access: AccessAll, Everything: true}.normal()
+}
+
+// AllMachines is every machine, and no cluster or database: what all gave before it covered those.
+func AllMachines() MachineAccess {
 	return MachineAccess{Access: AccessAll}.normal()
 }
 
@@ -82,6 +92,11 @@ func NamedAccess(names ...string) MachineAccess {
 
 // IsAll reports whether the access covers every machine.
 func (a MachineAccess) IsAll() bool { return a.Access == AccessAll || a.Access == AccessEvery }
+
+// IsEverything reports whether the access covers every machine, cluster and database.
+func (a MachineAccess) IsEverything() bool {
+	return a.IsEvery() || a.Access == AccessAll && a.Everything
+}
 
 // IsEvery reports whether the access is an owner's.
 func (a MachineAccess) IsEvery() bool { return a.Access == AccessEvery }
@@ -128,7 +143,7 @@ func (a MachineAccess) expired(now time.Time) []string {
 }
 
 func (a MachineAccess) clone() MachineAccess {
-	return MachineAccess{Access: a.Access, Machines: slices.Clone(a.Machines), MachineUntil: maps.Clone(a.MachineUntil)}
+	return MachineAccess{Access: a.Access, Everything: a.Everything, Machines: slices.Clone(a.Machines), MachineUntil: maps.Clone(a.MachineUntil)}
 }
 
 // normal sorts and compacts the names and keeps ends only for named machines; all names none, since it
@@ -139,6 +154,7 @@ func (a MachineAccess) normal() MachineAccess {
 	if out.Access == "" {
 		out.Access = AccessNamed
 	}
+	out.Everything = out.Everything && out.Access == AccessAll
 	if out.IsAll() {
 		out.Machines, out.MachineUntil = nil, nil
 	}
@@ -173,14 +189,15 @@ func (a MachineAccess) check() error {
 	return nil
 }
 
-// Within reports whether a gives nothing beyond b: every machine a covers, b covers as long or longer.
+// Within reports whether a gives nothing beyond b: every machine a covers, b covers as long or longer, and
+// every cluster and database when a covers those.
 func (a MachineAccess) Within(b MachineAccess) bool {
 	switch {
 	case b.IsEvery():
 		return true
 	case a.IsEvery():
 		return false
-	case a.IsAll() && !b.IsAll():
+	case a.IsAll() && !b.IsAll(), a.IsEverything() && !b.IsEverything():
 		return false
 	}
 	for _, m := range a.Machines {
@@ -205,7 +222,7 @@ func IntersectAccess(layers ...MachineAccess) MachineAccess {
 	if len(layers) == 0 {
 		return NamedAccess()
 	}
-	out := MachineAccess{Access: AccessEvery}
+	out := MachineAccess{Access: AccessEvery, Everything: !slices.ContainsFunc(layers, func(l MachineAccess) bool { return !l.IsEverything() })}
 	for _, l := range layers {
 		switch {
 		case l.IsEvery():
@@ -245,11 +262,12 @@ func IntersectAccess(layers ...MachineAccess) MachineAccess {
 	if out.IsAll() {
 		out.Machines, out.MachineUntil = nil, nil
 	}
+	out.Everything = out.Everything && out.Access == AccessAll
 	return out
 }
 
-// String is the access for the audit log and the command line: every machine, all, named box, db (until
-// …), none.
+// String is the access for the audit log and the command line: every machine, everything (all machines,
+// clusters and databases), all (machines alone), named box, db (until …), none.
 func (a MachineAccess) String() string {
 	var names []string
 	for _, m := range a.Machines {
@@ -261,6 +279,8 @@ func (a MachineAccess) String() string {
 	switch {
 	case a.IsEvery():
 		return "every machine"
+	case a.IsEverything():
+		return "everything"
 	case a.IsAll():
 		return "all"
 	case len(names) == 0:
@@ -273,7 +293,8 @@ func (a MachineAccess) String() string {
 
 // ParseMachineList reads a machine access as the command line writes it: all, none, or names, separated
 // by commas, each optionally with @END, when its access ends: a duration (72h, 30d) from now, a date
-// (2026-12-31) or a time (RFC 3339), or never. all covers every machine, and names after it add nothing.
+// (2026-12-31) or a time (RFC 3339), or never. all covers every machine, cluster and database (AllAccess),
+// and names after it add nothing.
 // Forever holds the names given @never.
 func ParseMachineList(text string, now time.Time) (access MachineAccess, forever []string, err error) {
 	access = MachineAccess{Access: AccessNamed}
@@ -284,7 +305,7 @@ func ParseMachineList(text string, now time.Time) (access MachineAccess, forever
 		case item == "":
 			continue
 		case item == "all":
-			access.Access = AccessAll
+			access.Access, access.Everything = AccessAll, true
 			continue
 		case item == "none":
 			continue
@@ -377,7 +398,7 @@ func migratedAccess(raw []byte) (MachineAccess, error) {
 	case slices.Contains(old.Machines, NoMachineName):
 		return NamedAccess(), nil
 	case len(old.Machines) == 0: // an empty list used to reach every machine
-		return AllAccess(), nil
+		return AllMachines(), nil
 	}
 	return NamedAccess(old.Machines...), nil
 }
@@ -626,6 +647,8 @@ func (a MachineAccess) Summary() string {
 	switch {
 	case a.IsEvery():
 		return "every machine, as an owner"
+	case a.IsEverything():
+		return "all machines, clusters and databases, including those added later"
 	case a.IsAll():
 		return "all machines, including machines added later"
 	case len(names) == 0:

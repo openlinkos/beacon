@@ -2,6 +2,8 @@ package overview
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -873,4 +875,48 @@ func TestAttentionToChannels(t *testing.T) {
 	is("one monitor's reach nobody", rows(alice), "0 unheard pay Payments monitor", "2 channel ops Ops ")
 	_ = must[any](t)(ch.Delete(ctx, who, "ops"))
 	is("nor do the others: one row", rows(alice), "0 unheard critical Critical alerts ")
+}
+
+// An open input request waits for the person it asks, and for nobody else: not an owner who is not asked, nor another
+// person, nor an agent or a token, whoever asked.
+func TestAttentionToInputs(t *testing.T) {
+	e := newEnv(t)
+	block := must[cipher.Block](t)(aes.NewCipher(make([]byte, 32)))
+	e.Store.SetInputKey(must[cipher.AEAD](t)(cipher.NewGCM(block)))
+	e.Store.SetClock(func() time.Time { return e.now })
+	agent := must[bridge.AgentCreated](t)(e.Bridge.CreateAgent(t.Context(), cli, bridge.AgentInput{Name: "codex", Owner: "bob", Preset: "oncall", TTL: 30 * 24 * time.Hour}))
+	codex, found := e.Store.Authenticate(agent.Secret)
+	if !found {
+		t.Fatal("the agent's token does not work")
+	}
+	r := must[store.InputRequest](t)(e.Store.AskInput(codex, store.InputRequest{Method: "POST", Path: "/api/v1/changes", Reason: "Which version?", To: "bob",
+		Inputs: []store.InputField{{Name: "v", Label: "Version"}}}, []byte(`{"summary": {"$input": "v"}}`), func(store.InputRequest) []store.AuditEntry { return nil }))
+	e.svc.Inputs = func(p store.Principal) []store.InputRequest { // as package api has it
+		return slices.DeleteFunc(e.Store.Inputs(), func(r store.InputRequest) bool { return !r.MayFill(p) || r.StateAt(e.now) != store.InputOpen })
+	}
+	of := func(p store.Principal) (out []string) {
+		for _, a := range e.get(t, p, 1).Attention {
+			if a.Kind == KindInput {
+				out = append(out, a.ID+" "+a.Name+" "+a.Status)
+			}
+		}
+		return out
+	}
+	open := []string{r.ID + " bob / codex Which version?"}
+	for _, c := range []struct {
+		who  string
+		p    store.Principal
+		want []string
+	}{
+		{"its person", e.person(t, "bob"), open}, {"an owner who is not asked", e.person(t, "alice"), nil}, {"somebody else", e.person(t, "vera"), nil},
+		{"the agent", codex, nil}, {"a token", e.token(t, "status:read", "accounts:write"), nil},
+	} {
+		if got := of(c.p); !slices.Equal(got, c.want) {
+			t.Errorf("%s has %q, want %q", c.who, got, c.want)
+		}
+	}
+	e.now = e.now.Add(store.InputTTL)
+	if got := of(e.person(t, "bob")); got != nil {
+		t.Errorf("after it expired: %q", got)
+	}
 }

@@ -76,6 +76,9 @@ func (b *browser) do(method, path, body string) (int, map[string]any) {
 	if csrf, ok := out["csrf"].(string); ok {
 		b.csrf = csrf
 	}
+	if resp.StatusCode < 300 {
+		takenAsDescribed(b.c.t, method, path, body)
+	}
 	return resp.StatusCode, out
 }
 

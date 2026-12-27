@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -86,12 +87,15 @@ type AgentTokenView struct {
 	Renewed  time.Time `json:"renewed,omitzero"`
 }
 
-// GrantView is one of an agent's OAuth grants.
+// GrantView is one of an agent's OAuth grants. Preset and the machine access are the agent's own, which its
+// sign-ins follow; Limited says that they are less, from when the consent named them (store.Grant).
 type GrantView struct {
-	ID     string `json:"id"`
-	Client string `json:"client"`
-	Scope  string `json:"scope"`
-	Preset string `json:"preset"` // what the person allowed it, within what the agent may do
+	ID      string `json:"id"`
+	Client  string `json:"client"`
+	Scope   string `json:"scope"`
+	Role    string `json:"role"` // the same as Preset, its earlier name
+	Preset  string `json:"preset"`
+	Limited bool   `json:"limited,omitempty"`
 	MachineAccessView
 	Created  time.Time `json:"created"`
 	LastUsed time.Time `json:"last_used,omitzero"`
@@ -106,38 +110,54 @@ type AgentView struct {
 	Name   string   `json:"name"`
 	Owner  string   `json:"owner"`
 	Actor  string   `json:"actor"`
+	Role   string   `json:"role"` // the same as Preset, its earlier name
 	Preset string   `json:"preset"`
 	Wanted []string `json:"wanted"`
 	Scopes []string `json:"scopes"`
 	MachineAccessView
-	SSHKeys   []SSHKeyView     `json:"ssh_keys,omitempty"`
-	Tokens    []AgentTokenView `json:"tokens,omitempty"`
-	Grants    []GrantView      `json:"grants,omitempty"`
-	Client    string           `json:"client,omitempty"`
-	Created   time.Time        `json:"created"`
-	CreatedBy string           `json:"created_by,omitempty"`
-	Version   int64            `json:"version"`
+	SSHKeys []SSHKeyView     `json:"ssh_keys,omitempty"`
+	Tokens  []AgentTokenView `json:"tokens,omitempty"`
+	Grants  []GrantView      `json:"grants,omitempty"`
+	Client  string           `json:"client,omitempty"`
+	// Disabled is an agent whose every credential is refused until it is enabled; Scopes says what it may do then.
+	Disabled bool `json:"disabled,omitempty"`
+	// Callback is where Beacon sends it what people and agents do (activity.go); nil: nowhere.
+	Callback  *CallbackView `json:"callback,omitempty"`
+	Created   time.Time     `json:"created"`
+	CreatedBy string        `json:"created_by,omitempty"`
+	Ends      time.Time     `json:"until,omitzero"` // when the agent ends, with every credential it has
+	Version   int64         `json:"version"`
 }
 
 // Snippet is a ready-made way to connect an agent: a command or a configuration block.
 type Snippet struct {
-	Key   string `json:"key"`   // claude-code, codex, curl, ssh
+	Key   string `json:"key"`   // claude-code, codex, cursor, mcp, curl, ssh
 	Title string `json:"title"` // what it is for, in English
 	Text  string `json:"text"`
 }
 
-// AgentCreated is an agent just made, or given a new token: the token's secret, shown once, and the
-// snippets that use it.
+// AgentCreated is an agent just made, or given a new token, and what connects it: with the token's secret,
+// shown once, or by signing in as the agent in the browser when there is none.
 type AgentCreated struct {
-	Agent    AgentView       `json:"agent"`
-	Token    *AgentTokenView `json:"token,omitempty"`
-	Secret   string          `json:"secret,omitempty"`
-	Snippets []Snippet       `json:"snippets,omitempty"`
+	Agent  AgentView       `json:"agent"`
+	Token  *AgentTokenView `json:"token,omitempty"`
+	Secret string          `json:"secret,omitempty"`
+	Connection
+}
+
+// Connection is what connects a client to Beacon as an agent. Address is where MCP clients find Beacon, and
+// Private says that only a client on the same computer or network does (config.PrivateURL), so not one that
+// somebody else hosts.
+type Connection struct {
+	Address  string    `json:"address"`
+	Private  bool      `json:"private_address,omitempty"`
+	Snippets []Snippet `json:"snippets,omitempty"`
 }
 
 // AgentInput makes an agent. Owner defaults to the person making it; Preset to the strongest their role
 // allows; TTL is its first token's lifetime (zero: no token, as for an OAuth client). Machines is its
-// machine access, none unless given; Forever names the machines whose end, if they had one, goes.
+// machine access, none unless given; Forever names the machines whose end, if they had one, goes. Until is
+// when the agent ends (zero: it does not).
 type AgentInput struct {
 	Name     string
 	Owner    string
@@ -147,6 +167,7 @@ type AgentInput struct {
 	Forever  []string
 	SSHKeys  []string // authorized_keys lines
 	TTL      time.Duration
+	Until    time.Time
 }
 
 // UserChange changes an account; nil fields stay.
@@ -167,6 +188,8 @@ func (b *Bridge) roleName(role string) string {
 	switch role {
 	case "viewer":
 		return b.t("Viewer")
+	case store.RoleAuditor:
+		return b.t("Auditor")
 	case "oncall":
 		return b.t("User")
 	case "operator":
@@ -182,6 +205,8 @@ func (b *Bridge) presetName(preset string) string {
 	switch preset {
 	case "readonly":
 		return b.t("Read only")
+	case store.PresetAuditor:
+		return b.t("Auditor")
 	case "oncall":
 		return b.t("User")
 	case "operator":
@@ -242,7 +267,7 @@ func (b *Bridge) mayTakeOver(who Actor, what string) error {
 	if p, ok := b.caller(who); cliActor(who) || ok && (p.Agent == "" || p.Administers()) {
 		return nil
 	}
-	return fmt.Errorf("%w: %s needs an agent with the owner preset, whose own person is an owner", ErrForbidden, what)
+	return fmt.Errorf("%w: %s needs an agent with the owner role, whose own person is an owner", ErrForbidden, what)
 }
 
 // mayTakeOverPerson is mayTakeOver for the way in of one person, a: who has it uses what the access rules give
@@ -374,9 +399,12 @@ func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
 		wanted = store.AgentScopes(a.Preset, a.Scopes)
 	}
 	for _, sc := range wanted {
-		if !p.MayGiveScope(sc) {
+		if err := b.givesScope(p, sc); err != nil {
 			return fmt.Errorf("%w: agent %s may use %s, which you do not hold; its owner, an owner, or beacon on the host gives it a credential", ErrForbidden, a.Name, sc)
 		}
+	}
+	if err := b.withinEnd(p, a.Ends); err != nil {
+		return err
 	}
 	if a.Preset == store.PresetOwner && !p.Administers() {
 		return fmt.Errorf("%w: agent %s administers Beacon, which you do not; its owner, an owner, or beacon on the host gives it a credential", ErrForbidden, a.Name)
@@ -388,6 +416,18 @@ func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
 		if err := b.givesRules(p, store.Subject{Kind: store.SubjectAgent, Name: a.Name}); err != nil {
 			return fmt.Errorf("%w; the owner of agent %s, an owner, or beacon on the host gives it a credential", err, a.Name)
 		}
+	}
+	return nil
+}
+
+// withinEnd reports whether p may let an agent last until end (zero: without one): an agent that ends lets none
+// last longer than itself, or it would outlast its own end by another name.
+func (b *Bridge) withinEnd(p store.Principal, end time.Time) error {
+	if p.Agent == "" {
+		return nil
+	}
+	if a, ok := b.d.Store.Agent(p.Agent); ok && !a.Ends.IsZero() && (end.IsZero() || end.After(a.Ends)) {
+		return fmt.Errorf("%w: you end at %s, and no agent you make or equip lasts longer", ErrForbidden, a.Ends.Format(time.RFC3339))
 	}
 	return nil
 }
@@ -447,8 +487,10 @@ func (b *Bridge) checkCustom(who Actor, owner store.Account, scopes []string) er
 		if !slices.Contains(allowed, sc) {
 			return fmt.Errorf("%w: %s gives more than %s's role (%s) allows", ErrBadInput, sc, owner.Username, owner.Role)
 		}
-		if !cliActor(who) && !caller.MayGiveScope(sc) && !freeVault(caller, store.PresetCustom, sc) {
-			return fmt.Errorf("%w: you cannot grant %s; you do not hold it", ErrForbidden, sc)
+		if !cliActor(who) && !freeVault(caller, store.PresetCustom, sc) {
+			if err := b.givesScope(caller, sc); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -535,11 +577,11 @@ func (b *Bridge) WithdrawLink(ctx context.Context, who Actor, id string) (LinkVi
 		return LinkView{}, err
 	}
 	if l.Kind == store.LinkReset {
-		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_reset_withdraw", Target: l.User, Detail: id})
+		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_reset_withdraw", Target: l.User, Detail: id})
 		b.echo(ctx, b.t("%s withdrew a password reset link for %s via %s", who.Name, l.User, b.viaName(who.Via)))
 		return linkView(l, ""), nil
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_invite_withdraw", Target: id, Detail: l.Role})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_invite_withdraw", Target: id, Detail: l.Role})
 	b.echo(ctx, b.t("%s withdrew an invitation via %s", who.Name, b.viaName(who.Via)))
 	return linkView(l, ""), nil
 }
@@ -615,11 +657,11 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	}, func(prev, after store.Account) []store.AuditEntry {
 		var out []store.AuditEntry
 		if store.RoleRaised(prev.Role, after.Role) {
-			out = append(out, store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_role", Target: username, Detail: prev.Role + " -> " + after.Role})
+			out = append(out, store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_role", Target: username, Detail: prev.Role + " -> " + after.Role})
 			recorded["user_role"] = true
 		}
 		if prev.Disabled && !after.Disabled {
-			out = append(out, store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_enable", Target: username})
+			out = append(out, store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_enable", Target: username})
 			recorded["user_enable"] = true
 		}
 		return out
@@ -636,7 +678,7 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	via := b.viaName(who.Via)
 	if a.Role != before.Role {
 		if !recorded["user_role"] {
-			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_role", Target: username, Detail: before.Role + " -> " + a.Role})
+			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_role", Target: username, Detail: before.Role + " -> " + a.Role})
 		}
 		b.echo(ctx, b.t("%s changed the role of %s to %s via %s", who.Name, username, b.roleName(a.Role), via))
 	}
@@ -646,12 +688,12 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 			action, text = "user_disable", b.t("%s disabled %s via %s", who.Name, username, via)
 		}
 		if !recorded[action] {
-			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: action, Target: username})
+			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action, Target: username})
 		}
 		b.echo(ctx, text)
 	}
 	if a.DisplayName != before.DisplayName || a.FeishuOpenID != before.FeishuOpenID {
-		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_update", Target: username})
+		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_update", Target: username})
 	}
 	if ch.Email != nil {
 		var ifVersion *int64
@@ -679,7 +721,7 @@ func (b *Bridge) ResetLink(ctx context.Context, who Actor, username string) (Lin
 		return LinkView{}, err
 	}
 	code, l, err := b.d.Store.CreateResetLinkRecorded(username, linkMaker(who), func(store.AccountLink) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_reset_link", Target: username}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_reset_link", Target: username}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -801,7 +843,7 @@ func (b *Bridge) ChangePassword(ctx context.Context, who Actor, current, passwor
 		return err
 	}
 	b.Recheck() // the OAuth sign-ins of their agents ended, and so does what those had open on machines
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_password", Target: p.User})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_password", Target: p.User})
 	b.notify(ctx, p.User, mail.Notice{Kind: mail.NoticePassword})
 	return nil
 }
@@ -817,7 +859,7 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 		a.DisplayName = displayName
 		return nil
 	}, func(_, after store.Account) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_profile", Target: p.User, Detail: after.DisplayName}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_profile", Target: p.User, Detail: after.DisplayName}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -831,8 +873,14 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 // ---- agents
 
 func (b *Bridge) agentView(a store.Agent) AgentView {
-	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
-		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Created: a.Created, CreatedBy: a.CreatedBy, Version: a.Version}
+	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Role: a.Preset, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
+		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Disabled: a.Disabled, Callback: b.callbackOf(a.Name), Created: a.Created, CreatedBy: a.CreatedBy, Ends: a.Ends, Version: a.Version}
+	ends := func(t time.Time) time.Time { // a credential works no longer than its agent
+		if !a.Ends.IsZero() && a.Ends.Before(t) {
+			return a.Ends
+		}
+		return t
+	}
 	if p, ok := b.d.Store.AgentPrincipalAnyway(a.Name); ok {
 		v.Scopes = append(v.Scopes, p.Scopes...)
 	}
@@ -840,11 +888,19 @@ func (b *Bridge) agentView(a store.Agent) AgentView {
 		v.SSHKeys = append(v.SSHKeys, SSHKeyView(k))
 	}
 	for _, t := range b.d.Store.AgentTokens(a.Name) {
-		v.Tokens = append(v.Tokens, AgentTokenView{Name: t.Name, Created: t.Created, Expires: t.Expires, Lifetime: store.FormatTTL(t.Lifetime), Renewed: t.Renewed})
+		v.Tokens = append(v.Tokens, AgentTokenView{Name: t.Name, Created: t.Created, Expires: ends(t.Expires), Lifetime: store.FormatTTL(t.Lifetime), Renewed: t.Renewed})
 	}
 	for _, g := range b.d.Store.Grants(a.Name) {
-		v.Grants = append(v.Grants, GrantView{ID: g.ID, Client: g.ClientName, Scope: g.Scope, Preset: g.Preset, MachineAccessView: AccessView(g.MachineAccess),
-			Created: g.Created, LastUsed: g.LastUsed, Expires: g.Expires})
+		gv := GrantView{ID: g.ID, Client: g.ClientName, Scope: g.Scope, Preset: a.Preset, MachineAccessView: v.MachineAccessView,
+			Created: g.Created, LastUsed: g.LastUsed, Expires: ends(g.Expires)}
+		if g.Preset != "" {
+			gv.Preset, gv.Limited = g.Preset, true
+		}
+		if !g.IsAll() || a.IsEverything() && !g.IsEverything() { // from before all covered the clusters
+			gv.MachineAccessView, gv.Limited = AccessView(g.MachineAccess), true
+		}
+		gv.Role = gv.Preset
+		v.Grants = append(v.Grants, gv)
 	}
 	return v
 }
@@ -876,7 +932,7 @@ func (b *Bridge) Agent(who Actor, name string) (AgentView, error) {
 
 // CreateAgent makes an agent for a person (in.Owner; by default the caller, or the person a calling agent
 // acts for), with a first token when in.TTL is set, and returns the token's secret, shown once, with the
-// snippets that use it. A person makes agents for themself; an admin for anyone. The preset may not exceed
+// snippets that connect it. Its end, in.Until, is no later than a calling agent's own (withinEnd). A person makes agents for themself; an admin for anyone. The preset may not exceed
 // the owner's role. The preset's scopes, or custom ones (checkCustom), and the machine access must be within
 // what the caller may give (withinCaller). With the owner preset, a token or a key, a person must have signed
 // in recently (recently). The command line is exempt.
@@ -901,7 +957,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 			return AgentCreated{}, err
 		}
 	} else if !store.PresetWithin(in.Preset, owner.Role) {
-		return AgentCreated{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows; choose %s or less", ErrBadInput, in.Preset, owner.Username, owner.Role, store.PresetFor(owner.Role))
+		return AgentCreated{}, fmt.Errorf("%w: the role %s gives more than %s's role (%s) allows; choose %s or less", ErrBadInput, in.Preset, owner.Username, owner.Role, store.PresetFor(owner.Role))
 	}
 	if in.Preset == store.PresetOwner || in.TTL > 0 || len(in.SSHKeys) > 0 {
 		if err := b.recently(who); err != nil {
@@ -926,10 +982,17 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 	}
 	// what who may give, the agent, its keys and its record are one write: a key taken meanwhile, or a
 	// record that cannot be written, leaves no agent half made
-	a, err := b.d.Store.CreateAgentRecorded(store.Agent{Name: in.Name, Owner: in.Owner, Preset: in.Preset, Scopes: in.Scopes, MachineAccess: in.Machines, CreatedBy: who.Name}, keys,
-		func() error { return b.withinCaller(who, in.Preset, in.Scopes, in.Machines) },
+	a, err := b.d.Store.CreateAgentRecorded(store.Agent{Name: in.Name, Owner: in.Owner, Preset: in.Preset, Scopes: in.Scopes, MachineAccess: in.Machines, Ends: in.Until, CreatedBy: who.Name}, keys,
+		func() error {
+			if p, ok := b.caller(who); ok {
+				if err := b.withinEnd(p, in.Until); err != nil {
+					return err
+				}
+			}
+			return b.withinCaller(who, in.Preset, in.Scopes, in.Machines)
+		},
 		func(a store.Agent) []store.AuditEntry {
-			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_create", Target: a.Name, Detail: a.Owner + " " + a.Preset + " " + a.String()}}
+			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "agent_create", Target: a.Name, Detail: a.Owner + " " + a.Preset + " " + a.String() + endText(a.Ends)}}
 		})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -940,22 +1003,30 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 		return AgentCreated{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
 	b.echo(ctx, b.t("%s made agent %s for %s (%s) via %s", who.Name, a.Name, a.Owner, b.presetName(a.Preset), b.viaName(who.Via)))
-	out := AgentCreated{Agent: b.agentView(a)}
 	if in.TTL > 0 {
 		return b.issueAgentToken(ctx, who, a, in.TTL, func(a store.Agent) error { return b.mayOpen(who, a) })
 	}
-	return out, nil
+	return AgentCreated{Agent: b.agentView(a), Connection: b.Connection(a.Name, "")}, nil
+}
+
+// Connection is what connects a client as the agent called name: with the token secret, or by signing in as it
+// without one.
+func (b *Bridge) Connection(name, secret string) Connection {
+	return Connection{Address: b.address() + "/mcp", Private: config.PrivateURL(b.rt().Config.PublicURL), Snippets: b.Snippets(secret, name)}
 }
 
 // AgentUpdate changes an agent. A nil field stays as it is. Scopes is nil to keep them; a non-nil list
 // sets the custom scopes (and is refused when it is empty). Scopes are applied only when the result is
 // custom; a preset clears them. Machines is the new machine access; a machine it keeps keeps its end,
-// and Forever names the machines whose end, if they had one, goes.
+// and Forever names the machines whose end, if they had one, goes. Until is when the agent ends, the zero
+// time when it no longer does. Disabled stops the agent, or lets it go on.
 type AgentUpdate struct {
+	Disabled *bool
 	Preset   *string
 	Machines *store.MachineAccess
 	Forever  []string
 	Scopes   []string
+	Until    *time.Time
 	// IfVersion is the version the agent was read at (store.CheckVersion).
 	IfVersion *int64
 }
@@ -964,8 +1035,17 @@ type AgentUpdate struct {
 // preset may not exceed the owner's role. Custom scopes follow checkCustom: never beyond the owner's role
 // or the caller's own scopes. A change that would give the agent a scope it did not want, the owner preset,
 // or a machine it did not reach, must stay within what the caller holds; the owner preset and a custom scope
-// it did not have also take a person's recent sign-in (recently). Narrowing keeps working. A refusal
-// changes nothing and is not audited. The command line is exempt.
+// it did not have also take a person's recent sign-in (recently), as a later end does, since it lets the
+// agent's credentials work for longer: that is giving the agent what it has again, held to the caller as such,
+// and an agent gives none a later end than its own (withinEnd). A person who moves the end takes the tokens
+// that end with the agent along (store.UpdateAgentTokensRecorded). Every change holds from the agent's next
+// request, whatever it signed in with. Narrowing keeps working. A refusal changes nothing and is not audited.
+// The command line is exempt.
+//
+// Disabling narrows: at once every credential of the agent is refused, what it has open ends and what it
+// saved no longer runs. Enabling gives back all of it, tokens and SSH keys included, so it is giving the agent
+// a credential: a person's recent sign-in (recently) and what a new token for the agent as it will be asks for
+// (mayEquip), which a later end asks for too, besides what a change that widens does.
 func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up AgentUpdate) (AgentView, error) {
 	a, err := b.manageableAgent(who, name)
 	if err != nil {
@@ -977,6 +1057,10 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	owner, ok := b.d.Store.Account(a.Owner)
 	if !ok {
 		return AgentView{}, ErrForbidden
+	}
+	disabled := a.Disabled
+	if up.Disabled != nil {
+		disabled = *up.Disabled
 	}
 	preset := a.Preset
 	if up.Preset != nil && *up.Preset != "" {
@@ -997,25 +1081,51 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 			}
 		}
 	} else if !store.PresetWithin(preset, owner.Role) {
-		return AgentView{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows", ErrBadInput, preset, owner.Username, owner.Role)
+		return AgentView{}, fmt.Errorf("%w: the role %s gives more than %s's role (%s) allows", ErrBadInput, preset, owner.Username, owner.Role)
 	}
-	if preset != a.Preset && preset == store.PresetOwner || preset == store.PresetCustom && gainsScope(a, scopes) {
+	until := a.Ends
+	if up.Until != nil {
+		until = up.Until.UTC()
+	}
+	later := !a.Ends.IsZero() && (until.IsZero() || until.After(a.Ends))
+	enabling := a.Disabled && !disabled
+	revives := enabling || later // what the agent signed in with before works again, or for longer
+	if preset != a.Preset && preset == store.PresetOwner || preset == store.PresetCustom && gainsScope(a, scopes) || revives {
 		if err := b.recently(who); err != nil {
 			return AgentView{}, err
 		}
 	}
 	// Only a change that gives the agent something new is held to the caller. Narrowing, or leaving it
 	// as it is, stays allowed: the caller is not granting a scope or a machine.
-	widens := b.grantWidens(who, a, preset, scopes, machines)
+	widens := revives || b.grantWidens(who, a, preset, scopes, machines)
 	// A change that widens is written with its audit entry, or not at all, and held to the caller in the same
 	// write; one that narrows is recorded afterwards, and goes ahead whatever the audit log says. The agent
 	// read above must be the one changed: one that changed meanwhile is refused, to be looked at again.
-	before := agentChangeText(a)
-	a, err = b.d.Store.UpdateAgentRecorded(name, func(x *store.Agent) error {
+	was, before := a.Disabled, agentChangeText(a)
+	entries := func(x store.Agent) (out []store.AuditEntry) {
+		e := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Target: name}
+		if after := agentChangeText(x); after != before {
+			e.Action, e.Detail = "agent_update", before+" -> "+after
+			out = append(out, e)
+		}
+		if x.Disabled != was {
+			e.Action, e.Detail = "agent_enable", ""
+			if x.Disabled {
+				e.Action = "agent_disable"
+			}
+			out = append(out, e)
+		}
+		return out
+	}
+	update := b.d.Store.UpdateAgentRecorded
+	if caller, _ := b.caller(who); cliActor(who) || caller.Person() {
+		update = b.d.Store.UpdateAgentTokensRecorded
+	}
+	a, err = update(name, func(x *store.Agent) error {
 		if err := store.CheckVersion(up.IfVersion, x.Version); err != nil {
 			return err
 		}
-		if agentChangeText(*x) != before {
+		if x.Disabled != was || agentChangeText(*x) != before {
 			return fmt.Errorf("agent %s changed meanwhile; look again and retry", name)
 		}
 		if widens {
@@ -1023,18 +1133,21 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 				return err
 			}
 		}
-		x.Preset, x.MachineAccess = preset, machines
+		x.Preset, x.MachineAccess, x.Ends, x.Disabled = preset, machines, until, disabled
 		if preset == store.PresetCustom {
 			x.Scopes = scopes
 		} else {
 			x.Scopes = nil
 		}
+		if revives {
+			return b.mayEquip(who, *x)
+		}
 		return nil
 	}, func(_, x store.Agent) []store.AuditEntry {
-		if !widens || agentChangeText(x) == before {
+		if !widens {
 			return nil
 		}
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_update", Target: name, Detail: before + " -> " + agentChangeText(x)}}
+		return entries(x)
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -1044,15 +1157,24 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	case err != nil:
 		return AgentView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
-	after := agentChangeText(a)
-	if before == after {
+	changed := entries(a)
+	if len(changed) == 0 {
 		return b.agentView(a), nil
 	}
 	b.Recheck()
-	if !widens {
-		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_update", Target: name, Detail: before + " -> " + after})
+	for _, e := range changed {
+		if !widens {
+			_ = b.d.Store.Audit(e)
+		}
+		switch e.Action {
+		case "agent_disable":
+			b.echo(ctx, b.t("%s disabled agent %s via %s", who.Name, name, b.viaName(who.Via)))
+		case "agent_enable":
+			b.echo(ctx, b.t("%s enabled agent %s via %s", who.Name, name, b.viaName(who.Via)))
+		default:
+			b.echo(ctx, b.t("%s changed agent %s to %s, %s, via %s", who.Name, name, b.presetName(a.Preset), b.accessWords(a.MachineAccess), b.viaName(who.Via)))
+		}
 	}
-	b.echo(ctx, b.t("%s changed agent %s to %s, %s, via %s", who.Name, name, b.presetName(a.Preset), b.accessWords(a.MachineAccess), b.viaName(who.Via)))
 	return b.agentView(a), nil
 }
 
@@ -1062,13 +1184,21 @@ func gainsScope(a store.Agent, scopes []string) bool {
 	return slices.ContainsFunc(scopes, func(sc string) bool { return !slices.Contains(had, sc) })
 }
 
-// agentChangeText is an agent's preset, its custom scopes and its machines, for the audit log.
+// agentChangeText is an agent's preset, its custom scopes, its machines and its end, for the audit log.
 func agentChangeText(a store.Agent) string {
 	text := a.Preset
 	if a.Preset == store.PresetCustom && len(a.Scopes) > 0 {
 		text += " " + strings.Join(a.Scopes, ",")
 	}
-	return text + " " + a.String()
+	return text + " " + a.String() + endText(a.Ends)
+}
+
+// endText is an agent's end in an audit entry's detail; nothing without one.
+func endText(until time.Time) string {
+	if until.IsZero() {
+		return ""
+	}
+	return " until " + until.UTC().Format(time.RFC3339)
 }
 
 // NewAgentToken gives an agent another static token, for its owner, or an admin who holds what the
@@ -1087,7 +1217,7 @@ func (b *Bridge) NewAgentToken(ctx context.Context, who Actor, name string, ttl 
 func (b *Bridge) issueAgentToken(ctx context.Context, who Actor, a store.Agent, ttl time.Duration, may func(store.Agent) error) (AgentCreated, error) {
 	// whether who may, the token and its record are one write: it is not issued without its record
 	secret, t, err := b.d.Store.CreateAgentTokenRecorded(a.Name, ttl, who.Name, who.Cred, may, func(t store.Token) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_token", Target: t.Name,
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "agent_token", Target: t.Name,
 			Detail: a.Name + " expires " + t.Expires.UTC().Format(time.DateOnly)}}
 	})
 	switch {
@@ -1101,7 +1231,7 @@ func (b *Bridge) issueAgentToken(ctx context.Context, who Actor, a store.Agent, 
 	b.echo(ctx, b.t("%s gave agent %s a token, expires %s, via %s", who.Name, a.Name, t.Expires.In(b.loc()).Format(time.DateOnly), b.viaName(who.Via)))
 	tv := AgentTokenView{Name: t.Name, Created: t.Created, Expires: t.Expires, Lifetime: store.FormatTTL(t.Lifetime)}
 	a, _ = b.d.Store.Agent(a.Name)
-	return AgentCreated{Agent: b.agentView(a), Token: &tv, Secret: secret, Snippets: b.Snippets(secret, a.Name)}, nil
+	return AgentCreated{Agent: b.agentView(a), Token: &tv, Secret: secret, Connection: b.Connection(a.Name, secret)}, nil
 }
 
 // DeleteAgent forgets an agent with all its credentials, for its owner or an admin.
@@ -1115,7 +1245,7 @@ func (b *Bridge) DeleteAgent(ctx context.Context, who Actor, name string) error 
 		return err
 	}
 	b.Recheck()
-	removed := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_delete", Target: name, Detail: a.Owner}
+	removed := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "agent_delete", Target: name, Detail: a.Owner}
 	for _, e := range append([]store.AuditEntry{removed}, store.Forgot(removed, name, words)...) {
 		_ = b.d.Store.Audit(e)
 	}
@@ -1140,7 +1270,7 @@ func (b *Bridge) RevokeGrant(ctx context.Context, who Actor, id string) error {
 		return err
 	}
 	b.Recheck()
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "oauth_revoke", Target: a.Name, Detail: g.ClientName})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "oauth_revoke", Target: a.Name, Detail: g.ClientName})
 	b.echo(ctx, b.t("%s revoked %s's sign-in to Beacon as agent %s via %s", who.Name, clean(g.ClientName, maxShort, false), a.Name, b.viaName(who.Via)))
 	return nil
 }
@@ -1153,7 +1283,7 @@ func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent,
 		return AgentView{}, err
 	}
 	if preset != "" && preset != store.PresetCustom && !store.ValidPreset(preset) {
-		return AgentView{}, fmt.Errorf("%w: unknown preset %q", ErrBadInput, preset)
+		return AgentView{}, fmt.Errorf("%w: unknown role %q", ErrBadInput, preset)
 	}
 	a, _, err := b.d.Store.ClaimToken(token, owner, agent, preset, who.Name, func(a store.Agent) error {
 		if p, ok := b.caller(who); ok && p.Agent != "" {
@@ -1173,7 +1303,7 @@ func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent,
 		return AgentView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
 	b.Recheck()
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "token_claim", Target: token, Detail: owner + " / " + a.Name + " " + a.Preset})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "token_claim", Target: token, Detail: owner + " / " + a.Name + " " + a.Preset})
 	b.echo(ctx, b.t("%s claimed token %s as agent %s of %s via %s", who.Name, token, a.Name, owner, b.viaName(who.Via)))
 	return b.agentView(a), nil
 }
@@ -1189,98 +1319,117 @@ func (b *Bridge) LegacyTokens() []store.Token {
 	return out
 }
 
-// OAuthAgent makes or reuses the agent a person allows an OAuth client to act as, and says what the grant
-// may do: a new agent is made with the preset and machine access allowed; an existing agent of the
-// person's, by its name, is never changed, and the grant may do no more than it may (a preset no
-// stronger than its own, machine access within its own), so that allowing a client never widens an agent
-// or its other credentials. The preset may not exceed the person's role, and the machine access is held
-// to the person as any other (withinCaller). The owner preset takes a recent sign-in (recently). It returns the agent and the grant's machine access. Audited
-// and echoed to the chat.
-func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName, name, preset string, machines store.MachineAccess, until time.Time) (store.Agent, store.MachineAccess, error) {
+// OAuthAgent makes the agent a person allows an OAuth client to act as, with the preset and machine access
+// chosen, and records that they allowed it until then. The preset may not exceed the person's role, and the
+// machine access is held to the person as any other (withinCaller); the owner preset takes a recent sign-in
+// (recently). A name that an agent has is refused (store.ErrExists): a client acts as an agent there is only
+// when the person chose that agent (SignInAgent). Audited and echoed to the chat.
+func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName, name, preset string, machines store.MachineAccess, until time.Time) (store.Agent, error) {
 	p, ok := b.caller(who)
 	if !ok || !p.Person() {
-		return store.Agent{}, store.MachineAccess{}, errPersonOnly
+		return store.Agent{}, errPersonOnly
 	}
 	owner, ok := b.d.Store.Account(p.User)
 	if !ok {
-		return store.Agent{}, store.MachineAccess{}, ErrForbidden
+		return store.Agent{}, ErrForbidden
 	}
 	if !store.PresetWithin(preset, owner.Role) {
-		return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: preset %s gives more than your role (%s) allows", ErrBadInput, preset, owner.Role)
+		return store.Agent{}, fmt.Errorf("%w: the role %s gives more than your role (%s) allows", ErrBadInput, preset, owner.Role)
 	}
 	if preset == store.PresetOwner {
 		if err := b.recently(who); err != nil {
-			return store.Agent{}, store.MachineAccess{}, err
+			return store.Agent{}, err
 		}
 	}
-	a, exists := b.d.Store.Agent(name)
 	machines = b.agentAccess(machines, store.MachineAccess{}, nil)
-	for m, end := range machines.MachineUntil {
-		if end.After(until) { // never beyond the sign-in itself
-			machines.MachineUntil[m] = until.UTC()
-		}
+	// Allowing is recorded before any code is issued, and the agent is made in the same write as the record:
+	// without it, there is neither the agent nor a sign-in.
+	a, err := b.d.Store.CreateAgentRecorded(store.Agent{Name: name, Owner: p.User, Preset: preset, MachineAccess: machines, Client: clientID, CreatedBy: who.Name}, nil,
+		func() error { return b.withinCaller(who, preset, nil, machines) },
+		func(a store.Agent) []store.AuditEntry {
+			return []store.AuditEntry{b.allowed(who, clientName, a, until)}
+		})
+	if err := allowProblem(err, name); err != nil {
+		return store.Agent{}, err
 	}
-	if exists && a.Owner == p.User { // never beyond the reused agent's own access to a machine
-		machines = capEnds(machines, a.Live(b.now()))
-	}
-	if err := b.withinCaller(who, preset, nil, machines); err != nil {
-		return store.Agent{}, store.MachineAccess{}, err
-	}
-	var err error
-	switch {
-	case exists && a.Owner != p.User:
-		return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: agent %s is someone else's; choose another name", store.ErrExists, name)
-	case exists:
-		if a.Preset != store.PresetCustom && !store.PresetAtMost(preset, a.Preset) {
-			return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: agent %s may do only what %s allows; choose that or less, or change the agent first", ErrBadInput, name, a.Preset)
-		}
-		if !machines.Within(a.Live(b.now())) {
-			return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: agent %s reaches %s; allow that or less, or change the agent first", ErrBadInput, name, a.Live(b.now()).Summary())
-		}
-	}
-	// Allowing is recorded before any code is issued, and a new agent is made in the same write as the
-	// record: without it, there is neither the agent nor a sign-in.
-	allow := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "oauth_allow", Target: name,
-		Detail: clientName + " " + preset + " " + machines.String() + " until " + until.UTC().Format(time.DateOnly)}
-	if exists {
-		err = b.recordGrant(allow)
-	} else {
-		a, err = b.d.Store.CreateAgentRecorded(store.Agent{Name: name, Owner: p.User, Preset: preset, MachineAccess: machines, Client: clientID, CreatedBy: who.Name}, nil,
-			func() error { return b.withinCaller(who, preset, nil, machines) },
-			func(store.Agent) []store.AuditEntry { return []store.AuditEntry{allow} })
-	}
-	switch {
-	case errors.Is(err, ErrUnrecorded):
-		return store.Agent{}, store.MachineAccess{}, err
-	case errors.Is(err, store.ErrUnrecorded):
-		return store.Agent{}, store.MachineAccess{}, unrecorded("oauth_allow", name)
-	case errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput):
-		return store.Agent{}, store.MachineAccess{}, err
-	case err != nil:
-		return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
-	}
-	b.echo(ctx, b.t("%s allowed %s to use Beacon as agent %s (%s) until %s", who.Name, clean(clientName, maxShort, false), a.Name, b.presetName(preset), until.In(b.loc()).Format(time.DateOnly)))
-	return a, machines, nil
+	b.echoAllowed(ctx, who, clientName, a, until)
+	return a, nil
 }
 
-// capEnds gives every machine access names an end no later than within's for it, where within names the
-// machine with an end: a sign-in of a reused agent reaches a machine for as long as the agent does, at
-// most.
-func capEnds(access, within store.MachineAccess) store.MachineAccess {
-	out := store.MachineAccess{Access: access.Access, Machines: slices.Clone(access.Machines), MachineUntil: maps.Clone(access.MachineUntil)}
-	for _, m := range out.Machines {
-		limit := within.Until(m)
-		if !within.Names(m) || limit.IsZero() {
-			continue
-		}
-		if end := out.Until(m); end.IsZero() || end.After(limit) {
-			if out.MachineUntil == nil {
-				out.MachineUntil = map[string]time.Time{}
-			}
-			out.MachineUntil[m] = limit
-		}
+// AgentShown says which state of an agent somebody is shown: another once its role, its scopes, its machines or its
+// end changed, it was disabled or enabled, or it was made again under its name.
+func AgentShown(a store.Agent) string {
+	return strconv.FormatInt(a.Created.UnixNano(), 36) + "-" + strconv.FormatInt(a.Version, 10)
+}
+
+// ErrAgentChanged is an agent that is not as the person was shown it.
+var ErrAgentChanged = errors.New("the agent changed since it was shown")
+
+// SignInAgent lets an OAuth client act as an agent the person has, until then, and records it. The agent stays
+// as it is, and the client may do what the agent may, no more and, once the agent is changed, no less. The person
+// allows what they were shown (AgentShown): an agent that changed since is refused (ErrAgentChanged), in the
+// transaction that records the leave. Another person's agent, and one that is not there, get the same answer (store.ErrNotFound); one that has ended is
+// refused (ErrBadInput), as a disabled one is (store.ErrAgentDisabled). An agent with the owner preset takes a recent sign-in (recently), like giving it one.
+// An agent no client signed in as before is remembered as this client's. Audited and echoed to the chat.
+func (b *Bridge) SignInAgent(ctx context.Context, who Actor, clientID, clientName, name, shown string, until time.Time) (store.Agent, error) {
+	p, ok := b.caller(who)
+	if !ok || !p.Person() {
+		return store.Agent{}, errPersonOnly
 	}
-	return out
+	a, err := b.d.Store.UpdateAgentRecorded(name, func(a *store.Agent) error {
+		switch {
+		case a.Owner != p.User:
+			return store.ErrNotFound
+		case a.Ended(b.now()):
+			return fmt.Errorf("%w: agent %s has ended; give it a later end first", ErrBadInput, name)
+		case a.Disabled: // its sign-in would be refused from the start
+			return store.ErrAgentDisabled
+		case AgentShown(*a) != shown:
+			return ErrAgentChanged
+		}
+		if a.Preset == store.PresetOwner {
+			if err := b.recently(who); err != nil {
+				return err
+			}
+		}
+		if a.Client == "" {
+			a.Client = clientID
+		}
+		return nil
+	}, func(_, a store.Agent) []store.AuditEntry {
+		return []store.AuditEntry{b.allowed(who, clientName, a, until)}
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return store.Agent{}, fmt.Errorf("%w: you have no agent called %q", store.ErrNotFound, name)
+	}
+	if err := allowProblem(err, name); err != nil {
+		return store.Agent{}, err
+	}
+	b.echoAllowed(ctx, who, clientName, a, until)
+	return a, nil
+}
+
+// allowed is the audit entry of a person who lets a client act as agent a.
+func (b *Bridge) allowed(who Actor, clientName string, a store.Agent, until time.Time) store.AuditEntry {
+	return store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "oauth_allow", Target: a.Name,
+		Detail: clientName + " " + a.Preset + " " + a.String() + " until " + until.UTC().Format(time.DateOnly)}
+}
+
+func (b *Bridge) echoAllowed(ctx context.Context, who Actor, clientName string, a store.Agent, until time.Time) {
+	b.echo(ctx, b.t("%s allowed %s to use Beacon as agent %s (%s) until %s", who.Name, clean(clientName, maxShort, false), a.Name, b.presetName(a.Preset), until.In(b.loc()).Format(time.DateOnly)))
+}
+
+// allowProblem is why a client was not allowed to act as the agent called name, from the store's err.
+func allowProblem(err error, name string) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, store.ErrUnrecorded):
+		return unrecorded("oauth_allow", name)
+	case errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput), errors.Is(err, ErrRecentSignIn), errors.Is(err, store.ErrAgentDisabled), errors.Is(err, ErrAgentChanged):
+		return err
+	}
+	return fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 }
 
 // OAuthReplayed records that an authorization code or a refresh token was sent again after it was used,
@@ -1401,7 +1550,7 @@ func (b *Bridge) AddSSHKey(ctx context.Context, who Actor, agent, line, comment 
 	}
 	var holder string
 	entry := func(holder string) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "ssh_key_add", Target: holder, Detail: k.Fingerprint + " " + k.Comment}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_key_add", Target: holder, Detail: k.Fingerprint + " " + k.Comment}}
 	}
 	switch {
 	case owner.account != nil:
@@ -1449,24 +1598,50 @@ func (b *Bridge) RemoveSSHKey(ctx context.Context, who Actor, agent, fp string) 
 		return err
 	}
 	b.Recheck()
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "ssh_key_remove", Target: holder, Detail: fp})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_key_remove", Target: holder, Detail: fp})
 	b.echo(ctx, b.t("%s removed SSH key %s from %s via %s", who.Name, fp, holder, b.viaName(who.Via)))
 	return nil
 }
 
 // ---- snippets
 
-// Snippets are the ready-made ways to connect an agent with a token: Claude Code, Codex, curl, and the SSH
-// configuration when the agent has a key and the channel is on.
-func (b *Bridge) Snippets(secret, agent string) []Snippet {
-	base := strings.TrimSuffix(b.rt().Config.PublicURL, "/")
-	if base == "" {
-		base = "https://beacon.example.com"
+// address is where people and agents find Beacon; an example while its public address is not set.
+func (b *Bridge) address() string {
+	if base := strings.TrimSuffix(b.rt().Config.PublicURL, "/"); base != "" {
+		return base
 	}
+	return "https://beacon.example.com"
+}
+
+// Snippets are the ready-made ways to connect an agent, one for each kind of client: with the token secret, or
+// without one, where the client signs in as the agent in the browser. The console and the command line show the
+// same. Cursor has none without a token: its sign-in returns to an address of its own (cursor://), which
+// Beacon registers for no client (oauth.CheckRedirect). The SSH configuration is there when the agent has a key
+// and the channel is on.
+func (b *Bridge) Snippets(secret, agent string) []Snippet {
+	base := b.address()
+	mcp := base + "/mcp"
+	if secret == "" {
+		return []Snippet{
+			{Key: "claude-code", Title: "Claude Code", Text: "claude mcp add --transport http --scope user beacon " + mcp + "\nclaude mcp login beacon"},
+			{Key: "codex", Title: "Codex", Text: "codex mcp add beacon --url " + mcp + "\ncodex mcp login beacon"},
+			{Key: "mcp", Title: "Another MCP client", Text: mcp},
+		}
+	}
+	bearer := "Authorization: Bearer " + secret
 	out := []Snippet{
-		{Key: "claude-code", Title: "Claude Code", Text: fmt.Sprintf(`claude mcp add --transport http beacon %s/mcp --header "Authorization: Bearer %s"`, base, secret)},
-		{Key: "codex", Title: "Codex", Text: fmt.Sprintf("export BEACON_TOKEN=%s\ncodex mcp add beacon --url %s/mcp --bearer-token-env-var BEACON_TOKEN", secret, base)},
-		{Key: "curl", Title: "curl", Text: fmt.Sprintf(`curl -H "Authorization: Bearer %s" %s/api/v1/me`, secret, base)},
+		{Key: "claude-code", Title: "Claude Code", Text: fmt.Sprintf("claude mcp add --transport http --scope user beacon %s --header %q", mcp, bearer)},
+		{Key: "codex", Title: "Codex", Text: fmt.Sprintf("export BEACON_TOKEN=%s\ncodex mcp add beacon --url %s --bearer-token-env-var BEACON_TOKEN", secret, mcp)},
+		{Key: "cursor", Title: "Cursor (~/.cursor/mcp.json)", Text: fmt.Sprintf(`{
+  "mcpServers": {
+    "beacon": {
+      "url": %q,
+      "headers": { "Authorization": %q }
+    }
+  }
+}`, mcp, "Bearer "+secret)},
+		{Key: "mcp", Title: "Another MCP client (address and header)", Text: mcp + "\n" + bearer},
+		{Key: "curl", Title: "curl", Text: fmt.Sprintf(`curl -H "%s" %s/api/v1/me`, bearer, base)},
 	}
 	if s := b.SSHConfig(agent); s != "" {
 		out = append(out, Snippet{Key: "ssh", Title: "~/.ssh/config", Text: s})

@@ -217,7 +217,7 @@ func newRegistration() string {
 // registration: what was open on the old one closes). Seal is called in the same transaction with the
 // registration the cluster is stored under, to seal its credential to it; nil keeps Sealed as given.
 // The change and its audit entry are one write.
-func (s *Store) AddCluster(c Cluster, replace bool, actor, via string, seal func(*Cluster) error, check ClusterCheck) (before *Cluster, after Cluster, err error) {
+func (s *Store) AddCluster(c Cluster, replace bool, actor, via string, seal func(*Cluster) error, check ClusterCheck, why ...Cause) (before *Cluster, after Cluster, err error) {
 	normalCluster(&c)
 	now := s.now().UTC()
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
@@ -226,6 +226,9 @@ func (s *Store) AddCluster(c Cluster, replace bool, actor, via string, seal func
 		if old, ok := getCluster(tx, c.Name); ok {
 			if !replace {
 				return fmt.Errorf("%w: a cluster is called %q already", ErrExists, c.Name)
+			}
+			if err := s.unheld(ClusterTarget(c.Name)); err != nil {
+				return err
 			}
 			before = &old
 			action = "cluster_replace"
@@ -249,7 +252,7 @@ func (s *Store) AddCluster(c Cluster, replace bool, actor, via string, seal func
 			return err
 		}
 		after = c
-		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Action: action, Object: ClusterTarget(c.Name),
+		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Context: causeContext(why), Action: action, Object: ClusterTarget(c.Name),
 			Detail: ClusterSummary(c)})
 	})
 	return before, after, err
@@ -258,7 +261,7 @@ func (s *Store) AddCluster(c Cluster, replace bool, actor, via string, seal func
 // UpdateCluster changes the cluster called name with change, when ifVersion is its version (0 skips
 // the check). Change cannot alter its name or registration; it sees the stored cluster, its sealed
 // credential included, and may seal a new one to the same registration.
-func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, change func(*Cluster) error, check ClusterCheck) (before Cluster, after Cluster, err error) {
+func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, change func(*Cluster) error, check ClusterCheck, why ...Cause) (before Cluster, after Cluster, err error) {
 	now := s.now().UTC()
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		old, ok := getCluster(tx, name)
@@ -267,6 +270,9 @@ func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, c
 		}
 		if ifVersion != 0 && ifVersion != old.Version {
 			return ErrConflict
+		}
+		if err := s.unheldVersion(ClusterTarget(name)); err != nil {
+			return err
 		}
 		before = old
 		c := old
@@ -289,7 +295,7 @@ func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, c
 			return err
 		}
 		after = c
-		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Action: "cluster_update", Object: ClusterTarget(c.Name),
+		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Context: causeContext(why), Action: "cluster_update", Object: ClusterTarget(c.Name),
 			Detail: clusterChange(before, c)})
 	})
 	return before, after, err
@@ -297,7 +303,7 @@ func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, c
 
 // DeleteCluster removes the cluster called name. Rules that name it keep naming it, as they do a
 // machine that is gone: a cluster added again under the name is reached as they say.
-func (s *Store) DeleteCluster(name, actor, via string, check ClusterCheck) (Cluster, error) {
+func (s *Store) DeleteCluster(name, actor, via string, check ClusterCheck, why ...Cause) (Cluster, error) {
 	var old Cluster
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		var ok bool
@@ -309,10 +315,13 @@ func (s *Store) DeleteCluster(name, actor, via string, check ClusterCheck) (Clus
 				return err
 			}
 		}
+		if err := s.unheld(ClusterTarget(name)); err != nil {
+			return err
+		}
 		if err := tx.Delete(bucketClusters, []byte(name)); err != nil {
 			return err
 		}
-		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Action: "cluster_remove", Object: ClusterTarget(name),
+		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Context: causeContext(why), Action: "cluster_remove", Object: ClusterTarget(name),
 			Detail: ClusterSummary(old)})
 	})
 	return old, err
@@ -457,11 +466,14 @@ func (p Principal) CoversCluster(c Cluster) bool {
 	return true
 }
 
+// takesClusters reports whether the credential the principal came with goes with the use of clusters: any but
+// an OAuth sign-in, and one whose consent page said that its agent has every cluster (Grant).
+func (p Principal) takesClusters() bool { return p.Grant == "" || p.clustersAllowed }
+
 // UsesCluster reports whether the principal may use cluster c through Beacon's proxy now: it holds
-// kubernetes:access, came with a credential the proxy takes (not an OAuth sign-in, whose consent named
-// no cluster), and covers the cluster.
+// kubernetes:access, its credential goes with clusters, and it covers the cluster.
 func (p Principal) UsesCluster(c Cluster) bool {
-	return p.Has(ClusterKubeScope) && p.Grant == "" && p.CoversCluster(c)
+	return p.Has(ClusterKubeScope) && p.takesClusters() && p.CoversCluster(c)
 }
 
 // ClustersCovered are the clusters p covers (CoversCluster) by name, each with when it was added: for

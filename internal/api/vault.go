@@ -52,6 +52,7 @@ var vaultRoutes = []vaultRoute{
 	{"POST " + vaultPath + "/items/{id}/totp", vaultItemTOTP},
 	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
 	{"POST " + vaultPath + "/items/{id}/use", vaultUseItem},
+	{"POST " + vaultPath + "/items/{id}/use/resume", vaultResumeUse},
 	{"GET " + vaultPath + "/items/{id}/attachments", vaultAttachments},
 	{"POST " + vaultPath + "/items/{id}/attachments", vaultUploadAttachment},
 	{"POST " + vaultPath + "/items/{id}/attachments/{attachment}/download", vaultDownloadAttachment},
@@ -122,7 +123,12 @@ func (s *Server) vaultHandle(h vaultHandler) func(http.ResponseWriter, *http.Req
 			vaultError(w, vault.ErrState)
 			return
 		}
-		h(w, r, p, s.Vault)
+		run, reason, err := RunOf(r.Header)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		h(w, r.WithContext(vault.WithRun(r.Context(), run, reason)), p, s.Vault)
 	}
 }
 
@@ -162,6 +168,9 @@ func VaultErrorOf(err error) (status int, code, msg string) {
 		vault.ErrStorageFull:       {http.StatusRequestEntityTooLarge, "vault.storage_full"},
 		vault.ErrEmergency:         {http.StatusConflict, "vault.emergency_state"},
 		vault.ErrPasskeyExists:     {http.StatusConflict, "vault.passkey_exists"},
+		vault.ErrReflected:         {http.StatusConflict, "secret.reflected"},
+		vault.ErrTooShort:          {http.StatusConflict, "secret.too_short"},
+		vault.ErrTooWeak:           {http.StatusConflict, "secret.too_weak"},
 	} {
 		if errors.Is(err, target) {
 			if r, ok := errors.AsType[vault.Refusal](err); ok {
@@ -275,7 +284,7 @@ func vaultCreateItem(w http.ResponseWriter, r *http.Request, p store.Principal, 
 	if !readJSON(w, r, &in) {
 		return
 	}
-	it, err := v.CreateItem(r.Context(), p, "api", in)
+	it, err := v.CreateItem(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusCreated, it, err)
 }
 
@@ -289,22 +298,22 @@ func vaultUpdateItem(w http.ResponseWriter, r *http.Request, p store.Principal, 
 	if !readJSON(w, r, &in) {
 		return
 	}
-	it, err := v.UpdateItem(r.Context(), p, "api", r.PathValue("id"), in)
+	it, err := v.UpdateItem(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, it, err)
 }
 
 func vaultTrashItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	it, err := v.Trash(r.Context(), p, "api", r.PathValue("id"))
+	it, err := v.Trash(r.Context(), p, viaOf(r), r.PathValue("id"))
 	vaultAnswer(w, http.StatusOK, it, err)
 }
 
 func vaultRestoreItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	it, err := v.Restore(r.Context(), p, "api", r.PathValue("id"))
+	it, err := v.Restore(r.Context(), p, viaOf(r), r.PathValue("id"))
 	vaultAnswer(w, http.StatusOK, it, err)
 }
 
 func vaultPurgeItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	vaultAnswer(w, http.StatusNoContent, nil, v.Purge(r.Context(), p, "api", r.PathValue("id")))
+	vaultAnswer(w, http.StatusNoContent, nil, v.Purge(r.Context(), p, viaOf(r), r.PathValue("id")))
 }
 
 // vaultBulk does one action on several items, each checked and recorded as the action on it alone; an
@@ -314,7 +323,7 @@ func vaultBulk(w http.ResponseWriter, r *http.Request, p store.Principal, v *vau
 	if !readJSON(w, r, &in) {
 		return
 	}
-	results, err := v.Bulk(r.Context(), p, "api", in)
+	results, err := v.Bulk(r.Context(), p, viaOf(r), in)
 	if err != nil {
 		vaultError(w, err)
 		return
@@ -343,7 +352,7 @@ func vaultCloneItem(w http.ResponseWriter, r *http.Request, p store.Principal, v
 	if !readOptional(w, r, &in) {
 		return
 	}
-	it, err := v.Clone(r.Context(), p, "api", r.PathValue("id"), in)
+	it, err := v.Clone(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusCreated, it, err)
 }
 
@@ -354,7 +363,7 @@ func vaultSaveLogin(w http.ResponseWriter, r *http.Request, p store.Principal, v
 	if !readJSON(w, r, &in) {
 		return
 	}
-	it, err := v.SaveLogin(r.Context(), p, vaultVia(r), in)
+	it, err := v.SaveLogin(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusCreated, it, err)
 }
 
@@ -364,11 +373,14 @@ type passwordBody struct {
 
 // vaultSetPassword changes a login's password, the old one to its history.
 func vaultSetPassword(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	var in passwordBody
+	var in struct {
+		passwordBody
+		Revision int64 `json:"revision"`
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	it, err := v.SetPassword(r.Context(), p, vaultVia(r), r.PathValue("id"), in.Password)
+	it, err := v.SetPassword(r.Context(), p, viaOf(r), r.PathValue("id"), in.Password, in.Revision)
 	vaultAnswer(w, http.StatusOK, it, err)
 }
 
@@ -386,12 +398,13 @@ func vaultComparePassword(w http.ResponseWriter, r *http.Request, p store.Princi
 // QR code on the page.
 func vaultSetTOTP(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	var in struct {
-		TOTP string `json:"totp"`
+		TOTP     string `json:"totp"`
+		Revision int64  `json:"revision"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	it, err := v.SetTOTP(r.Context(), p, vaultVia(r), r.PathValue("id"), in.TOTP)
+	it, err := v.SetTOTP(r.Context(), p, viaOf(r), r.PathValue("id"), in.TOTP, in.Revision)
 	vaultAnswer(w, http.StatusOK, it, err)
 }
 
@@ -402,7 +415,7 @@ func vaultCreatePasskey(w http.ResponseWriter, r *http.Request, p store.Principa
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := v.CreatePasskey(r.Context(), p, vaultVia(r), in)
+	out, err := v.CreatePasskey(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusCreated, out, err)
 }
 
@@ -412,13 +425,13 @@ func vaultSignPasskey(w http.ResponseWriter, r *http.Request, p store.Principal,
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := v.SignPasskey(r.Context(), p, vaultVia(r), r.PathValue("id"), r.PathValue("credential"), in)
+	out, err := v.SignPasskey(r.Context(), p, viaOf(r), r.PathValue("id"), r.PathValue("credential"), in)
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 // vaultDeletePasskey removes a passkey from a login, with its private key.
 func vaultDeletePasskey(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	it, err := v.DeletePasskey(r.Context(), p, "api", r.PathValue("id"), r.PathValue("credential"))
+	it, err := v.DeletePasskey(r.Context(), p, viaOf(r), r.PathValue("id"), r.PathValue("credential"))
 	vaultAnswer(w, http.StatusOK, it, err)
 }
 
@@ -427,16 +440,8 @@ func vaultRevealItem(w http.ResponseWriter, r *http.Request, p store.Principal, 
 	if !readOptional(w, r, &in) {
 		return
 	}
-	it, err := v.Reveal(r.Context(), p, vaultVia(r), r.PathValue("id"), in)
+	it, err := v.Reveal(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, it, err)
-}
-
-// vaultVia is how the vault's audit records name the way a request came: a browser extension, or the API.
-func vaultVia(r *http.Request) string {
-	if fromDevice(r) {
-		return "extension"
-	}
-	return "api"
 }
 
 func vaultItemTOTP(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
@@ -446,7 +451,7 @@ func vaultItemTOTP(w http.ResponseWriter, r *http.Request, p store.Principal, v 
 	if !readOptional(w, r, &in) {
 		return
 	}
-	code, err := v.ItemTOTP(r.Context(), p, "api", r.PathValue("id"), in.Password)
+	code, err := v.ItemTOTP(r.Context(), p, viaOf(r), r.PathValue("id"), in.Password)
 	vaultAnswer(w, http.StatusOK, code, err)
 }
 
@@ -461,8 +466,13 @@ func vaultUseItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *
 	if !readOptional(w, r, &in) {
 		return
 	}
-	res, err := v.Use(r.Context(), p, "api", r.PathValue("id"), in)
+	res, err := v.Use(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, res, err)
+}
+
+func vaultResumeUse(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	it, err := v.ResumeUse(r.Context(), p, viaOf(r), r.PathValue("id"))
+	vaultAnswer(w, http.StatusOK, it, err)
 }
 
 func vaultFolders(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
@@ -479,7 +489,7 @@ func vaultCreateFolder(w http.ResponseWriter, r *http.Request, p store.Principal
 	if !readJSON(w, r, &in) {
 		return
 	}
-	f, err := v.CreateFolder(r.Context(), p, "api", in.Name)
+	f, err := v.CreateFolder(r.Context(), p, viaOf(r), in.Name)
 	vaultAnswer(w, http.StatusCreated, f, err)
 }
 
@@ -488,12 +498,12 @@ func vaultRenameFolder(w http.ResponseWriter, r *http.Request, p store.Principal
 	if !readJSON(w, r, &in) {
 		return
 	}
-	f, err := v.RenameFolder(r.Context(), p, "api", r.PathValue("id"), in.Name)
+	f, err := v.RenameFolder(r.Context(), p, viaOf(r), r.PathValue("id"), in.Name)
 	vaultAnswer(w, http.StatusOK, f, err)
 }
 
 func vaultDeleteFolder(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteFolder(r.Context(), p, "api", r.PathValue("id")))
+	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteFolder(r.Context(), p, viaOf(r), r.PathValue("id")))
 }
 
 func vaultCollections(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
@@ -506,7 +516,7 @@ func vaultCreateCollection(w http.ResponseWriter, r *http.Request, p store.Princ
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c, err := v.CreateCollection(r.Context(), p, "api", in)
+	c, err := v.CreateCollection(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusCreated, c, err)
 }
 
@@ -520,12 +530,12 @@ func vaultUpdateCollection(w http.ResponseWriter, r *http.Request, p store.Princ
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c, err := v.UpdateCollection(r.Context(), p, "api", r.PathValue("id"), in)
+	c, err := v.UpdateCollection(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, c, err)
 }
 
 func vaultDeleteCollection(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteCollection(r.Context(), p, "api", r.PathValue("id")))
+	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteCollection(r.Context(), p, viaOf(r), r.PathValue("id")))
 }
 
 func vaultGrants(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
@@ -539,12 +549,12 @@ func vaultCreateGrant(w http.ResponseWriter, r *http.Request, p store.Principal,
 	if !readJSON(w, r, &in) {
 		return
 	}
-	g, err := v.CreateGrant(r.Context(), p, "api", in)
+	g, err := v.CreateGrant(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusCreated, g, err)
 }
 
 func vaultRevokeGrant(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	vaultAnswer(w, http.StatusNoContent, nil, v.RevokeGrant(r.Context(), p, "api", r.PathValue("id")))
+	vaultAnswer(w, http.StatusNoContent, nil, v.RevokeGrant(r.Context(), p, viaOf(r), r.PathValue("id")))
 }
 
 // vaultGenerate makes a password, a passphrase or a username; a forwarded email alias comes from the
@@ -569,7 +579,7 @@ func vaultCreateSend(w http.ResponseWriter, r *http.Request, p store.Principal, 
 	if !readBig(w, r, &in, 128<<10) {
 		return
 	}
-	snd, err := v.CreateSend(r.Context(), p, "api", in)
+	snd, err := v.CreateSend(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusCreated, snd, err)
 }
 
@@ -578,12 +588,12 @@ func vaultUpdateSend(w http.ResponseWriter, r *http.Request, p store.Principal, 
 	if !readBig(w, r, &in, 128<<10) {
 		return
 	}
-	snd, err := v.UpdateSend(r.Context(), p, "api", r.PathValue("id"), in)
+	snd, err := v.UpdateSend(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, snd, err)
 }
 
 func vaultDeleteSend(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteSend(r.Context(), p, "api", r.PathValue("id")))
+	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteSend(r.Context(), p, viaOf(r), r.PathValue("id")))
 }
 
 // vaultUploadSendFile takes the body as a file Send's encrypted file, once; its length must be the
@@ -594,7 +604,7 @@ func vaultUploadSendFile(w http.ResponseWriter, r *http.Request, p store.Princip
 		return
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime))
-	snd, err := v.UploadSendFile(r.Context(), p, "api", r.PathValue("id"), r.ContentLength, r.Body)
+	snd, err := v.UploadSendFile(r.Context(), p, viaOf(r), r.PathValue("id"), r.ContentLength, r.Body)
 	vaultAnswer(w, http.StatusOK, snd, err)
 }
 
@@ -670,7 +680,7 @@ func vaultImportWith(w http.ResponseWriter, r *http.Request, p store.Principal, 
 	if !readBig(w, r, &in, 3*vault.MaxImport/2) {
 		return
 	}
-	out, err := v.Import(r.Context(), p, "api", in, preview)
+	out, err := v.Import(r.Context(), p, viaOf(r), in, preview)
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
@@ -679,7 +689,7 @@ func vaultExport(w http.ResponseWriter, r *http.Request, p store.Principal, v *v
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := v.Export(r.Context(), p, "api", in)
+	out, err := v.Export(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
@@ -694,7 +704,7 @@ func vaultReports(w http.ResponseWriter, r *http.Request, p store.Principal, v *
 		}
 		in.OldDays = n
 	}
-	out, err := v.Reports(r.Context(), p, "api", in)
+	out, err := v.Reports(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
@@ -707,6 +717,6 @@ func vaultBreaches(w http.ResponseWriter, r *http.Request, p store.Principal, v 
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := v.Breaches(r.Context(), p, "api", in.Account)
+	out, err := v.Breaches(r.Context(), p, viaOf(r), in.Account)
 	vaultAnswer(w, http.StatusOK, out, err)
 }

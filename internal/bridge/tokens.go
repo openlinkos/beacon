@@ -119,12 +119,12 @@ func (b *Bridge) Whoami(p store.Principal, via string) (TokenView, error) {
 // keeps working for store.RenewGrace. At most once every store.RenewEvery; never for an enrolled
 // machine's token or an OAuth access token. Echoed to the chat, as every write is, and renewed only with
 // its audit entry (ErrUnrecorded otherwise: the token keeps the secret it had).
-func (b *Bridge) RenewToken(ctx context.Context, p store.Principal, via string) (Renewed, error) {
+func (b *Bridge) RenewToken(ctx context.Context, p store.Principal, who Actor) (Renewed, error) {
 	if p.Token == "" {
 		return Renewed{}, ErrOAuthNotRenewable
 	}
 	secret, t, err := b.d.Store.RenewTokenRecorded(p.Token, func(t store.Token) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: p.Name(), Via: via, Action: "token_renew", Target: t.Name,
+		return []store.AuditEntry{{Actor: p.Name(), Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "token_renew", Target: t.Name,
 			Detail: "expires " + t.Expires.UTC().Format(time.DateOnly) + "; the old secret works until " + t.OldUntil.UTC().Format(time.RFC3339)}}
 	})
 	switch {
@@ -136,7 +136,7 @@ func (b *Bridge) RenewToken(ctx context.Context, p store.Principal, via string) 
 	loc := b.loc()
 	b.echo(ctx, b.t("Token %s renewed, expires %s", t.Name, t.Expires.In(loc).Format(time.DateOnly)))
 	p.Expires = t.Expires
-	return Renewed{Token: b.credentialView(p, t, via), Secret: secret, OldValidUntil: t.OldUntil}, nil
+	return Renewed{Token: b.credentialView(p, t, who.Via), Secret: secret, OldValidUntil: t.OldUntil}, nil
 }
 
 func (b *Bridge) loc() *time.Location {
@@ -237,7 +237,7 @@ func (b *Bridge) EnrollNode(ctx context.Context, who Actor, kind, subject string
 			if old != nil {
 				action = "enroll_rotate"
 			}
-			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: via, Action: action, Target: t.Name, Detail: scope}}
+			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: via, Run: who.Run, Reason: who.Reason, Action: action, Target: t.Name, Detail: scope}}
 		})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):

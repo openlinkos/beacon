@@ -24,7 +24,8 @@ func caller(ctx context.Context) (store.Principal, error) {
 
 func addWhoami(s *mcp.Server, me func(store.Principal) api.Me) {
 	registerTool(s, &mcp.Tool{Name: "whoami", Title: "Who you are to Beacon", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)},
-		Description: "Who you are to Beacon and what you may do, as GET /api/v1/me says it: the name the audit log gives you (the person you act for and your agent's name), whether you are a person, an agent or a token, the scopes you may use now within that person's role, the machines you reach, the person's groups, when your credential expires, and which of Beacon's features are on."},
+		Description: "Who you are to Beacon and what you may do. summary says it in one line. Also the name the audit log gives you, your own role (preset) and that of the person you act " +
+			"for (role), the scopes you may use now, the machines you reach, that person's groups, when your credential expires, and which of Beacon's features are on."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, api.Me, error) {
 			who, err := caller(ctx)
 			if err != nil {

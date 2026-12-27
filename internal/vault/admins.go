@@ -71,7 +71,7 @@ func (w who) notAdmin() error {
 	if w.agent == nil {
 		return ErrDenied
 	}
-	return Refusal{Kind: ErrDenied, Text: "this takes administering the vault: an owner or an admin of the vault does it, or their agent with the owner preset"}
+	return Refusal{Kind: ErrDenied, Text: "this takes administering the vault: an owner or an admin of the vault does it, or their agent with the owner role"}
 }
 
 // Manages reports whether p manages the whole vault (administers).

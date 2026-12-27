@@ -64,7 +64,7 @@ func (s *Service) Check(ctx context.Context, who sshgate.Actor, name string) (Ch
 		if res.Problem != "" {
 			detail += ": " + res.Problem
 		}
-		_ = s.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "cluster_check", Target: store.ClusterTarget(name), Detail: clip(detail, 500)})
+		_ = s.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "cluster_check", Target: store.ClusterTarget(name), Detail: clip(detail, 500)})
 	}()
 	cc, err := s.connFor(c)
 	if err != nil {
@@ -198,7 +198,7 @@ func (s *Service) Kubeconfig(who sshgate.Actor, name string, o KubeconfigOptions
 			return nil, err
 		}
 		in.Token, in.TokenFile, in.Expires = secret, "", cs.Expires.Format(time.RFC3339)
-		_ = s.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "kube_credential_issue", Target: store.ClusterTarget(name),
+		_ = s.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "kube_credential_issue", Target: store.ClusterTarget(name),
 			Detail: "a credential for kubectl " + cs.ID() + ", until " + in.Expires})
 	}
 	return WriteKubeconfig(in)

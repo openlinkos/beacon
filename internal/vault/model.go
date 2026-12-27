@@ -104,12 +104,15 @@ type SSHKey struct {
 	Fingerprint *string `json:"fingerprint,omitempty"`
 }
 
-// API is a service secret and the one HTTPS request it may be sent in. The secret is a secret.
+// API is a service secret and the HTTPS requests it may be sent in: to the endpoint and what is under it,
+// with Method (GET when there is none) or, when the caller asks for it, one of Methods. The secret is a
+// secret.
 type API struct {
-	Endpoint   *string `json:"endpoint,omitempty"`
-	Method     *string `json:"method,omitempty"`
-	HeaderName *string `json:"header_name,omitempty"`
-	Secret     *string `json:"secret,omitempty"`
+	Endpoint   *string  `json:"endpoint,omitempty"`
+	Method     *string  `json:"method,omitempty"`
+	Methods    []string `json:"methods,omitempty"`
+	HeaderName *string  `json:"header_name,omitempty"`
+	Secret     *string  `json:"secret,omitempty"`
 }
 
 // PasswordHistory is a login password that was replaced, and when.
@@ -140,9 +143,11 @@ type Summary struct {
 	Fingerprint  string `json:"fingerprint,omitempty"`
 	Endpoint     string `json:"endpoint,omitempty"`
 	Method       string `json:"method,omitempty"`
-	HeaderName   string `json:"header_name,omitempty"`
-	HasPassword  bool   `json:"has_password,omitempty"`
-	HasTOTP      bool   `json:"has_totp,omitempty"`
+	// Methods are the methods an API credential may be used with besides Method.
+	Methods     []string `json:"methods,omitempty"`
+	HeaderName  string   `json:"header_name,omitempty"`
+	HasPassword bool     `json:"has_password,omitempty"`
+	HasTOTP     bool     `json:"has_totp,omitempty"`
 	// Passkeys are a login's passkeys as a list names them: for which site and which account.
 	Passkeys []PasskeySummary `json:"passkeys,omitempty"`
 	// EmptySecrets are a card's or an identity's secret fields that hold nothing (number, code, ssn,
@@ -217,6 +222,7 @@ func summarise(typ string, c *Content) Summary {
 		if c.API != nil {
 			s.Endpoint = str(c.API.Endpoint)
 			s.Method = str(c.API.Method)
+			s.Methods = slices.Clone(c.API.Methods)
 			s.HeaderName = str(c.API.HeaderName)
 			s.HasPassword = str(c.API.Secret) != ""
 		}
@@ -260,7 +266,7 @@ func withoutSecrets(c Content) Content {
 		out.SSHKey = &SSHKey{PublicKey: c.SSHKey.PublicKey, Fingerprint: c.SSHKey.Fingerprint}
 	}
 	if c.API != nil {
-		out.API = &API{Endpoint: c.API.Endpoint, Method: c.API.Method, HeaderName: c.API.HeaderName}
+		out.API = &API{Endpoint: c.API.Endpoint, Method: c.API.Method, Methods: c.API.Methods, HeaderName: c.API.HeaderName}
 	}
 	return out
 }
@@ -381,6 +387,7 @@ func (s *Service) validate(typ string, c *Content) error {
 	// Only the section of the item's type is kept.
 	login, card, identity, key, api := c.Login, c.Card, c.Identity, c.SSHKey, c.API
 	c.Login, c.Card, c.Identity, c.SSHKey, c.API = nil, nil, nil, nil, nil
+	var ok bool
 	switch typ {
 	case TypeLogin:
 		if login == nil {
@@ -465,6 +472,9 @@ func (s *Service) validate(typ string, c *Content) error {
 			}
 			api.Method = &m
 		}
+		if api.Methods, ok = tidyMethods(api.Methods); !ok {
+			return inputErr("the methods are among GET, HEAD, POST, PUT, PATCH and DELETE")
+		}
 		if api.HeaderName != nil {
 			lower := strings.ToLower(*api.HeaderName)
 			if !headerRE.MatchString(*api.HeaderName) || lower == "host" || lower == "content-length" || lower == "transfer-encoding" {
@@ -482,6 +492,26 @@ func (s *Service) validate(typ string, c *Content) error {
 		return inputErr("the type is login, note, card, identity, ssh_key or api")
 	}
 	return nil
+}
+
+// tidyMethods are the methods named, each once and in the order Beacon lists them; none for an empty list,
+// and false when one is none of them.
+func tidyMethods(named []string) ([]string, bool) {
+	upper := make([]string, 0, len(named))
+	for _, m := range named {
+		m = strings.ToUpper(strings.TrimSpace(m))
+		if !slices.Contains(methods, m) {
+			return nil, false
+		}
+		upper = append(upper, m)
+	}
+	var out []string
+	for _, m := range methods {
+		if slices.Contains(upper, m) {
+			out = append(out, m)
+		}
+	}
+	return out, true
 }
 
 func validName(name string) (string, error) {

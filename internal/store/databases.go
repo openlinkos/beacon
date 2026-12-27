@@ -385,7 +385,7 @@ func sameRoute(a, b Database) bool {
 // AddDatabase stores a new database, or replaces the one of the same name with replace (a new
 // registration: its logins go, and what was open on the old one closes). Its accounts keep no login: a
 // login is kept with PutDatabaseLogin. The change and its audit entry are one write.
-func (s *Store) AddDatabase(d Database, replace bool, actor, via string, check DatabaseCheck) (before *Database, after Database, err error) {
+func (s *Store) AddDatabase(d Database, replace bool, actor, via string, check DatabaseCheck, why ...Cause) (before *Database, after Database, err error) {
 	for i := range d.Accounts {
 		d.Accounts[i].Sealed = nil
 	}
@@ -397,6 +397,9 @@ func (s *Store) AddDatabase(d Database, replace bool, actor, via string, check D
 		if old, ok := getDatabase(tx, d.Name); ok {
 			if !replace {
 				return fmt.Errorf("%w: a database is called %q already", ErrExists, d.Name)
+			}
+			if err := s.unheld(DatabaseTarget(d.Name)); err != nil {
+				return err
 			}
 			before = &old
 			action = "database_replace"
@@ -415,7 +418,7 @@ func (s *Store) AddDatabase(d Database, replace bool, actor, via string, check D
 			return err
 		}
 		after = d
-		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Action: action, Object: DatabaseTarget(d.Name),
+		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Context: causeContext(why), Action: action, Object: DatabaseTarget(d.Name),
 			Detail: DatabaseSummary(d)})
 	})
 	return before, after, err
@@ -425,7 +428,7 @@ func (s *Store) AddDatabase(d Database, replace bool, actor, via string, check D
 // the check). Change cannot alter its name, its registration or the logins its accounts keep (an account
 // it keeps by name keeps its login); a change of the route (sameRoute) forgets every login. The change
 // and its audit entry are one write.
-func (s *Store) UpdateDatabase(name string, ifVersion int64, actor, via string, change func(*Database) error, check DatabaseCheck) (before Database, after Database, err error) {
+func (s *Store) UpdateDatabase(name string, ifVersion int64, actor, via string, change func(*Database) error, check DatabaseCheck, why ...Cause) (before Database, after Database, err error) {
 	now := s.now().UTC()
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		old, ok := getDatabase(tx, name)
@@ -434,6 +437,9 @@ func (s *Store) UpdateDatabase(name string, ifVersion int64, actor, via string, 
 		}
 		if ifVersion != 0 && ifVersion != old.Version {
 			return ErrConflict
+		}
+		if err := s.unheldVersion(DatabaseTarget(name)); err != nil {
+			return err
 		}
 		before = old
 		d := old
@@ -463,7 +469,7 @@ func (s *Store) UpdateDatabase(name string, ifVersion int64, actor, via string, 
 			return err
 		}
 		after = d
-		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Action: "database_update", Object: DatabaseTarget(d.Name),
+		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Context: causeContext(why), Action: "database_update", Object: DatabaseTarget(d.Name),
 			Detail: databaseChange(before, d)})
 	})
 	return before, after, err
@@ -471,7 +477,7 @@ func (s *Store) UpdateDatabase(name string, ifVersion int64, actor, via string, 
 
 // DeleteDatabase removes the database called name, and the logins it keeps. Rules that name it keep
 // naming it, as they do a machine that is gone.
-func (s *Store) DeleteDatabase(name, actor, via string, check DatabaseCheck) (Database, error) {
+func (s *Store) DeleteDatabase(name, actor, via string, check DatabaseCheck, why ...Cause) (Database, error) {
 	var old Database
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		var ok bool
@@ -483,10 +489,13 @@ func (s *Store) DeleteDatabase(name, actor, via string, check DatabaseCheck) (Da
 				return err
 			}
 		}
+		if err := s.unheld(DatabaseTarget(name)); err != nil {
+			return err
+		}
 		if err := tx.Delete(bucketDatabases, []byte(name)); err != nil {
 			return err
 		}
-		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Action: "database_remove", Object: DatabaseTarget(name),
+		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Context: causeContext(why), Action: "database_remove", Object: DatabaseTarget(name),
 			Detail: DatabaseSummary(old)})
 	})
 	return old, err

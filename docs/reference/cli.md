@@ -59,7 +59,7 @@ docker compose exec beacon beacon machine list
 | --- | --- |
 | `beacon ssh status` | Show whether access is on, and the host key |
 | `beacon ssh pause` | Stop everyone's access to machines, clusters and databases |
-| `beacon ssh resume` | Allow it again |
+| `beacon ssh resume` | Allow it again. In the console and the API, only an owner can |
 | `beacon ssh terminate SESSION -reason "wrong machine"` | End a live session |
 
 <CliHelp of="ssh" />
@@ -84,7 +84,7 @@ docker compose exec beacon beacon machine list
 | Token | A ServiceAccount's, or another that does not expire soon |
 | Client certificate | With its key, both PEM |
 | Where it goes | Only to the server it was given for. A new server needs the credential again |
-| A cluster on Beacon's own host | Added with this command only |
+| A cluster at Beacon's own `localhost` | Added with this command only. By the server's LAN or public address, in the console too |
 | Who acts, in the cluster's own log | With `-impersonate`, and a credential that may impersonate: the user `beacon:alice` in the groups `beacon:people` and `beacon:group:GROUP`, or `beacon:agent:claude-code` in `beacon:agents` and `beacon:agents-of:alice`. Otherwise, the credential's own user |
 | kubectl | 1.30 or later for `exec`, 1.31 or later for `port-forward` |
 
@@ -142,9 +142,11 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 
 | Command | What it does |
 | --- | --- |
-| `beacon agent add claude-code -owner alice -preset readonly` | Make an agent and print its token |
+| `beacon agent add claude-code -owner alice -role oncall -machines all` | Make an agent, and print its token and what to paste into each client. `-machines all` covers every machine, cluster and database alice may use, and without `-machines` it reaches none |
 | `beacon agent list` | List the agents |
 | `beacon agent machines claude-code web-1,web-2@72h` | Set the machines an agent may use, each until an end if it has one |
+| `beacon agent disable claude-code` | Refuse everything an agent holds until `beacon agent enable claude-code` |
+| `beacon agent callback supervisor -url https://agent.example.com:17007` | Set an agent's [activity callback](webhooks.md#activity) and print its signing secret. `-test` tries it, `-remove` removes it |
 | `beacon agent remove claude-code` | Remove an agent with its tokens and keys |
 
 <CliHelp of="agent" />
@@ -202,6 +204,7 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon vault import -collection Ops -format bitwarden_json export.json` | Import a file into a collection |
 | `beacon vault export -collection Ops -password-file password -out ops.json` | Export a collection, sealed with a password |
 | `beacon vault purge` | Delete now what has been in the trash for 30 days, and expired Sends |
+| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [Run a program](vault.md#vault-run) with a secret in its environment. It runs on any computer, with `BEACON_URL` and an agent's token in `BEACON_TOKEN` |
 
 <CliHelp of="vault" />
 

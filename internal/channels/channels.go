@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -39,6 +40,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/i18n"
+	beaconmail "github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
@@ -48,8 +50,10 @@ import (
 var (
 	ErrNotFound = errors.New("no such notification channel")
 	ErrBadInput = errors.New("bad input")
-	ErrExists   = errors.New("a notification channel has that id")
-	ErrChanged  = errors.New("the channel changed since it was read; read it again")
+	// ErrNotApplied means that a channel was saved and the monitors did not take it (ApplyToAll).
+	ErrNotApplied = errors.New("the channel is saved, but the monitors do not have it; add it to them")
+	ErrExists     = errors.New("a notification channel has that id")
+	ErrChanged    = errors.New("the channel changed since it was read; read it again")
 	// ErrPresses refuses a channel that has Beacon take the word of a server for who presses its buttons.
 	ErrPresses = errors.New("a channel with actions on and an API address of its own is set up by an owner, or by an owner's agent with the owner role: that server tells Beacon who presses its buttons. Leave out actions or api_url, or ask an owner")
 )
@@ -81,7 +85,8 @@ type Deps struct {
 
 // Actor is who changes channels.
 type Actor struct {
-	Name, Via string
+	Name, Via   string
+	Run, Reason string // the agent run it is for and why, for the record
 	// Administers says that they decide what an owner decides (store.Principal.Administers).
 	Administers bool
 }
@@ -278,26 +283,43 @@ func slug(name string) string {
 	return out
 }
 
+// unknownField refuses a setting or a secret (what) a type does not have, and says which it has.
+func unknownField(typ, what, name string) error {
+	var settings, secrets []string
+	for _, f := range Providers[typ] {
+		if f.Secret {
+			secrets = append(secrets, f.Name)
+		} else {
+			settings = append(settings, f.Name)
+		}
+	}
+	return fmt.Errorf("%w: %s has no %s %q; its settings are %s, its secrets %s", ErrBadInput, typ, what, name,
+		cmp.Or(strings.Join(settings, ", "), "none"), cmp.Or(strings.Join(secrets, ", "), "none"))
+}
+
 // check checks a channel's fields for its type, its settings and all its secrets (old and new).
 func check(typ string, settings, all map[string]string) error {
-	fields, ok := Providers[typ]
-	if !ok {
-		return fmt.Errorf("%w: type is one of %s", ErrBadInput, strings.Join(Types, ", "))
-	}
+	fields := Providers[typ]
 	known := map[string]Field{}
 	for _, f := range fields {
 		known[f.Name] = f
 	}
 	for k := range settings {
 		if f, ok := known[k]; !ok || f.Secret {
-			return fmt.Errorf("%w: %s has no setting %q", ErrBadInput, typ, k)
+			return unknownField(typ, "setting", k)
 		}
+	}
+	var missing []string // all of them at once: an agent asks a person for what it lacks
+	for _, f := range fields {
+		if f.Required && strings.TrimSpace(all[f.Name]) == "" {
+			missing = append(missing, f.Name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%w: %s needs %s", ErrBadInput, typ, strings.Join(missing, ", "))
 	}
 	for _, f := range fields {
 		v := strings.TrimSpace(all[f.Name])
-		if f.Required && v == "" {
-			return fmt.Errorf("%w: %s needs %s", ErrBadInput, typ, f.Name)
-		}
 		if v == "" {
 			continue
 		}
@@ -486,9 +508,12 @@ func (s *Service) unseal(c store.NotificationChannel) (map[string]string, error)
 // settings, once both are checked for its type. A secret given replaces the one kept; one given as ""
 // clears it, or with keep leaves it.
 func fill(in Input, current map[string]string, keep bool) (map[string]string, error) {
+	if _, ok := Providers[in.Type]; !ok {
+		return nil, fmt.Errorf("%w: type is one of %s", ErrBadInput, strings.Join(Types, ", "))
+	}
 	for k, v := range in.Secrets {
 		if !slices.ContainsFunc(Providers[in.Type], func(f Field) bool { return f.Name == k && f.Secret }) {
-			return nil, fmt.Errorf("%w: %s has no secret %q", ErrBadInput, in.Type, k)
+			return nil, unknownField(in.Type, "secret", k)
 		}
 		if v = strings.TrimSpace(v); v != "" || !keep {
 			current[k] = v
@@ -516,6 +541,40 @@ func sameDestination(f Field, was, now string) bool {
 		return was == now
 	}
 	return true
+}
+
+// Destination reports whether the field name of a channel of type typ says to which server its secrets go, and else
+// whether it is a secret that goes to none, since it only signs. Of a field or a type there is not, it may.
+func Destination(typ, name string) (destination, signs bool) {
+	for _, f := range Providers[typ] {
+		if f.Name == name {
+			return f.Kind == "url" || f.Name == "region" || typ == "email" && (name == "host" || name == "port" || name == "security"), f.Signs
+		}
+	}
+	return true, false
+}
+
+// SentTo is the server that a channel of type typ sends its secrets to, as its settings and secrets are filled in: a web
+// address, and for email the mail server with its port. It is "" while the field that says it is empty. In the clear,
+// whoever is on the way reads them. A secret that only signs goes to no server (Destination).
+func SentTo(typ string, settings, secrets map[string]string) (address string, clear bool) {
+	if typ == "email" {
+		m := mailServer(settings)
+		if m.Host == "" {
+			return "", false
+		}
+		return net.JoinHostPort(m.Host, m.Port), m.Security == beaconmail.None
+	}
+	if typ == "slack" && actionsOn(settings) {
+		return apiURLs["slack"], false
+	}
+	address = regional(typ, get(settings, "region", "us"))
+	for _, f := range Providers[typ] {
+		if f.Kind == "url" {
+			address = cmp.Or(get(secrets, f.Name, ""), get(settings, f.Name, f.Default))
+		}
+	}
+	return address, strings.HasPrefix(strings.ToLower(address), "http://")
 }
 
 // mailServer is where an email channel sends.
@@ -639,7 +698,14 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	}
 	applied := ""
 	if in.ApplyToAll && s.d.Apply != nil {
+		// first, as a refusal of what is saved already would have whoever reads it save the channel again
+		if err := s.d.Apply(store.Rehearsal(ctx), who, c.ID); err != nil {
+			return View{}, err
+		}
 		applied = c.ID
+	}
+	if store.Rehearsing(ctx) {
+		return View{ID: c.ID, Name: c.Name, Type: c.Type}, nil
 	}
 	action := "channel_add"
 	if existing {
@@ -647,7 +713,7 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	}
 	warning := s.Watch()
 	err = s.change(c.ID, &c, applied, func() error {
-		return s.d.Store.PutChannel(c, in.IfVersion, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: action, Target: c.ID, Detail: c.Type + ": " + c.Name})
+		return s.d.Store.PutChannel(c, in.IfVersion, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action, Target: c.ID, Detail: c.Type + ": " + c.Name})
 	})
 	if errors.Is(err, store.ErrConflict) {
 		return View{}, ErrChanged
@@ -656,9 +722,9 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 		return View{}, err
 	}
 	s.echo(ctx, i18n.T(s.lang(), "%s saved notification channel %s (%s) via %s", who.Name, c.Name, c.Type, who.Via))
-	if in.ApplyToAll && s.d.Apply != nil {
-		if err := s.d.Apply(ctx, who, c.ID); err != nil {
-			return View{}, err
+	if applied != "" {
+		if err := s.d.Apply(ctx, who, c.ID); err != nil { // the monitors changed since
+			return View{}, fmt.Errorf("%w: %w", ErrNotApplied, err)
 		}
 	}
 	if existing && moved {
@@ -679,8 +745,10 @@ func (s *Service) Delete(ctx context.Context, who Actor, id string) (string, err
 	}
 	warning := s.Watch()
 	if err := s.change(id, nil, "", func() error {
-		return s.d.Store.DeleteChannel(id, store.AuditEntry{Time: s.d.Now(), Actor: who.Name, Via: who.Via, Action: "channel_remove", Target: id, Detail: c.Type + ": " + c.Name})
-	}); err != nil {
+		return s.d.Store.DeleteChannel(id, store.AuditEntry{Time: s.d.Now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "channel_remove", Target: id, Detail: c.Type + ": " + c.Name})
+	}); errors.Is(err, store.ErrConflict) {
+		return "", ErrChanged
+	} else if err != nil {
 		return "", err
 	}
 	s.echo(ctx, i18n.T(s.lang(), "%s removed notification channel %s via %s", who.Name, c.Name, who.Via))
@@ -754,7 +822,7 @@ func (s *Service) TestForm(ctx context.Context, who Actor, in Input) (TestResult
 	if in.Name == "" {
 		in.Name = in.Type
 	}
-	return s.test(ctx, who, in.ID, in.Name, in.Type, settings, sec, "the form, unsaved: "), nil
+	return s.test(ctx, who, in.ID, in.Name, in.Type, settings, sec, unsavedForm), nil
 }
 
 // test sends the test message and records it in the audit log (on target, with how it went after
@@ -785,13 +853,16 @@ func (s *Service) try(ctx context.Context, who Actor, target, name, typ, note st
 	if err != nil {
 		res.Error = bridge.NoticeError(err, secrets...)
 		result = "failed: " + res.Error
+		if who.Via == store.ViaInput { // a provider may repeat what a person filled in, in words of its own
+			result = "failed"
+		}
 	}
 	if note != "" {
 		result = note + typ + ": " + name + ": " + result
 	} else if _, rule := ruleNames[typ]; rule {
 		result = typ + ": " + name + ": " + result
 	}
-	_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "channel_test", Target: target, Detail: result})
+	_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "channel_test", Target: target, Detail: result})
 	return res
 }
 

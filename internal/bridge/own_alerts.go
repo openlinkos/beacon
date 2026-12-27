@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"cmp"
 	"maps"
 	"regexp"
 	"slices"
@@ -12,10 +13,11 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/watch"
 )
 
-// Beacon's own alerts in words: those its rules raise (deploy/rules), those about probe locations and
-// resources (package watch), and those it raises from the monitors (package monitor). Their annotations
+// Beacon's own alerts in words: those its rules raise (deploy/rules), those about probe locations,
+// resources, accounts and records (package watch), and those it raises from the monitors (package monitor). Their annotations
 // are English and keep the value of the moment the alert fired, so Beacon says itself what each
 // is and what to do, in the language of whoever reads it, from the alert's name, its labels and what it
 // knows now. What the rule wrote stays beside it (GroupView's and AlertBrief's annotations), and nothing
@@ -38,9 +40,10 @@ type ownAlert struct {
 	words func(b *Bridge, l i18n.Lang, f ownFacts) (title, todo string)
 }
 
-// ownFacts is one alert as its words need it: the values of its labels and of its summary's placeholders,
-// its annotations, and whether it is over.
+// ownFacts is one alert as its words need it: which of the summaries it has, the values of its labels and of
+// that summary's placeholders, its annotations, and whether it is over.
 type ownFacts struct {
+	summary             string
 	values, annotations map[string]string
 	over                bool
 }
@@ -70,6 +73,31 @@ var ownAlerts = map[string]ownAlert{
 		service:   "probe-{location}",
 		title:     msg("Probe location {location} stopped reporting"),
 		todo:      msg("Check the machine, beacon-probe and its network to Beacon."),
+	},
+	"OwnerRoleGiven": {
+		summaries: []string{"{name} was given the owner role"},
+		service:   "beacon",
+		title:     msg("{name} was given the owner role"),
+		todo:      msg("Given by {by}. If it was not meant, take it back and check the audit log."),
+	},
+	"SignInFailures": {
+		summaries: []string{oneAddress, oneAccount, manyAddresses, manyAccounts, bothFail}, // the last three: of a group
+		service:   "beacon",
+		words: func(_ *Bridge, l i18n.Lang, f ownFacts) (string, string) {
+			return say(l, f.summary, f.values), i18n.T(l, "At least 10 failed within 10 minutes. Look in the sign-in log for one that succeeded.")
+		},
+	},
+	watch.AlertReflected: {
+		summaries: []string{"{name} used a secret and the service gave it back"},
+		service:   "beacon",
+		title:     msg("{name} used a secret and the service gave it back"),
+		todo:      msg("The answer was withheld. Disable the agent if the request was not meant."),
+	},
+	"SecretReadsUnusual": {
+		summaries: []string{"{agent} reads many secrets"},
+		service:   "beacon",
+		title:     msg("{agent} reads many secrets"),
+		todo:      msg("At least 10 within 10 minutes, or an export. Disable the agent if that is not its work."),
 	},
 	"Watchdog": {
 		summaries: []string{"Watchdog - always firing while the alerting pipeline works"},
@@ -169,10 +197,36 @@ var ownAlerts = map[string]ownAlert{
 	},
 }
 
+// What a group of SignInFailures is called. Whom its alerts are about is not in it: the title goes to chats and
+// phones, whose readers may not read the sign-in log (aboutOf).
+var (
+	oneAddress    = msg("Sign-ins from one address keep failing")
+	oneAccount    = msg("Sign-ins to one account keep failing")
+	manyAddresses = msg("Sign-ins from {count} addresses keep failing")
+	manyAccounts  = msg("Sign-ins to {count} accounts keep failing")
+	bothFail      = msg("Sign-ins keep failing (accounts: {accounts}, addresses: {addresses})")
+)
+
+// signInsTitle is what alerts of so many addresses and accounts are called together.
+func signInsTitle(l i18n.Lang, addresses, accounts int) string {
+	text, n := oneAddress, max(addresses, accounts)
+	switch {
+	case addresses > 0 && accounts > 0:
+		text = bothFail
+	case addresses > 1:
+		text = manyAddresses
+	case accounts > 1:
+		text = manyAccounts
+	case accounts == 1:
+		text = oneAccount
+	}
+	return say(l, text, map[string]string{"count": strconv.Itoa(n), "addresses": strconv.Itoa(addresses), "accounts": strconv.Itoa(accounts)})
+}
+
 // ownSummary is one of an own alert's summaries, as a pattern that captures its labels.
 type ownSummary struct {
-	alert string
-	re    *regexp.Regexp
+	alert, text string
+	re          *regexp.Regexp
 }
 
 var ownSummaries = sync.OnceValue(func() []ownSummary {
@@ -181,7 +235,7 @@ var ownSummaries = sync.OnceValue(func() []ownSummary {
 		for _, s := range ownAlerts[name].summaries {
 			p := strings.ReplaceAll(regexp.QuoteMeta(s), `\*`, `.+`)
 			p = regexp.MustCompile(`\\\{([a-z]+)\\\}`).ReplaceAllString(p, `(?P<$1>.+?)`)
-			out = append(out, ownSummary{alert: name, re: regexp.MustCompile(`^` + p + `$`)})
+			out = append(out, ownSummary{alert: name, text: s, re: regexp.MustCompile(`^` + p + `$`)})
 		}
 	}
 	return out
@@ -231,7 +285,7 @@ func (b *Bridge) ownWords(l i18n.Lang, g *store.Group, a store.Alert) (title, to
 		if !ok {
 			continue
 		}
-		title, todo = b.wordsOf(l, s.alert, ownFacts{values: with(labels, "", "", values), annotations: annotations, over: !g.Firing()})
+		title, todo = b.wordsOf(l, s.alert, ownFacts{summary: s.text, values: with(labels, "", "", values), annotations: annotations, over: !g.Firing()})
 		return title, todo, true
 	}
 	return "", "", false
@@ -265,6 +319,7 @@ func (b *Bridge) own(l i18n.Lang, g *store.Group) (titles []string, todo string)
 	if len(of) == 0 {
 		of = []store.Alert{{}} // known by what its alerts share
 	}
+	times := map[string]int{}
 	for i, a := range of {
 		title, do, own := b.ownWords(l, g, a)
 		switch {
@@ -275,11 +330,80 @@ func (b *Bridge) own(l i18n.Lang, g *store.Group) (titles []string, todo string)
 		case do != todo:
 			todo = ""
 		}
-		if !slices.Contains(titles, title) {
+		if times[title]++; times[title] == 1 {
 			titles = append(titles, title)
 		}
 	}
+	if a, b := times[say(l, oneAddress, nil)], times[say(l, oneAccount, nil)]; a+b > 1 && a+b == len(of) {
+		titles = []string{signInsTitle(l, a, b)}
+	}
 	return titles, todo
+}
+
+// About is whom an alert is about, each with a page of their own: a person, or an agent and whose it is; or, where
+// its words do not say, the address or the account whose sign-ins fail.
+type About struct {
+	Kind  string `json:"kind"` // person, agent, address or account
+	Name  string `json:"name"`
+	Owner string `json:"owner,omitempty"` // whose agent it is
+}
+
+// subjectsOf are the people and the agents that Beacon's own alerts in g name, and the agent that an alert
+// somebody raised names in its label agent, by its name or as records do (OWNER / AGENT), where there is such an agent.
+func (b *Bridge) subjectsOf(g *store.Group) []About {
+	var out []About
+	for _, a := range g.Alerts {
+		if g.Firing() && a.Status != "firing" {
+			continue
+		}
+		name, raised := "", sent(g, a)
+		switch alert := a.Labels["alertname"]; {
+		case raised, alert == watch.AlertSecrets:
+			name = a.Labels["agent"]
+		case alert == watch.AlertOwner, alert == watch.AlertReflected:
+			name = a.Labels["name"]
+		}
+		x := About{Kind: "person", Name: cleanLine(name)}
+		owner, agent, ok := strings.Cut(name, " / ")
+		if raised && !ok {
+			owner, agent = "", name
+		}
+		if ok || raised {
+			x = About{Kind: "agent", Name: cleanLine(agent), Owner: cleanLine(owner)}
+		}
+		if had, there := b.d.Store.Agent(agent); raised && (!there || owner != "" && had.Owner != owner) {
+			continue
+		}
+		if x.Name != "" && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// aboutOf are whom g is about: its subjects, an agent named alone with its owner for that owner and whoever
+// reads everyone's records, and for the latter the addresses and the accounts of its sign-in failures.
+func (b *Bridge) aboutOf(p store.Principal, g *store.Group) []About {
+	out := b.subjectsOf(g)
+	for i, x := range out {
+		if x.Kind != "agent" || x.Owner != "" {
+			continue
+		}
+		if a, ok := b.d.Store.Agent(x.Name); ok && (a.Owner == p.User || b.readsSignIns(ActorOf(p, ""))) {
+			out[i].Owner = cleanLine(a.Owner)
+		}
+	}
+	if cmp.Or(g.Common["alertname"], g.Labels["alertname"]) != watch.AlertSignIns || !b.readsSignIns(ActorOf(p, "")) {
+		return out
+	}
+	for _, a := range g.Alerts {
+		name := a.Annotations[watch.AboutAnnotation]
+		if name == "" || sent(g, a) || g.Firing() && a.Status != "firing" {
+			continue
+		}
+		out = append(out, About{Kind: cleanLine(a.Labels["kind"]), Name: cleanLine(name)})
+	}
+	return out
 }
 
 // titleIn is the group's title in l, Beacon's own language when l is empty: Beacon's own words for its own
@@ -333,13 +457,16 @@ var moreRe = regexp.MustCompile(`^(.+) and ([0-9]+) more$`)
 // English for Beacon's own alerts, which keptTitle reads in any
 // language.
 func (b *Bridge) recorded(g *store.Group) string {
-	if titles, _ := b.own(i18n.EN, g); len(titles) == 0 || g.Annotations["summary"] != "" {
-		return b.written("", g)
-	}
-	var texts []string
-	for _, a := range g.Alerts {
-		if s := a.Annotations["summary"]; s != "" && !slices.Contains(texts, s) {
-			texts = append(texts, s)
+	texts, _ := b.own(i18n.EN, g)
+	if len(texts) == 0 || cmp.Or(g.Common["alertname"], g.Labels["alertname"]) != watch.AlertSignIns {
+		if len(texts) == 0 || g.Annotations["summary"] != "" {
+			return b.written("", g)
+		}
+		texts = nil
+		for _, a := range g.Alerts {
+			if s := a.Annotations["summary"]; s != "" && !slices.Contains(texts, s) {
+				texts = append(texts, s)
+			}
 		}
 	}
 	switch len(texts) {
@@ -369,7 +496,7 @@ func (b *Bridge) keptTitle(l i18n.Lang, title string, services []string) string 
 		if service == "" && len(services) == 0 || service != "" && !slices.Contains(services, say(i18n.EN, service, values)) {
 			continue
 		}
-		said, _ := b.wordsOf(l, s.alert, ownFacts{values: values, over: true})
+		said, _ := b.wordsOf(l, s.alert, ownFacts{summary: s.text, values: values, over: true})
 		if more > 0 {
 			return i18n.T(l, "%s and %d more", said, more)
 		}

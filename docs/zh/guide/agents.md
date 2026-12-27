@@ -1,75 +1,81 @@
 ---
-sourceHash: sha256-6a943e0c
+sourceHash: sha256-2191ce8e
 ---
 
 # 授权 Agent
 
-Claude Code、Codex 等 Agent 接入 Beacon 后，每个都有自己的身份。你为它设定权限、可以登录的机器和有效期，它在这个范围内接替你处理告警和登录机器。团队接入多个 Agent 时，各自的授权互不影响，操作也记录在各自名下。
+Claude Code、聊天机器人等 Agent 接入 Beacon 后，每个都有自己的身份。你为它选择角色、可以使用的机器和密码，以及有效期，它在这个范围内接替你处理告警和登录机器，操作记录在它自己名下。
 
-接入后的 Agent 在你发出指令时工作。要让它在告警触发时自动开始，再添加一条[自愈规则](agent-alerts.md#start)，由规则启动它。
+## 连接 Agent {#connect}
 
-## 连接 Claude Code {#connect}
+1. 在**用户管理 › Agent** 点**连接 Agent**。
 
-1. 点右上角的头像，打开**个人设置 › MCP**，复制 Claude Code 那一行命令，粘贴到终端里运行：
+2. 选择**客户端**、Agent 的**角色**和**机器**。需要用到密码库时，在**密码库**里选择授权的集合，再选**有效期**。
 
-   ```bash
-   claude mcp add --transport http --scope user beacon https://beacon.example.com/mcp
-   ```
+   ![连接 Agent 的窗口，已选择客户端、角色、机器和集合](/media/guide/agent-connect-zh.webp)
 
-2. 接着登录：
+3. 点**连接 Agent**，按客户端使用下一个窗口里的内容：
 
-   ```bash
-   claude mcp login beacon
-   ```
+   | 客户端 | 操作 |
+   | --- | --- |
+   | Claude Code、Codex | 在终端里运行命令，浏览器会打开授权页面 |
+   | Cursor | 写入 `~/.cursor/mcp.json` |
+   | 其他 MCP 客户端 | 在客户端的 MCP 设置里填写地址和请求头 |
+   | 命令行 | 脚本和 [kubectl](kubernetes.md) 使用令牌，`ssh` 使用窗口里的 SSH 配置 |
 
-3. 浏览器会打开授权页面。**Agent 名称**已经按客户端填好了，比如 `claude-code`，可以修改。然后选择 Agent 的**权限**、可以使用的**机器**和**有效期**，点**允许**。
+   ::: warning
+   令牌只显示这一次，关闭窗口之前请先复制。
+   :::
 
-   ![授权页面，可以选择权限、机器和有效期](/media/guide/agent-consent-zh.webp)
+4. 使用 Claude Code 或 Codex 时，确认授权页面选中了刚才的 Agent，点**允许**。角色为**所有者**的 Agent 需要你自己选中。
 
-4. 回到 Claude Code，交给它一件事，例如：“列出 Beacon 上的机器，看看 web-1 的磁盘还剩多少。”
+   ![浏览器里的授权页面，已选中要登录的 Agent](/media/guide/agent-consent-zh.webp)
 
-其他客户端的步骤相同，登录时打开的是同一个授权页面：
+5. 交给 Agent 一件事，例如：“列出 Beacon 上的机器，看看 web-1 的磁盘还剩多少。”
 
-| 客户端 | 添加 | 登录 |
-| --- | --- | --- |
-| Codex | `codex mcp add beacon --url https://beacon.example.com/mcp` | `codex mcp login beacon` |
-| Cursor | 在 `~/.cursor/mcp.json` 里写 `{"mcpServers": {"beacon": {"url": "https://beacon.example.com/mcp"}}}` | 在 MCP 设置里登录 |
-| 其他 | 地址 `https://beacon.example.com/mcp` | 按客户端的提示登录 |
+选择**全部机器、集群和数据库**时，你能使用的，Agent 都能使用，包括以后添加的。选择**指定机器**时，集群和数据库需要另外为它添加[授权规则](access.md)。
 
-无法打开网页的程序（例如运行在服务器上的脚本）需要使用令牌：在**用户管理 › Agent** 点**新建 Agent**，**连接方式**选**令牌**。
+接入后的 Agent 在你发出指令时工作。要让它在告警触发时自动开始，再添加一条[自愈规则](agent-alerts.md#start)。
 
-Agent 需要用 `kubectl` 访问 Kubernetes 集群时，同样为它创建一个令牌，浏览器登录的授权不包含集群。
+## 连接托管的聊天机器人 {#hosted}
 
-## 授权 Agent 使用密码库 {#secrets}
+运行在服务商那边的聊天机器人要通过互联网访问 Beacon，因此先为 Beacon 配置[公网 HTTPS 地址](https.md)。
 
-Agent 需要密码库里的内容时，由你授权，每个 Agent 的授权分开设置。
+**客户端**选**其他 MCP 客户端**。然后在机器人的设置里添加 MCP 服务器，URL 填 **MCP 地址**，请求头填**请求头**一栏的内容。只要求填写令牌时，填**令牌**。
 
-在**密码库**里打开这个条目，展开**访问权限**，在 **Agent** 一栏填写 Agent 的名称（即授权页面上的名称，例如 `claude-code`），选择权限和有效期，点**授权**。
+## 修改授权 {#change}
 
-![条目的访问权限，正在授权给一个 Agent](/media/guide/agent-secret-zh.webp)
+在**用户管理 › Agent** 打开这个 Agent，**基本**里列出它的角色、机器、密码库授权和失效时间，都可以直接修改。修改从 Agent 的下一次请求起生效，无需重新登录。
 
-- **查看（不含密钥）**：API 凭据选这一项就够用。请求由 Beacon 附上密钥发出，Agent 得到的是请求的结果。
-- **查看**：Agent 还可以读取密钥，每次读取都有记录。
-- **编辑**和**管理**：Agent 可以替你[维护条目](../reference/vault.md#agents)。
+![Agent 页面，显示角色、机器和密码库授权](/media/guide/agent-page-zh.webp)
 
-要授权整个集合或**我的密码库**，点名称旁边的编辑按钮，在 **Agent** 一栏里授权。
+## 授权使用密码库 {#secrets}
 
-## 查看 Agent 的操作 {#review}
+在 Agent 页面的**密码库**旁边点**授权**，选择集合或**我的密码库**。只授权一个条目时，在**密码库**里打开它，在**访问权限**里授权。
 
-打开**用户管理 › Agent**，点开这个 Agent，在 **⋯** 菜单里点**时间线**。Agent 执行过的命令、修改过的文件和打开过的会话按时间顺序列出，会话可以回放。
+调用 API、在机器上执行命令、写配置文件要用到密钥时，选**仅使用**就够用：密钥[由 Beacon 填入](../reference/vault.md#use)，Agent 得到的是结果。能在机器上执行命令的 Agent，仍然有办法取得用在那里的密钥，因此只授权你放心交给它的条目。使用[其他权限](../reference/vault.md#agents)时，Agent 可以读取密钥，或者替你维护条目。
 
-![Agent 页面，显示角色和当前权限](/media/guide/agent-page-zh.webp)
+## 替 Agent 填写密码等信息 {#inputs}
+
+Agent 替你做配置时，可能需要一个密码或 Webhook 地址。它会发起填写请求，你在 Beacon 的页面上填写，这些内容不会出现在对话里。
+
+1. 打开 Agent 给出的地址。请求也会列在概览的**待处理**里，Beacon 能发送邮件时还会发到你的邮箱。
+2. 核对请求要修改的对象，以及填写的值会发往哪台服务器。服务器由 Agent 指定、最近 7 天内有 Agent 改过、连接未加密或未校验证书，或者 Agent 能读取保存后的值时，页面会给出提醒。
+3. 填好后点**提交**。不想填写就点**拒绝填写**，备注会转给 Agent。
+
+提交后，请求以 Agent 的权限发出，Agent 只会知道是否成功，看不到你填写的内容。填写的值被拒绝时，可以改正后再次提交，最多五次。打开页面后，如果地址等信息有变化，请求不会发出，需要你重新核对。请求 7 天内有效。
+
+## 查看操作记录 {#review}
+
+在 Agent 页面的 **⋯** 菜单里点**时间线**，可以看到 Agent 执行过的命令、修改过的文件和打开过的会话，会话可以回放。
 
 ## 收回授权 {#stop}
 
-根据需要停止的范围，选择下面一种方式：
-
-- **停止访问机器**：在 Agent 页面点**编辑**，**机器**选**无机器**。Agent 正在进行的会话会立即关闭。
-- **完全断开**：在 Agent 页面的**凭据**里点**吊销**。之后 Agent 要重新登录、重新授权才能接入。
+- **停止访问机器**：点**机器**旁边的**编辑**，选**无机器**。Agent 正在进行的会话会立即关闭。
+- **完全断开**：在它的页面上点**停用**，点**启用**即可恢复。**⋯** 菜单里的**删除 Agent** 不能恢复。
 - **暂停所有访问**：在**堡垒机 › SSH 访问**点**暂停全部 SSH 访问**。成员的访问也会同时[暂停](access.md#stop)。
 
 ## 接下来 {#next}
 
 - [让 Agent 处理告警](agent-alerts.md)
-- [限制 Agent 可以访问的机器](access.md)
 - [查看 MCP 工具](../reference/mcp.md)

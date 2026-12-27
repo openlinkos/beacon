@@ -139,13 +139,17 @@ type hanging struct {
 	stop               func() // ends the lead
 }
 
-// running is a bridge that runs, with providers that may hang, and the clock of the test's bubble.
-func running(t *testing.T) *hanging {
+// running is a bridge that runs, with providers that may hang, and the clock of the test's bubble. What a test has
+// otherwise it sets in before: once the bridge runs, it reads its settings on its own ticks, without a lock.
+func running(t *testing.T, before ...func(*hanging)) *hanging {
 	t.Helper()
 	e := &hanging{env: newEnv(t), t: t, feishu: &slow{}, phone: &slow{}, bot: &slow{}}
 	start := time.Now()
 	e.b.d.Now = func() time.Time { return e.now.Add(time.Since(start)) }
 	e.b.d.Feishu, e.b.d.Pushover, e.b.d.Bot = slowFeishu{e.feishu}, slowPush{e.phone}, slowBot{e.bot}
+	for _, set := range before {
+		set(e)
+	}
 	e.b.deliveryRoutes = e.b.notificationRoutes()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -157,6 +161,11 @@ func running(t *testing.T) *hanging {
 	t.Cleanup(e.stop)
 	synctest.Wait()
 	return e
+}
+
+// criticalRings has a critical alert ring the phone and nothing else.
+func criticalRings(e *hanging) {
+	e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "none", InitialPushover: true}
 }
 
 // alert delivers an alert as the router does, which must not wait for any provider.
@@ -183,10 +192,11 @@ func (e *hanging) want(what string, got []string, want ...string) {
 // answers again, every card arrives, in the order of the alerts.
 func TestHangingFeishuHoldsNobodyUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		e := running(t)
-		e.b.d.Bot = nil // a card that is refused stays Feishu's
+		e := running(t, func(e *hanging) {
+			e.b.d.Bot = nil // a card that is refused stays Feishu's
+			e.b.d.Config.Escalation["info"] = config.Policy{Channel: "none", InitialPushover: true}
+		})
 		e.feishu.set(true, 0)
-		e.b.d.Config.Escalation["info"] = config.Policy{Channel: "none", InitialPushover: true}
 		for _, name := range []string{"one", "two", "three"} {
 			e.alert(name, "warning", "firing")
 		}
@@ -258,8 +268,7 @@ func TestActsWhileACardIsOnTheWay(t *testing.T) {
 // after somebody took the alert on is made to stop, and one whose turn comes then does not ring.
 func TestHangingPhoneHoldsNobodyUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		e := running(t)
-		e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "none", InitialPushover: true}
+		e := running(t, criticalRings)
 		e.phone.set(false, 8*time.Second)
 		e.alert("one", "critical", "firing")
 		e.alert("two", "critical", "firing")
@@ -281,8 +290,7 @@ func TestHangingPhoneHoldsNobodyUp(t *testing.T) {
 // says then that it is out of date and whose page stops ringing.
 func TestToldAnewWhileOnTheWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		e := running(t)
-		e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "none", InitialPushover: true}
+		e := running(t, criticalRings)
 		e.phone.set(false, 4*time.Second)
 		e.feishu.set(false, 4*time.Second)
 		e.alert("page", "critical", "firing")
@@ -318,8 +326,7 @@ func TestToldAnewWhileOnTheWay(t *testing.T) {
 // stopped, is told by the next one.
 func TestToldAfterACrashInBetween(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		e := running(t)
-		e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "none", InitialPushover: true}
+		e := running(t, criticalRings)
 		e.phone.set(true, 0)
 		e.feishu.set(true, 0)
 		e.alert("ring", "critical", "firing")

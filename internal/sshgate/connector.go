@@ -145,8 +145,8 @@ func (g *Gate) registerConnectorMetrics(m *metrics.Metrics) {
 // publicKey authenticates a person, agent, token or machine by its key. A connector key only signs
 // in as its machine. The other identities can open sessions on allowed machines.
 //
-// A key whose credential may not sign in (it lacks machines:ssh, or it is revoked, expired or its owner
-// disabled) is refused when it is offered, before the client signs, with the answer a key Beacon does
+// A key whose credential may not sign in (it lacks machines:ssh, or it is revoked, expired or its agent or
+// owner disabled) is refused when it is offered, before the client signs, with the answer a key Beacon does
 // not know gets: the SSH port tells no one which keys Beacon knows.
 func (g *Gate) publicKey(cm ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 	fp := ssh.FingerprintSHA256(k)
@@ -582,7 +582,7 @@ func (g *Gate) addConnector(ctx context.Context, who Actor, in MachineInput) (Ad
 	var err error
 	m, err = g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
 		detail := strings.Join(strings.Fields("connector "+m.ConnectorFingerprint+" "+keyFingerprints(m)), " ")
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_add", Target: m.Name, Detail: detail}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_add", Target: m.Name, Detail: detail}}
 	})
 	if err != nil {
 		return Added{}, err
@@ -628,7 +628,7 @@ func (g *Gate) SetConnector(ctx context.Context, who Actor, name, key string) (M
 		changed = cur.ConnectorFingerprint != fp
 		cur.ConnectorKey, cur.ConnectorFingerprint = k, fp
 	}, func(_, _ store.Machine) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_connector", Target: name, Detail: fp}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_connector", Target: name, Detail: fp}}
 	})
 	if err != nil {
 		return MachineView{}, machineVersionError(name, err)

@@ -59,11 +59,14 @@ type KubeRequest struct {
 
 // auditContext is what an audit entry keeps in its event's context: a Kubernetes request, and the agent
 // run the caller acted for with its reason (run.go). A request through the proxy keeps its run in Kube.
+// Machine and Session are where a secret of the vault was used, when a command or a file had it.
 type auditContext struct {
-	Kube   *KubeRequest `json:"kube,omitempty"`
-	Run    string       `json:"run,omitempty"`
-	Reason string       `json:"reason,omitempty"`
-	Vault  string       `json:"vault,omitempty"`
+	Kube    *KubeRequest `json:"kube,omitempty"`
+	Run     string       `json:"run,omitempty"`
+	Reason  string       `json:"reason,omitempty"`
+	Vault   string       `json:"vault,omitempty"`
+	Machine string       `json:"machine,omitempty"`
+	Session string       `json:"session,omitempty"`
 }
 
 // What an entry about the vault says of its own detail (AuditEntry.Vault; internal/vault's audit.go).
@@ -76,13 +79,38 @@ const (
 // VaultContext is the context of an event about the vault: VaultShared, VaultPersonal or VaultOpen.
 func VaultContext(vault string) string { return contextOf(AuditEntry{Vault: vault}) }
 
+// VaultPlace is the context of an event about the vault with the machine and the session where a secret
+// was used.
+func VaultPlace(vault, machine, session string) string {
+	return contextOf(AuditEntry{Vault: vault, Machine: machine, Session: session})
+}
+
+// MachineContext is the JSON fragment the context of an event about the vault holds for the machine where a
+// secret was used, to find them with ContextAny.
+func MachineContext(machine string) string { return `"machine":"` + machine + `"` }
+
+// VaultRun adds to the context of an event about the vault the agent run it was for and why. The reason is
+// the caller's own words, so an entry that told nothing private tells something then, for whoever it is
+// about alone.
+func VaultRun(context, run, reason string) string {
+	if run == "" && reason == "" {
+		return context
+	}
+	e := entryOf(events.Event{Context: context})
+	e.Run, e.Reason = run, reason
+	if reason != "" && e.Vault == VaultOpen {
+		e.Vault = VaultPersonal
+	}
+	return contextOf(e)
+}
+
 // contextOf is an audit entry's context as the event keeps it; none for an entry with nothing there.
 func contextOf(e AuditEntry) string {
-	c := auditContext{Kube: e.Kube, Run: e.Run, Reason: e.Reason, Vault: e.Vault}
+	c := auditContext{Kube: e.Kube, Run: e.Run, Reason: e.Reason, Vault: e.Vault, Machine: e.Machine, Session: e.Session}
 	if c.Kube != nil && c.Kube.Run == c.Run && c.Kube.Reason == c.Reason {
 		c.Run, c.Reason = "", "" // the request has them
 	}
-	if c.Kube == nil && c.Run == "" && c.Reason == "" && c.Vault == "" {
+	if c == (auditContext{}) {
 		return ""
 	}
 	b, err := json.Marshal(c)
@@ -101,7 +129,7 @@ func entryOf(e events.Event) AuditEntry {
 	if strings.HasPrefix(e.Context, `{"`) {
 		var c auditContext
 		if json.Unmarshal([]byte(e.Context), &c) == nil {
-			out.Kube, out.Run, out.Reason, out.Vault = c.Kube, c.Run, c.Reason, c.Vault
+			out.Kube, out.Run, out.Reason, out.Vault, out.Machine, out.Session = c.Kube, c.Run, c.Reason, c.Vault, c.Machine, c.Session
 			if c.Kube != nil && out.Run == "" && out.Reason == "" {
 				out.Run, out.Reason = c.Kube.Run, c.Kube.Reason
 			}

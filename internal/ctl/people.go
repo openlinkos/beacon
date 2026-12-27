@@ -28,6 +28,9 @@ type People interface {
 	ClaimToken(ctx context.Context, who bridge.Actor, token, owner, agent, preset string) (bridge.AgentView, error)
 	UpdateAgent(ctx context.Context, who bridge.Actor, name string, up bridge.AgentUpdate) (bridge.AgentView, error)
 	ResetTwoFactor(ctx context.Context, who bridge.Actor, username string) error
+	SetCallback(ctx context.Context, who bridge.Actor, agent string, in bridge.CallbackInput) (bridge.CallbackSet, error)
+	RemoveCallback(ctx context.Context, who bridge.Actor, agent string) error
+	TestCallback(ctx context.Context, who bridge.Actor, agent string) (bridge.CallbackTest, error)
 }
 
 // InviteRequest invites someone with a role.
@@ -199,6 +202,7 @@ func PeopleHandler(p People) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	superviseAgents(mux, p, who, decode, peopleFail)
 	mux.HandleFunc("POST /v1/claims", func(w http.ResponseWriter, r *http.Request) {
 		var in ClaimRequest
 		if !decode(w, r, &in) {

@@ -58,11 +58,12 @@ export function SSHAccessPage() {
 }
 
 // Heading is the page's name with whether access is on, paused or off, and the button that closes what is open on
-// every machine and refuses new sessions, until someone resumes it.
+// every machine and refuses new sessions, until an owner resumes it.
 function Heading() {
   const { t, format } = useI18n()
   const me = useMe()
   const may = useCan('machines:write') && me.kind === 'person'
+  const administers = useCan('accounts:write') // who resumes it: whoever was stopped does not start again by themselves
   const channel = useResource<SSHState>('/ssh')
   const [confirm, confirmDialog] = useConfirm()
   const [busy, setBusy] = useState(false)
@@ -71,7 +72,7 @@ function Heading() {
   function pause() {
     confirm({
       title: t('Pause all SSH access'),
-      consequence: t('Closes every session of people and agents and refuses new ones until someone resumes access.'),
+      consequence: t('Every session on machines, clusters and databases closes, and none opens until an owner resumes.'),
       confirmLabel: t('Pause'),
       run: async () => {
         await api.post('/ssh/pause')
@@ -95,9 +96,9 @@ function Heading() {
       <PageHeader title={t('SSH access')}
         badge={channel.data?.enabled === false ? <span className="pill-status neutral">{t('Off')}</span>
           : paused ? <span className="pill-status danger">{t('Paused')}</span> : <span className="pill-status success">{t('On')}</span>}
-        meta={paused && channel.data?.paused_since && t('Paused since {time}', { time: format.dateTime(channel.data.paused_since) })}
+        meta={paused && channel.data?.paused_since && [t('Paused since {time}', { time: format.dateTime(channel.data.paused_since) }), !administers && t('An owner resumes it.')].filter(Boolean).join(' · ')}
         actions={may && channel.data?.enabled && (paused
-          ? <button type="button" className="button primary" disabled={busy} onClick={() => void resume()}><Icon name="play" size="xs" /><span>{t('Resume SSH access')}</span></button>
+          ? administers && <button type="button" className="button primary" disabled={busy} onClick={() => void resume()}><Icon name="play" size="xs" /><span>{t('Resume SSH access')}</span></button>
           : <button type="button" className="button danger" onClick={pause}><Icon name="pause" size="xs" /><span>{t('Pause all SSH access')}</span></button>)} />
       {confirmDialog}
     </>

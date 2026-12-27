@@ -11,7 +11,8 @@ info:
     (POST /sign-in sets it; changes send its CSRF secret in X-CSRF-Token), with the scope listed on the operation. An
     agent's credential may use a scope when its preset gives it and its owner's role does too, checked on
     every request, and then does what a person with that scope does. What is a person's alone (their own
-    sign-in and profile, and what is done in a browser) answers auth.person_required (403). Whoever gives a
+    sign-in and profile, and what is done in a browser) answers auth.person_required (403). A disabled agent's
+    credential answers agent.disabled (403) everywhere. Whoever gives a
     role, scopes or machines, a person or an agent, gives no more than they have. People are under /users,
     agents under /agents, and SSH keys under /ssh-keys. Writes and sessions are recorded in the audit log and
     echoed to the alert chat.
@@ -46,7 +47,7 @@ tags:
   - name: Monitoring
     description: Monitors with their states, checks, uptime, response times and events, tags, on-demand probing, and versioned configuration for locations, expiring resources and status page definitions.
   - name: Machines & SSH
-    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents. An agent does here what its preset and its owner's role both allow, on what both reach; where an owner is asked for, it is a person who is one, or their agent with the owner preset."
+    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents. An agent does here what its preset and its owner's role both allow, on what both reach; where an owner is asked for, it is a person who is one, or their agent with the owner role."
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
@@ -91,7 +92,7 @@ components:
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             auth.code_expired, two_factor.email_off, two_factor.email_on, two_factor.email_unavailable, two_factor.email_too_soon,
             two_factor.email_limit,
-            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.forbidden, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, alert.acknowledged, alert.silenced, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
+            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.forbidden, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, alert.acknowledged, alert.silenced, alert.not_raised, alert.sender_full, alerts.rate_limited, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, ssh.no_public_address, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
             database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable, database.check_unavailable,
@@ -102,11 +103,12 @@ components:
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, screenshot.not_found, channel.not_found, channel.exists, channel.changed, status.not_found, maintenance.not_found, maintenance.ended, maintenance.changed, maintenance.by_person,
             token.too_soon, token.not_renewable, token.not_found, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, user.changed, group.not_found, group.exists, group.changed, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
-            agent.not_found, agent.exists, agent.changed,
+            agent.not_found, agent.exists, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
+            input.not_secret_field, input.destination_blank, input.ambiguous_key, input.no_target, input.changed, input.failed, input.interrupted,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
-            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported, secret.reflected, secret.too_short, secret.too_weak,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -120,6 +122,96 @@ components:
           type: string
           format: uri
           description: "On a 401 (auth.required, auth.invalid): the API's reference, which says how to get a token"
+    InputRequest:
+      type: object
+      required: [id, url, state, asker, method, path, inputs, reason, created, expires]
+      properties:
+        id: {type: string}
+        url: {type: string, description: "The page a person fills it in on. An agent gives this address to its person"}
+        state: {type: string, enum: [open, done, declined, expired], description: "open: it waits, or its call is being made. done: the call was made, status is what it answered. expired: nobody answered within 7 days, or the credential that asked no longer works. It can be read for 7 days more"}
+        asker: {type: string, description: "Who asks, as the operation log names them"}
+        agent: {type: string, description: "The agent that asks; left out for a token of its own"}
+        to: {type: string, description: "The person asked, who alone may fill it in, and whom the email went to; left out once their account is gone, when it is the agent's owner"}
+        method: {type: string}
+        path: {type: string}
+        summary: {type: string, description: "What the route does, from this description; in the reader's language for a route that takes a secret"}
+        use:
+          type: object
+          description: "For the person who may fill it in, while it is open: what becomes of the values, in their language; left out of lists"
+          required: [text]
+          properties:
+            text: {type: string, description: "One sentence: what keeps the values, and the server they are sent to. What an agent may have chosen stands in quotation marks, and is cut when it is long", examples: ["Saved in the notification channel “Ops chat” and sent to “push.example.com”."]}
+            facts:
+              type: array
+              description: "The addresses the values go to with their port and encryption, what tells a cluster's server from another, where the vault keeps them and who can read them there, and what the call changes of its target"
+              items: {$ref: "#/components/schemas/InputFact"}
+            given: {type: boolean, description: "Whoever asks wrote, in this call, to which server the values go"}
+            unencrypted: {type: boolean, description: "The way to that server is not encrypted: http://, a mail server without TLS, a database without it, Telnet"}
+            lookalike: {type: boolean, description: "The server's name has letters outside ASCII, which can look like others. It is shown by its xn-- name"}
+        body: {type: object, additionalProperties: true, description: "The call's body with its blanks, while the request is open; left out of lists"}
+        target:
+          type: object
+          description: "For the person who may fill it in, while it is open: what the call changes as it is now, read by Beacon and not from the request; left out of lists, and when the call adds something but a cluster, of which its body says all"
+          required: [kind, name, version]
+          properties:
+            kind: {type: string, enum: [cluster, database, machine, channel, settings, monitor, item, vault, agent]}
+            name: {type: string, description: "Of settings, the section, empty for all of them"}
+            type: {type: string, description: "A channel's or a monitor's"}
+            facts:
+              type: array
+              description: "Where it points: a cluster's server, a database's address and the machines it is reached through, a channel's host, where a vault item is kept and who can read it"
+              items: {$ref: "#/components/schemas/InputFact"}
+            changed_by: {type: string, description: "Who changed it last"}
+            changed_at: {type: string, format: date-time}
+            agent_changed:
+              type: object
+              description: "Its last change within the last 7 days by an agent, whichever it was, or by a token of its own"
+              required: [by, at]
+              properties:
+                by: {type: string, description: "As the operation log names them"}
+                at: {type: string, format: date-time}
+            asker_reads: {type: boolean, description: "Whoever asks can read the value where the call keeps it, in the vault"}
+            insecure: {type: boolean, description: "The certificate of a cluster's API server, or of a database, is not checked once the call is made. A cluster's facts say so too, with the fingerprints of its CA and the TLS server name"}
+            gone: {type: boolean, description: "It is not there any more"}
+            version: {type: string, description: "What POST /inputs/{id}/fill gives back, so that the value goes to what was shown or nowhere"}
+        inputs:
+          type: array
+          items:
+            type: object
+            required: [name, label, secret]
+            properties:
+              name: {type: string}
+              label: {type: string, description: "The agent's words, not checked"}
+              hint: {type: string}
+              secret: {type: boolean, description: "true: it goes to a field that no answer and no record of Beacon holds. false: it is ordinary data, which whoever may read the field reads"}
+              multiline: {type: boolean}
+              places: {type: array, items: {type: string}, examples: [["config.url"]], description: "Every place of the body the value goes to, as Beacon read it"}
+        reason: {type: string, description: "The agent's words, not checked"}
+        run: {type: string}
+        created: {type: string, format: date-time}
+        expires: {type: string, format: date-time}
+        answered_by: {type: string, description: "Who filled it in or declined it"}
+        answered_at: {type: string, format: date-time}
+        note: {type: string, description: "Why it was declined"}
+        status: {type: integer, description: "The HTTP status of the call"}
+        code: {type: string, description: "The code of the error the call answered; input.failed for one without, and for a test that failed though its status is 200; input.interrupted when Beacon stopped meanwhile, so that it may have taken effect. On an open request, that of the last values the call refused (400 or 422) without taking any: the person can correct them"}
+        error: {type: string, description: "What the call answered when it failed, which may repeat a value: only in the answer of POST /inputs/{id}/fill, to the person who gave the values, and kept nowhere"}
+        error_input: {type: string, description: "In that answer, the name of the input the error is about, when it can be told"}
+        tries_left: {type: integer, description: "For the person who may fill it in, while it is open: how often they may still submit values"}
+        answer:
+          type: object
+          description: "Of what the call answered, what names the thing, where the answer has it; the rest is read on its own route"
+          properties:
+            id: {type: [string, number]}
+            name: {type: [string, number]}
+            version: {type: [string, number]}
+    InputFact:
+      type: object
+      required: [label]
+      properties:
+        label: {type: string}
+        value: {type: string}
+        new: {type: string, description: "What the call makes it, when that differs"}
     VaultURI:
       type: object
       required: [uri]
@@ -132,7 +224,7 @@ components:
       properties:
         name: {type: string, maxLength: 200}
         type: {type: string, enum: [text, hidden, boolean, linked], description: "linked (a login's only, as Bitwarden's): name is a page's field, by its id, name, label or placeholder, which a browser extension fills with the login's own field named in value"}
-        value: {type: string, description: "Left out of a hidden field unless revealed; on a change, a hidden field without a value keeps the value of the field of that name. A boolean field's is true or false; a linked field's is username or password, never a secret"}
+        value: {type: string, x-secret: {type: hidden}, description: "Left out of a hidden field unless revealed; on a change, a hidden field without a value keeps the value of the field of that name. A boolean field's is true or false; a linked field's is username or password, never a secret"}
     VaultContent:
       type: object
       description: "An item's content. Secrets (login.password and totp, card.number and code, identity.ssn, passport_number and license_number, ssh_key.private_key, api.secret, hidden fields' values, password_history) appear only in a reveal. On a change, a field left out stays and an empty string clears it."
@@ -143,9 +235,9 @@ components:
           type: object
           properties:
             username: {type: string}
-            password: {type: string}
-            totp: {type: string, description: "A base32 secret or an otpauth://totp/ URI"}
-            uris: {type: array, items: {$ref: "#/components/schemas/VaultURI"}}
+            password: {type: string, x-secret: true}
+            totp: {type: string, x-secret: true, description: "A base32 secret or an otpauth://totp/ URI"}
+            uris: {type: array, x-destination: true, items: {$ref: "#/components/schemas/VaultURI"}}
             passkeys:
               type: array
               readOnly: true
@@ -156,10 +248,10 @@ components:
           properties:
             cardholder_name: {type: string}
             brand: {type: string}
-            number: {type: string}
+            number: {type: string, x-secret: true}
             exp_month: {type: string}
             exp_year: {type: string}
-            code: {type: string}
+            code: {type: string, x-secret: true}
         identity:
           type: object
           properties:
@@ -178,23 +270,24 @@ components:
             email: {type: string}
             phone: {type: string}
             username: {type: string}
-            ssn: {type: string}
-            passport_number: {type: string}
-            license_number: {type: string}
+            ssn: {type: string, x-secret: true}
+            passport_number: {type: string, x-secret: true}
+            license_number: {type: string, x-secret: true}
         ssh_key:
           type: object
           properties:
-            private_key: {type: string}
+            private_key: {type: string, x-secret: true}
             public_key: {type: string}
             fingerprint: {type: string, description: "Worked out from the public key"}
         api:
           type: object
-          description: "A service secret and the one HTTPS request it may be sent in"
+          description: "A service secret and the HTTPS requests it may be sent in"
           properties:
-            endpoint: {type: string, description: "A fixed https:// address without a query, on an allowed host"}
-            method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}
+            endpoint: {type: string, x-destination: true, description: "A fixed https:// address without a query, on an allowed host"}
+            method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "The method of a use that names none; GET when left out"}
+            methods: {type: array, items: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}, description: "The other methods a use may name. In a change, left out they stay, and an empty list clears them"}
             header_name: {type: string, description: "Where the secret goes; Authorization: Bearer when empty"}
-            secret: {type: string}
+            secret: {type: string, x-secret: true}
         password_history:
           type: array
           items:
@@ -238,6 +331,7 @@ components:
                 fingerprint: {type: string}
                 endpoint: {type: string}
                 method: {type: string}
+                methods: {type: array, items: {type: string}, description: "The other methods a use may name"}
                 header_name: {type: string}
                 has_password: {type: boolean}
                 has_totp: {type: boolean}
@@ -263,6 +357,7 @@ components:
             password_changed_at: {type: string, format: date-time}
             deleted_at: {type: string, format: date-time, description: "Set while in the trash"}
             deleted_by: {type: string}
+            use_suspended_at: {type: string, format: date-time, description: "Set while the item's use in requests is suspended for whoever may use it and not read it, since an answer held its secret (POST /vault/items/{id}/use/resume)"}
             password_history_count: {type: integer}
             totp: {$ref: "#/components/schemas/VaultTOTP"}
             attachments: {type: array, items: {$ref: "#/components/schemas/VaultAttachment"}, description: "A person's view: the item's files, without their content"}
@@ -274,13 +369,13 @@ components:
             type: {type: string, enum: [login, note, card, identity, ssh_key, api], description: "Required to create; cannot change"}
             name: {type: string, minLength: 1, maxLength: 200}
             reprompt: {type: boolean}
-            collection_ids: {type: array, items: {type: string}, description: "Empty: the caller's own vault. Each collection added or removed needs edit there; a shared item never returns to a personal vault"}
-            folder_id: {type: string}
+            collection_ids: {type: array, x-destination: true, items: {type: string}, description: "Empty: the caller's own vault. Each collection added or removed needs edit there; a shared item never returns to a personal vault"}
+            folder_id: {type: string, x-destination: true}
             favourite: {type: boolean}
             archived: {type: boolean, description: "Archive the item for the caller, or take it out of their archive; recorded (vault.item.archive, vault.item.unarchive). Needs only that they see it"}
             generate_key: {type: boolean, description: "An SSH key item: make a new Ed25519 pair"}
             revision: {type: integer, description: "Required to change anything but folder_id, favourite and archived: the revision last seen"}
-            password: {type: string, writeOnly: true, description: "The person's own password, to turn reprompt off"}
+            password: {type: string, writeOnly: true, x-secret: false, description: "The person's own password, to turn reprompt off, which no input request asks for"}
     VaultPreferences:
       type: object
       description: "A person's own vault preferences: the domain rules and the email forwarding services"
@@ -416,6 +511,7 @@ components:
         expired: {type: boolean}
         created_at: {type: string, format: date-time}
         created_by: {type: string}
+        last_used: {type: string, format: date-time, description: "When its agent last used, read or changed something by it; left out when it has not"}
     VaultSend:
       type: object
       required: [id, has_password, hide_sender, disabled, views, available, revision, deletion_at]
@@ -529,6 +625,16 @@ components:
         title: {type: string, description: "For an alert of Beacon's own rules and monitors, said in the reader's language as things are now; else the summary its rule or sender wrote"}
         description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
         annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
+        raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
+        about:
+          type: array
+          description: "In GET /alerts and GET /alerts/{id}, whom it is about: the person or the agent that an alert of Beacon's own names, the agent that a raised alert names in its label agent, and the addresses and accounts whose sign-ins fail, these only for whoever reads everyone's sign-ins (audit:read or accounts:write)"
+          items:
+            type: object
+            properties:
+              kind: {type: string, enum: [person, agent, address, account]}
+              name: {type: string}
+              owner: {type: string, description: "Whose agent it is; when the alert names the agent alone, only for its owner and for whoever reads everyone's sign-ins"}
         service: {type: string}
         labels: {type: object, additionalProperties: {type: string}}
         alerts: {type: integer, description: Alerts firing in the group}
@@ -567,6 +673,7 @@ components:
         via: {type: string, enum: [api, mcp]}
         text: {type: string}
         at: {type: string, format: date-time}
+        private: {type: boolean, description: "Whoever left it lacks alerts:write, so no status page shows it, one that publishes every note neither"}
     AgentCall:
       type: object
       description: "What a healing rule did about the alert, or a saved job run by hand from it (no hook)"
@@ -576,7 +683,7 @@ components:
         kind: {type: string, enum: [job, webhook, github]}
         event: {type: string, enum: [firing, resolved]}
         delivery: {type: string, description: "Names the call; the same in every attempt (X-Beacon-Delivery)"}
-        status: {type: string, enum: [pending, running, ok, failed, skipped, refused], description: "running, skipped and refused are a job's: refused could not start, skipped was left out because the run before goes on or the rule ran 3 times within an hour"}
+        status: {type: string, enum: [pending, running, ok, failed, skipped, refused], description: "running and skipped are a job's. refused: the call was not made or the job could not start, and reason says why; skipped was left out because the run before goes on or the rule ran 3 times within an hour"}
         attempts: {type: integer}
         code: {type: integer, description: The HTTP status of the last attempt}
         error: {type: string}
@@ -591,7 +698,7 @@ components:
         machines: {type: array, items: {type: string}, description: "A job's: the machines"}
         by: {type: string, description: "A job's: whose rights it ran with, or who ran it by hand"}
         job: {type: string, description: "A job's: the run (GET /jobs/{id}), once it started"}
-        reason: {type: string, description: "A job's: the stable code of why it did not run or did not end well: alert.no_machine, alert.external (a token with alerts:send sent the alert, and the rule takes none of those), alert.resolved, rule.gone, job.running, job.limit, job.stopped, job.interrupted, or an error code"}
+        reason: {type: string, description: "A job's: the stable code of why it did not run or did not end well: alert.no_machine, alert.resolved, rule.gone, job.running, job.limit, job.stopped, job.interrupted, or an error code. Of any kind: alert.external, when somebody raised the alert or a token sent it and the rule takes none of those (external); agent.disabled or rule.saver_ended, when the agent that saved the rule is disabled or has ended"}
     HealingRule:
       type: object
       description: "A healing rule (the settings' agents list) with how it fares"
@@ -606,11 +713,11 @@ components:
         target: {type: string, description: "What it runs or calls: the saved job's name, the address's host, or the repository and its workflow"}
         job: {type: string, description: "The saved job of a rule of the kind job"}
         machines: {type: string, enum: [job, alert], description: "Where that job runs: on its own machines, or on the machine the alert is about"}
-        external: {type: boolean, description: "Alerts that a token with alerts:send sent start the job too. Absent: only those of Beacon's own rules and monitors"}
-        saved_by: {type: string, description: "With whose rights the job runs, read afresh at each run: the person or the agent (person / agent) who saved the rule"}
+        external: {type: boolean, description: "Alerts that somebody raised or a token with alerts:send sent start the rule too, of any kind. Absent: only those of Beacon's own rules and monitors"}
+        saved_by: {type: string, description: "The person or the agent (person / agent) who saved the rule. A job runs with their rights, read afresh at each run. Absent: a rule that calls out, saved before this was kept or with a token of its own"}
         problem:
           type: object
-          description: "Why the job of a rule that is on could not run now; absent when it could"
+          description: "Why a rule that is on could not run now; absent when it could. agent.disabled: the agent that saved it is; rule.saver_ended: that agent, or the sign-in it saved the rule through, has ended"
           properties:
             code: {type: string}
             error: {type: string}
@@ -777,12 +884,12 @@ components:
             type: object
             required: [kind, id, name, at]
             properties:
-              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel], description: "unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
-              id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical"}
+              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel, input], description: "input: an agent or a token asks for a value the caller may fill in (/inputs), status is its reason. unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
+              id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical; the input request's"}
               name: {type: string}
               status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run; a rule's: why it cannot run, or failing; a location's: expired"}
               at: {type: string, format: date-time, description: "When it expires or starts; for a machine its last check, for a location its last result or, when it expired, the end of its last day, for a job when the run ended or was refused, for a channel and a failing rule the first of its failures"}
-              until: {type: string, format: date-time, description: When the maintenance ends}
+              until: {type: string, format: date-time, description: "When the maintenance ends, or the input request expires"}
               days: {type: integer, description: Whole days until it expires}
         machines:
           type: object
@@ -858,6 +965,7 @@ components:
         title: {type: string, description: "For an alert of Beacon's own rules and monitors, said in the reader's language as things are now; else the summary its rule or sender wrote"}
         description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
         annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
+        raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
         service: {type: string}
         services: {type: array, items: {type: string}, description: The services of a group of several}
         labels: {type: object, additionalProperties: {type: string}}
@@ -928,6 +1036,7 @@ components:
               id: {type: string}
               title: {type: string}
               severity: {type: string}
+              raised_by: {type: string, description: Who raised or sent it}
               service: {type: string}
               starts_at: {type: string, format: date-time}
               acknowledged: {type: boolean, description: By a person}
@@ -1059,6 +1168,7 @@ components:
         id: {type: string, description: Stable episode ID used to revisit this outcome}
         group: {type: string, description: Recurring alert group ID used to filter related audit entries}
         title: {type: string}
+        raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
         severity: {type: string, enum: [critical, warning, info]}
         opening_severity: {type: string, enum: [critical, warning, info], description: Severity recorded when this episode opened. Absent for older episodes.}
         origin: {type: string, enum: [exercise], description: Present when Beacon verified an exercise quorum at the rule's initial evaluation}
@@ -1391,6 +1501,16 @@ components:
         error: {type: string, description: "sql on a database Beacon keeps the login of: the server's error, its code and message. Any other command: why it did not run, though its session opened (the machine did not accept it, access ended first, Beacon could not sign in to the Telnet device)"}
         run: {type: string, description: "The agent run the client said it acted for (X-Beacon-Run, BEACON_RUN, an MCP tool's run), as given"}
         reason: {type: string, description: "Why, in the client's words (one line, at most 500 characters, cleaned), as given"}
+        secrets:
+          type: array
+          description: "The vault's secrets the command was given. Its output has [secret:ITEM] where a value was; the command is as the caller wrote it"
+          items:
+            type: object
+            properties:
+              item: {type: string, description: "The item's id"}
+              name: {type: string, description: "The item's name; left out for one in someone else's own vault"}
+              field: {type: string}
+              as: {type: string, description: "The environment variable it was in (of a file, the one with its path), or stdin"}
         running: {type: boolean, description: "It runs now: under running only, with seq 0 and no exit or duration_ms"}
         session_state: {type: string, enum: [live, ended, gone], description: "Its session: open now, ended, or gone (deleted, and its output and recording with it)"}
         recording_available: {type: boolean, description: "Whether its session keeps a recording to play. False while the session is open"}
@@ -1474,6 +1594,7 @@ components:
         One entry of a timeline. kind is started, severity_raised (from the severity before, result the one it took),
         alert_added (another alert began to fire in the group: text which), notified, buzzed, pushover, notification, acknowledged, silenced, silence_ended, agent, agent_run, job, probe_now, resolved (the kind alert), note, change, heartbeat, monitor or screenshot (the kind monitor),
         session, command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
+        A session opened for one command, or for one file that a tool read or wrote, is told by that command or file alone.
         A monitor's change of state says the state it took in result and the one it left in type, the monitor's name in target_name,
         and why and where in parts: failure_reason, locations and location_names; in a group monitor's alert, a member's says the
         group it is in as member_of. A screenshot says its check in parts: location,
@@ -1512,7 +1633,7 @@ components:
         failure_reason: {type: string, description: "Why a screenshot's check failed, or why a monitor changed state: the reason (body, http_status, connect, no_push, …)"}
         seen: {type: string, description: "On a monitor's change of state, what the check saw, where failure_reason alone hides it: an HTTP status, a DNS answer, a value"}
         expected: {type: string, description: And what the monitor expects}
-        target_name: {type: string, description: "A monitor's name, on its change of state"}
+        target_name: {type: string, description: "A monitor's name, on its change of state; a vault item's, on what was done with it, for whoever sees the item"}
         locations: {type: array, items: {type: string}, description: "On a monitor's change of state, the locations failing by id; a group's: its monitors failing"}
         location_names: {type: array, items: {type: string}, description: "The same by name: the locations' public names, or the group's monitors' names"}
         member_of: {type: string, description: "In a group monitor's alert, a member's change of state: the group it is in, the alert's own or a group within it"}
@@ -1534,6 +1655,8 @@ components:
         untrusted: {type: object}
         events: {type: array, items: {$ref: "#/components/schemas/TimelineEvent"}}
         next: {type: string, description: The cursor of the next page; absent at the end}
+        resume: {type: string, description: "With after: what after takes next time"}
+        more: {type: boolean, description: "With after: more was recorded already; ask again at once"}
     TimelineQuery:
       type: object
       properties:
@@ -1674,6 +1797,17 @@ components:
       type: string
       enum: [capturing, complete, truncated, unavailable, metadata_only]
       description: "Captured state of this evidence. truncated: kept up to its size limit, to where it could not be written on (stopped: recording_failed), or to where Beacon was killed (stopped: interrupted). Older sessions may omit it. Availability on this instance is checked separately."
+    SecretForCommand:
+      type: object
+      additionalProperties: false
+      required: [id]
+      description: "A field of a vault item for a command, by one of env, file and stdin. The caller needs any grant on the item, and is not shown the value"
+      properties:
+        id: {type: string, description: "The item's id"}
+        field: {type: string, description: "password, username, totp (the current code), private_key, secret, or a custom field's name; left out, the item's main secret: a login's password, an API credential's secret, an SSH key's private key"}
+        env: {type: string, description: "The environment variable to put it in"}
+        file: {type: string, description: "The environment variable to put the path of a temporary file with it in (mode 0600, removed when the command ends)"}
+        stdin: {type: boolean, description: "It is the command's standard input, in place of stdin"}
     RunResult:
       type: object
       properties:
@@ -1688,7 +1822,7 @@ components:
         session: {type: string}
         recording_state: {$ref: "#/components/schemas/SessionEvidenceState"}
         transcript_state: {$ref: "#/components/schemas/SessionEvidenceState"}
-        note: {type: string, description: "What the result cannot tell: on a Telnet device, the exit status"}
+        note: {type: string, description: "What the result cannot tell: on a Telnet device, the exit status. Of a command with a secret in a file that was cut short: that the file may be there still, and where"}
     AuditEntry:
       type: object
       properties:
@@ -1703,6 +1837,8 @@ components:
         seq: {type: integer, description: The entry's place in the hash chain}
         run: {type: string, description: The agent run the caller said it acted for, as given}
         reason: {type: string, description: Why, in the caller's words, as given}
+        machine: {type: string, description: "vault.item.use for a command or a file: the machine the secret was used on"}
+        session: {type: string, description: "vault.item.use for a command or a file: the session that used it"}
     KubeRequest:
       type: object
       description: >-
@@ -1759,25 +1895,40 @@ components:
         added_by: {type: string}
         updated: {type: string, format: date-time}
         updated_by: {type: string}
+    SettingsSecrets:
+      type: object
+      description: "Secret settings by name, as configured_secrets lists them; written, never read back. One left out stays, an empty string clears it"
+      properties:
+        agent_secrets:
+          type: object
+          description: "alerting only: each hook's signing secret (a webhook's, at least 24 characters) or token (a GitHub hook's), and custom headers as Name: value lines, or by their names in header_map"
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              secret: {type: string, writeOnly: true}
+              headers: {type: string, description: "The names in it are answered"}
+              header_map: {type: object, additionalProperties: {type: string, writeOnly: true}}
+      additionalProperties: {type: string, writeOnly: true}
     ClusterInput:
       type: object
       additionalProperties: false
       required: [name]
       description: "The server, its CA and a credential (a token, or a client certificate and key), or a kubeconfig alone, of which context's cluster and user are taken (none: its current context). A user that runs an exec or auth-provider plugin is refused (kube.plugin), as are files and passwords."
       properties:
-        name: {type: string}
-        server: {type: string}
-        ca: {type: string}
-        insecure_skip_tls_verify: {type: boolean}
-        tls_server_name: {type: string}
-        token: {type: string, description: Write-only}
-        client_certificate: {type: string, description: PEM; write-only}
-        client_key: {type: string, description: PEM; write-only}
-        kubeconfig: {type: string, description: YAML; write-only}
-        context: {type: string}
+        name: {type: string, x-destination: true}
+        server: {type: string, x-destination: true}
+        ca: {type: string, x-destination: true}
+        insecure_skip_tls_verify: {type: boolean, x-destination: true}
+        tls_server_name: {type: string, x-destination: true}
+        token: {type: string, writeOnly: true}
+        client_certificate: {type: string, writeOnly: true, description: PEM}
+        client_key: {type: string, writeOnly: true, description: PEM}
+        kubeconfig: {type: string, writeOnly: true, description: YAML}
+        context: {type: string, x-destination: true}
         impersonate: {type: boolean}
-        labels: {type: object, additionalProperties: {type: string}}
-        groups: {type: array, items: {type: string}}
+        labels: {type: object, x-destination: true, additionalProperties: {type: string}}
+        groups: {type: array, x-destination: true, items: {type: string}}
         critical: {type: boolean}
         note: {type: string}
         replace: {type: boolean, description: Replace a cluster of the same name (what is open on it closes)}
@@ -1786,16 +1937,16 @@ components:
       additionalProperties: false
       description: What is given changes; a token, or a client certificate and key, replaces the credential kept.
       properties:
-        server: {type: string}
-        ca: {type: string}
-        insecure_skip_tls_verify: {type: boolean}
-        tls_server_name: {type: string}
-        token: {type: string}
-        client_certificate: {type: string}
-        client_key: {type: string}
+        server: {type: string, x-destination: true}
+        ca: {type: string, x-destination: true}
+        insecure_skip_tls_verify: {type: boolean, x-destination: true}
+        tls_server_name: {type: string, x-destination: true}
+        token: {type: string, writeOnly: true}
+        client_certificate: {type: string, writeOnly: true, description: PEM}
+        client_key: {type: string, writeOnly: true, description: PEM}
         impersonate: {type: boolean}
-        labels: {type: object, additionalProperties: {type: string}}
-        groups: {type: array, items: {type: string}}
+        labels: {type: object, x-destination: true, additionalProperties: {type: string}}
+        groups: {type: array, x-destination: true, items: {type: string}}
         critical: {type: boolean}
         note: {type: string}
         if_version: {type: integer, description: Refuse the change if the cluster's version has changed (kube.changed)}
@@ -2731,11 +2882,11 @@ components:
       additionalProperties: false
       required: [name]
       properties:
-        id: {type: string, description: "Made from the name when left out on create"}
+        id: {type: string, x-destination: true, description: "Made from the name when left out on create"}
         name: {type: string}
-        type: {type: string}
-        settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields (docs/reference/channels.md); of a webhook, version is the payload it sends, 2 when left out or 1"}
-        secrets: {type: object, additionalProperties: {type: string}, description: "Secret fields to set; written, never read back"}
+        type: {type: string, x-destination: true, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
+        settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields, as providers of GET /notification-channels lists them; of a webhook, version is the payload it sends, 2 when left out or 1"}
+        secrets: {type: object, additionalProperties: {type: string, writeOnly: true}, description: "Secret fields to set; written, never read back"}
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
         every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels; left out of a change, as it was"}
         disabled: {type: boolean}
@@ -3065,13 +3216,14 @@ components:
         actor: {type: string, examples: ["alice / claude-code"], description: "How the audit log and the chat name the caller: person / agent, or a token's name"}
         user: {type: string, description: "The person the agent acts for"}
         agent: {type: string}
-        preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
+        preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
         credential: {type: string, enum: [token, oauth], description: "A static token, or an OAuth access token (which its client refreshes; not renewable)"}
         client: {type: string, description: "The OAuth client's name, for an access token"}
         scopes: {type: array, items: {type: string}}
         subject: {type: string, description: "The location or host a machine's token writes as"}
         machine_scope: {type: string, enum: [all, listed, none], description: "The effective machine selection, in the older words of machine_access. Each operation also requires its own scope."}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later, and with everything every cluster and database too; named: only the machines in machines; none: no machine; every: everything, as an owner reaches it"}
+        everything: {type: boolean, description: "machine_access all or every that covers every cluster and database as well. An access of all given before that meant machines alone has none, until it is given again"}
         machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
@@ -3107,7 +3259,7 @@ components:
       properties:
         username: {type: string}
         display_name: {type: string}
-        role: {type: string, enum: [viewer, oncall, operator, owner]}
+        role: {type: string, enum: [viewer, auditor, oncall, operator, owner]}
         feishu_open_id: {type: string, description: "A contact field for the cards; never used to sign in"}
         created: {type: string, format: date-time}
         created_by: {type: string}
@@ -3119,7 +3271,8 @@ components:
         email_verified: {type: boolean, description: "They confirmed it with the link sent there: security notices go only to a confirmed address"}
         agents: {type: array, items: {type: string}, description: The agents the person owns}
         vault_items: {type: integer, minimum: 0, description: "How many items the person's own vault holds, the archive and the trash included: what removing them deletes. Only in GET /users/{name}, and only with a vault"}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later, and with everything every cluster and database too; named: only the machines in machines; none: no machine; every: everything, as an owner reaches it"}
+        everything: {type: boolean, description: "machine_access all or every that covers every cluster and database as well. An access of all given before that meant machines alone has none, until it is given again"}
         machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
@@ -3132,14 +3285,19 @@ components:
         name: {type: string}
         owner: {type: string}
         actor: {type: string, examples: ["alice / ops-bot"], description: How the audit log and the chat name it}
-        preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
-        version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes or the machines change; 0 for a record from before versions, until it changes. Send it back as if_version"}
+        role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
+        preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "The same as role, under its earlier name"}
+        version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes, the machines, the end or disabled change; 0 for a record from before versions, until it changes. Send it back as if_version"}
+        until: {type: string, format: date-time, description: "When the agent ends: from then on none of its credentials work. Absent: it does not end"}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later, and with everything every cluster and database too; named: only the machines in machines; none: no machine; every: everything, as an owner reaches it"}
+        everything: {type: boolean, description: "machine_access all or every that covers every cluster and database as well. An access of all given before that meant machines alone has none, until it is given again"}
         machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
+        disabled: {type: boolean, description: "Every credential it has is refused (agent.disabled) until it is enabled; scopes is what it may do then"}
+        callback: {$ref: "#/components/schemas/AgentCallback"}
         ssh_keys: {type: array, items: {$ref: "#/components/schemas/SSHKey"}}
         tokens:
           type: array
@@ -3159,31 +3317,72 @@ components:
               id: {type: string}
               client: {type: string}
               scope: {type: string}
-              preset: {type: string}
+              role: {type: string, description: "The agent's own, which a sign-in follows; with limited, what the sign-in was allowed"}
+              preset: {type: string, description: "The same as role"}
+              limited: {type: boolean, description: "The sign-in may do less than the agent: it is from when the consent page named a preset and machines, and stays within them until it ends"}
               machine_access: {type: string, enum: [all, named, none]}
+              everything: {type: boolean}
               machines: {type: array, items: {type: string}}
               machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
               machine_summary: {type: string}
               created: {type: string, format: date-time}
               last_used: {type: string, format: date-time}
               expires: {type: string, format: date-time}
-        client: {type: string, description: The OAuth client it was made for, when one was}
+        client: {type: string, description: "The OAuth client it was made for or first signed in with, when one was"}
         created: {type: string, format: date-time}
         created_by: {type: string}
-    AgentCreated:
+    AgentCallback:
       type: object
-      description: An agent just made, or given a new token. secret is shown once.
+      description: "Where Beacon sends an agent what people and other agents do (docs/reference/webhooks.md). Never its secret"
       properties:
-        agent: {$ref: "#/components/schemas/Agent"}
-        token:
-          type: object
+        url: {type: string, format: uri}
+        kinds: {type: array, items: {$ref: "#/components/schemas/ActivityKind"}}
+        version: {type: integer, description: "Give it as if_version, to change the callback as it was read"}
+        set_by: {type: string}
+        set_at: {type: string, format: date-time}
+        last_at: {type: string, format: date-time, description: The last call the receiver took}
+        failed_since: {type: string, format: date-time, description: "Calls have failed since; Beacon goes on trying, and nothing is lost"}
+        error: {type: string, description: Why the last call failed}
+    ActivityKind:
+      type: string
+      enum: [command, session, file, secret, access, agent, sign_in]
+      description: >-
+        command: commands, SQL statements and requests to a cluster; secret: what is done in the vault; access: access
+        rules, groups, roles, accounts and the vault's grants; agent: agents, tokens, SSH keys and clients' sign-ins
+    RaisedAlert:
+      type: object
+      properties:
+        status: {type: string, enum: [firing, resolved]}
+        alert_id: {type: string, description: "The alert group it is in: GET /alerts/{id} once people were told of it, within the routing's group_wait"}
+        name: {type: string}
+        severity: {type: string, enum: [critical, warning, info]}
+        labels: {type: object, additionalProperties: {type: string}}
+        raised_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time, description: "When it ends unless it is raised again or ended before"}
+        ended: {type: integer, description: "With resolved: how many alerts were ended"}
+    AgentCreated:
+      description: An agent just made, or given a new token, and what connects it. secret is shown once.
+      allOf:
+        - $ref: "#/components/schemas/AgentConnection"
+        - type: object
           properties:
-            name: {type: string}
-            created: {type: string, format: date-time}
-            expires: {type: string, format: date-time}
-            lifetime: {type: string}
-        secret: {type: string, description: "The token's secret, shown once; present when the agent was made with expires"}
+            agent: {$ref: "#/components/schemas/Agent"}
+            token:
+              type: object
+              properties:
+                name: {type: string}
+                created: {type: string, format: date-time}
+                expires: {type: string, format: date-time}
+                lifetime: {type: string}
+            secret: {type: string, description: "The token's secret, shown once; present when the agent was made with expires"}
+    AgentConnection:
+      type: object
+      description: What connects a client to Beacon as an agent
+      properties:
+        address: {type: string, description: "Where MCP clients find Beacon: its public address with /mcp"}
+        private_address: {type: boolean, description: "The address is localhost, a private one or not set, so that a client somebody else hosts does not reach it"}
         snippets:
+          description: "What connects the agent, by kind of client. With a token: claude-code, codex, cursor, mcp (the address and the header), curl, and ssh when the agent has a key. Without one, for a client that signs in as the agent in the browser: claude-code, codex and mcp (the address)"
           type: array
           items:
             type: object
@@ -3199,7 +3398,7 @@ components:
       properties:
         id: {type: string}
         kind: {type: string, enum: [setup, invite, reset]}
-        role: {type: string, enum: [viewer, oncall, operator, owner]}
+        role: {type: string, enum: [viewer, auditor, oncall, operator, owner]}
         note: {type: string}
         user: {type: string, description: Whose password a reset link is for}
         url: {type: string, format: uri, description: "Shown once; Beacon keeps only a hash of the code"}
@@ -3420,6 +3619,7 @@ components:
         scopes: {type: array, items: {type: string}, description: "A token of its own's; an agent's follow the agent"}
         legacy: {type: boolean}
         machine_access: {type: string, enum: [all, named, none, every]}
+        everything: {type: boolean}
         machines: {type: array, items: {type: string}}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
         machine_summary: {type: string}
@@ -3560,7 +3760,7 @@ paths:
     get:
       tags: [Governance]
       summary: The vault's state for the caller
-      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, whether the caller administers the vault (manages), and the attachments' limits. An agent (a token or an OAuth grant with secrets:use) does in the vault what its grants allow, on an item, a collection or its owner's personal vault: use is view_without_secrets, read is view, edit and manage are themselves, each never more than its owner may do there, measured at every request. An owner's or a vault admin's agent with the owner preset administers the vault: it manages every collection, and no personal vault without a grant. Its credential is its proof: a recent sign-in, the password for a reprompt item and for an export are asked of people only. What an agent changes names it (created_by, updated_by). What is a person's alone answers it with auth.person_required (403): emergency access, Sends, passkeys made and signed for sites, preferences, favourites and email aliases."
+      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, whether the caller administers the vault (manages), and the attachments' limits. An agent (a token or an OAuth grant with secrets:use) does in the vault what its grants allow, on an item, a collection or its owner's personal vault: use is view_without_secrets, read is view, edit and manage are themselves, each never more than its owner may do there, measured at every request. An owner's or a vault admin's agent with the owner role administers the vault: it manages every collection, and no personal vault without a grant. Its credential is its proof: a recent sign-in, the password for a reprompt item and for an export are asked of people only. What an agent changes names it (created_by, updated_by). What is a person's alone answers it with auth.person_required (403): emergency access, Sends, passkeys made and signed for sites, preferences, favourites and email aliases."
       responses:
         "200":
           description: The vault's state for the caller
@@ -3572,6 +3772,7 @@ paths:
     post:
       tags: [Governance]
       summary: Enter the password again
+      x-person-only: true
       description: "A person in the console, or their browser extension's device credential (which counts as a sign-in when it is connected). A person's grants to agents, emergency access and sites' passkeys, and a browser extension's reveals and TOTP codes, need a sign-in or a re-entered password within the last 15 minutes, in the same session or extension. Five wrong passwords lock this for a quarter of an hour."
       requestBody:
         required: true
@@ -3589,6 +3790,7 @@ paths:
     get:
       tags: [Governance]
       summary: The person's vault preferences
+      x-person-only: true
       description: "A person: their own groups of equivalent domains, and Beacon's global groups with those they excluded."
       responses:
         "200":
@@ -3600,6 +3802,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change the person's vault preferences
+      x-person-only: true
       description: "A person: what is left out stays. equivalent_domains replaces their own groups (at most 100, each of 2 to 50 host names, kept as base domains); excluded_global_equivalent_domains replaces the global groups they exclude, by id; forwarders saves, replaces or removes the API tokens of the email forwarding services named (an empty token or null removes one), sealed with the vault's key like items' secrets, in the console only. Recorded, never with a token."
       requestBody:
         required: true
@@ -3795,7 +3998,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [password], properties: {password: {type: string}}}
+            schema: {type: object, additionalProperties: false, required: [password], properties: {password: {type: string, writeOnly: true}, revision: {type: integer, description: "Refuse the change if the login has another revision (vault.conflict)"}}}
       responses:
         "200":
           description: The login, without its secrets
@@ -3831,7 +4034,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [uri, password], properties: {uri: {type: string, description: "The http or https page the form was on"}, username: {type: string}, password: {type: string}, name: {type: string, maxLength: 200}}}
+            schema: {type: object, additionalProperties: false, required: [uri, password], properties: {uri: {type: string, x-destination: true, description: "The http or https page the form was on"}, username: {type: string}, password: {type: string, writeOnly: true}, name: {type: string, maxLength: 200}}}
       responses:
         "201":
           description: The new login, without its secrets
@@ -3843,6 +4046,7 @@ paths:
     post:
       tags: [Governance]
       summary: Make a passkey for a site
+      x-person-only: true
       description: "A person, with their console session or browser extension's device credential: Beacon answers a site's navigator.credentials.create() as the authenticator. It makes an ES256 key pair, keeps the private key sealed in the login item_id (one they may edit, out of the trash; the password every time for a reprompt login) or in a new login in their own vault (named name, else after the site, with the account's name and the page's origin), and answers the registration in WebAuthn's JSON form: an attestation of format none, authenticator data with Beacon's AAGUID 6d094b3d-4673-465d-8f5a-7ca3d2f4a387, the person present and verified, the credential backed up, counter 0, and the client data Beacon writes from origin and challenge. origin is the page's (https, or http on localhost); rp.id must be its host or a registrable domain it is under (none: the host). Needs a recent sign-in, in the console as from a browser extension (vault.reauth_required). An account the site already has one of Beacon's passkeys for (exclude_credentials) answers vault.passkey_exists; algorithms without ES256 (-7) answer bad_input. Recorded, with via extension from the extension; counts towards the reveals' limit."
       requestBody:
         required: true
@@ -3897,6 +4101,7 @@ paths:
     post:
       tags: [Governance]
       summary: Sign a site's sign-in with a passkey
+      x-person-only: true
       description: "A person with view on the login, out of the trash, with their console session or browser extension's device credential: Beacon answers a site's navigator.credentials.get() with the login's passkey, signing with its private key, which never leaves Beacon. The passkey must be for rp_id (none: the page's host), and rp_id must be origin's host or a registrable domain it is under. Needs a recent sign-in (vault.reauth_required), and the password every time for a reprompt login. The use is recorded, and the counter moved on, before the signature leaves; counts towards the reveals' limit."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4010,7 +4215,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [totp], properties: {totp: {type: string}}}
+            schema: {type: object, additionalProperties: false, required: [totp], properties: {totp: {type: string, writeOnly: true}, revision: {type: integer, description: "Refuse the change if the login has another revision (vault.conflict)"}}}
       responses:
         "200":
           description: The login, without its secrets
@@ -4031,26 +4236,50 @@ paths:
           description: What was done with an item
           content:
             application/json:
-              schema: {type: object, properties: {activity: {type: array, items: {type: object, properties: {time: {type: string, format: date-time}, actor: {type: string}, via: {type: string}, action: {type: string}, detail: {type: string}}}}}}
+              schema: {type: object, properties: {activity: {type: array, items: {type: object, properties: {time: {type: string, format: date-time}, actor: {type: string}, via: {type: string}, action: {type: string}, detail: {type: string}, run: {type: string, description: "The agent run it was done for, as given"}, reason: {type: string, description: "Why, as given"}, machine: {type: string, description: "The machine a command or a file used it on"}, session: {type: string, description: "The session that did"}}}}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/use:
     post:
       tags: [Governance]
-      summary: Send an API credential's request
-      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). Beacon sends the item's method to its endpoint (plus path and query) with the secret in its header, and returns the answer with the secret taken out of the body (64 KiB at most, text only). The caller never sees the secret."
+      summary: Send a request with an item's secret
+      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). An API credential goes to its endpoint (plus path and query) with the secret in its header; a login to one of its own https:// addresses, with its username and password as HTTP Basic: anywhere on the host, or for an address matched by exact or starts_with only where it matches. Nowhere else, and a redirect is answered, not followed. The address must be public, whatever its name resolves to, unless an owner allows the host (credentials.allowed_hosts). The answer has the status, the headers a caller goes on from and the body (64 KiB at most, UTF-8 text only). An answer that holds the secret that was sent is withheld: status and note alone. It is recorded as vault.item.use_reflected, raises SecretReflected and, whoever got it, suspends the item's use in requests for everybody who may use the item and not read it (use_suspended_at). They get secret.reflected until whoever may manage the item resumes it (POST /vault/items/{id}/use/resume). A secret shorter than 8 characters is refused to an agent, a token and a person who may not see it (secret.too_short); a weak one, rated 2 or less of 4 (fewer than about 2^45 guesses), to whoever may not read it (secret.too_weak); an item that asks for a person's password each time, to a person (bad_input). Two entries on the audit log: vault.item.use before it is sent, vault.item.use_result with the status. They have the address as the caller wrote it: the secret is looked for in what the service sends, never in what the caller sent. No other value of the item is looked for, such as a hidden field or an earlier password."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
         required: false
         content:
           application/json:
-            schema: {type: object, properties: {path: {type: string, description: "Appended under the endpoint; no .."}, query: {type: string}, body: {type: string, maxLength: 65536}, content_type: {type: string}}}
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "For an API credential one the item allows, its own when left out; for a login any, GET when left out"}
+                uri: {type: string, description: "A login with several addresses: which of them, as the item has it; the first https:// one when left out"}
+                path: {type: string, description: "Appended under an API credential's endpoint, or the path on a login's host, by default / or the address matched by exact or starts_with; starts with /, no .., nothing percent-encoded twice"}
+                query: {type: string, description: "Refused, as in a form or a JSON body: a field that names another method (_method)"}
+                headers: {type: object, additionalProperties: {type: string}, maxProperties: 20, description: "Other headers. Refused (bad_input): the header the secret goes in, Authorization, and those that say where a request goes, how it is framed or compressed or that it is another method (Host, Transfer-Encoding, Content-Encoding, X-Forwarded-*, X-HTTP-Method-Override and the like), and those that change how the answer is written (Accept-Encoding, Accept-Charset, a charset in Accept, Range, A-IM). Written with _ or another sign for -, a name is the same"}
+                body: {type: string, maxLength: 65536}
+                content_type: {type: string}
       responses:
         "200":
-          description: Send an API credential's request
+          description: What the service answered
           content:
             application/json:
-              schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, body: {type: string}, truncated: {type: boolean}}}
+              schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, headers: {type: object, additionalProperties: {type: string}, description: "Those a caller goes on from: Content-Type, Link, Location, ETag, Last-Modified, Retry-After, the rate limit's and the request's id"}, body: {type: string}, truncated: {type: boolean, description: "The body is longer, is no text, or could not be read (note)"}, note: {type: string, description: "Why the answer, or its body, is left out: it held the secret, or is not UTF-8"}}}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/use/resume:
+    post:
+      tags: [Governance]
+      summary: Resume the use of an item after a service gave its secret back
+      description: "Manage on the item. Ends what an answer that held the secret began (POST /vault/items/{id}/use): whoever may use the item and not read it can use it in requests again. Look first at why the service gave it back, and change the secret if the request was not meant. Recorded as vault.item.use_resumed; an item whose use is not suspended is answered as it is."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The item, without its secrets
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/attachments:
     get:
@@ -4185,7 +4414,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add a collection
-      description: "Whoever administers the vault: an owner or a vault admin, or their agent with the owner preset."
+      description: "Whoever administers the vault: an owner or a vault admin, or their agent with the owner role."
       requestBody:
         required: true
         content:
@@ -4286,6 +4515,7 @@ paths:
     get:
       tags: [Governance]
       summary: Emergency access
+      x-person-only: true
       description: "A person: the trusted emergency contacts they named, and the people who named them; an owner also every relationship in the team (all), which gives the owner nothing."
       responses:
         "200":
@@ -4297,6 +4527,7 @@ paths:
     post:
       tags: [Governance]
       summary: Name a trusted emergency contact
+      x-person-only: true
       description: "A person with a recent sign-in names another person (grantee), with a level (view, the default, or takeover) and a wait time of 1 to 90 days (7). At most 20. The contact must accept. Recorded and echoed to the chat."
       requestBody:
         required: true
@@ -4314,6 +4545,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change a contact's level or wait time
+      x-person-only: true
       description: "The grantor, with a recent sign-in, at the revision, while the contact has not asked for access (vault.emergency_state)."
       requestBody:
         required: true
@@ -4332,6 +4564,7 @@ paths:
     delete:
       tags: [Governance]
       summary: End an emergency access
+      x-person-only: true
       description: "The grantor or the contact, in any state; access ends at once."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4342,6 +4575,7 @@ paths:
     post:
       tags: [Governance]
       summary: Accept being an emergency contact
+      x-person-only: true
       description: "The contact, while invited."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4356,6 +4590,7 @@ paths:
     post:
       tags: [Governance]
       summary: Ask for emergency access
+      x-person-only: true
       description: "The contact, accepted, with a recent sign-in. The grantor is told (chat, console); access is granted when they approve, or by itself once the wait time has run out unless they reject it first."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4370,6 +4605,7 @@ paths:
     post:
       tags: [Governance]
       summary: Grant a pending request now
+      x-person-only: true
       description: "The grantor, with a recent sign-in."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4384,6 +4620,7 @@ paths:
     post:
       tags: [Governance]
       summary: Reject a request, or revoke access
+      x-person-only: true
       description: "The grantor, at any time while access is asked for or granted. The contact stays one and may ask again."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4398,6 +4635,7 @@ paths:
     get:
       tags: [Governance]
       summary: The grantor's personal items, for their emergency contact
+      x-person-only: true
       description: "The contact, with access granted: the grantor's personal items outside the trash, without their content. Each opens, reveals and downloads through its own routes with view permission, read-only, recorded as emergency access. Looks are recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4412,6 +4650,7 @@ paths:
     post:
       tags: [Governance]
       summary: Take over the grantor's personal items
+      x-person-only: true
       description: "The contact, with takeover access granted, giving their password: every personal item of the grantor (those in the trash too) moves into the contact's own vault, or into collection_id where the contact may edit. The items keep their ids, content, history and attachments; agents' grants on them end. Each move is recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4448,6 +4687,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's Sends
+      x-person-only: true
       description: "A person, each Send with its link_key."
       responses:
         "200":
@@ -4459,6 +4699,7 @@ paths:
     post:
       tags: [Governance]
       summary: Store a Send the browser encrypted
+      x-person-only: true
       description: "A person."
       requestBody:
         required: true
@@ -4476,6 +4717,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change a Send
+      x-person-only: true
       description: "Its owner, with the revision last seen: its name, deletion date, expiry, password (set, changed, or removed with an empty one), most views, hidden sender, disabled and link_key; what is left out stays, and its content need not be sent again. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4494,6 +4736,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a Send
+      x-person-only: true
       description: "Its owner. The link stops working at once."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4504,6 +4747,7 @@ paths:
     put:
       tags: [Governance]
       summary: Upload a file Send's encrypted file
+      x-person-only: true
       description: "Its owner, once: the body is the encrypted file, exactly file_size bytes as the Send was made with, written as it arrives. The Send's link opens once it is whole. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4563,6 +4807,7 @@ paths:
     post:
       tags: [Governance]
       summary: Preview an import
+      x-file: request
       description: "What the file holds and what cannot be imported, changing nothing: whoever may import it there."
       requestBody:
         required: true
@@ -4580,6 +4825,7 @@ paths:
     post:
       tags: [Governance]
       summary: Import a file
+      x-file: request
       description: "Into a collection the caller may edit or the person's own vault (an agent's: its owner's, with an edit grant there), in one commit. Folders are made by name in that person's vault, and left out when an agent may not edit there. Recorded."
       requestBody:
         required: true
@@ -4597,6 +4843,7 @@ paths:
     post:
       tags: [Governance]
       summary: Export
+      x-file: answer
       description: "A person giving their password, or an agent, whose credential is its proof: their own vault (an agent's: its owner's, with a read grant there), a collection they manage (an agent: one it may read and its owner manages), or, for whoever administers the vault, the whole organisation (organization: every collection at once, named in the file as Bitwarden's organisation export names them, each item with its collectionIds), in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection or the organisation, an organisation's, each item's collections named in collections and joined by commas; an API credential is a login; linked fields are left out). An agent's file holds only the items it may read. Recorded; the organisation's export, and an agent's of a collection, are also told in the alert chat. Someone else asking for the organisation gets vault.denied."
       requestBody:
         required: true
@@ -4677,7 +4924,7 @@ paths:
     put:
       tags: [Governance]
       summary: Validate, persist and hot-reload runtime system settings and encrypted secrets
-      description: "Scopes: accounts:write and config:write; an agent needs the owner preset, as the settings of every section are changed (PATCH /settings/{section} says which it may change without). The recipients take an owner, as PATCH /settings/alerting says. Audited and echoed to the alert chat."
+      description: "Scopes: accounts:write and config:write; an agent needs the owner role, as the settings of every section are changed (PATCH /settings/{section} says which it may change without). The recipients take an owner, as PATCH /settings/alerting says. Audited and echoed to the alert chat."
       requestBody:
         required: true
         content:
@@ -4688,7 +4935,7 @@ paths:
               properties:
                 if_version: {type: integer, minimum: 1}
                 settings: {type: object}
-                secrets: {type: object}
+                secrets: {$ref: "#/components/schemas/SettingsSecrets"}
                 note: {type: string}
       responses:
         "200":
@@ -4738,7 +4985,8 @@ paths:
               type: object
               required: [channel]
               properties:
-                channel: {type: string, enum: [feishu_app, feishu_group_bot, pushover, bark]}
+                channel: {type: string, x-destination: true, enum: [feishu_app, feishu_group_bot, pushover, bark]}
+                if_version: {type: integer, minimum: 0, description: "Refuse the test if the settings' version has changed (settings.conflict)"}
                 settings:
                   type: object
                   properties:
@@ -4756,13 +5004,13 @@ paths:
                 secrets:
                   type: object
                   properties:
-                    feishu_app_id: {type: string}
-                    feishu_app_secret: {type: string}
-                    feishu_webhook_url: {type: string}
-                    feishu_webhook_secret: {type: string}
-                    pushover_user_key: {type: string}
-                    pushover_token: {type: string}
-                    bark_url: {type: string}
+                    feishu_app_id: {type: string, writeOnly: true}
+                    feishu_app_secret: {type: string, writeOnly: true}
+                    feishu_webhook_url: {type: string, writeOnly: true}
+                    feishu_webhook_secret: {type: string, writeOnly: true}
+                    pushover_user_key: {type: string, writeOnly: true}
+                    pushover_token: {type: string, writeOnly: true}
+                    bark_url: {type: string, writeOnly: true}
       responses:
         "200":
           description: How it went
@@ -4779,7 +5027,7 @@ paths:
     post:
       tags: [Governance]
       summary: Rotate the rule engine gateway token
-      description: "Scope: accounts:write; an agent needs the owner preset. Returns the new secret once."
+      description: "Scope: accounts:write; an agent needs the owner role. Returns the new secret once."
       responses:
         "200":
           description: Newly generated rule engine token
@@ -4796,13 +5044,14 @@ paths:
       tags: [Governance]
       summary: One section of the system settings
       description: >-
-        Scope: config:write or accounts:write. The sections are general (public_url, gateway.public_url for machines where it is another, trusted_proxies, where
+        Scope: config:write or accounts:write. The sections are general (public_url, Beacon's public address; gateway.public_url for machines where it is another; trusted_proxies, where
         docker stands for the networks of Beacon's own container,
         language, time zone, branding, links, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
         of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
         rule engine's Watchdog, turned on by the first one that arrives), probe (builtin_probe: whether Beacon
         checks from itself as its own probe location, beacon, and that location's public name and region), and alerting (grouping, escalation, the
-        Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, alert callbacks (agents) and change events), vault (the hosts API credentials may be sent to, the exposed-password check),
+        Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, alert callbacks (agents), own_alerts_off: which of OwnerRoleGiven,
+        SignInFailures, SecretReadsUnusual and SecretReflected are switched off, and change events), vault (the hosts API credentials may be sent to, the exposed-password check),
         and email (the system mailer: host, port, security, username, from and from_name, with the secret
         email_password; mail says how it stands). Notification channels live with
         monitoring. Secrets are shown only as configured or not.
@@ -4821,9 +5070,9 @@ paths:
       description: >-
         Scopes: accounts:write and config:write. With them an agent changes alerting and probe; the other sections
         say how people sign in and get their mail, where the vault's secrets may go and how long the record is kept,
-        and take the owner preset (auth.scope otherwise). In alerting, feishu.on_call (the recipients, with their
+        and take the owner role (auth.scope otherwise). In alerting, feishu.on_call (the recipients, with their
         ids in the chats) and the secrets feishu_verification_token and feishu_encrypt_key say who acts on an
-        alert in the chat, so only an owner, or an owner's agent with the owner preset, changes them; a token
+        alert in the chat, so only an owner, or an owner's agent with the owner role, changes them; a token
         made with beacon token create does not (auth.scope). settings is a JSON merge patch (RFC 7386) of the
         section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
         ("" clears one). In alerting, agents is the list of healing rules, so a patch sends all of it. Each has a
@@ -4849,20 +5098,7 @@ paths:
               properties:
                 if_version: {type: integer}
                 settings: {type: object, additionalProperties: true, examples: [{security: {require_two_factor: true}}]}
-                secrets:
-                  type: object
-                  properties:
-                    agent_secrets:
-                      type: object
-                      description: "alerting only: each hook's signing secret (a webhook's, at least 24 characters) or token (a GitHub hook's), and custom headers as Name: value lines"
-                      additionalProperties:
-                        type: object
-                        additionalProperties: false
-                        properties:
-                          secret: {type: string}
-                          headers: {type: string}
-                          header_map: {type: object, additionalProperties: {type: string}}
-                  additionalProperties: {type: string}
+                secrets: {$ref: "#/components/schemas/SettingsSecrets"}
                 note: {type: string}
       responses:
         "200":
@@ -4945,6 +5181,48 @@ paths:
                       outcomes: {type: array, items: {type: object}}
                       before: {type: string, description: The cursor of the next page}
                       untrusted: {$ref: "#/components/schemas/Untrusted"}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Incidents]
+      summary: Raise an alert, or end one
+      description: >-
+        Scope: alerts:write or alerts:raise. Goes through grouping, silences, notification rules and recipients like any
+        alert, under the name of whoever raises it. The same name, machine and labels are the same alert: raised again
+        it takes the new words, severity and end. It ends by itself after for, or with resolved, which whoever raised it
+        may send, and an owner or an agent with the owner role: theirs where they raised one, else anyone's
+        (alert.not_raised, 404, otherwise). The names of the alerts Beacon raises itself are refused
+        (bad_input), and so are the labels that say what one of them is about (monitor, service, location, instance, job, host,
+        sender and the like). alert.sender_full (409) with too many alerts of one sender firing, alerts.rate_limited (429) after 30
+        raised within an hour, those raised again aside. It starts the healing rules that take external alerts only. summary and details are
+        text from outside Beacon to whoever reads them (untrusted). Audited (raise_alert, end_alert).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, examples: [UnexpectedCommands], description: "What kind of alert it is: a letter, then letters, digits, dots, dashes and underscores, at most 64"}
+                severity: {type: string, enum: [critical, warning, info], default: warning}
+                summary: {type: string, description: "What is wrong, in one line; required unless resolved"}
+                details: {type: string}
+                machine: {type: string, description: The machine it is about}
+                labels: {type: object, additionalProperties: {type: string}, maxProperties: 20}
+                for: {type: string, default: 4h, examples: [30m, 2d], description: "How long it stands unless it is ended: 1m to 7d"}
+                resolved: {type: boolean, description: "End the alert of this name, machine and labels"}
+      responses:
+        "200":
+          description: It was ended
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RaisedAlert"}
+        "201":
+          description: It was raised
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RaisedAlert"}
         default: {$ref: "#/components/responses/Error"}
   /alerts/bulk:
     post:
@@ -5087,7 +5365,8 @@ paths:
         (PATCH /settings/alerting). A rule of the kind job is added and changed by the person whose job it is, or by
         their agent, with machines:ssh; it runs with the rights of whoever saved it (saved_by), read afresh, and those
         of an agent signed in through OAuth are what that sign-in allows, while it lasts. A rule that an agent
-        switches on runs as the agent from then on.
+        switches on runs as the agent from then on. A rule of any kind that an agent saved does nothing while the
+        agent is disabled, nor once the agent, or the sign-in it saved the rule through, has ended.
       responses:
         "200":
           description: The rules, in the settings' order
@@ -5170,8 +5449,10 @@ paths:
       tags: [Incidents]
       summary: Leave a note on an alert group
       description: >-
-        Scope: alerts:write. What was found or done, at most 2000 characters, on a firing or resolved group. The card
-        shows the latest notes; the note is audited and echoed to the alert chat. It does not acknowledge the group.
+        Scope: alerts:write or alerts:raise. What was found or done, at most 2000 characters, on a firing or resolved group. The card
+        shows the latest notes; the note is audited and echoed to the alert chat. It does not acknowledge the group. One that begins
+        with public: is shown on the status pages, and one by whoever has alerts:raise alone never is: they are refused such a
+        note (auth.scope, 403).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5341,7 +5622,8 @@ paths:
     get:
       tags: [Governance]
       summary: The audit log, newest first, with filters
-      description: "Scope: status:read. The audit log is an event table with a hash chain; entries
+      description: "Scope: status:read; a detail that may name what the caller cannot see needs audit:read or
+        that right. The audit log is an event table with a hash chain; entries
         are kept for the retention the storage configuration sets and can be filtered by who did
         what to which, and by time."
       parameters:
@@ -5385,6 +5667,7 @@ paths:
           in: query
           description: Only entries at or before this RFC 3339 time.
           schema: {type: string, format: date-time}
+        - {name: after, in: query, schema: {type: string}, description: "Instead of a window: the entries recorded since a place, the oldest first. The resume of the last answer, or an RFC 3339 time to begin at. Not with offset or format=csv"}
         - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
@@ -5401,6 +5684,8 @@ paths:
                   entries: {type: array, items: {$ref: "#/components/schemas/AuditEntry"}}
                   total: {type: integer}
                   truncated: {type: boolean, description: "The search (q) did not reach the oldest details of the vault's and the jobs' entries, so entries and total may lack some. A shorter time, an action or a target reaches them. Left out otherwise"}
+                  resume: {type: integer, description: "With after: what after takes next time"}
+                  more: {type: boolean, description: "With after: more was recorded already; ask again at once"}
             text/csv:
               schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
@@ -5493,7 +5778,7 @@ paths:
               additionalProperties: false
               properties:
                 user: {type: string, description: The database server's user name}
-                password: {type: string, description: Write-only}
+                password: {type: string, writeOnly: true}
       responses:
         "200":
           description: The database
@@ -5684,6 +5969,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: The console's way to a cluster
+      x-person-only: true
       description: >-
         The console's session only (a request with a bearer credential is refused with auth.person_required: kubectl and agents
         use https://BEACON/k8s/NAME). PATH is the Kubernetes API's own path under the cluster, with its query and methods, as
@@ -5713,24 +5999,28 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: The console's way to a cluster (create)
+      x-person-only: true
       description: "As GET, with X-CSRF-Token. The body goes to the cluster as it is; the audit entry keeps it, as JSON, with Secrets' values redacted."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
     put:
       tags: [Machines & SSH]
       summary: The console's way to a cluster (update)
+      x-person-only: true
       description: "As POST."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
     patch:
       tags: [Machines & SSH]
       summary: The console's way to a cluster (patch)
+      x-person-only: true
       description: "As POST: a merge, strategic merge or JSON patch, by its Content-Type."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
     delete:
       tags: [Machines & SSH]
       summary: The console's way to a cluster (delete)
+      x-person-only: true
       description: "As POST."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
@@ -5855,7 +6145,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Resume access to machines, clusters and databases
-      description: "Scope: machines:write, for a person or an agent, whichever machines they reach; a token of its own gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
+      description: "Scope: machines:write, for an owner or their agent with the owner role; anyone else gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
       responses:
         "200":
           description: State
@@ -6056,6 +6346,7 @@ paths:
                 command: {type: string}
                 cwd: {type: string}
                 stdin: {type: string}
+                secrets: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/SecretForCommand"}, description: "Secrets of the vault for the command. They are never on its command line, and every record and the answer have [secret:ITEM] where the command printed one as it is; one it changed first is not found. The command and its stdin are recorded as sent. Refused as the item's use is (vault.not_found), and on a Telnet device with secret.unsupported"}
                 timeout: {type: integer, description: Seconds, default 120, at most 600}
                 account: {type: string, description: "The machine's account to run as"}
       responses:
@@ -6102,10 +6393,10 @@ paths:
               required: [username]
               properties:
                 username: {type: string}
-                password: {type: string, format: password}
-                private_key: {type: string, format: password}
-                passphrase: {type: string, format: password}
-                sudo_password: {type: string, format: password, description: "When sudo asks for a password other than the login's"}
+                password: {type: string, format: password, writeOnly: true}
+                private_key: {type: string, format: password, writeOnly: true}
+                passphrase: {type: string, format: password, writeOnly: true}
+                sudo_password: {type: string, format: password, writeOnly: true, description: "When sudo asks for a password other than the login's"}
       responses:
         "200":
           description: What the machine said, and Check SSH afterwards
@@ -6164,7 +6455,7 @@ paths:
     put:
       tags: [Machines & SSH]
       summary: Write a file, making its directory if needed
-      description: "Scope: machines:ssh. At most 1 MiB."
+      description: "Scope: machines:ssh. At most 1 MiB. With secrets, {{secret:NAME}} in the content is where the one of that name goes: a place without one, or one without a place, is bad_input. The caller needs any grant on each item, and is not shown the values; the diff on record has [secret:ITEM] there, and a new file with one is made with mode 0600."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6178,6 +6469,17 @@ paths:
               properties:
                 path: {type: string}
                 content: {type: string}
+                secrets:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, name]
+                    properties:
+                      id: {type: string, description: "The vault item's id"}
+                      field: {type: string, description: "As for a command: the item's main secret when left out"}
+                      name: {type: string, description: "The place it fills: {{secret:NAME}}"}
       responses:
         "200":
           description: Written
@@ -6460,6 +6762,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Join a shared live session (WebSocket)
+      x-person-only: true
       description: |
         A person's console session only (auth.person_required for an agent's or a token's credential), from
         Beacon's own pages (auth.cross_origin otherwise), with the session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and sessions:read or
@@ -6489,6 +6792,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Live sessions shared with me
+      x-person-only: true
       description: >-
         Scope: sessions:read or machines:ssh, and a person (auth.person_required otherwise). The shares made to
         the person calling, of live sessions they may see, newest first, each with url, the console's page that
@@ -6508,6 +6812,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Your connection tokens
+      x-person-only: true
       description: >-
         A person (auth.person_required otherwise: agents and tokens sign in to the SSH channel with their own
         keys). The caller's connection tokens that have not ended, the newest first, never their secrets.
@@ -6524,6 +6829,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Make a connection token for your own SSH client
+      x-person-only: true
       description: >-
         A person (auth.person_required otherwise: agents and tokens sign in with their own keys), with a recent
         sign-in (auth.recent_sign_in). A token for machine as account (none: the machine's default account the
@@ -6577,6 +6883,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Revoke one of your connection tokens
+      x-person-only: true
       description: >-
         A person (auth.person_required otherwise). The token signs in no more, and what it opened closes at
         once. connection_token.not_found (404) for one that is not the caller's or has ended. Audited
@@ -6616,6 +6923,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Open a shell in the browser (WebSocket)
+      x-person-only: true
       description: |
         A person's console session only (auth.person_required for an agent's or a token's credential), from
         Beacon's own pages (auth.cross_origin otherwise), with the session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and machines:ssh; the access
@@ -6662,6 +6970,7 @@ paths:
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+        - {name: after, in: query, schema: {type: string}, description: "Instead of a window: the commands recorded since a place, the oldest first. The resume of the last answer, or an RFC 3339 time to begin at. Not with offset or format=csv"}
         - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
@@ -6677,7 +6986,9 @@ paths:
                 properties:
                   commands: {type: array, items: {$ref: "#/components/schemas/CommandRecord"}}
                   total: {type: integer}
-                  running: {type: array, items: {$ref: "#/components/schemas/CommandRecord"}, description: "The commands that run now in open sessions, chosen by the same filters and access; with offset 0 only, and not counted in total"}
+                  running: {type: array, items: {$ref: "#/components/schemas/CommandRecord"}, description: "The commands that run now in open sessions, chosen by the same filters and access; with offset 0 only, and not counted in total. Not with after"}
+                  resume: {type: integer, description: "With after: what after takes next time. A command is recorded when it ends, so a long one comes then"}
+                  more: {type: boolean, description: "With after: more was recorded already; ask again at once"}
             text/csv:
               schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
@@ -6774,6 +7085,52 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Overview"}
         default: {$ref: "#/components/responses/Error"}
+  /setup:
+    get:
+      tags: [Governance]
+      summary: What this Beacon still needs
+      description: >-
+        Any credential. The steps that make a new Beacon useful, read from what it holds: an agent that can sign in and has something
+        to work with, a public address others reach, a probe location, a monitor, a channel that delivered a test and that
+        critical alerts take, a machine, a secret, email and a status page. Each reader gets the steps they
+        may take, with the operations that do them. A backup is made outside Beacon, which does not know of it.
+      responses:
+        "200":
+          description: The steps, in the order they come
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [steps, left, new]
+                properties:
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, done, title, how]
+                      properties:
+                        id: {type: string, enum: [agent, address, location, monitor, channel, machine, secret, email, status-page]}
+                        done: {type: boolean}
+                        given: {type: boolean, description: "Done from the start and not by anyone's work: the address the installation was given, the location Beacon brings"}
+                        title: {type: string, description: "In the reader's language: what is left of the step, or that it is done"}
+                        how:
+                          type: object
+                          required: [operations, page]
+                          properties:
+                            operations:
+                              type: array
+                              items:
+                                type: object
+                                required: [method, path, tool]
+                                properties:
+                                  method: {type: string}
+                                  path: {type: string}
+                                  tool: {type: string, examples: [save_monitor], description: "The MCP tool an agent makes it with: the one that does it, request_input where a person gives the value, else call_api"}
+                            page: {type: string, description: "The console's page for it, under /workspace, with its form open where it has one"}
+                            person: {type: boolean, description: "It takes a value that a person has to give, such as an address or a secret: an agent asks for it with POST /inputs"}
+                  left: {type: integer, description: How many steps are not done}
+                  new: {type: boolean, description: "Whether Beacon is still being set up: its first account is less than a week old, or it has neither a machine nor a monitor"}
+        default: {$ref: "#/components/responses/Error"}
   /timeline:
     get:
       tags: [Governance]
@@ -6785,7 +7142,8 @@ paths:
         kind in time order: the alert groups and what was done about them, changes, monitors' changes of state, sessions, commands
         and SQL statements, file transfers, requests to Kubernetes clusters, uses of the vault, sign-ins and the rest of the audit
         log. Each carries who, how, the agent run and its reason, what it touched, a one-line summary, and the ids to read more.
-        Paged with a cursor.
+        Paged with a cursor. For whoever comes back for what is new, after gives instead what was recorded since, in the order
+        it was recorded, so that a long command which ended just now is not missed.
       parameters:
         - {name: from, in: query, schema: {type: string, format: date-time}, description: "The window's start; an hour before to by default"}
         - {name: to, in: query, schema: {type: string, format: date-time}, description: "The window's end; now by default. The window is at most 7 days"}
@@ -6798,6 +7156,7 @@ paths:
         - {name: before, in: query, schema: {type: string}, description: "With alert: how long before it started the window opens; 30m by default, at most 24h"}
         - {name: kinds, in: query, schema: {type: string}, description: "Comma-separated: alert, monitor, change, session, command, file, sql, kube, secret, sign_in, config, note"}
         - {name: cursor, in: query, schema: {type: string}, description: next of the page before}
+        - {name: after, in: query, schema: {type: string}, description: "Instead of a window: the resume of the last answer, or an RFC 3339 time to begin at, at most 7 days back. Not with from, to, alert, before or cursor"}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
       responses:
         "200":
@@ -6876,6 +7235,7 @@ paths:
                 groups: {type: array, items: {type: string}}
                 account: {type: string}
                 cwd: {type: string}
+                secrets: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/SecretForCommand"}, description: "Secrets of the vault for the command, taken from it for each machine anew"}
                 timeout: {type: integer, minimum: 1, maximum: 600, default: 120, description: Seconds each machine's run may take}
       responses:
         "202":
@@ -7235,6 +7595,7 @@ paths:
     put:
       tags: [Machines & SSH]
       summary: Star a machine, so that it comes first in the person's lists
+      x-person-only: true
       description: "Scope: status:read or machines:ssh, and a person (auth.person_required otherwise). A preference of the person's own, like their language: it gives no access and is not audited."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -7248,6 +7609,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Take the star away from a machine
+      x-person-only: true
       description: "Scope: status:read or machines:ssh, and a person"
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -7770,7 +8132,7 @@ paths:
               additionalProperties: false
               properties:
                 username: {type: string, maxLength: 256, description: "The device's user name; one line without control characters"}
-                password: {type: string, maxLength: 256, format: password, description: "The device's password; one line without control characters. Write-only"}
+                password: {type: string, maxLength: 256, format: password, writeOnly: true, description: "The device's password; one line without control characters"}
                 login_prompt: {type: string, maxLength: 200, description: "Default (?i)(login|username|user name)\\s*:\\s*$"}
                 password_prompt: {type: string, maxLength: 200, description: "Default (?i)password\\s*:\\s*$"}
                 shell_prompt: {type: string, maxLength: 200, description: "Default [>#$%]\\s*$"}
@@ -7845,23 +8207,25 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [kind, name, admin, scopes, machine_scope, machine_access, language, features, version, links]
+                required: [kind, name, summary, admin, scopes, machine_scope, machine_access, language, features, version, links]
                 properties:
                   kind: {type: string, enum: [person, agent, token]}
+                  summary: {type: string, examples: ["operator role, for alice (owner); all machines, clusters and databases, including those added later; this token works until 2027-01-31T00:00:00Z"], description: "What the caller is, may use and until when, in one line of English"}
                   name: {type: string, description: As the audit log names the caller}
                   username: {type: string, description: "The person; for an agent, the person it acts for"}
                   display_name: {type: string}
                   agent: {type: string}
                   token: {type: string, description: The token the caller came with}
                   subject: {type: string, description: "What a machine's or service's token writes as"}
-                  preset: {type: string, enum: [readonly, oncall, operator, owner, custom], description: "An agent's preset"}
+                  preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "An agent's own role; role is its owner's"}
                   credential: {type: string, enum: [token, oauth, console], description: "What the caller came with; MCP's whoami gives this same view"}
                   client: {type: string, description: "The OAuth client's name, for an OAuth sign-in"}
-                  role: {type: string, enum: [viewer, oncall, operator, owner], description: "The person's role; for an agent, its owner's"}
+                  role: {type: string, enum: [viewer, auditor, oncall, operator, owner], description: "The person's role; for an agent, its owner's"}
                   admin: {type: boolean, description: "Holds accounts:write: manages people and everyone's agents"}
                   scopes: {type: array, items: {type: string}}
                   machine_scope: {type: string, enum: [all, listed, none]}
                   machine_access: {type: string}
+                  everything: {type: boolean, description: "Every machine, cluster and database"}
                   machines: {type: array, items: {type: string}}
                   machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
                   machine_summary: {type: string}
@@ -8089,7 +8453,7 @@ paths:
       tags: [Identity & Agents]
       summary: Add people to a user group
       description: >-
-        Scope: accounts:write; an agent needs the owner preset, and no access the group gives may be beyond its own
+        Scope: accounts:write; an agent needs the owner role, and no access the group gives may be beyond its own
         (auth.scope, 403, otherwise). People in the group already stay as they are. Audited (group_member_add) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -8371,7 +8735,7 @@ paths:
                 required: [kind, expires]
                 properties:
                   kind: {type: string, enum: [setup, invite, reset, verify]}
-                  role: {type: string, enum: [viewer, oncall, operator, owner]}
+                  role: {type: string, enum: [viewer, auditor, oncall, operator, owner]}
                   note: {type: string}
                   invited_by: {type: string}
                   user: {type: string}
@@ -8479,6 +8843,7 @@ paths:
     post:
       tags: [Identity & Agents]
       summary: Send the link that confirms your address again
+      x-person-only: true
       description: >-
         A person's own credential, or the console's session. A new link, valid for 24 hours, to your
         unconfirmed address; the one before stops working. mail.off (409) without a mail server,
@@ -9069,8 +9434,8 @@ paths:
       tags: [Identity & Agents]
       summary: Make a legacy token an agent's
       description: >-
-        Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a preset
-        no wider than its own scopes (custom keeps them), never the owner preset. Claiming never widens what it
+        Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a role
+        no wider than its own scopes (custom keeps them), never the owner role. Claiming never widens what it
         may do. An agent claims one into an agent that exists only when it could give that agent a token, and a
         person with a recent sign-in (auth.recent_sign_in, 403). Audited and echoed to the alert chat.
       parameters:
@@ -9085,7 +9450,8 @@ paths:
               properties:
                 owner: {type: string}
                 agent: {type: string}
-                preset: {type: string, enum: [readonly, oncall, operator, custom]}
+                role: {type: string, enum: [readonly, auditor, oncall, operator, custom]}
+                preset: {type: string, enum: [readonly, auditor, oncall, operator, custom], description: "Another name for role"}
       responses:
         "200":
           description: The agent
@@ -9115,12 +9481,14 @@ paths:
       summary: Make an agent
       description: >-
         A person makes agents for themself; with accounts:write a person, an agent or a token makes them for
-        anyone. preset is readonly, oncall, operator, owner or custom, and may not exceed the owner's role. The
-        owner preset administers Beacon as its owner does; only an owner, or their agent with that preset, gives
+        anyone. role is readonly, auditor, oncall, operator, owner or custom, never above its owner's. The
+        auditor role, for an owner's or an auditor's agent, reads every record and raises alerts, and does nothing else;
+        an agent gives it once it has access to every machine, cluster and database itself (machine_access all). The
+        owner role administers Beacon as its owner does; only an owner, or their agent with that role, gives
         it. Custom scopes are a list of the people's scopes, within the owner's role; an empty list is refused
         (bad_input, 400). Nobody gives an agent a scope or a machine they do not hold themself (auth.scope, 403),
         but secrets:use, which a person may give any agent they manage. expires, such
-        as 90d, makes a token and the answer carries its secret, shown once. With expires or the owner preset a
+        as 90d, makes a token and the answer carries its secret, shown once. With expires or the owner role a
         person's session needs a recent sign-in (auth.recent_sign_in, 403: enter the password again with POST
         /sign-in/confirm); an agent's or a token's credential does not. Audited (agent_create) and
         echoed to the alert chat. An agent of that name already is agent.exists (409); an unknown owner
@@ -9136,14 +9504,17 @@ paths:
               properties:
                 name: {type: string, description: "2 to 40 lower-case letters, digits, dots, dashes and underscores"}
                 owner: {type: string, description: "Whose agent; when left out, the caller, or the person the calling agent acts for"}
-                preset: {type: string, enum: [readonly, oncall, operator, owner, custom], description: "What it may do; when left out, the strongest within the owner's role but owner, which is given only by name"}
+                role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "When left out, the strongest within the owner's role but owner, which is given only by name"}
+                preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "Another name for role; send one of them"}
                 scopes:
                   type: array
                   items: {type: string}
                   description: "Custom only. The people's scopes, within the owner's role and within what the caller may do. At least one."
-                machine_access: {type: string, enum: [all, named], description: "all: every machine, including machines added later; only a person, or an agent that has it, gives it. named (or left out): only the machines listed"}
+                machine_access: {type: string, enum: [all, named], description: "all: every machine, cluster and database its owner reaches, those added later included; only a person, or an agent that has it, gives it. named (or left out): only the machines listed"}
                 machines: {type: array, items: {type: string}, description: "The machines named; left out or empty, with machine_access named or left out, the agent reaches no machine. A machine named may end (machine_until)"}
                 expires: {type: string, examples: ["90d", "12h"], description: "The first token's lifetime; absent: no token"}
+                until: {type: string, format: date-time, description: "When the agent ends, with every credential it has. Absent or empty: it does not end, which an agent that ends gives no other agent (auth.scope, 403)"}
+                ssh_keys: {type: array, items: {type: string}, description: "Public keys for the SSH channel, authorized_keys lines. They work while the agent has a token or a sign-in. A person's session needs a recent sign-in"}
       responses:
         "201":
           description: The agent, and the token's secret when expires was set
@@ -9155,30 +9526,38 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: Get one delegated agent
-      description: "Inspect an agent's preset, wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. The agent's owner, or accounts:write; GET /me tells an agent about itself."
+      description: "Inspect an agent's role, wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. The agent's owner, or accounts:write; GET /me tells an agent about itself."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
         "200":
-          description: The agent
+          description: The agent, and what connects a client that signs in as it in the browser
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Agent"}
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Agent"
+                  - {type: object, properties: {connection: {$ref: "#/components/schemas/AgentConnection"}}}
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
-      summary: Change an agent's preset, custom scopes or machines
+      summary: Change an agent's role, custom scopes, machines or end, or disable it
       description: >-
         The agent's owner, or accounts:write; an agent without it changes no agent, itself included. A field left
-        out stays. Presets, custom scopes and machines follow the same rules as making an agent: within the
-        owner's role, and within what the caller has. Sending a preset other than custom clears custom scopes.
+        out stays. Its role, custom scopes and machines follow the same rules as making an agent: within the
+        owner's role, and within what the caller has. Sending a role other than custom clears custom scopes.
         Narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine;
         only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
-        The owner preset, or a custom scope the agent did not have, takes a recent sign-in from a person
-        (auth.recent_sign_in, 403).
-        Audited (agent_update, with the preset and scopes before and after) and echoed to the alert chat.
+        disabled refuses every credential the agent has (agent.disabled) and ends what it has open; its saved jobs and rules do
+        not run. The agents and tokens it made belong to their own owners and go on. Enabling restores it all, so
+        it asks for what giving the agent a new token does (POST /agents/{name}/tokens), as a later end does.
+        The owner role, a custom scope the agent did not have, a later end, or enabling takes a recent sign-in
+        from a person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
+        its browser sign-ins alike. When a person moves the end, the tokens that end with the agent move with it.
+        Audited (agent_update, with the role and scopes before and after; agent_disable, agent_enable) and
+        echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -9189,13 +9568,16 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
+                role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
+                preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "Another name for role; send one of them"}
                 scopes:
                   type: array
                   items: {type: string}
                   description: "Custom only. Left out, the scopes stay. An empty list is refused."
-                machine_access: {type: string, enum: [all, named], description: "With machines left out too, the machine access stays"}
+                machine_access: {type: string, enum: [all, named], description: "all: every machine, cluster and database its owner reaches. With machines left out too, the machine access stays"}
                 machines: {type: array, items: {type: string}, description: "The machines named; empty names none"}
+                disabled: {type: boolean}
+                until: {type: string, description: "When the agent ends, such as 2027-01-31T00:00:00Z; empty: it does not end. Left out, its end stays"}
                 if_version: {type: integer, minimum: 0, description: "Refuse the change if the agent's version has changed (agent.changed); 0 is checked like any other"}
       responses:
         "200":
@@ -9222,13 +9604,79 @@ paths:
                   ok: {type: boolean}
                   name: {type: string}
         default: {$ref: "#/components/responses/Error"}
+  /agents/{name}/callback:
+    put:
+      tags: [Identity & Agents]
+      summary: Set an agent's activity callback
+      description: >-
+        Beacon sends url a signed POST with what people and other agents did, as the agent may read it, within seconds of its
+        being recorded (docs/reference/webhooks.md). Whoever manages the agent and holds what it may read, with config:write;
+        a person's session needs a recent sign-in (auth.recent_sign_in, 403). Without secret the callback keeps the one it has, or
+        Beacon makes one and answers it once. Audited (agent_callback_set) and echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url]
+              properties:
+                url: {type: string, format: uri, x-destination: true, description: "http or https, without a user name or password"}
+                kinds: {type: array, items: {$ref: "#/components/schemas/ActivityKind"}, description: "What to send; left out or empty, everything"}
+                secret: {type: string, minLength: 24, maxLength: 200, writeOnly: true, description: "What the calls are signed with"}
+                new_secret: {type: boolean, description: "Have Beacon make another secret"}
+                if_version: {type: integer, minimum: 0, description: "The version of the callback the change was made from, 0 for none: one that was set or removed since is refused (agent.changed, 409)"}
+      responses:
+        "200":
+          description: The callback, and the secret when Beacon made one
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  callback: {$ref: "#/components/schemas/AgentCallback"}
+                  secret: {type: string, description: "Shown once"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Identity & Agents]
+      summary: Remove an agent's activity callback
+      description: "Whoever manages the agent. agent.no_callback (404) when it has none. Audited (agent_callback_remove)."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /agents/{name}/callback/test:
+    post:
+      tags: [Identity & Agents]
+      summary: Send a test call to an agent's activity callback
+      description: "Rights as for setting it. One signed call with the event test and no activity. Audited (agent_callback_test)."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: How it went
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  status: {type: integer, description: "The receiver's HTTP status; absent without an answer"}
+                  error: {type: string}
+                  delivery: {type: string}
+                  duration_ms: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
   /agents/{name}/tokens:
     post:
       tags: [Identity & Agents]
       summary: Give an agent another token
       description: >-
         The agent's owner, an owner, or a caller with accounts:write that holds every scope the agent's preset
-        asks for and reaches every machine it reaches. For another agent it takes one with the owner preset, since
+        asks for and reaches every machine it reaches. For another agent it takes one with the owner role, since
         the token is that agent's way in. A person's session needs a recent sign-in (auth.recent_sign_in, 403). While the agent holds
         a grant on its owner's personal vault, or on an item in it, only that owner gives it a token (auth.scope, 403, for
         anyone else). A token issued through an OAuth sign-in ends with that sign-in at the latest. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
@@ -9271,7 +9719,7 @@ paths:
       summary: Register a public key for an agent
       description: >-
         The agent itself, its owner, an owner, or a caller with accounts:write that holds every scope the agent's
-        preset asks for and reaches every machine it reaches; for another agent it takes one with the owner preset.
+        preset asks for and reaches every machine it reaches; for another agent it takes one with the owner role.
         A person's session needs a recent sign-in (auth.recent_sign_in, 403). While the agent holds a grant on its
         owner's personal vault, only that owner or the agent itself adds one. A key added through an OAuth sign-in
         ends with that sign-in.
@@ -9318,6 +9766,164 @@ paths:
       responses:
         "200": {description: Ended}
         default: {$ref: "#/components/responses/Error"}
+  /inputs:
+    get:
+      tags: [Identity & Agents]
+      summary: List input requests
+      description: "Any credential. For a person, the open requests that ask them. For an agent or a token, those made with this very credential, answered and expired ones too. The newest first, without body, target and answer."
+      parameters:
+        - {name: agent, in: query, schema: {type: string}, description: Only this agent's}
+      responses:
+        "200":
+          description: The requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inputs: {type: array, items: {$ref: "#/components/schemas/InputRequest"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Ask a person for a value
+      description: >-
+        An agent or a token prepares a call of this API whose body needs a value it should not see, such as a
+        webhook's address or a password, and asks a person to fill it in. In the body, {"$input": "NAME"}
+        stands where a value goes, always as a whole JSON value. The answer's url is the page to give the
+        person. Once they fill it in, the call is made, with the rights of the credential that asked as
+        they are then: a token revoked since, or a role made smaller, makes it fail. Values the call refuses
+        without taking any (400 or 422) are the person's to correct, five times in all, and the request stays
+        open with the refusal's code; anything else the call answers ends it. GET /inputs/{id} gives
+        the outcome: the status of the call and the code of its error, and the id, name and version it answered. What
+        the error says is shown to the person alone, since it may repeat a value. This is no
+        approval: the person gives a value and no right of theirs.
+        A value is a secret unless its input says secret: false, and may then stand only in a field no answer and no
+        record holds: one marked writeOnly in this description, or x-secret (given as an object, beside fields of these
+        values). Anywhere else it is refused (input.not_secret_field, 400), as it is where the person could not be shown
+        what the call changes. Where the secret goes is for the body to say, so that the person reads it there: a request
+        that asks for a secret asks for no field marked x-destination here, nor for a channel's address or region or a
+        setting that is one (input.destination_blank, 400). What the call changes, or keeps the secret in, has to be
+        there (input.no_target, 404). The call is held to the version of that which the person was shown, and one the
+        body or the path gives (if_version, revision) is checked now and left out of it. A
+        body with a key twice, or with keys that only case or Unicode folding tells apart from each other or from a
+        field of the operation, is refused (input.ambiguous_key, 400).
+        path is any route under /api/v1/ that takes a JSON body from an agent or a token, but /inputs itself
+        and those that run a command or a statement, save a job or write a file on a machine, whose records
+        hold what was run or written (bad_input, 400). The caller needs the scope of that route
+        (auth.scope, 403). A call that would be refused whatever is filled in is refused here, as the route would
+        refuse it, and nobody is asked: its body has to satisfy the operation's description, {"$input": "NAME"}
+        standing for text, what the path names has to be there, and a notification channel, a monitor, a Docker
+        host or a section of the settings is checked as saving it would. At most 20 requests are open for each agent or token (input.too_many, 429).
+        A request lasts 7 days. Audited (input_request) without the body, and echoed to the alert chat. The
+        person is told by email when a mail server is set and their address is confirmed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [method, path, body, inputs, reason]
+              properties:
+                method: {type: string, enum: [POST, PUT, PATCH]}
+                path: {type: string, maxLength: 1000, examples: ["/api/v1/notification-channels"], description: "Percent-encoded, with its query if it has one"}
+                body: {type: object, additionalProperties: true, description: 'The call''s JSON body, at most 48 KB, with {"$input": "NAME"} where a value goes'}
+                inputs:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [name, label]
+                    properties:
+                      name: {type: string, maxLength: 40, description: "Letters, digits, dashes and underscores, as the body names it"}
+                      label: {type: string, maxLength: 80, description: "What it is, above the field"}
+                      hint: {type: string, maxLength: 200, description: "Where to find it, or its format"}
+                      secret: {type: boolean, default: true, description: "false shows the value as it is typed"}
+                      multiline: {type: boolean, default: false, description: "For a value of several lines, such as a private key"}
+                reason: {type: string, maxLength: 200, description: "Why, in one line"}
+                to: {type: string, description: "The username of the one person who may fill it in: the agent's owner by default, or a person with the owner role. A token of its own names one. A call about someone's personal vault asks that person alone"}
+      responses:
+        "201":
+          description: The request, with the address for the person
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InputRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /inputs/{id}:
+    get:
+      tags: [Identity & Agents]
+      summary: Read an input request
+      description: "The very credential that asked, and the person asked; anyone else gets input.not_found (404), another credential of the same agent and an owner who is not asked too."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The request as it stands
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InputRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /inputs/{id}/fill:
+    post:
+      tags: [Identity & Agents]
+      summary: Fill in an input request
+      x-person-only: true
+      description: >-
+        The person asked, and nobody else: another person gets input.not_found (404), an agent and a token are refused
+        whatever their role (auth.person_required, 403). target is the version of what the request showed them: when that
+        has changed since, nothing is called and the request stays open (input.changed, 409), and while the call is made
+        it stays as it was shown. The call is made as the agent; the answer's status says how it went. When the call refuses
+        the values without taking any (400 or 422), the request stays open and the answer has the refusal's error and, where
+        it can be told, the input it is about (error_input): the values can be corrected and submitted again, five times in
+        all, the last refusal ending the request. Any other answer of the call ends it, so that it succeeds once. A request
+        that was answered, has expired or whose agent's credential no longer works is input.closed (409), and no call is
+        made. The values are used for the call alone and not kept with the request; what the call saves keeps them where
+        the request's places say. Audited (input_fill), besides the entry of the call itself, and echoed to the alert chat.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [values]
+              properties:
+                values: {type: object, additionalProperties: {type: string}, description: "Each value by its input's name, at most 16 KB each; line breaks only in a multiline input"}
+                target: {type: string, description: "The target's version, when the request has a target"}
+      responses:
+        "200":
+          description: The request, done, or open again when the call refused the values
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InputRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /inputs/{id}/decline:
+    post:
+      tags: [Identity & Agents]
+      summary: Decline an input request
+      x-person-only: true
+      description: "Whoever may fill it in; nobody else, as there. No call is made, and the agent reads the note. Audited (input_decline) and echoed to the alert chat."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: {type: string, maxLength: 500, description: "What the agent should know"}
+      responses:
+        "200":
+          description: The request, declined
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InputRequest"}
+        default: {$ref: "#/components/responses/Error"}
   /users:
     get:
       tags: [Identity & Agents]
@@ -9359,7 +9965,7 @@ paths:
         of the role it gives, and reach what those roles reach (auth.scope, 403, otherwise): a role with
         machines:ssh needs access to all machines as every account, and to the clusters and databases that the
         rules for everyone and for this person give; an owner is changed only by an owner, by an owner's agent with
-        the owner preset that reaches every machine, cluster and database, or on the host, and so is another person's email address when an agent changes it. A lowered role or a
+        the owner role that reaches every machine, cluster and database, or on the host, and so is another person's email address when an agent changes it. A lowered role or a
         disabled account limits the person's sessions and agents
         at once (their SSH sessions that may no longer reach a machine are closed) and withdraws the links they made; Beacon always keeps an
         enabled owner (user.last_owner, 409). A raised role or an enabled account is written only with its audit entry
@@ -9376,7 +9982,7 @@ paths:
             schema:
               type: object
               properties:
-                role: {type: string, enum: [viewer, oncall, operator, owner]}
+                role: {type: string, enum: [viewer, auditor, oncall, operator, owner]}
                 disabled: {type: boolean}
                 display_name: {type: string}
                 feishu_open_id: {type: string}
@@ -9420,7 +10026,7 @@ paths:
       tags: [Identity & Agents]
       summary: Make a password reset link for a person
       description: >-
-        Scope: accounts:write, within the person's role as for a change; an agent needs the owner preset, since
+        Scope: accounts:write, within the person's role as for a change; an agent needs the owner role, since
         the link lets whoever opens it in as the person. A one-time link, valid for 30 minutes,
         with which the person chooses a new password. Their console sign-ins and the OAuth sign-ins of their
         agents end then, with the other reset links for them, the links they made and their remembered devices, and their own SSH keys, passkeys and security keys
@@ -9482,7 +10088,7 @@ paths:
       tags: [Identity & Agents]
       summary: Reset a person's two-factor sign-in
       description: >-
-        Scope: accounts:write, within the person's role as for a change; an agent needs the owner preset. For someone who lost their
+        Scope: accounts:write, within the person's role as for a change; an agent needs the owner role. For someone who lost their
         authenticator and their recovery codes, or their keys: the authenticator app, the passkeys and
         security keys and the remembered devices go, they sign in with their password alone next, and set it up
         again when the owner requires it. Their console sessions end. two_factor.off (409) when they have none.
@@ -9547,7 +10153,7 @@ paths:
         Scope: accounts:write. An agent or a standalone token must also hold every scope of the role and reach
         what the role reaches (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines as every
         account, and to the clusters and databases that the rules for everyone give, and the owner role is given
-        only by an owner, by an owner's agent with the owner preset that reaches every machine, cluster and
+        only by an owner, by an owner's agent with the owner role that reaches every machine, cluster and
         database, or on the host. A
         one-time link, valid for 24 hours, with which the person joins with the role,
         choosing their username and password. The link is in the answer only; Beacon keeps a hash of its code.
@@ -9563,7 +10169,7 @@ paths:
               type: object
               required: [role]
               properties:
-                role: {type: string, enum: [viewer, oncall, operator, owner]}
+                role: {type: string, enum: [viewer, auditor, oncall, operator, owner]}
                 note: {type: string, maxLength: 200, description: Who it is for}
                 email: {type: string, format: email, maxLength: 254, description: "Send the link here, and show it to nobody else"}
       responses:
@@ -9976,7 +10582,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Add a notification channel
-      description: "Scope: config:write; a telegram channel with actions on and an api_url of its own takes an owner, or an owner's agent with the owner preset (auth.scope otherwise), since that server says who pressed a button. apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
+      description: "Scope: config:write; a telegram channel with actions on and an api_url of its own takes an owner, or an owner's agent with the owner role (auth.scope otherwise), since that server says who pressed a button. apply_to_all adds it to every monitor, and saves nothing when they refuse it (config.conflict, 409, only when they changed meanwhile: the channel is then saved without them); default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
       requestBody:
         required: true
         content:
@@ -10005,7 +10611,7 @@ paths:
     put:
       tags: [Monitoring]
       summary: Change a notification channel
-      description: "Scope: config:write. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change. On a telegram channel with actions on and an api_url of its own, only an owner, or an owner's agent with the owner preset, sets the two together or changes api_url or bot_token (auth.scope otherwise)."
+      description: "Scope: config:write. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change. On a telegram channel with actions on and an api_url of its own, only an owner, or an owner's agent with the owner role, sets the two together or changes api_url or bot_token (auth.scope otherwise)."
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true
@@ -10092,11 +10698,11 @@ paths:
             schema:
               type: object
               properties:
-                id: {type: string, description: "A saved channel's, whose secrets fill those left empty"}
+                id: {type: string, x-destination: true, description: "A saved channel's, whose secrets fill those left empty"}
                 name: {type: string, description: "Said in the test message; the channel's, or its type, when left out"}
-                type: {type: string}
+                type: {type: string, x-destination: true}
                 settings: {type: object, additionalProperties: {type: string}}
-                secrets: {type: object, additionalProperties: {type: string}}
+                secrets: {type: object, additionalProperties: {type: string, writeOnly: true}}
       responses:
         "200":
           description: How it went
