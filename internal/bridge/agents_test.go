@@ -84,10 +84,14 @@ func TestWakeAgentRetries(t *testing.T) {
 	e.b.d.Config.PublicURL = "https://status.example.com"
 	e.b.d.Config.Agents = []config.Agent{webhookAgent(hs.srv.URL+"/hook", false)}
 	ctx := context.Background()
-	if err := e.b.HandleWebhook(ctx, hook("firing", "critical", "f1")); err != nil {
+	hs.mu.Lock() // the hook has not answered yet: until it does, nobody but this call sends the card
+	err := e.b.HandleWebhook(ctx, hook("firing", "critical", "f1"))
+	cards := len(e.fs.sends)
+	hs.mu.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(e.fs.sends) != 1 {
+	if cards != 1 {
 		t.Fatal("the card goes out whatever the hook does")
 	}
 	e.b.waitWakes()
