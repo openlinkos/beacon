@@ -255,6 +255,24 @@ button.vault-folder-caret:hover { color: var(--ink); }
 .send-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .send-foot { font-size: 12px; }
 
+/* ---- a credential that comes from an item, in the form of the place that uses it (link.tsx) */
+.vault-source { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.vault-source > .form-field + .form-field { margin-top: 6px; }
+.vault-source-switch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; width: fit-content; font-size: 13px; }
+.vault-linked { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; }
+.vault-linked > .icon { flex: none; color: var(--muted-2); }
+.vault-linked small, .vault-link-state small { color: var(--muted); font-size: 12px; }
+.vault-link-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.vault-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.vault-picker .search-input-wrap { width: 100%; }
+.vault-picker ul { display: flex; flex-direction: column; gap: 1px; max-height: 264px; margin: 0; padding: 4px; overflow-y: auto; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--border-strong); list-style: none; }
+.vault-picker li > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.vault-picker li > button:hover { background: var(--surface-hover); }
+.vault-picker li > button > span:not(.mark) { flex: none; max-width: 60%; }
+.vault-picker li > button > small { min-width: 0; color: var(--muted); font-size: 12px; }
+.vault-picker li > button > :is(small, span:not(.mark)) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-picker li.muted-text { padding: 8px; font-size: 13px; }
+
 /* ---- below 900 px the filters are a row over the list */
 @media (max-width: 900px) {
   .with-side > .vault-filters { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
