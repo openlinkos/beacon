@@ -23,7 +23,8 @@ func Refusing(t testing.TB) string {
 }
 
 // RefusingUDP is a UDP address of this host that takes no datagram until the test ends: its port belongs to a
-// socket that hears its own peer alone.
+// socket that hears its own peer alone. Whoever sends one is told so, except on Windows, which says nothing: there
+// it waits for an answer in vain, as it does with a port that nobody has.
 func RefusingUDP(t testing.TB) string {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -34,10 +35,19 @@ func RefusingUDP(t testing.TB) string {
 	return near(t, "udp4", pc.LocalAddr())
 }
 
-// near is this end of a connection to peer, kept open until the test ends.
+// near is this end of a connection to peer, kept open until the test ends. It is bound to the address of peer before
+// it connects: a socket that connects without that is bound to all addresses first, and on Windows another may then
+// bind the same port of one of them.
 func near(t testing.TB, network string, peer net.Addr) string {
 	t.Helper()
-	c, err := net.Dial(network, peer.String())
+	var here net.Addr
+	switch p := peer.(type) {
+	case *net.TCPAddr:
+		here = &net.TCPAddr{IP: p.IP}
+	case *net.UDPAddr:
+		here = &net.UDPAddr{IP: p.IP}
+	}
+	c, err := (&net.Dialer{LocalAddr: here}).Dial(network, peer.String())
 	if err != nil {
 		t.Fatal(err)
 	}
