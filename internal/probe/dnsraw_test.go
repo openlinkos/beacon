@@ -35,19 +35,35 @@ func fakeDNS(t *testing.T, rcode byte, answers func(q []byte) []byte, truncated 
 	// test may hold the TCP port of the number UDP was given
 	var pc net.PacketConn
 	var ln net.Listener
-	for range 50 {
+	for i := range 100 {
 		var err error
-		if pc, err = net.ListenPacket("udp", "127.0.0.1:0"); err != nil {
+		if !truncated {
+			if pc, err = net.ListenPacket("udp", "127.0.0.1:0"); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		// in turn the number UDP was given and the one TCP was given: a Windows runner may reserve for TCP
+		// the whole range it hands out for UDP
+		if i%2 == 0 {
+			if pc, err = net.ListenPacket("udp", "127.0.0.1:0"); err != nil {
+				t.Fatal(err)
+			}
+			if ln, err = net.Listen("tcp", pc.LocalAddr().String()); err == nil {
+				break
+			}
+			_ = pc.Close()
+			pc = nil
+			continue
+		}
+		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
 			t.Fatal(err)
 		}
-		if !truncated {
+		if pc, err = net.ListenPacket("udp", ln.Addr().String()); err == nil {
 			break
 		}
-		if ln, err = net.Listen("tcp", pc.LocalAddr().String()); err == nil {
-			break
-		}
-		_ = pc.Close()
-		pc = nil
+		_ = ln.Close()
+		ln, pc = nil, nil
 	}
 	if pc == nil {
 		t.Fatal("no port free for both UDP and TCP")
