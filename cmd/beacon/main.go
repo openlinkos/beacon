@@ -1100,7 +1100,7 @@ func serve(args []string, stderr io.Writer) int {
 		IdleTimeout:       2 * time.Minute,
 	}
 	errc := make(chan error, 3)
-	go func() { errc <- hs.ListenAndServe() }()
+	go func() { errc <- listenAndServe(hs, "listen") }()
 	var gs *http.Server
 	if boot.GatewayListen != "" {
 		gs = &http.Server{
@@ -1111,7 +1111,7 @@ func serve(args []string, stderr io.Writer) int {
 			IdleTimeout:       5 * time.Minute,
 			Handler:           gwHandler,
 		}
-		go func() { errc <- gs.ListenAndServe() }()
+		go func() { errc <- listenAndServe(gs, "gateway-listen") }()
 	}
 	single(builtin.lead(gw, evaluator.Loaded()))
 	single(gate.Hold)
@@ -1124,6 +1124,7 @@ func serve(args []string, stderr io.Writer) int {
 				}
 				return
 			}
+			opened("ssh-listen", ln.Addr())
 			go func() {
 				<-lctx.Done()
 				_ = ln.Close()
@@ -1172,6 +1173,20 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	log.Info("beacon stopped")
 	return 0
+}
+
+// opened is told the address of each listener once it is open, by the name of its flag. The service needs none of
+// it: a test asks for port 0 and learns here which port it was given.
+var opened = func(flag string, at net.Addr) {}
+
+// listenAndServe is hs.ListenAndServe, which keeps the address it listens at to itself.
+func listenAndServe(hs *http.Server, flag string) error {
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", hs.Addr)
+	if err != nil {
+		return err
+	}
+	opened(flag, ln.Addr())
+	return hs.Serve(ln)
 }
 
 // sinkFunc hands the router's groups to the bridge, which is created after the router.

@@ -3,17 +3,11 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"net"
 	"net/http"
-	"os"
-	"os/signal"
-	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -22,21 +16,9 @@ import (
 
 // TestAccessCommands: machine groups, a machine's assets and access rules from the host.
 func TestAccessCommands(t *testing.T) {
-	hold := make(chan os.Signal, 16)
-	signal.Notify(hold, syscall.SIGTERM)
-	defer signal.Stop(hold)
-
-	d := t.TempDir()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	data := filepath.Join(d, "data")
-	t.Setenv("BEACON_DATA_DIR", data)
-	t.Setenv("BEACON_LANGUAGE", "en")
-	t.Setenv("BEACON_VM_URL", "http://127.0.0.1:1")
+	h := newHost(t)
+	h.start("-ssh-listen", "127.0.0.1:0")
+	cli := h.cli
 
 	// a machine's sshd that answers the host key question
 	sshd, err := net.Listen("tcp", "127.0.0.1:0")
@@ -54,33 +36,6 @@ func TestAccessCommands(t *testing.T) {
 				return
 			}
 			go func() { _, _, _, _ = ssh.NewServerConn(nc, cfg); _ = nc.Close() }()
-		}
-	}()
-
-	var logs syncBuffer
-	done := make(chan int, 1)
-	go func() {
-		done <- run([]string{"serve", "-data-dir", data, "-listen", addr, "-gateway-listen", "off", "-ssh-listen", "127.0.0.1:0"}, &logs, &logs)
-	}()
-	cli := func(args ...string) (int, string, string) {
-		var out, errb bytes.Buffer
-		code := run(args, &out, &errb)
-		return code, out.String(), errb.String()
-	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if code, _, _ := cli("access", "list"); code == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the service did not answer on its socket:\n%s", logs.String())
-		}
-	}
-	defer func() {
-		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
-		select {
-		case <-done:
-		case <-time.After(15 * time.Second):
-			t.Error("serve did not stop on SIGTERM")
 		}
 	}()
 
@@ -132,7 +87,7 @@ func TestAccessCommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("token create: %d %s", code, errs)
 	}
-	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/vault/credentials", nil)
+	req, _ := http.NewRequest(http.MethodGet, h.url()+"/api/v1/vault/credentials", nil)
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(out))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -158,10 +113,7 @@ func TestAccessCommands(t *testing.T) {
 		t.Errorf("database set: %d %s %s", code, out, errs)
 	}
 	const secret = "pa55-Wd-for-orders"
-	pw := filepath.Join(d, "password")
-	if err := os.WriteFile(pw, []byte(secret+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	pw := h.put("password", secret+"\n")
 	if code, _, errs := cli("database", "login", "orders", "-user", "orders_ro", "-password-file", pw); code != 1 || !strings.Contains(errs, "name one with -account") {
 		t.Errorf("a login without the account, on a database of two: %d %s", code, errs)
 	}

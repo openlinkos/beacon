@@ -95,7 +95,7 @@ func TestLeaderWithoutOlderSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	began := time.Now()
-	if older.lead(t.Context()); time.Since(began) > time.Second || older.failed.Load() {
+	if older.lead(t.Context()); time.Since(began) >= takeOverPatient || older.failed.Load() {
 		t.Errorf("it waited %s, failed %v", time.Since(began), older.failed.Load())
 	}
 }
