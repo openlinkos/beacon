@@ -75,7 +75,7 @@ func (g *gateway) answer(id string) string {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatalf("%s did not happen", what)
@@ -208,7 +208,7 @@ func TestRedeliveredRequestDoesNotStartAnotherProbe(t *testing.T) {
 	gw.requests <- requestBody(id, slow.URL)
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("first on-demand probe did not start")
 	}
 	gw.requests <- requestBody(id, slow.URL)
@@ -248,11 +248,12 @@ func TestRequestCanBeRetriedAfterAnswerFails(t *testing.T) {
 func TestOldGatewayIsAskedAgainLater(t *testing.T) {
 	quick(t)
 	a, gw, _ := newAgent(t)
+	began := time.Now()
 	logs, stop := start(t, a)
-	time.Sleep(250 * time.Millisecond)
+	waitFor(t, "a third poll", func() bool { return gw.polled() >= 3 })
 	stop()
-	if n := gw.polled(); n < 2 || n > 8 {
-		t.Errorf("polls in 250ms with a 60ms pause: %d", n)
+	if n, elapsed := gw.polled(), time.Since(began); n > 1+int(elapsed/pollMissing) {
+		t.Errorf("polls in %v with a pause of %v: %d", elapsed, pollMissing, n)
 	}
 	if n := strings.Count(logs.String(), "no probing on demand"); n != 1 {
 		t.Errorf("said %d times:\n%s", n, logs.String())

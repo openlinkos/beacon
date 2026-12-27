@@ -37,7 +37,7 @@ func waitAsked(t *testing.T, asked <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-asked:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the check did not start")
 	}
 }
