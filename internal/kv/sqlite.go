@@ -217,6 +217,7 @@ func (s *SQLite) View(fn func(Tx) error) error {
 	if err != nil {
 		return readFailed(err)
 	}
+	defer ended(tx)
 	st := &sqliteTx{sqlTx{tx: tx}}
 	err = fn(st)
 	if st.err != nil {
@@ -230,6 +231,10 @@ func (s *SQLite) View(fn func(Tx) error) error {
 	return tx.Rollback() // nothing to commit; releases the snapshot
 }
 
+// ended rolls tx back if fn panicked in it: the server goes on after a panic in a request, and the only
+// connection that writes would stay locked. After a commit or a rollback it does nothing.
+func ended(tx *sql.Tx) { _ = tx.Rollback() }
+
 // Update runs fn in a read-write transaction that began by taking the write lock.
 func (s *SQLite) Update(fn func(Tx) error) error {
 	if s.write == nil {
@@ -239,6 +244,7 @@ func (s *SQLite) Update(fn func(Tx) error) error {
 	if err != nil {
 		return lockError(err)
 	}
+	defer ended(tx)
 	st := &sqliteTx{sqlTx{tx: tx, write: true}}
 	err = fn(st)
 	if st.err != nil {
@@ -263,6 +269,7 @@ func (s *SQLite) UpdateBoth(fn func(tx Tx, raw *sql.Tx) error) error {
 	if err != nil {
 		return lockError(err)
 	}
+	defer ended(tx)
 	st := &sqliteTx{sqlTx{tx: tx, write: true}}
 	err = fn(st, tx)
 	if st.err != nil {

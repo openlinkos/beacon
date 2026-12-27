@@ -315,6 +315,50 @@ func TestUpdateRollsBack(t *testing.T) {
 	})
 }
 
+// A panic in a transaction ends it: the server recovers one in a request, and Beacon goes on with the same
+// connections, of which only one writes.
+func TestAPanicEndsItsTransaction(t *testing.T) {
+	db := openAny(t)
+	put := func(k string) func(Tx) error {
+		return func(tx Tx) error { return tx.Put([]byte("b"), []byte(k), []byte("v")) }
+	}
+	for what, run := range map[string]func(fn func(Tx)) error{
+		"view":        func(fn func(Tx)) error { return db.View(func(tx Tx) error { fn(tx); return nil }) },
+		"update":      func(fn func(Tx)) error { return db.Update(func(tx Tx) error { fn(tx); return nil }) },
+		"update both": func(fn func(Tx)) error { return db.UpdateBoth(func(tx Tx, _ *sql.Tx) error { fn(tx); return nil }) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: the panic did not come through", what)
+				}
+			}()
+			_ = run(func(tx Tx) {
+				if what != "view" {
+					if err := put("half " + what)(tx); err != nil {
+						t.Error(err)
+					}
+				}
+				panic("in the middle")
+			})
+		}()
+		for limit := time.Now().Add(10 * time.Second); db.Handle().Stats().InUse+db.WriteHandle().Stats().InUse > 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(limit) { // PostgreSQL's let go on their own, a moment later
+				t.Fatalf("%s: a connection is still held, and the next write would wait for ever", what)
+			}
+		}
+		if err := db.Update(put("after " + what)); err != nil {
+			t.Fatalf("%s: a write after it: %v", what, err)
+		}
+	}
+	_ = db.View(func(tx Tx) error {
+		if got := keys(tx, "b", Range{}); !slices.Equal(got, []string{"after update", "after update both", "after view"}) {
+			t.Errorf("written: %q", got)
+		}
+		return nil
+	})
+}
+
 // TestSQLiteLocked: a second open of a locked database fails with ErrLocked, and reads still work
 // on a handle that was open read-only — the write lock is one process's, not the file's.
 func TestSQLiteLocked(t *testing.T) {
