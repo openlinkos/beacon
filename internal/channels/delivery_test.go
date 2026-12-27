@@ -345,7 +345,7 @@ func TestHeardReadsOneEpisode(t *testing.T) {
 func TestNoReminderBesideCatchUp(t *testing.T) {
 	s, e, g, now := remindEnv(t)
 	ctx := context.Background()
-	*now = time.Date(2027, 1, 4, 8, 55, 0, 0, time.UTC) // a Monday
+	*now = mondayAfter(*now).Add(8*time.Hour + 55*time.Minute)
 	ms := []monitor.Monitor{{ID: g.Labels["service"], Interval: 60, ResendInterval: 5, Channels: []string{"all", "day"}}}
 	s.d.Monitors = func() []monitor.Monitor { return ms }
 	addChannel(t, s, "all", "discord", (&chat{}).serve(t))

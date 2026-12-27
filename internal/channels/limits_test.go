@@ -22,6 +22,13 @@ func workdays(start, end string) []store.ChannelHours {
 	return []store.ChannelHours{hours([]int{1, 2, 3, 4, 5}, start, end)}
 }
 
+// mondayAfter is the beginning of the next Monday, in UTC. An alert of remindEnv begins when the test runs: a date
+// written here would lie before it one day.
+func mondayAfter(t time.Time) time.Time {
+	day := t.UTC().Truncate(24 * time.Hour)
+	return day.AddDate(0, 0, 7-(int(day.Weekday())+6)%7)
+}
+
 // TestLimitsHold: what the severities and the hours of a channel say of an alert at a time, in Beacon's
 // time zone; hours that end no later than they begin go on into the next day.
 func TestLimitsHold(t *testing.T) {
@@ -90,7 +97,7 @@ func TestLimitsHold(t *testing.T) {
 func TestLimitedChannel(t *testing.T) {
 	s, e, g, now := remindEnv(t)
 	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
-	*now = time.Date(2027, 1, 4, 3, 0, 0, 0, time.UTC) // a Monday
+	*now = mondayAfter(*now).Add(3 * time.Hour)
 	rcv := &receiver{}
 	url := map[string]string{"webhook_url": rcv.server(t).URL}
 	ms := []monitor.Monitor{{ID: g.Labels["service"], Interval: 60, Channels: []string{"ops", "day", "worst"}}}
@@ -151,7 +158,7 @@ func TestLimitedChannel(t *testing.T) {
 func TestNoCatchUpWhileHeld(t *testing.T) {
 	s, e, g, now := remindEnv(t)
 	ctx := context.Background()
-	*now = time.Date(2027, 1, 4, 3, 0, 0, 0, time.UTC)
+	*now = mondayAfter(*now).Add(3 * time.Hour)
 	c, _ := e.Store.Channel("ops")
 	c.Hours = workdays("09:00", "18:00")
 	if err := e.Store.PutChannel(c, nil, store.AuditEntry{}); err != nil {
