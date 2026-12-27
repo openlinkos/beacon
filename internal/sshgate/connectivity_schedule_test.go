@@ -10,6 +10,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // connectivity is each machine's last check as the list shows it.
@@ -31,7 +32,7 @@ func connectivity(t *testing.T, e *env) map[string]*Connectivity {
 // and that a machine added again, or removed, keeps no earlier outcome.
 func TestScheduledConnectivity(t *testing.T) {
 	e := setup(t)
-	down := store.Machine{Name: "down", Address: nobodyThere(t), User: "beacon", HostKey: authorized(testutil.Signer(t)), Added: time.Now()}
+	down := store.Machine{Name: "down", Address: ports.Refusing(t), User: "beacon", HostKey: authorized(testutil.Signer(t)), Added: time.Now()}
 	if err := e.st.PutMachine(down); err != nil {
 		t.Fatal(err)
 	}

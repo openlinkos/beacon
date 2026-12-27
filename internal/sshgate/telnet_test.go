@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // telnetPassword is what the test devices take as a password, which no recording may hold.
@@ -818,7 +819,7 @@ func TestTelnetCheck(t *testing.T) {
 		name, mode string
 		want       SSHCheckStatus
 	}{{"answers", "router", SSHCheckReady}, {"silent", "silent", SSHCheckTelnetSilent}, {"closes", "close", SSHCheckTelnetClosed}, {"gone", "", SSHCheckUnreachable}} {
-		addr := nobodyThere(t)
+		addr := ports.Refusing(t)
 		if c.mode != "" {
 			addr = newTelnetDevice(t, c.mode).addr
 		}

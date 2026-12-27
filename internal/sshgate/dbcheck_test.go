@@ -3,12 +3,12 @@ package sshgate
 import (
 	"context"
 	"errors"
-	"net"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // checkAudits are the database_check audit entries of database orders, oldest first.
@@ -86,12 +86,7 @@ func TestCheckDatabasePostgres(t *testing.T) {
 	}
 
 	// nothing there
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone := ln.Addr().String()
-	_ = ln.Close()
+	gone := ports.Refusing(t)
 	if _, _, err := e.st.UpdateDatabase("orders", 0, "alice", "cli", func(d *store.Database) error { d.Address, d.TLS = gone, store.DatabaseTLSOff; return nil }, nil); err != nil {
 		t.Fatal(err)
 	}

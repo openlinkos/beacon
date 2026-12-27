@@ -14,6 +14,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // gatewayNet is a private network for the tests: a gateway machine Beacon reaches at gw.example.net
@@ -293,7 +294,7 @@ func TestGatewayHops(t *testing.T) {
 	}
 	check(SSHCheckGatewayForwardFailed)
 	// nothing answers at the address in the gateway's network
-	nothing := nobodyThere(t)
+	nothing := ports.Refusing(t)
 	n.gw.mu.Lock()
 	n.gw.prohibit = false
 	n.gw.network = map[string]string{"10.0.0.12:22": nothing}
