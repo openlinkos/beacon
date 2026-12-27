@@ -192,7 +192,7 @@ func TestKeptSecretsStayWithTheirDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := save(m, nil, set("")); err != nil {
-		t.Skipf("no address is refused: %v", err)
+		t.Fatalf("no address is refused: %v", err)
 	}
 	if err := save(m, nil, set("https://metrics.example.net")); err == nil {
 		t.Error("the password goes to another address by way of none")
