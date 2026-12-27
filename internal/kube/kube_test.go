@@ -32,6 +32,7 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // clusterToken is the credential Beacon keeps for the fake cluster: it must never leave Beacon.
@@ -292,12 +293,8 @@ var host = sshgate.Actor{Name: "beacon", Via: "cli"}
 // claude, olivia's agent, which an access rule lets use prod.
 func setup(t *testing.T) *env {
 	t.Helper()
-	data := t.TempDir()
-	st, err := store.Open(filepath.Join(data, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
+	data := filepath.Dir(path)
 	e := &env{st: st, api: newFakeAPI(t), logs: &syncBuffer{}, dir: t.TempDir(), data: data, bot: &posted{}}
 	log := slog.New(slog.NewTextHandler(e.logs, nil))
 	g, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: e.dir, Keep: 24 * time.Hour, Lang: i18n.EN, Log: log, Bot: e.bot})

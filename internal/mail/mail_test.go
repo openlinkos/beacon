@@ -11,7 +11,6 @@ import (
 	"mime/multipart"
 	"mime/quotedprintable"
 	netmail "net/mail"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -135,17 +134,13 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	f := &fixture{t: t, st: st, srv: mailtest.NewServer(t), logs: &bytes.Buffer{}, now: time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC),
 		secret: "smtp-password-not-for-anyone"}
 	var lmu sync.Mutex
 	log := slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) { lmu.Lock(); defer lmu.Unlock(); return f.logs.Write(p) }), nil))
-	f.m, err = New(Deps{Store: st, Key: bytes.Repeat([]byte{7}, 32), Log: log, Now: f.clock})
-	if err != nil {
+	var err error
+	if f.m, err = New(Deps{Store: st, Key: bytes.Repeat([]byte{7}, 32), Log: log, Now: f.clock}); err != nil {
 		t.Fatal(err)
 	}
 	loc, _ := time.LoadLocation("Asia/Shanghai")

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 const (
@@ -24,11 +24,7 @@ const (
 // escalation as given and change made to the secrets, opened by this one.
 func olderSettings(t *testing.T, escalation string, change func(*storedSecrets)) (*Manager, *store.Store, func() (*Manager, error)) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	key := bytes.Repeat([]byte{0x5a}, 32)
 	open := func() (*Manager, error) { return OpenManager(st, key, Seed{PublicURL: "https://beacon.example.com"}) }
 	first, err := open()

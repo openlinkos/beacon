@@ -1,11 +1,10 @@
 package router
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // restarted is the environment after Beacon stopped, however it did, and started again down later: a new
@@ -120,10 +119,7 @@ func TestWaitingAlerts(t *testing.T) {
 
 // TestAlertIsKeptBeforeTheAnswer: when an alert cannot be kept, its sender hears so and sends it again.
 func TestAlertIsKeptBeforeTheAnswer(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st, _ := quick.Store(t)
 	r := New(Config{GroupBy: []string{"alertname"}}, st, &sink{}, nil, nil)
 	r.Restore(nil)
 	_ = st.Close()

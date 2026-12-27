@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -49,11 +48,7 @@ func (r *receiver) server(t *testing.T) *httptest.Server {
 
 func newService(t *testing.T, ms []monitor.Monitor) (*Service, *store.Store, *time.Time) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	key := make([]byte, 32)
 	s, err := New(Deps{Store: st, Key: key, Monitors: func() []monitor.Monitor { return ms }, Now: func() time.Time { return now }})

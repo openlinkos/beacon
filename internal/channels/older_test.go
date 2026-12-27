@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -27,6 +26,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/testutil/atrest"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 const (
@@ -85,11 +85,7 @@ type install struct {
 
 func olderInstall(t *testing.T, escalation string, sec map[string]string) *install {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "beacon.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st, path := quick.Store(t)
 	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	i := &install{t: t, path: path, st: st, key: bytes.Repeat([]byte{0x5a}, 32), now: &now}
 	t.Cleanup(func() { _ = i.st.Close() })

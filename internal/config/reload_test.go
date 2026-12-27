@@ -1,22 +1,18 @@
 package config
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // twoManagers are the settings of two instances on one database.
 func twoManagers(t *testing.T) (m, other *Manager) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "status.db"))
+	st, _ := quick.Store(t)
+	m, err := OpenManager(st, make([]byte, 32), Seed{})
 	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	if m, err = OpenManager(st, make([]byte, 32), Seed{}); err != nil {
 		t.Fatal(err)
 	}
 	if other, err = OpenManager(st, make([]byte, 32), Seed{}); err != nil {

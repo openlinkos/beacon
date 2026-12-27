@@ -25,6 +25,7 @@ import (
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // target is a machine for the tests: an SSH server that trusts only the CA and runs what it is asked with
@@ -348,12 +349,7 @@ func needShell(t *testing.T) {
 
 func setup(t *testing.T, scopes ...string) *env {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "s.db")
-	st, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, dbPath := quick.Store(t)
 	clock := &storeClock{}
 	st.SetClock(clock.now)
 	loginKey, err := secrets.DeriveAEAD(bytes.Repeat([]byte{7}, 32), "beacon/machine-logins/v1")

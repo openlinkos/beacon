@@ -4,20 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 func TestSessionEvidenceReadsIndependently(t *testing.T) {
 	t.Parallel()
-	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	files := &readCountingFiles{Files: DirFiles{Dir: t.TempDir()}}
 	g := &Gate{d: Deps{Store: st, Files: files}}
 	now := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)

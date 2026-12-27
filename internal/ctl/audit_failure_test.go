@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"net"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,17 +13,13 @@ import (
 
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestTokensNeedTheirRecord checks that, while audit entries cannot be written, the command line makes
 // no token and enrols no machine.
 func TestTokensNeedTheirRecord(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, path := quick.Store(t)
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -54,12 +49,7 @@ func TestTokensNeedTheirRecord(t *testing.T) {
 // rotates no machine's token (the old one keeps working), adds no key to a token and widens no token's
 // machines, and still narrows them.
 func TestTokenChangesNeedTheirRecord(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, path := quick.Store(t)
 	if err := st.PutMachine(store.Machine{Name: "box", Address: "box.example.com:22", User: "beacon"}); err != nil {
 		t.Fatal(err)
 	}

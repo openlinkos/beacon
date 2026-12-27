@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -23,7 +22,10 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 	"github.com/openlinkos/beacon/internal/testutil/ports"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 type seen struct {
 	mu   sync.Mutex
@@ -82,7 +84,6 @@ func Handler(d Deps) http.Handler {
 
 func newEnv(t *testing.T, withAM bool) *env {
 	t.Helper()
-	d := t.TempDir()
 	c, err := catalog.Parse(map[string][]byte{"c.yaml": []byte(`
 locations:
   - {id: edge-a-us1, name: United States - Los Angeles CN2 GIA, region: overseas, network: CN2 GIA, probe: {timeout: 45s, retries: 1}}
@@ -108,11 +109,7 @@ heartbeats:
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(d, "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	e := &env{st: st, vm: &seen{}, m: metrics.New("test")}
 	vmURL, _ := url.Parse(e.vm.server(t).URL + "/prefix")
 	var alerts func(string, []router.Postable) error

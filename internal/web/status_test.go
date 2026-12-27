@@ -21,7 +21,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
-	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
@@ -164,7 +164,7 @@ func newStatusEnvWith(t *testing.T, catalogue string) *statusEnv {
 	t.Helper()
 	e := &statusEnv{t: t, now: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC), sampleTimes: map[string]time.Time{}}
 	now := func() time.Time { return e.now }
-	st, _ := testutil.Store(t)
+	st, _ := quick.Store(t)
 	e.st = st
 	cdb := configdb.Open(configdb.Deps{Store: st, Lang: i18n.EN, Now: now})
 	if _, err := cdb.Import(context.Background(), configdb.Actor{Name: "test", Via: "cli"},

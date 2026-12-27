@@ -6,28 +6,19 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
-func TestMain(m *testing.M) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { quick.Main(m) }
 
 func TestOpenConfigMigratesOnce(t *testing.T) {
-	d := t.TempDir()
-	st, err := store.Open(filepath.Join(d, "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st, _ := quick.Store(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ctx := context.Background()
 	cfg := config.Defaults()

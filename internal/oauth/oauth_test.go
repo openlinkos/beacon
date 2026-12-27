@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -31,14 +30,12 @@ import (
 	"github.com/openlinkos/beacon/internal/server"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/web"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
-func TestMain(m *testing.M) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { quick.Main(m) }
 
 // beacon is the service on a loopback address, as an MCP client reaches it: the router with the API,
 // MCP, the console and the authorization server, and alice, an owner, and bob, on call.

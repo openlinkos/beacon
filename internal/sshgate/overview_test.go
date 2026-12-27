@@ -3,22 +3,18 @@ package sshgate
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // What the overview counts and shows as open is what the list of sessions has, for each caller.
 func TestSessionsForTheOverview(t *testing.T) {
 	t.Parallel()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	g, err := New(Deps{Store: st, Dir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

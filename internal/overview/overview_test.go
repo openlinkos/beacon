@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,13 +30,11 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
-func TestMain(m *testing.M) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { quick.Main(m) }
 
 var cli = bridge.Actor{Name: "cli:root", Via: "cli"}
 

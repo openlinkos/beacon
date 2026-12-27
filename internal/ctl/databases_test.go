@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,17 +14,14 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestDatabasesOverTheSocket: beacon on the host adds a database, at this host's own address too (which
 // nobody else may), changes it, keeps and forgets an account's login, which no answer or audit entry
 // holds, gives it in an access rule, and removes it.
 func TestDatabasesOverTheSocket(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, _ := quick.Store(t)
 	key, err := secrets.DeriveAEAD(bytes.Repeat([]byte{7}, 32), "beacon/machine-logins/v1")
 	if err != nil {
 		t.Fatal(err)

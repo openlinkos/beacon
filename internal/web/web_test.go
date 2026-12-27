@@ -30,6 +30,7 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/version"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
@@ -141,7 +142,7 @@ func newEnvWithDeps(t *testing.T, lang i18n.Lang, with func(*bridge.Deps)) *env 
 	cfg := &config.Config{Language: string(lang), Location: time.UTC, PublicURL: publicURL, AckTTL: config.Duration(4 * time.Hour),
 		Feishu: config.Feishu{MonthlyBudget: 1000}, OnCallByID: map[string]config.OnCaller{},
 		Escalation: map[string]config.Policy{"critical": {Channel: "webhook"}, "warning": {Channel: "webhook"}, "info": {Channel: "webhook"}}}
-	st, _ := testutil.Store(t)
+	st, _ := quick.Store(t)
 	e.st = st
 	// the store's clock held still with the rest of the env, but ticked a nanosecond a call: what it
 	// stamps must never collide

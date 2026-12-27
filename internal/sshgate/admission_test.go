@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +19,7 @@ import (
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestSubsystemKindsAreFixed: a subsystem's name, which the client chooses, is kept as its command only;
@@ -442,11 +442,7 @@ func (c *testClock) Add(d time.Duration) {
 // unitGate is a channel that serves nothing, on a clock of the test's own.
 func unitGate(t *testing.T) (*Gate, *store.Store, *testClock) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	clock := &testClock{t: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)}
 	g, err := New(Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: t.TempDir(), Now: clock.Now})
 	if err != nil {

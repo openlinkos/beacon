@@ -9,6 +9,7 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestNamesInSettings: the settings give rights by name: the vault's admins, people and groups, and who
@@ -16,12 +17,8 @@ import (
 // name, also where an earlier version left it.
 func TestNamesInSettings(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
 		t.Fatal(err)

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/secrets"
-	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
@@ -193,12 +192,8 @@ func TestBrandingAndAutomaticEscalation(t *testing.T) {
 }
 
 func TestManagerLifecycleAndEncryptionAtRest(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 
 	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
@@ -277,12 +272,8 @@ func TestManagerLifecycleAndEncryptionAtRest(t *testing.T) {
 }
 
 func TestManagerPushoverEscalationAcrossRestart(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 
 	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
@@ -319,12 +310,8 @@ func TestManagerPushoverEscalationAcrossRestart(t *testing.T) {
 }
 
 func TestOpenManagerSeedsExistingKeysAndTokens(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 
 	pair, err := generateSSHPair()
 	if err != nil {
@@ -367,12 +354,8 @@ func TestOpenManagerSeedsExistingKeysAndTokens(t *testing.T) {
 // vault's credentials.policies, the sign-in password rules security.password, the terminal's watermark
 // ssh.watermark) still load, the keys ignored, and the next save drops them.
 func TestRemovedSettingsIgnored(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
 		t.Fatal(err)

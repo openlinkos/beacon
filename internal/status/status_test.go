@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,8 +20,11 @@ import (
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/vm"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 // fakeVM answers the agreement query from a model: the state of each service at each minute (the
 // minute that ends at t), as VictoriaMetrics would have computed it from the probes; and the query of
@@ -131,17 +133,12 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, now: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC), am: &testutil.AM{}, state: map[string]func(time.Time) byte{},
 		judged: map[string]func(time.Time) byte{}}
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	e.st = st
 	now := func() time.Time { return e.now }
 	e.cdb = configdb.Open(configdb.Deps{Store: st, Lang: i18n.EN, Now: now})
-	_, err = e.cdb.Import(context.Background(), configdb.Actor{Name: "test", Via: "cli"},
-		configdb.Files{"catalog/catalog.yaml": catalogue, "targets/all-web.yaml": webTargets}, "", false)
-	if err != nil {
+	if _, err := e.cdb.Import(context.Background(), configdb.Actor{Name: "test", Via: "cli"},
+		configdb.Files{"catalog/catalog.yaml": catalogue, "targets/all-web.yaml": webTargets}, "", false); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{Language: "en", Location: time.UTC, AckTTL: config.Duration(4 * time.Hour), Feishu: config.Feishu{MonthlyBudget: 1000},

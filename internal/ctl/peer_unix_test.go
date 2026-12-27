@@ -8,11 +8,10 @@ import (
 	"net/http"
 	"os"
 	"os/user"
-	"path/filepath"
 	"strconv"
 	"testing"
 
-	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestAuditNamesThePeer checks that a command over the socket is recorded under the user the operating
@@ -23,11 +22,7 @@ func TestAuditNamesThePeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	st, err := store.Open(filepath.Join(dir, "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, _ := quick.Store(t)
 	ln, err := Listen(Path(dir))
 	if err != nil {
 		t.Fatal(err)

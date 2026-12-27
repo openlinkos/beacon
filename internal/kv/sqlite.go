@@ -25,7 +25,7 @@ var synchronous = "FULL"
 
 // SkipDisk has the databases opened from now on leave it to the operating system when a commit reaches the
 // disk. It is for the tests alone, none of which cuts the power: they wait for the disk more than for
-// anything else, and check the same. TestOnlyTestsSkipTheDisk finds a caller in the product.
+// anything else, and check the same (testutil/quick). TestOnlyTestsSkipTheDisk finds a caller in the product.
 func SkipDisk() { synchronous = "OFF" }
 
 // SQLiteOptions is how a SQLite database is opened. Every database is opened the same way: WAL

@@ -11,6 +11,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 type failFiles struct {
@@ -29,11 +30,7 @@ func (f failFiles) Remove(name string) error {
 // next tidy retries, instead of forgetting the row and leaking the object.
 func TestPruneDeletesTheObjectBeforeTheRow(t *testing.T) {
 	t.Parallel()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	g, err := New(Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: dir, Keep: time.Hour,

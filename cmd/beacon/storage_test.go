@@ -15,20 +15,12 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
-func storageTestDir(t *testing.T) (dataDir string, dbPath string) {
-	t.Helper()
-	dataDir = filepath.Join(t.TempDir(), "data")
-	return dataDir, filepath.Join(dataDir, "beacon.db")
-}
-
 func TestAuditVerifyCLI(t *testing.T) {
-	dataDir, dbPath := storageTestDir(t)
-	st, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st, dbPath := quick.Store(t)
+	dataDir := filepath.Dir(dbPath)
 	for i := range 5 {
 		if err := st.Audit(store.AuditEntry{Actor: "alice", Action: "ack", Target: strings.Repeat("g", i)}); err != nil {
 			t.Fatal(err)
@@ -77,11 +69,8 @@ func TestAuditVerifyCLI(t *testing.T) {
 }
 
 func TestStorageCheckCLI(t *testing.T) {
-	dataDir, dbPath := storageTestDir(t)
-	st, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st, dbPath := quick.Store(t)
+	dataDir := filepath.Dir(dbPath)
 	if _, _, err := st.CreateToken("probe", []string{"status:read"}, 24*3600*1e9, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +84,7 @@ func TestStorageCheckCLI(t *testing.T) {
 		!strings.Contains(out.String(), "audit chain: OK, 1 records") {
 		t.Fatalf("storage check: %d %s %s", code, out.String(), errb.String())
 	}
-	dataDir2, _ := storageTestDir(t)
+	dataDir2 := filepath.Join(t.TempDir(), "data")
 	out.Reset()
 	errb.Reset()
 	if code := run([]string{"storage", "check", "-data-dir", dataDir2}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "no database at") {
@@ -200,11 +189,7 @@ func TestPostgresSessionsAreBounded(t *testing.T) {
 // How often the operation log is signed is a setting: the one stored counts from the start, and a change
 // of it from then on.
 func TestCheckpointIntervalFollowsTheSettings(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st, _ := quick.Store(t)
 	now := time.Now()
 	st.SetClock(func() time.Time { return now })
 	open := func() *config.Manager {

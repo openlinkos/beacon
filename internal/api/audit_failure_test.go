@@ -10,6 +10,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestGrantsNeedTheirRecord checks that, while audit entries cannot be written, a change that gives
@@ -17,7 +18,7 @@ import (
 // and taking access away still works.
 func TestGrantsNeedTheirRecord(t *testing.T) {
 	t.Parallel()
-	st, path := testutil.Store(t)
+	st, path := quick.Store(t)
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Store = st })
 	e.Store = st
 	c := serveTestAPI(t, e)

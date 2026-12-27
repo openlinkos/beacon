@@ -16,6 +16,7 @@ import (
 	"github.com/openlinkos/beacon/internal/probenow"
 	"github.com/openlinkos/beacon/internal/targets"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // answerAs plays a probe location for the rest of the test: it polls as a probe does and answers every
@@ -142,7 +143,7 @@ func TestIncidentProbeRequiresDurableEvidence(t *testing.T) {
 	} {
 		t.Run(fault.name, func(t *testing.T) {
 			t.Parallel()
-			st, path := testutil.Store(t)
+			st, path := quick.Store(t)
 			board := testutil.ProbeBoard(t)
 			e := testutil.NewWith(t, func(d *bridge.Deps) { d.ProbeNow, d.Store = board, st })
 			e.Store = st

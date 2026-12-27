@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
-	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
@@ -27,7 +27,7 @@ func vaultServer(t *testing.T) (*httptest.Server, map[string]store.Principal, st
 // vaultServerWith is vaultServer with the vault it serves.
 func vaultServerWith(t *testing.T) (*httptest.Server, map[string]store.Principal, string, *vault.Service) {
 	t.Helper()
-	db, _ := testutil.Store(t)
+	db, _ := quick.Store(t)
 	people := map[string]store.Principal{}
 	join := func(name, role string) {
 		var code string

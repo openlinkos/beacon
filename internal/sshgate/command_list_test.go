@@ -14,6 +14,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // A list of command records says of each what is there of its session: open, ended or gone, and whether a
@@ -21,11 +22,7 @@ import (
 // those who may see the record, and to nobody else.
 func TestCommandsSayWhatIsThereOfTheirSessions(t *testing.T) {
 	t.Parallel()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	g, err := New(Deps{Store: st, Dir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -216,12 +213,7 @@ func TestNameRecords(t *testing.T) {
 // database's file, nor in its log.
 func TestKeepDeletesCommandRecords(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "s.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
 	onDisk := func(text string) (n int) {
 		for _, side := range []string{"", "-wal"} {
 			b, err := os.ReadFile(path + side)

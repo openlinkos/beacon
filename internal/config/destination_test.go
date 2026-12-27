@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/secrets"
-	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestKeptSecretsStayWithTheirDestination: a password or a key the settings keep goes only where it was saved
@@ -19,12 +19,8 @@ func TestKeptSecretsStayWithTheirDestination(t *testing.T) {
 	ctx := context.Background()
 	open := func(t *testing.T) *Manager {
 		t.Helper()
-		dir := t.TempDir()
-		st, err := store.Open(filepath.Join(dir, "beacon.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = st.Close() })
+		st, path := quick.Store(t)
+		dir := filepath.Dir(path)
 		key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 		if err != nil {
 			t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestInhibitRuleAtTheUpgrade: the rule that an install got when it was new, and nobody changed since, names
@@ -16,11 +17,7 @@ import (
 // somebody sets it afterwards. A self-healing rule keeps its id and its owner.
 func TestInhibitRuleAtTheUpgrade(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	key, err := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "master.key"))
 	if err != nil {
 		t.Fatal(err)

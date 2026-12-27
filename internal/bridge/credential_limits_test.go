@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 func sshKeyLine(t *testing.T) string {
@@ -240,12 +240,7 @@ func TestAccountRolesStayWithinWhatTheCallerReaches(t *testing.T) {
 // promotions, enabling, widening an agent and allowing an OAuth client are not made; narrowing and taking
 // access away still are.
 func TestAccessIsRecordedOrRefused(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audit.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Store = st })
 	e.Store = st
 	ctx := context.Background()

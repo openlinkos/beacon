@@ -5,21 +5,17 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
 func TestVaultHandler(t *testing.T) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db, _ := quick.Store(t)
 	code, _, _ := db.CreateSetupLink()
 	a, err := db.Join(code, "alice", "Alice", "password-of-alice")
 	if err != nil {
