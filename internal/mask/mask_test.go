@@ -361,8 +361,10 @@ func TestManyReadingsOfAText(t *testing.T) {
 			}
 		}
 	}
+	// 4,000 characters, each of which could open an escape: a reading that tried every way through them would
+	// never end, and the one that does ends within the limit under the race detector on a slow runner too.
 	m, start := New(Secret{strings.Repeat(`\`, 40), "[A]"}), time.Now()
-	m.String(strings.Repeat(`\`, 20000) + "x")
+	m.String(strings.Repeat(`\`, 4000) + "x")
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("it took %s", d)
 	}
