@@ -593,7 +593,8 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
       footer={editable && (
         <>
           {channel && <button type="button" className="button danger dialog-foot-start" onClick={remove} disabled={busy}><Icon name="trash" size="xs" /><span>{t('Remove channel')}</span></button>}
-          <button type="button" form="channel-form" className="button" disabled={busy || from.chosen || !from.ready} onClick={e => void sendTest(e.currentTarget.form)}>{t('Send a test')}</button>
+          <button type="button" form="channel-form" className="button" disabled={busy || from.chosen || !from.ready}
+            title={from.chosen ? t('Save the channel to test an item of the vault.') : undefined} onClick={e => void sendTest(e.currentTarget.form)}>{t('Send a test')}</button>
           <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" form="channel-form" className="button primary" disabled={busy || !changed || !from.ready || !(name.trim() || fallbackName)}>{channel ? t('Save') : t('Add channel')}</button>
         </>

@@ -27,7 +27,7 @@ export const vault: Area = {
     { key: 'vault-generator', label: msg('Generator'), path: '/vault/tools/generator', icon: 'wand', when: person },
     { key: 'vault-domains', label: msg('Domain rules'), path: '/vault/tools/domains', icon: 'globe', when: person },
     { key: 'vault-export', label: msg('Export'), path: '/vault/tools/export', icon: 'download', when: person },
-    { key: 'vault-credentials', label: msg('System credentials'), path: '/vault/credentials', icon: 'database', scope: 'machines:write|config:write', when: person },
+    { key: 'vault-credentials', label: msg('System credentials'), path: '/vault/credentials', icon: 'plug', scope: 'machines:write|config:write', when: person },
     { key: 'vault-settings', label: msg('Settings'), path: '/vault/settings', icon: 'settings', when: me => person(me) && me.role === 'owner' && me.features.settings },
     { key: 'vault-reports', label: msg('Reports'), path: '/vault/reports', icon: 'shield-check', when: person },
   ],

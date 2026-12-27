@@ -613,6 +613,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Revoke links":                                                  "撤销链接",
 	"Room ID":                                                       "房间 ID",
 	"Sat":                                                           "周六",
+	"Save the channel to test an item of the vault.":                "使用密码库条目时，保存后才能测试。",
 	"Search alerts":                                                 "搜索告警",
 	"Search channels":                                               "搜索渠道",
 	"Search locations":                                              "搜索节点",

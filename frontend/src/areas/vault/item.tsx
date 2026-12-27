@@ -203,17 +203,20 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
     }
   }
 
-  const trash = () => confirm({
-    title: t('Move {name} to the trash?', { name: item.name }),
-    consequence: t('Agents that cannot edit it lose it at once. It is deleted for good after 30 days.'),
-    confirmLabel: t('Move to trash'),
-    run: async () => {
-      await api.del(`/vault/items/${item.id}`)
-      toast(t('Moved to the trash'))
-      onChanged()
-      onClose() // the item has left the list it was opened from, as in Bitwarden
-    },
-  })
+  const trash = () => {
+    if (item.links?.length) return toast(t('This item is linked. Unlink it first.'), 'danger')
+    confirm({
+      title: t('Move {name} to the trash?', { name: item.name }),
+      consequence: t('Agents that cannot edit it lose it at once. It is deleted for good after 30 days.'),
+      confirmLabel: t('Move to trash'),
+      run: async () => {
+        await api.del(`/vault/items/${item.id}`)
+        toast(t('Moved to the trash'))
+        onChanged()
+        onClose() // the item has left the list it was opened from, as in Bitwarden
+      },
+    })
+  }
   const deletePasskey = (k: Passkey) => confirm({
     title: t('Delete the passkey for {site}?', { site: k.rp_id }),
     consequence: t('Nobody can sign in to {site} with it any more. Remove it at the site too.', { site: k.rp_id }),

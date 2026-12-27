@@ -46,7 +46,7 @@ export function CredentialsPage() {
       <PageHeader title={t('System credentials')} />
       <Counts label={t('Source')} items={counts} value={only} onChange={setOnly} />
       <DataTable label={t('System credentials')} rows={shown(only)} loading={list.loading && !all} error={list.error && errorText(list.error)} columns={columns} rowKey={c => c.kind + ' ' + c.place}
-        onRowClick={c => navigate(placePage(c.kind, c.place))} empty={<EmptyState icon="key-round" title={t('No system credentials')} />} />
+        onRowClick={c => navigate(placePage(c.kind, c.place))} empty={only ? <EmptyState icon="search" title={t('No matches')} /> : <EmptyState icon="key-round" title={t('No system credentials')} />} />
     </div>
   )
 }

@@ -478,7 +478,7 @@ function ClusterForm({ cluster, onClose, onSaved }: { cluster?: Cluster; onClose
           <textarea id={id + '-ca'} className="mono-textarea" rows={3} value={v.ca} spellCheck={false} disabled={v.insecure} placeholder="-----BEGIN CERTIFICATE-----" onChange={e => set({ ca: e.target.value })} />
         </Field>
         <label className="check-line"><input type="checkbox" checked={v.insecure} onChange={e => set({ insecure: e.target.checked })} /> {t('Check no certificate (insecure)')}</label>
-        <Field label={t('Credential')} help={moved ? t('The destination changed. Give its secrets again.') : unlinks ? t('Saving ends the link to the vault item.') : t('It is not shown again after saving.')}>
+        <Field label={t('Credential')} help={moved ? t('The destination changed. Give its secrets again.') : unlinks ? t('Saving ends the link to the vault item.') : from?.typed ? t('It is not shown again after saving.') : undefined}>
           <div className="segmented-choice" role="radiogroup" aria-label={t('Credential')}>
             {cluster && !moved && choice('keep', t('Keep the one set'))}
             {choice('token', t('Token'))}

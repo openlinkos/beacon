@@ -890,8 +890,8 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 
 	// ---- a cluster's credential from a vault item ----
 	"Value updated": "凭据更新于",
-	"Saving ends the link to the vault item.": "保存后将取消与密码库条目的关联。",
+	"Saving ends the link to the vault item.": "保存后将解除与密码库条目的关联。",
 	"linked to a vault item":                  "关联密码库条目",
-	"vault item unlinked":                     "取消关联密码库条目",
+	"vault item unlinked":                     "解除密码库条目关联",
 	// ---- end of a cluster's credential from a vault item ----
 }

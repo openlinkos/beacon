@@ -232,12 +232,16 @@ export function ItemPicker({ id, types, named = false, onPick }: { id: string; t
               </button>
             </li>
           ))}
-          {shown.length === 0 && <li className="muted-text">{fit.length ? t('No matches') : t('No items to link')}</li>}
+          {shown.length === 0 && <li className="muted-text">{fit.length ? t('No matches') : t(missing(types))}</li>}
         </ul>
       )}
     </div>
   )
 }
+
+// missing says what a collection has none of, as only an item of a collection can be linked.
+const missing = (types: ItemType[]) => (types.length > 1 ? msg('No usable items in a collection')
+  : types[0] === 'login' ? msg('No usable logins in a collection') : msg('No usable API credentials in a collection'))
 
 // told is what tells an item from others of its name: for an API credential the server alone, if it names one.
 const told = (x: Item) => (x.type === 'api' ? hostOf(x.summary.endpoint) : subtitle(x))
