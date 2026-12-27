@@ -102,7 +102,6 @@ func TestJobRules(t *testing.T) {
 // whoever its key names.
 func agentRulesEnv(t *testing.T) (m *Manager, st *store.Store, agent func(name string), job func(creator string) string) {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "beacon.db"))
 	if err != nil {

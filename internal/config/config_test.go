@@ -11,7 +11,10 @@ import (
 
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 func ptr[T any](v T) *T { return &v }
 

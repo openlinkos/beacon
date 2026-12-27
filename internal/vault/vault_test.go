@@ -15,7 +15,10 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil/pgtest"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 type env struct {
 	t     *testing.T

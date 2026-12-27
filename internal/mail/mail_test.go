@@ -21,12 +21,10 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/mail/mailtest"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
-func TestMain(m *testing.M) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	m.Run()
-}
+func TestMain(m *testing.M) { quick.Main(m) }
 
 // parsed is a message as a mail client reads it: its headers and its plain and HTML parts, decoded.
 type parsed struct {

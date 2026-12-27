@@ -17,7 +17,10 @@ import (
 	"github.com/openlinkos/beacon/internal/probe"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 const modulesYAML = `# how probes check
 modules:

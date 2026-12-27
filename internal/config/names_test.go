@@ -15,7 +15,6 @@ import (
 // reports a healing rule's runs. Whoever is removed has them no more, nor has anyone made later under the
 // name, also where an earlier version left it.
 func TestNamesInSettings(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	ctx := context.Background()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "beacon.db"))

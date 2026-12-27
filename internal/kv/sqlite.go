@@ -20,6 +20,14 @@ import (
 // Beacon, or a checkpoint).
 const busyTimeout = 15 * time.Second
 
+// synchronous is how a commit waits for the disk: FULL, it is there before the commit answers.
+var synchronous = "FULL"
+
+// SkipDisk has the databases opened from now on leave it to the operating system when a commit reaches the
+// disk. It is for the tests alone, none of which cuts the power: they wait for the disk more than for
+// anything else, and check the same. TestOnlyTestsSkipTheDisk finds a caller in the product.
+func SkipDisk() { synchronous = "OFF" }
+
 // SQLiteOptions is how a SQLite database is opened. Every database is opened the same way: WAL
 // (readers never wait for the writer), synchronous FULL (every commit is on the disk before it
 // answers), BEGIN IMMEDIATE for writes (the lock is taken before the first statement, never upgraded
@@ -95,13 +103,13 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 		return nil, err
 	}
 	s.log = dsn([2]string{"_pragma", "busy_timeout(" + busyMS(emptyLogWait) + ")"},
-		[2]string{"_pragma", "synchronous(FULL)"})
+		[2]string{"_pragma", "synchronous(" + synchronous + ")"})
 	// the writer: one connection, BEGIN IMMEDIATE, WAL and synchronous FULL
 	if s.write, err = sql.Open("sqlite", dsn(
 		[2]string{"_txlock", "immediate"},
 		[2]string{"_pragma", "busy_timeout(" + busyMS(busyTimeout) + ")"},
 		[2]string{"_pragma", "journal_mode(WAL)"},
-		[2]string{"_pragma", "synchronous(FULL)"},
+		[2]string{"_pragma", "synchronous(" + synchronous + ")"},
 		[2]string{"_pragma", "secure_delete(ON)"},
 	)); err != nil {
 		_ = s.Close()
