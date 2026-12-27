@@ -361,11 +361,28 @@ func TestManyReadingsOfAText(t *testing.T) {
 			}
 		}
 	}
-	// 4,000 characters, each of which could open an escape: a reading that tried every way through them would
-	// never end, and the one that does ends within the limit under the race detector on a slow runner too.
-	m, start := New(Secret{strings.Repeat(`\`, 40), "[A]"}), time.Now()
-	m.String(strings.Repeat(`\`, 4000) + "x")
-	if d := time.Since(start); d > 20*time.Second {
-		t.Errorf("it took %s", d)
+	// Characters each of which could open an escape: a reading that tried every way through them would never
+	// end. The one that does takes four times as long for four times as many, on any machine: the least of a
+	// few runs each, as others may hold it.
+	m := New(Secret{strings.Repeat(`\`, 40), "[A]"})
+	least := []time.Duration{time.Hour, time.Hour}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for run := 0; run == 0 || run < 5 && least[1] >= 9*least[0]; run++ {
+			for i, n := range []int{500, 2000} {
+				start := time.Now()
+				m.String(strings.Repeat(`\`, n) + "x")
+				least[i] = min(least[i], time.Since(start))
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Minute):
+		t.Fatal("the reading does not end")
+	}
+	if least[1] >= 9*least[0] {
+		t.Errorf("500 characters took %v, and 2000 took %v", least[0], least[1])
 	}
 }
