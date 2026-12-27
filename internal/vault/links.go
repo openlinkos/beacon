@@ -98,6 +98,12 @@ type LinkPlace interface {
 	Clear(ctx context.Context, id, link string) error
 }
 
+// PlaceWords is a LinkPlace that names its places in words of Beacon's own, as the settings do. At.Name then has them
+// in English, for the records and the API, and Words says such a name in the reader's language. It looks nothing up.
+type PlaceWords interface {
+	Words(lang i18n.Lang, name string) string
+}
+
 // At is what is at a place's id now. None of it is a secret: it is kept in the clear, recorded and shown to
 // whoever sees the item.
 type At struct {
@@ -279,15 +285,20 @@ type linkRow struct {
 }
 
 // at is the place as the vault's records name it: "database orders / app (db.example.com:5432)".
-func (l *linkRow) at() string { return l.Kind + " " + l.named() }
-
-// named is at without the kind.
-func (l *linkRow) named() string {
-	name := cmp.Or(l.Name, l.Place, "(new)")
+func (l *linkRow) at() string {
+	name := l.Kind + " " + cmp.Or(l.Name, l.Place, "(new)")
 	if l.Destination != "" {
 		name += " (" + l.Destination + ")"
 	}
 	return name
+}
+
+// nameOf is the name of l's place in the language of the chat.
+func (st *state) nameOf(l *linkRow) string {
+	if p, ok := st.s.placeOf(l.Kind).(PlaceWords); ok {
+		return p.Words(st.lang, l.Name)
+	}
+	return l.Name
 }
 
 // fieldNames are the item's fields the link takes.
@@ -643,7 +654,7 @@ func (s *Service) makeLink(ctx context.Context, p store.Principal, via string, i
 		st.record(by.did("vault.item.push_result", l, l.at()+": updated"))
 		if it := st.item(l.Item); it != nil {
 			again = it.Version != row.Version
-			st.tell(i18n.T(st.lang, "%s linked %s to vault item %s via %s", by.actor, l.Name, it.Name, via))
+			st.tell(i18n.T(st.lang, "%s linked %s to vault item %s via %s", by.actor, st.nameOf(l), it.Name, via))
 		}
 		out = st.linkView(l, true)
 		return st.saveLink(l)
@@ -717,7 +728,7 @@ func (s *Service) EndLink(ctx context.Context, p store.Principal, via, id string
 		}
 		st.endLink(l, doerOf(p, via), "unlinked")
 		if it := st.item(l.Item); it != nil {
-			st.tell(i18n.T(st.lang, "%s unlinked %s from vault item %s via %s", w.name(), l.Name, it.Name, via))
+			st.tell(i18n.T(st.lang, "%s unlinked %s from vault item %s via %s", w.name(), st.nameOf(l), it.Name, via))
 		}
 		return nil
 	})

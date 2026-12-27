@@ -305,7 +305,7 @@ func (s *Service) outcome(ctx context.Context, c linkCheck, by doer, reason stri
 			next.Tries = 0
 			st.record(by.did("vault.item.push_result", l, next.at()+": not updated, "+reasonWords(i18n.EN, reason)))
 			if it := st.item(l.Item); it != nil {
-				st.tell(i18n.T(st.lang, "The new value of vault item %s did not reach %s: %s", it.Name, next.Name, reasonWords(st.lang, reason)))
+				st.tell(i18n.T(st.lang, "The new value of vault item %s did not reach %s: %s", it.Name, st.nameOf(&next), reasonWords(st.lang, reason)))
 			}
 		}
 		next.Reason, next.Tried = reason, c.item.Version

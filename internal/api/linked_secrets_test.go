@@ -16,7 +16,6 @@ import (
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
@@ -25,7 +24,7 @@ import (
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
-// linkedEnv is filledEnv with the channels and the settings as places of the vault, carol, another owner, and script,
+// linkedEnv is filledEnv with carol, another owner, and script,
 // a token of its own that may change both and has no vault.
 type linkedEnv struct {
 	*filledEnv
@@ -36,8 +35,6 @@ type linkedEnv struct {
 func newLinkedEnv(t *testing.T) *linkedEnv {
 	t.Helper()
 	x := &linkedEnv{filledEnv: newFilledEnv(t)}
-	x.s.Vault.RegisterPlace(channels.LinkKind, x.s.Channels.LinkPlace())
-	x.s.Vault.RegisterPlace(config.LinkKind, SettingPlace(x.s.Settings))
 	x.carol = x.owner("carol")
 	x.script = x.e.Token(t, "script", "status:read", "config:write", "accounts:write")
 	return x

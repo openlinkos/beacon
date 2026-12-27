@@ -6,13 +6,14 @@ import { jobReason } from '../../lib/healing'
 import { useI18n } from '../../lib/i18n'
 import { roleName } from '../../lib/session'
 import { partText, scopeText } from '../../lib/words'
+import { channelFieldWord } from '../monitoring/shared'
 import { entryWords } from './entries'
 import type { AuditEntry, Words } from './entries'
 
 export function useWords(): Words {
   const { t, format } = useI18n()
   return {
-    t, duration: format.duration, bytes: bytesText, fault: say, why: r => jobReason(t, r, r), scope: s => scopeText(t, s), part: k => partText(t, k),
+    t, duration: format.duration, bytes: bytesText, fault: say, why: r => jobReason(t, r, r), scope: s => scopeText(t, s), part: k => partText(t, k), field: name => t(channelFieldWord('', name)),
     role: r => ({ readonly: t('Read only'), custom: t('Custom') } as Record<string, string>)[r] ?? roleName(t, r),
     time: x => (/^[\d-]{10}$/.test(x) ? format.date(x + 'T00:00') : format.moment(x)),
   }

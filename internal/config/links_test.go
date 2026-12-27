@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
 )
@@ -20,7 +21,7 @@ func openForLinks(t *testing.T) (*Manager, func() *Manager) {
 	t.Cleanup(func() { _ = st.Close() })
 	again := func() *Manager {
 		t.Helper()
-		m, err := OpenManager(st, make([]byte, 32), Seed{PublicURL: "https://beacon.example.com", Language: "en"})
+		m, err := OpenManager(st, make([]byte, 32), Seed{PublicURL: "https://beacon.example.com", Language: "zh"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,6 +130,21 @@ func TestPlacesOfTheSettings(t *testing.T) {
 				t.Errorf("a push to it: %v", err)
 			}
 		})
+	}
+}
+
+// TestPlacesInTheReadersLanguage: a place is kept and recorded by its name in English, whatever language Beacon writes
+// in, and said in the reader's.
+func TestPlacesInTheReadersLanguage(t *testing.T) {
+	rules := []Agent{{ID: "runner", Name: "Mail server password", Kind: "webhook"}}
+	for _, id := range placeIDs(rules) {
+		name := placeWords(i18n.EN, id, rules)
+		if got, want := PlaceWords(i18n.ZH, name), placeWords(i18n.ZH, id, rules); got != want || got == name {
+			t.Errorf("%s: %q is %q in Chinese, want %q", id, name, got, want)
+		}
+		if got := PlaceWords(i18n.EN, name); got != name {
+			t.Errorf("%s: %q is %q in English", id, name, got)
+		}
 	}
 }
 

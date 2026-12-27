@@ -718,8 +718,18 @@ func (t *InputTarget) kept(c inputCall, now, next vault.Kept) {
 	}
 	t.fact(c, "Kept in", where(now), then)
 	t.fact(c, "Readers", someOf(now.Readers), someOf(next.Readers))
-	if len(now.Links) > 0 { // which get the value too
-		t.fact(c, "Used by", someOf(now.Links), nil)
+	var places []string // which get the value too
+	for _, l := range now.Links {
+		if l.Kind == config.LinkKind {
+			l.Name = config.PlaceWords(c.lang, l.Name)
+		}
+		if l.Destination != "" {
+			l.Name += " (" + l.Destination + ")"
+		}
+		places = append(places, l.Name)
+	}
+	if len(places) > 0 {
+		t.fact(c, "Used by", someOf(places), nil)
 	}
 	t.AskerReads = slices.Contains(next.Readers, c.asker)
 }

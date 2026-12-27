@@ -16,6 +16,7 @@ export type Words = {
   bytes: (n: number) => string
   fault: (text: string) => string // what went wrong, as Beacon's server says it
   why: (reason: string) => string // why a healing rule did not run, by its code
+  field: (name: string) => string // a notification channel's setting, by its name
 }
 
 type Said = { name: string; detail: string }
@@ -448,8 +449,26 @@ const fields = (names: string, w: Words) => names.split(', ').map(f => field(f, 
 
 // linkedTo says a place that uses an item's value, "KIND NAME (DESTINATION)" in the record.
 function linkedTo(text: string, w: Words): string {
-  const [, kind, name] = /^(\S+) ([\s\S]*)$/.exec(text) ?? ['', '', text]
-  return placeKinds[kind] ? w.t(placeKinds[kind]) + ' ' + name : text
+  const [, kind, name, address] = /^(\S+) ([\s\S]*?)(?: \(([^()]*)\))?$/.exec(text) ?? ['', '', text, '']
+  return placeKinds[kind] ? w.t(placeKinds[kind]) + ' ' + placeName(kind, name, w) + (address ? ' (' + placeAddress(address, w) + ')' : '') : text
+}
+
+// placeName says the name of such a place: a setting goes by words of Beacon's own, and a channel's name may end with
+// which of its secrets it is.
+export function placeName(kind: string, name: string, w: Pick<Words, 't' | 'field'>): string {
+  if (kind === 'setting') {
+    const rule = /^Healing rule ([\s\S]+)$/.exec(name)
+    return rule ? w.t('Healing rule {name}', { name: rule[1] }) : w.t(name)
+  }
+  const [, channel, secret] = /^([\s\S]*) \/ ([a-z0-9 ]+)$/.exec(kind === 'channel' ? name : '') ?? []
+  const key = secret?.replaceAll(' ', '_')
+  return key && w.field(key) !== key ? channel + ' / ' + w.field(key) : name
+}
+
+// placeAddress says where such a place sends the value, and through which machine.
+export function placeAddress(address: string, w: Pick<Words, 't'>): string {
+  const [, to, machine] = /^(\S+) through (\S+)$/.exec(address) ?? []
+  return machine ? w.t('{address} through {machine}', { address: to, machine }) : address
 }
 
 // usedOn says what of an item was used on a machine, for a command or for a file: and of which item, where what shows

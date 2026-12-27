@@ -7,7 +7,8 @@ import { useI18n } from '../../lib/i18n'
 import { navigate } from '../../lib/router'
 import { Counts, DataTable, EmptyState, Moment, PageHeader, Who } from '../../ui'
 import type { Column, Count } from '../../ui'
-import { placeKinds } from '../platform/entries'
+import { placeAddress, placeKinds, placeName } from '../platform/entries'
+import { useWords } from '../platform/entry-words'
 import { LinkedItem, placePage } from './link'
 import type { VaultLink } from './shared'
 
@@ -17,6 +18,7 @@ const at = (c: Credential) => c.link?.pushed_at ?? c.set_at ?? ''
 
 export function CredentialsPage() {
   const { t } = useI18n()
+  const words = useWords()
   const list = useResource<{ credentials: Credential[] }>('/vault/credentials')
   const [only, setOnly] = useState('')
   const all = list.data?.credentials
@@ -26,11 +28,13 @@ export function CredentialsPage() {
     { key: 'typed', label: t('Entered by hand'), count: shown('typed')?.length, icon: 'edit' },
     { key: 'behind', label: t('Not updated'), count: shown('behind')?.length, tone: 'warning', icon: 'triangle-alert' },
   ]
+  const nameOf = (c: Credential) => placeName(c.kind, c.name, words)
+  const goes = (c: Credential) => c.destination && placeAddress(c.destination, words)
   const kindOf = (c: Credential) => t(placeKinds[c.kind] ?? c.kind)
   const columns: Column<Credential>[] = [
     {
-      key: 'name', header: t('Name'), primary: true, value: c => c.name + ' ' + (c.destination ?? ''),
-      render: c => <span className="vault-name-text"><span className="vault-name-line"><strong>{c.name}</strong></span>{c.destination && <small>{c.destination}</small>}</span>,
+      key: 'name', header: t('Name'), primary: true, value: c => nameOf(c) + ' ' + (goes(c) ?? ''),
+      render: c => <span className="vault-name-text"><span className="vault-name-line"><strong>{nameOf(c)}</strong></span>{c.destination && <small>{goes(c)}</small>}</span>,
     },
     { key: 'kind', header: t('Kind'), value: kindOf },
     { key: 'source', header: t('Source'), keep: true, value: c => (c.link ? c.link.item_name || t('Vault item') : t('Entered by hand')), render: c => (c.link ? <LinkedItem link={c.link} /> : t('Entered by hand')) },

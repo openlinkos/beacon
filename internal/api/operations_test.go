@@ -62,7 +62,11 @@ func wholeServer(t *testing.T) (*testutil.Env, *Server, client) {
 	auth := &Auth{Store: e.Store, IP: clientip.New([]netip.Prefix{netip.MustParsePrefix("198.51.100.1/32")})}
 	k, err := kube.New(kube.Deps{Store: e.Store, Gate: gate, Key: key, Auth: auth, Log: slog.Default(), LocalClusters: true})
 	fatal(err)
+	gate.LinkTelnetLogins(v)
+	gate.LinkDatabaseLogins(v)
 	k.UseVault(v)
+	v.RegisterPlace(channels.LinkKind, ch.LinkPlace())
+	v.RegisterPlace(config.LinkKind, SettingPlace(mgr))
 	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
 	ev := monitor.New(monitor.Deps{Monitors: cfg.Monitors, Locations: func() map[string]string { return nil }, Store: e.Store})
 	s := &Server{Bridge: e.Bridge, SSH: gate, SSHAddress: "ssh.example.com:17002", Auth: auth, Log: slog.Default(), Config: cfg, Settings: mgr,

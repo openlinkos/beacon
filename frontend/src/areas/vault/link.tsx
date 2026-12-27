@@ -4,6 +4,7 @@
 //
 //	const from = useVaultSource(account.link)
 //	<VaultSource from={from} id="db-login" types={['login']}>…the typed fields…</VaultSource>
+//	<VaultSource from={from} id="hibp" label={t('API key')} types={['api']}><input id="hibp" …/></VaultSource> // a single one
 //	disabled={!from.ready}
 //	const body = from.typed ? { user, password } : from.body // {} when the link it has stays
 //
@@ -16,7 +17,8 @@ import { msg, useI18n } from '../../lib/i18n'
 import { Link, href } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { Field, SkeletonRows, toast, useConfirm } from '../../ui'
-import { placeKinds } from '../platform/entries'
+import { placeAddress, placeKinds, placeName } from '../platform/entries'
+import { useWords } from '../platform/entry-words'
 import { TypeMark, canSeeSecrets, hostOf, subtitle } from './shared'
 import type { Collection, Item, ItemType, VaultLink } from './shared'
 
@@ -85,14 +87,16 @@ export function placePage(kind: string, place: string): string {
 // the item.
 export function UsedBy({ links, manage, onChanged }: { links: VaultLink[]; manage: boolean; onChanged: () => void }) {
   const { t } = useI18n()
+  const words = useWords()
   const [confirm, confirmDialog] = useConfirm()
+  const nameOf = (l: VaultLink) => placeName(l.kind, l.name, words)
   const unlink = (l: VaultLink) => confirm({
-    title: t('Unlink {name}?', { name: l.name }),
+    title: t('Unlink {name}?', { name: nameOf(l) }),
     consequence: t('It keeps the value it has now, and later changes of the item do not reach it.'),
     confirmLabel: t('Unlink'),
     run: async () => {
       await api.del('/vault/links/' + encodeURIComponent(l.id))
-      toast(t('{name} unlinked', { name: l.name }))
+      toast(t('{name} unlinked', { name: nameOf(l) }))
       onChanged()
     },
   })
@@ -103,11 +107,11 @@ export function UsedBy({ links, manage, onChanged }: { links: VaultLink[]; manag
         {links.map(l => (
           <li key={l.id}>
             <span>
-              <Link href={placePage(l.kind, l.place)}>{l.name}</Link>
-              <small>{[t(placeKinds[l.kind] ?? l.kind), l.destination].filter(Boolean).join(' · ')}</small>
+              <Link href={placePage(l.kind, l.place)}>{nameOf(l)}</Link>
+              <small>{[t(placeKinds[l.kind] ?? l.kind), l.destination && placeAddress(l.destination, words)].filter(Boolean).join(' · ')}</small>
             </span>
             <LinkState link={l} />
-            {manage && <button type="button" className="icon-button" onClick={() => unlink(l)} title={t('Unlink')} aria-label={t('Unlink {name}', { name: l.name })}><Icon name="x" size="xs" /></button>}
+            {manage && <button type="button" className="icon-button" onClick={() => unlink(l)} title={t('Unlink')} aria-label={t('Unlink {name}', { name: nameOf(l) })}><Icon name="x" size="xs" /></button>}
           </li>
         ))}
       </ul>
@@ -147,9 +151,13 @@ export function useVaultSource(link?: VaultLink, wants?: WantedField[]): VaultCh
 
 // VaultSource is a form's credential: the typed fields it is given, or the item it comes from. An item is offered to
 // people alone, while the vault is open. types are the kinds of items that fit; id is the form's own, for the labels.
-export function VaultSource({ from, id, types, wants, disabled, children }: {
+// With label all of it is one field of that name, help and error included, whose input is given bare and has the id.
+export function VaultSource({ from, id, label, help, error, types, wants, disabled, children }: {
   from: VaultChoice
   id: string
+  label?: string
+  help?: ReactNode
+  error?: string
   types: ItemType[]
   wants?: WantedField[] // as given to useVaultSource
   disabled?: boolean
@@ -161,37 +169,42 @@ export function VaultSource({ from, id, types, wants, disabled, children }: {
   const { mode, item } = from.choice
   const type = () => from.set({ mode: 'typed', item: undefined })
   const choose = () => from.set({ mode: 'item', item: undefined, fields: {} })
-  if (mode === 'typed') {
+  const typing = mode === 'typed'
+  const pick = id + '-item'
+  const choosing = mode === 'item' && !item
+  const source = mode === 'linked' ? from.link && <LinkedItem link={from.link} />
+    : item ? <span className="vault-linked"><TypeMark type={item.type} /><span>{item.name}</span><small>{told(item)}</small></span>
+      : <ItemPicker id={pick} types={types} named={!!wants?.length} onPick={picked => from.set({ item: picked })} />
+  const change = disabled ? null : typing
+    ? open && <button type="button" className="link-button vault-source-switch" onClick={choose}><Icon name="key-round" size="xs" />{t('Use vault item')}</button>
+    : (
+      <span className="vault-source-switch">
+        {open && !choosing && <button type="button" className="link-button" onClick={choose}>{t('Change item')}</button>}
+        <button type="button" className="link-button" onClick={type}>{t('Enter it here')}</button>
+      </span>
+    )
+  const fields = item && wants && wants.length > 0 && <WantedFields id={id} item={item} wants={wants} value={from.choice.fields} onChange={fields => from.set({ fields })} />
+  if (label) {
     return (
       <>
-        {children}
-        {open && !disabled && <button type="button" className="link-button vault-source-switch" onClick={choose}><Icon name="key-round" size="xs" />{t('Use vault item')}</button>}
+        <Field label={label} htmlFor={typing ? id : choosing ? pick : undefined} help={help} error={error}>{typing ? children : source}{change}</Field>
+        {fields}
       </>
     )
   }
+  if (typing) return <>{children}{change}</>
   return (
     <div className="vault-source">
-      {mode === 'linked' && from.link && <Field label={t('Vault item')}><LinkedItem link={from.link} /></Field>}
-      {mode === 'item' && !item && <ItemPicker id={id + '-item'} types={types} named={!!wants?.length} onPick={picked => from.set({ item: picked })} />}
-      {mode === 'item' && item && (
-        <>
-          <Field label={t('Vault item')}><span className="vault-linked"><TypeMark type={item.type} /><span>{item.name}</span><small>{told(item)}</small></span></Field>
-          {wants && wants.length > 0 && <WantedFields id={id} item={item} wants={wants} value={from.choice.fields} onChange={fields => from.set({ fields })} />}
-        </>
-      )}
-      {!disabled && (
-        <span className="vault-source-switch">
-          {open && (mode === 'linked' || item) && <button type="button" className="link-button" onClick={choose}>{t('Change item')}</button>}
-          <button type="button" className="link-button" onClick={type}>{t('Enter it here')}</button>
-        </span>
-      )}
+      <Field label={t('Vault item')} htmlFor={choosing ? pick : undefined}>{source}</Field>
+      {fields}
+      {change}
     </div>
   )
 }
 
 // ItemPicker lists the items that can be linked: of a kind that fits, in a collection, whose secrets the person sees,
 // and that do not ask for their password each time. named: its fields are asked for one by one, so that the item's own
-// password or secret may be empty.
+// password or secret may be empty. It goes in a field, whose label is for id.
 export function ItemPicker({ id, types, named = false, onPick }: { id: string; types: ItemType[]; named?: boolean; onPick: (item: Item) => void }) {
   const { t } = useI18n()
   const items = useResource<{ items: Item[] }>('/vault/items')
@@ -204,27 +217,25 @@ export function ItemPicker({ id, types, named = false, onPick }: { id: string; t
   const within = (x: Item) => x.collection_ids.map(c => nameOf.get(c)).filter(Boolean).join(', ')
   const shown = fit.filter(x => !q || [x.name, told(x), within(x)].some(s => s.toLowerCase().includes(q)))
   return (
-    <Field label={t('Vault item')} htmlFor={id}>
-      <div className="vault-picker">
-        <label className="search-input-wrap">
-          <Icon name="search" size="xs" />
-          <input id={id} type="search" autoFocus value={query} placeholder={t('Search items')} aria-label={t('Search items')} onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (shown.length === 1) onPick(shown[0]) } }} />
-        </label>
-        {items.error ? <p className="operation-error">{errorText(items.error)}</p> : !items.data ? <SkeletonRows rows={3} /> : (
-          <ul aria-label={t('Items')}>
-            {shown.map(x => (
-              <li key={x.id}>
-                <button type="button" onClick={() => onPick(x)}>
-                  <TypeMark type={x.type} /><span>{x.name}</span><small>{[told(x), within(x)].filter(Boolean).join(' · ')}</small>
-                </button>
-              </li>
-            ))}
-            {shown.length === 0 && <li className="muted-text">{fit.length ? t('No matches') : t('No items to link')}</li>}
-          </ul>
-        )}
-      </div>
-    </Field>
+    <div className="vault-picker">
+      <label className="search-input-wrap">
+        <Icon name="search" size="xs" />
+        <input id={id} type="search" autoFocus value={query} placeholder={t('Search items')} aria-label={t('Search items')} onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (shown.length === 1) onPick(shown[0]) } }} />
+      </label>
+      {items.error ? <p className="operation-error">{errorText(items.error)}</p> : !items.data ? <SkeletonRows rows={3} /> : (
+        <ul aria-label={t('Items')}>
+          {shown.map(x => (
+            <li key={x.id}>
+              <button type="button" onClick={() => onPick(x)}>
+                <TypeMark type={x.type} /><span>{x.name}</span><small>{[told(x), within(x)].filter(Boolean).join(' · ')}</small>
+              </button>
+            </li>
+          ))}
+          {shown.length === 0 && <li className="muted-text">{fit.length ? t('No matches') : t('No items to link')}</li>}
+        </ul>
+      )}
+    </div>
   )
 }
 

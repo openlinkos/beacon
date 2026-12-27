@@ -9,6 +9,8 @@ import { msg, useI18n } from '../../lib/i18n'
 import { readQR } from '../../lib/qrscan'
 import { Field, FormProblem, SecretInput, toast, useDraft } from '../../ui'
 import type { Labels } from '../../ui'
+import { placeName } from '../platform/entries'
+import { useWords } from '../platform/entry-words'
 import { GeneratorHistory, Strength, UsernameGeneratorInline } from './generator'
 import type { FormState } from './item'
 import { ColouredPassword, defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, usePassword } from './shared'
@@ -82,6 +84,7 @@ export function ItemForm({ item, type = 'login', folders, collections, defaults,
   onSaved: (item: Item) => void | Promise<void>
 }) {
   const { t, format } = useI18n()
+  const words = useWords()
   const draft = useDraft<Fields>(fieldsOf(item, type, defaults), item?.revision, own => !!item && typedSecret(own))
   const { value: d, own, set: setD } = draft
   const [busy, setBusy] = useState(false)
@@ -163,7 +166,9 @@ export function ItemForm({ item, type = 'login', folders, collections, defaults,
         ? await unlock(password => draft.save((_, revision) => api.patch<Item>(`/vault/items/${item!.id}`, { ...body(), revision, password })), item!.reprompt && !d.reprompt)
         : await api.post<Item>('/vault/items', body())
       if (!saved) return again() // the password was not given
-      toast(editing ? t('{name} saved', { name: saved.name }) : t('{name} added', { name: saved.name }))
+      const late = saved.links?.filter(l => l.state !== 'current') ?? []
+      if (late.length > 0) toast(t('{name} saved, but not updated at {places}', { name: saved.name, places: late.map(l => placeName(l.kind, l.name, words)).join(t(', ')) }), 'danger')
+      else toast(editing ? t('{name} saved', { name: saved.name }) : t('{name} added', { name: saved.name }))
       await onSaved(saved)
     } catch (err) {
       again()

@@ -18,7 +18,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	// chat echoes of links, and why a place does not have an item's value
 	"%s linked %s to vault item %s via %s":                            "%[1]s 经%[4]s将 %[2]s 关联到密码库条目 %[3]s",
-	"%s unlinked %s from vault item %s via %s":                        "%[1]s 经%[4]s解除了 %[2]s 与密码库条目 %[3]s 的关联",
+	"%s unlinked %s from vault item %s via %s":                        "%[1]s 经%[4]s取消了 %[2]s 与密码库条目 %[3]s 的关联",
 	"The new value of vault item %s did not reach %s: %s":             "密码库条目 %[1]s 的新值未同步到 %[2]s：%[3]s",
 	"whoever linked it has no working account or credential any more": "建立关联的账号已停用，或其凭据已失效",
 	"whoever linked it may not read the item any more":                "建立关联的账号已无权查看该条目",
@@ -734,4 +734,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"No items to link":                           "没有可关联的条目",
 	"Not updated":                                "未更新",
 	"Updating":                                   "更新中",
+	"Healing rule {name}":                        "自愈规则 {name}",
+	"{address} through {machine}":                "{address}（经由 {machine}）",
+	"{name} saved, but not updated at {places}": "{name} 已保存，但未同步到 {places}",
 }

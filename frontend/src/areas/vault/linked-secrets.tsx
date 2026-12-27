@@ -76,9 +76,9 @@ export function LinkedSecret({ id, name, label, typedLabel, help, types, link, s
   const moved = linked && stale ? t('The destination changed. Give its secrets again.') : undefined
   const updated = linked && link?.pushed_at ? t('Updated {when}', { when: format.dateTime(link.pushed_at) }) : undefined
   return (
-    <Field label={typed && typedLabel || label} htmlFor={typed ? id : linked || item ? undefined : id + '-item'} help={typed ? help : updated} error={error ?? moved}>
-      <VaultSource from={from} id={id} types={types} disabled={disabled}>{children}</VaultSource>
-    </Field>
+    <VaultSource from={from} id={id} label={typed && typedLabel || label} help={typed ? help : updated} error={error ?? moved} types={types} disabled={disabled}>
+      {children}
+    </VaultSource>
   )
 }
 

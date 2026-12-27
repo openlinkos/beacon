@@ -75,7 +75,8 @@ func linkableOf(id string) (linkable, bool) {
 	return linkables[i], true
 }
 
-// placeWords is what people call the place id.
+// placeWords is what people call the place id. Where it is kept and recorded it is in English, for the console and
+// Words to say in the reader's language.
 func placeWords(lang i18n.Lang, id string, rules []Agent) string {
 	switch id {
 	case "victoriametrics_password":
@@ -106,6 +107,19 @@ func placeWords(lang i18n.Lang, id string, rules []Agent) string {
 		key = rules[i].Name
 	}
 	return i18n.T(lang, "Healing rule %s", key)
+}
+
+// PlaceWords says the name of a place, as Describe has it, in a language.
+func PlaceWords(lang i18n.Lang, name string) string {
+	for _, l := range linkables {
+		if placeWords(i18n.EN, l.name, nil) == name {
+			return placeWords(lang, l.name, nil)
+		}
+	}
+	if rule, ok := strings.CutPrefix(name, placeWords(i18n.EN, rulePlaces, nil)); ok {
+		return placeWords(lang, rulePlaces+rule, nil)
+	}
+	return name
 }
 
 // SecretSection is the key among the settings' secrets that the place id is part of.
@@ -183,7 +197,7 @@ func (m *Manager) placeAt(id string) (vault.At, error) {
 	if !ok {
 		return vault.At{}, vault.ErrNoPlace
 	}
-	at := vault.At{ID: id, Name: placeWords(i18n.Lang(m.cfg.Language), id, m.cfg.Agents)}
+	at := vault.At{ID: id, Name: placeWords(i18n.EN, id, m.cfg.Agents)}
 	at.Destination, at.Registration = m.boundTo(id, m.cfg, &m.sec)
 	if v != "" {
 		src := m.sec.Sources[id]
@@ -263,7 +277,7 @@ func (m *Manager) LinkInputs(in *SettingsInput, from map[string]vault.FromItem) 
 				asked[l.with] = ""
 			}
 		}
-		out[id] = vault.LinkInput{Item: f.Item, Kind: LinkKind, Place: id, Fields: asked, Name: placeWords(i18n.Lang(m.cfg.Language), id, next.Agents)}
+		out[id] = vault.LinkInput{Item: f.Item, Kind: LinkKind, Place: id, Fields: asked, Name: placeWords(i18n.EN, id, next.Agents)}
 	}
 	return out, nil
 }
@@ -405,6 +419,9 @@ type LinkPlace struct{ m *Manager }
 
 // LinkPlace is the settings' secrets as the vault pushes to them.
 func (m *Manager) LinkPlace() LinkPlace { return LinkPlace{m} }
+
+// Words is vault.PlaceWords'.
+func (p LinkPlace) Words(lang i18n.Lang, name string) string { return PlaceWords(lang, name) }
 
 // Describe is vault.LinkPlace's.
 func (p LinkPlace) Describe(id string) (vault.At, error) {

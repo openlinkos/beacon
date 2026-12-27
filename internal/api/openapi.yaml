@@ -523,7 +523,7 @@ components:
         item_name: {type: string}
         kind: {type: string, enum: [telnet, database, cluster, channel, setting]}
         place: {type: string, description: "The place's id, as GET /vault/credentials lists it"}
-        name: {type: string, description: "The place as people know it, such as orders / app"}
+        name: {type: string, description: "The place as people know it, such as orders / app; a secret of the settings in English, such as Mail server password"}
         destination: {type: string, description: "Where the value is sent, such as db.example.com:5432. It gets no new value once this is another than when it was linked"}
         fields:
           type: array
@@ -4587,7 +4587,7 @@ paths:
   /vault/links:
     get:
       tags: [Governance]
-      summary: The places linked to vault items
+      summary: Where vault items are used, the places linked to them
       description: "A link has a place that keeps a credential (a database's login, a Telnet device's, a cluster's token, a notification channel's secret, a secret of the settings) take it from a vault item, so that it is changed once, in the item. The links of the items the caller sees, and those of the places they may change, these without the item's name."
       parameters:
         - {name: item, in: query, schema: {type: string}, description: "An item's id"}
@@ -5212,8 +5212,8 @@ paths:
         (settings.invalid: the destination changed), and a new path asks for nothing. This holds for
         victoriametrics_password, email_password, the S3 keys, Pushover's keys, the Feishu app's (feishu.domain),
         a callback's headers and a workflow's token; a signing secret, which is never sent, stays. vault_secrets
-        takes a secret from a vault item instead, which then follows the item. With if_version, a change made since that version is settings.conflict (409); without it, one made while
-        the patch was applied is. Validated
+        takes a secret from a vault item instead, which then follows the item. With if_version, a change made since
+        that version is settings.conflict (409); without it, one made while the patch was applied is. Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
         - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, probe, alerting, vault, email]}}

@@ -258,8 +258,7 @@ button.vault-folder-caret:hover { color: var(--ink); }
 /* ---- a credential that comes from an item, in the form of the place that uses it (link.tsx) */
 .vault-source { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .vault-source > .form-field + .form-field { margin-top: 6px; }
-/* one of a form's several secrets (linked-secrets.tsx): its own name stands for the item's, and its help comes first */
-.form-field > .vault-source > .form-field > label { display: none; }
+/* in a field of its own name, whose help comes first */
 .form-field > .vault-source-switch { order: 1; }
 .vault-source-switch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; width: fit-content; font-size: 13px; }
 button.vault-source-switch { gap: 4px; }

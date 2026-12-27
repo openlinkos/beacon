@@ -11,6 +11,7 @@ const words = {
   t: (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, name) => String(vars[name])),
   role: r => ({ viewer: 'Viewer', oncall: 'User', readonly: 'Read only' })[r] ?? r, scope: s => ({ 'probe:write': 'Send probe results' })[s] ?? s,
   part: k => ({ monitor: 'Monitor' })[k] ?? k, time: x => (x.length === 10 ? 'THAT DAY' : 'THEN'), duration: ms => ms / 60_000 + ' min', bytes: n => n + ' B', fault: x => x, why: r => r,
+  field: f => ({ bot_token: 'Bot token' })[f] ?? f,
 }
 const says = (action, target, detail, target_name) => { const w = entryWords({ seq: 1, time: '', actor: 'ana', via: 'console', action, target, detail, target_name }, words); return [w.name, w.detail] }
 
@@ -111,6 +112,16 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('vault.send.create', '0aed713903320aed', 'a file of 6428 bytes, encrypted'), ['', 'a file of 6428 B'])
   assert.deepEqual(says('vault.send.create', '0aed713903320aed', 'notes (a file of 6428 bytes, encrypted)'), ['notes', 'a file of 6428 B'])
   assert.deepEqual(says('config_put', 'monitor shop', 'version 32: clone of api'), ['Monitor shop', 'version 32 · clone of api'])
+})
+
+test('a place that uses an item is named in the words of whoever reads', () => {
+  const at = text => says('vault.item.push_result', 'ef2db727dd83cad658b61f00ad5791d8', text + ': updated', 'Item')[1].split(' · ')[0]
+  assert.equal(at('setting Mail server password (smtp.example.com:587)'), 'System settings Mail server password (smtp.example.com:587)')
+  assert.equal(at('setting Healing rule restart shop (hooks.example.com)'), 'System settings Healing rule restart shop (hooks.example.com)')
+  assert.equal(at('channel Ops chat / bot token (api.telegram.org)'), 'Notification channel Ops chat / Bot token (api.telegram.org)')
+  assert.equal(at('channel on call / night (push.example.com)'), 'Notification channel on call / night (push.example.com)')
+  assert.equal(at('telnet switch-1 / admin (192.0.2.20:23 through edge-1)'), 'Telnet device switch-1 / admin (192.0.2.20:23 through edge-1)')
+  assert.equal(at('database orders / app'), 'Database orders / app')
 })
 
 test('what has no wording keeps its text', () => {

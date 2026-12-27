@@ -343,28 +343,34 @@ func TestSearchAPI(t *testing.T) {
 	e, _, url, _ := wholeMCP(t)
 	s := connect(t, url+"/mcp", newAgent(t, e, "reader", "readonly"))
 	for query, want := range map[string]string{
-		"create an agent":                    "POST /api/v1/agents",
-		"give an agent a token":              "POST /api/v1/agents/{name}/tokens",
-		"invite a person":                    "POST /api/v1/invitations",
-		"add a notification channel":         "POST /api/v1/notification-channels",
-		"test notification channel":          "POST /api/v1/notification-channels/{id}/test",
-		"telegram":                           "POST /api/v1/notification-channels",
-		"add an access rule":                 "POST /api/v1/access-rules",
-		"delete a machine":                   "DELETE /api/v1/machines/{name}",
-		"add a database":                     "POST /api/v1/databases",
-		"add kubernetes cluster":             "POST /api/v1/kubernetes/clusters",
-		"change settings":                    "PATCH /api/v1/settings/{section}",
-		"public address":                     "GET /api/v1/settings/{section}",
-		"recipients of alerts":               "PATCH /api/v1/settings/{section}",
-		"enrol a probe location":             "POST /api/v1/enrolments",
-		"status page":                        "PUT /api/v1/config/status_pages/{name}",
-		"grant an agent access to a secret":  "POST /api/v1/vault/grants",
-		"create a collection in the vault":   "POST /api/v1/vault/collections",
-		"pause ssh":                          "POST /api/v1/ssh/pause",
-		"search the operation log":           "GET /api/v1/audit",
-		"sign-in log":                        "GET /api/v1/sign-ins",
-		"what does beacon still need":        "GET /api/v1/setup",
-		"save a job that runs on a schedule": "POST /api/v1/job-schedules",
+		"create an agent":                               "POST /api/v1/agents",
+		"give an agent a token":                         "POST /api/v1/agents/{name}/tokens",
+		"invite a person":                               "POST /api/v1/invitations",
+		"add a notification channel":                    "POST /api/v1/notification-channels",
+		"test notification channel":                     "POST /api/v1/notification-channels/{id}/test",
+		"telegram":                                      "POST /api/v1/notification-channels",
+		"add an access rule":                            "POST /api/v1/access-rules",
+		"delete a machine":                              "DELETE /api/v1/machines/{name}",
+		"add a database":                                "POST /api/v1/databases",
+		"add kubernetes cluster":                        "POST /api/v1/kubernetes/clusters",
+		"change settings":                               "PATCH /api/v1/settings/{section}",
+		"public address":                                "GET /api/v1/settings/{section}",
+		"recipients of alerts":                          "PATCH /api/v1/settings/{section}",
+		"enrol a probe location":                        "POST /api/v1/enrolments",
+		"status page":                                   "PUT /api/v1/config/status_pages/{name}",
+		"grant an agent access to a secret":             "POST /api/v1/vault/grants",
+		"create a collection in the vault":              "POST /api/v1/vault/collections",
+		"pause ssh":                                     "POST /api/v1/ssh/pause",
+		"search the operation log":                      "GET /api/v1/audit",
+		"sign-in log":                                   "GET /api/v1/sign-ins",
+		"what does beacon still need":                   "GET /api/v1/setup",
+		"save a job that runs on a schedule":            "POST /api/v1/job-schedules",
+		"link a database login to a vault item":         "PUT /api/v1/databases/{name}/accounts/{account}/login",
+		"notification channel secret from a vault item": "POST /api/v1/notification-channels",
+		"cluster token from a vault item":               "PATCH /api/v1/kubernetes/clusters/{name}",
+		"where is a vault item used":                    "GET /api/v1/vault/links",
+		"credentials beacon keeps":                      "GET /api/v1/vault/credentials",
+		"unlink a vault item":                           "DELETE /api/v1/vault/links/{id}",
 	} {
 		out := found(t, s, query)
 		var names []string
@@ -384,6 +390,19 @@ func TestSearchAPI(t *testing.T) {
 	body, _ := json.Marshal(o.Body)
 	if !slices.Equal(o.Scopes, []string{"config:write"}) || !strings.Contains(string(body), `"expiry_days"`) && !strings.Contains(string(body), `"interval"`) || len(o.Answers) == 0 || o.Tool != "save_monitor" {
 		t.Errorf("POST /monitors: %+v", o)
+	}
+	for name, want := range map[string][]string{
+		"PUT /api/v1/databases/{name}/accounts/{account}/login": {"vault_item", "vault_fields"}, "PUT /api/v1/machines/{name}/accounts/{account}/login": {"vault_item", "vault_fields"},
+		"POST /api/v1/kubernetes/clusters": {"vault_item", "vault_fields"}, "PATCH /api/v1/kubernetes/clusters/{name}": {"vault_item", "vault_fields"},
+		"POST /api/v1/notification-channels": {"vault_secrets", "vault_item"}, "PUT /api/v1/notification-channels/{id}": {"vault_secrets", "vault_item"},
+		"PATCH /api/v1/settings/{section}": {"vault_secrets", "vault_item"}, "POST /api/v1/vault/links": {"item_id", "place"},
+	} {
+		body, _ := json.Marshal(found(t, s, name).Operations[0].Body)
+		for _, field := range want {
+			if !strings.Contains(string(body), `"`+field+`"`) {
+				t.Errorf("%s does not say that it takes %s", name, field)
+			}
+		}
 	}
 	for query, want := range map[string]string{"get /agents/codex": "/api/v1/agents/{name}", "PATCH /api/v1/settings/general": "/api/v1/settings/{section}", "GET /api/v1/monitors": "/api/v1/monitors"} {
 		if out := found(t, s, query); len(out.Operations) != 1 || out.Operations[0].Path != want || strings.HasSuffix(want, "monitors") != (out.Operations[0].Tool == "list_monitors") {
