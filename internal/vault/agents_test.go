@@ -273,46 +273,48 @@ func (e *env) setMember(at *place, members ...Member) {
 // Every operation on a collection takes the mode it says: an agent with it succeeds, one with the mode
 // below is refused, and so is one whose owner may only do less, whatever its grant says.
 func TestAgentModesInACollection(t *testing.T) {
-	e := newEnv(t)
-	bot := e.bot("bob-bot", "bob", "operator")
 	for _, op := range inCollection {
-		least := slices.Index(Modes, op.mode)
-		// what is refused changes nothing, so those run on one place, before what succeeds on it
-		at := e.makePlace(PermManage)
-		try := func(what string, grant, perm int, allowed bool) {
-			t.Helper()
-			if perm < 0 {
-				e.setMember(&at)
-			} else {
-				e.setMember(&at, Member{Kind: MemberPerson, Name: "bob", Permission: Permissions[perm]})
-			}
-			for _, g := range e.grantsOf("bob-bot") {
-				if err := e.v.RevokeGrant(e.ctx, e.alice, "console", g.ID); err != nil {
-					t.Fatal(err)
+		t.Run(op.name, func(t *testing.T) {
+			e := newEnv(t)
+			bot := e.bot("bob-bot", "bob", "operator")
+			e.makePlace(PermManage) // bob's too, and not the agent's: what the agent lists and counts leaves it out
+			least := slices.Index(Modes, op.mode)
+			// what is refused changes nothing, so those run on one place, before what succeeds on it
+			at := e.makePlace(PermManage)
+			try := func(what string, grant, perm int, allowed bool) {
+				t.Helper()
+				if perm < 0 {
+					e.setMember(&at)
+				} else {
+					e.setMember(&at, Member{Kind: MemberPerson, Name: "bob", Permission: Permissions[perm]})
+				}
+				for _, g := range e.grantsOf("bob-bot") {
+					if err := e.v.RevokeGrant(e.ctx, e.alice, "console", g.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if grant >= 0 {
+					// a grant is given while bob may do as much, and measured against what he may do now
+					now := at.coll.Members
+					e.setMember(&at, Member{Kind: MemberPerson, Name: "bob", Permission: PermManage})
+					e.give(e.alice, "bob-bot", Modes[grant], GrantInput{CollectionID: at.coll.ID})
+					e.setMember(&at, now...)
+				}
+				if err := op.run(e, bot, at); allowed && err != nil || !allowed && !refused(err) {
+					t.Errorf("an agent %s: %v", what, err)
 				}
 			}
-			if grant >= 0 {
-				// a grant is given while bob may do as much, and measured against what he may do now
-				now := at.coll.Members
-				e.setMember(&at, Member{Kind: MemberPerson, Name: "bob", Permission: PermManage})
-				e.give(e.alice, "bob-bot", Modes[grant], GrantInput{CollectionID: at.coll.ID})
-				e.setMember(&at, now...)
+			try("with the mode below", least-1, 3, false)
+			try("whose owner may do less", 3, least-1, false)
+			if least > 0 {
+				try("whose owner is no member", 3, -1, false)
 			}
-			if err := op.run(e, bot, at); allowed && err != nil || !allowed && !refused(err) {
-				t.Errorf("%s by an agent %s: %v", op.name, what, err)
+			try("with the mode", least, 3, true)
+			if op.mode != ModeManage {
+				at = e.makePlace(PermManage)
+				try("with a stronger mode, capped at its owner's", 3, least, true)
 			}
-		}
-		try("with the mode below", least-1, 3, false)
-		try("whose owner may do less", 3, least-1, false)
-		if least > 0 {
-			try("whose owner is no member", 3, -1, false)
-		}
-		try("with the mode", least, 3, true)
-		if op.mode != ModeManage {
-			at = e.makePlace(PermManage)
-			try("with a stronger mode, capped at its owner's", 3, least, true)
-		}
-		e.advance(11 * time.Minute) // fresh limits
+		})
 	}
 }
 
