@@ -16,7 +16,6 @@ import (
 // run, once the job is gone, its owner may no longer run it or access is paused.
 func TestAlertJobs(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()

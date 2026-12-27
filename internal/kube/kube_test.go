@@ -272,7 +272,6 @@ var host = sshgate.Actor{Name: "beacon", Via: "cli"}
 // claude, olivia's agent, which an access rule lets use prod.
 func setup(t *testing.T) *env {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
 	if err != nil {
 		t.Fatal(err)

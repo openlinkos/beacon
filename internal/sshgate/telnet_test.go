@@ -386,7 +386,6 @@ func (tb *telnetTab) logIn(t *testing.T, secretPrompt, prompt string) {
 // telnetPeople is a test channel with consoleAlice, an owner, and consoleBob, an operator.
 func telnetPeople(t *testing.T) *env {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {

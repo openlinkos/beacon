@@ -17,7 +17,6 @@ import (
 // supervised makes alice, an owner, and codex, her agent on call for every machine, with a key of its own.
 func (e *env) supervised(t *testing.T) (codex Actor, key ssh.Signer) {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
 		t.Fatal(err)

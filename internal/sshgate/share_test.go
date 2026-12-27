@@ -75,7 +75,6 @@ func (e *env) person(t *testing.T, name, role string) {
 // the audit log and the chat have it all.
 func TestShareSession(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()
@@ -376,7 +375,6 @@ func TestShareSession(t *testing.T) {
 // be shared.
 func TestShareSessionOverSSH(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()

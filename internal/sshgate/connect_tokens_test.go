@@ -85,7 +85,6 @@ func signInLog(t *testing.T, st *store.Store, n int) []store.SignIn {
 // Agents and tokens get none.
 func TestConnectToken(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	alice, _ := e.people(t)
 	e.accounts(t) // box: beacon (the default) and deploy
@@ -231,7 +230,6 @@ func TestConnectToken(t *testing.T) {
 // it opened closes when it ends, or when its person revokes it, and it signs in no more.
 func TestConnectTokenEnds(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	alice, _ := e.people(t)
 	ctx := context.Background()
@@ -332,7 +330,6 @@ func TestConnectTokenEnds(t *testing.T) {
 // rules at sign-in and while it is open, as with a key.
 func TestConnectTokenAccessRules(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	_, bob := e.people(t) // an operator, whom the rule for everyone gives every machine
 	ctx := context.Background()
@@ -389,7 +386,6 @@ func (c fakeConn) LocalAddr() net.Addr   { return &net.TCPAddr{IP: net.IPv4(127,
 // TestConnectTokenLockout: each wrong token counts against its address as a failed handshake does; a
 // locked address has even a right token refused unread, so it makes no sign-in.
 func TestConnectTokenLockout(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	alice, _ := e.people(t)
 	issued, err := e.g.CreateConnectToken(context.Background(), alice, ConnectTokenInput{Machine: "box"}, "", store.SessionInfo{})

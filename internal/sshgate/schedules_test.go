@@ -19,7 +19,6 @@ import (
 // machines:write may switch it off; agents and tokens schedule nothing.
 func TestScheduledJobs(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()
@@ -130,7 +129,6 @@ func TestScheduledJobs(t *testing.T) {
 // run a job of its own through what they asked with, in its history with how it went; no one else runs it.
 func TestSavedJobByHand(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()
@@ -186,7 +184,6 @@ func TestSavedJobByHand(t *testing.T) {
 func savedJobEnv(t *testing.T) (*env, Actor, ScheduleView) {
 	t.Helper()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {

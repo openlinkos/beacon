@@ -23,7 +23,6 @@ import (
 // here runs a harmless script in place of the setup lines, and a stand-in for sudo.)
 func TestSetupMachine(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	e.g.testSetupScript = func(m store.Machine) string { return "echo setting up " + m.Name + "\necho done\n" }
 	code, _, _ := e.st.CreateSetupLink()

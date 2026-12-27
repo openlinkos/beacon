@@ -581,7 +581,6 @@ func TestGatewayAccessIsTheMachines(t *testing.T) {
 // given for the machine alone; the gateway hop is Beacon's own certificate.
 func TestGatewaySetup(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
 	e.g.testSetupScript = func(m store.Machine) string { return "echo setting up " + m.Name + "\n" }

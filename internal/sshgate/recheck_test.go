@@ -14,7 +14,6 @@ import (
 
 func TestPersonalSSHIdentity(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	code, _, err := e.st.CreateSetupLink()
 	if err != nil {
@@ -126,7 +125,6 @@ func alive(t *testing.T, done <-chan struct{}, what string) {
 // what may still reach its machine stays open.
 func TestRecheckClosesSessions(t *testing.T) {
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 
 	// a legacy token's session ends when the token is revoked

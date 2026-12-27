@@ -127,7 +127,6 @@ func TestOlderRecordings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
