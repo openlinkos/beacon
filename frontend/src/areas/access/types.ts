@@ -1,4 +1,5 @@
 // The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
+import type { VaultLink } from '../vault/shared'
 
 // Cluster is a Kubernetes cluster whose credential Beacon keeps (never shown: only its kind and that it
 // is set). url is where kubectl reaches it through Beacon; use, whether the reader may use it now.
@@ -9,6 +10,7 @@ export type Cluster = {
   insecure_skip_tls_verify?: boolean
   tls_server_name?: string
   credential: { kind?: 'token' | 'client_certificate'; set: boolean }
+  link?: VaultLink // the vault item it comes from
   impersonate: boolean
   labels?: Record<string, string>
   groups?: string[]

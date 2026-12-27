@@ -11,6 +11,7 @@ import (
 	"github.com/openlinkos/beacon/internal/kube"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // Kubernetes clusters (package kube): those Beacon keeps the credentials of, which people and agents use
@@ -44,9 +45,9 @@ const (
 
 func (s *Server) registerKube(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/kubernetes/clusters", s.withPrincipal(kubeRead, s.listClusters))
-	mux.Handle("POST /api/v1/kubernetes/clusters", s.with("machines:write", s.addCluster))
+	mux.Handle("POST /api/v1/kubernetes/clusters", s.withPrincipal("machines:write", s.addCluster))
 	mux.Handle("GET /api/v1/kubernetes/clusters/{name}", s.withPrincipal(kubeRead, s.getCluster))
-	mux.Handle("PATCH /api/v1/kubernetes/clusters/{name}", s.with("machines:write", s.updateCluster))
+	mux.Handle("PATCH /api/v1/kubernetes/clusters/{name}", s.withPrincipal("machines:write", s.updateCluster))
 	mux.Handle("DELETE /api/v1/kubernetes/clusters/{name}", s.with("machines:write", s.removeCluster))
 	mux.Handle("POST /api/v1/kubernetes/clusters/{name}/check", s.with(kubeUse, s.checkCluster))
 	mux.Handle("GET /api/v1/kubernetes/clusters/{name}/kubeconfig", s.withPrincipal(kubeUse, s.clusterKubeconfig))
@@ -233,6 +234,10 @@ func (s *Server) kubeError(w http.ResponseWriter, err error) {
 			return
 		}
 	}
+	if status, code, msg := VaultErrorOf(err); code != "vault.unavailable" || errors.Is(err, vault.ErrState) { // of the item a credential was to come from
+		writeError(w, status, code, msg)
+		return
+	}
 	s.Log.Error("kubernetes operation failed", "err", err)
 	writeError(w, http.StatusServiceUnavailable, "upstream", "the operation failed; see Beacon's log")
 }
@@ -265,14 +270,16 @@ func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, p store.Prin
 	writeJSON(w, http.StatusOK, v)
 }
 
-func (s *Server) addCluster(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	if !s.kubeReady(w) {
+func (s *Server) addCluster(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	who, ok := s.actorFor(w, r, p)
+	if !ok || !s.kubeReady(w) {
 		return
 	}
 	var in kube.ClusterInput
 	if !readJSON(w, r, &in) {
 		return
 	}
+	in.As = p
 	v, err := s.Kube.Add(r.Context(), gateActor(who), in)
 	if err != nil {
 		s.kubeError(w, err)
@@ -281,14 +288,16 @@ func (s *Server) addCluster(w http.ResponseWriter, r *http.Request, who bridge.A
 	writeJSON(w, http.StatusCreated, v)
 }
 
-func (s *Server) updateCluster(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	if !s.kubeReady(w) {
+func (s *Server) updateCluster(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	who, ok := s.actorFor(w, r, p)
+	if !ok || !s.kubeReady(w) {
 		return
 	}
 	var in kube.ClusterUpdate
 	if !readJSON(w, r, &in) {
 		return
 	}
+	in.As = p
 	v, err := s.Kube.Update(r.Context(), gateActor(who), r.PathValue("name"), in)
 	if err != nil {
 		s.kubeError(w, err)

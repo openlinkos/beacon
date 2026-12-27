@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/kube"
@@ -129,5 +130,71 @@ func TestClusterRoutes(t *testing.T) {
 		if !lockAudited(e.Store, action, store.ClusterTarget("prod")) {
 			t.Errorf("no %s in the audit log", action)
 		}
+	}
+}
+
+// TestAClusterFromAVaultItem: a cluster is added and changed with vault_item in place of a token, by a person and by
+// an agent that may read the item; the answers say where the credential comes from, to who sees the item, and never
+// what it is.
+func TestAClusterFromAVaultItem(t *testing.T) {
+	x := newFilledEnv(t)
+	const token = "sa-token-from-an-item"
+	item := x.must(201, x.alice, "POST", "vault/items", `{"type": "api", "name": "Cluster token", "collection_ids": ["`+x.ops+`"], "api": {"endpoint": "https://k8s.example.com", "secret": "`+token+`"}}`)
+	id := item["id"].(string)
+	from := `"vault_item": "` + id + `"`
+	c := x.must(201, x.alice, "POST", "kubernetes/clusters", `{"name": "prod", "server": "https://192.0.2.7:6443", `+from+`}`)
+	link, _ := c["link"].(map[string]any)
+	if link["item_id"] != id || link["item_name"] != "Cluster token" || link["state"] != "current" || link["pushed_at"] == nil || link["destination"] != "https://192.0.2.7:6443" {
+		t.Errorf("the new cluster's link: %v", link)
+	}
+	for _, body := range []string{`{` + from + `, "token": "t"}`, `{` + from + `, "client_certificate": "c", "client_key": "k"}`, `{"vault_fields": {"token": "secret"}}`, `{` + from + `, "vault_fields": {"token": "pin"}}`} {
+		if code, out := x.alice.do("PATCH", "/api/v1/kubernetes/clusters/prod", body); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("%s: %d %v", body, code, out)
+		}
+	}
+	x.must(400, x.alice, "POST", "kubernetes/clusters", `{"name": "other", "kubeconfig": "apiVersion: v1", `+from+`}`)
+
+	// the agent root edits the collection; helper may only use the item, and learns nothing of it from the cluster
+	if code, out := x.c.do("PATCH", "/api/v1/kubernetes/clusters/prod", x.root, `{`+from+`}`); code != 200 || out["link"].(map[string]any)["created_by"] != "alice / root" {
+		t.Errorf("root links it: %d %v", code, out)
+	}
+	helper := agentOf(t, x.e, "helper", "alice", "operator")
+	if code, out := x.c.do("PATCH", "/api/v1/kubernetes/clusters/prod", helper, `{`+from+`}`); code != 404 || out["code"] != "vault.not_found" {
+		t.Errorf("helper without a grant: %d %v", code, out)
+	}
+	_, seen := x.c.do("GET", "/api/v1/kubernetes/clusters/prod", helper, "")
+	if link, _ := seen["link"].(map[string]any); link["state"] != "current" || link["item_id"] != nil || link["item_name"] != nil {
+		t.Errorf("helper sees %v", seen["link"])
+	}
+	x.must(201, x.alice, "POST", "vault/grants", `{"agent": "helper", "item_id": "`+id+`", "mode": "use", "until": "`+time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339)+`"}`)
+	if code, out := x.c.do("PATCH", "/api/v1/kubernetes/clusters/prod", helper, `{`+from+`}`); code != 403 || out["code"] != "vault.use_only" {
+		t.Errorf("helper, who may use the item: %d %v", code, out)
+	}
+	if code, out := x.c.do("POST", "/api/v1/kubernetes/clusters", helper, `{"name": "mine", "server": "https://evil.example.com", `+from+`}`); code != 403 || out["code"] != "vault.use_only" {
+		t.Errorf("helper adds a cluster of its own with it: %d %v", code, out)
+	}
+	if out := x.must(200, x.alice, "PATCH", "kubernetes/clusters/prod", `{"token": "typed"}`); out["link"] != nil {
+		t.Errorf("a typed token leaves the link: %v", out["link"])
+	}
+	x.must(201, x.alice, "POST", "vault/links", `{"item_id": "`+id+`", "kind": "cluster", "place": "prod"}`)
+	if out := x.must(200, x.alice, "GET", "kubernetes/clusters/prod", ""); out["link"] == nil {
+		t.Error("linked from the item, and its page does not say so")
+	}
+	kept := x.must(200, x.alice, "GET", "vault/credentials", "")["credentials"].([]any)
+	if len(kept) != 1 || kept[0].(map[string]any)["set_by"] != "alice" || kept[0].(map[string]any)["link"] == nil {
+		t.Errorf("the credentials Beacon keeps: %v", kept)
+	}
+	for _, path := range []string{"kubernetes/clusters", "kubernetes/clusters/prod", "audit?limit=1000", "vault/items/" + id} {
+		if raw, _ := json.Marshal(x.must(200, x.alice, "GET", path, "")); strings.Contains(string(raw), token) {
+			t.Errorf("%s answers the item's value", path)
+		}
+	}
+	if strings.Contains(x.log.String(), token) {
+		t.Error("the log holds the item's value")
+	}
+	x.s.Vault = nil // a standby's
+	x.s.Kube.UseVault(nil)
+	if code, out := x.alice.do("PATCH", "/api/v1/kubernetes/clusters/prod", `{`+from+`}`); code != 503 || out["code"] != "vault.unavailable" {
+		t.Errorf("without a vault: %d %v", code, out)
 	}
 }

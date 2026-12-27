@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0d8cb046
+sourceHash: sha256-7ad839e4
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -84,6 +84,9 @@ docker compose exec beacon beacon machine list
 | --- | --- |
 | 令牌 | ServiceAccount 的令牌，或其他短期内不会过期的令牌 |
 | 客户端证书 | 连同私钥，都是 PEM 格式 |
+| 密码库条目 | 在控制台或 API 里可以[代替手动填写](vault.md#links)。令牌使用 API 凭据，客户端证书和私钥使用同一个条目的两个隐藏字段 |
+| 修改条目后 | 集群随即换用新凭据，并检测一次。集群拒绝新凭据时，最近检测会显示原因 |
+| 何时取消关联 | 改为手动填写凭据，或者修改了服务器地址、证书校验方式。集群继续使用现有的凭据 |
 | 发往哪里 | 只发给添加时填写的服务器。更换服务器要重新填写凭据 |
 | 地址为 Beacon 自身 `localhost` 的集群 | 只能用这个命令添加。填服务器的内网或公网地址时，控制台也可以添加 |
 | 集群日志里显示的操作者 | 使用 `-impersonate`，并且凭据有 impersonate 权限时：用户 `beacon:alice`，属于 `beacon:people` 和 `beacon:group:用户组`；或 `beacon:agent:claude-code`，属于 `beacon:agents` 和 `beacon:agents-of:alice`。否则显示凭据自己的用户 |

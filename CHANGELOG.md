@@ -34,6 +34,7 @@
 - A database's or Telnet device's login, a cluster's token, a notification channel's secrets and those in the settings can come from a vault item. Choose **Use vault item** where you enter them, and from then on you change the password only in the item, whose page lists the places that use it.
 - **Vault › System credentials** lists every login, token and secret Beacon uses itself: where, whether it comes from an item, who set it and when.
 - `beacon agent add` prints what to paste into each client, and `beacon setup` ends with how to connect your agent. The role is now set with `-role`; `-preset` still works.
+- A cluster's client certificate and key can come from two hidden fields of a vault item too. When you change the item, the cluster is checked at once, and its page shows whether the new credential works.
 
 #### Fixed
 

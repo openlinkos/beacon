@@ -4,7 +4,9 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -120,6 +122,26 @@ func TestAccessCommands(t *testing.T) {
 	}
 	if code, _, errs := cli("ssh", "terminate", "20261130-120000-abcdef-1", "-reason", "x"); code == 0 || !strings.Contains(errs, "no such session") {
 		t.Errorf("terminating a session that does not exist: %d %s", code, errs)
+	}
+
+	// a cluster, whose credential the running service lists with the vault: clusters are places of its links
+	if code, out, errs := cli("kube", "add", "shop", "-server", "https://k8s.example.com", "-token", "typed"); code != 0 || !strings.Contains(out, "cluster shop added") {
+		t.Fatalf("kube add: %d %s %s", code, out, errs)
+	}
+	code, out, errs = cli("token", "create", "keeper", "-scopes", "machines:write", "-machines", "all")
+	if code != 0 {
+		t.Fatalf("token create: %d %s", code, errs)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/vault/credentials", nil)
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(out))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(kept), `"kind": "cluster"`) || !strings.Contains(string(kept), `"place": "shop"`) {
+		t.Errorf("the credentials Beacon keeps: %d %s", resp.StatusCode, kept)
 	}
 
 	// databases Beacon keeps the logins of: one on this host's own address, which only beacon on the host adds

@@ -885,4 +885,11 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"{name} has the {role} role and cannot connect.": "{name} 的角色是{role}，不能连接。",
 	"Account {account}": "账号 {account}",
 	"as {account}":      "以 {account} 身份",
+
+	// ---- a cluster's credential from a vault item ----
+	"Value updated": "凭据更新于",
+	"Saving ends the link to the vault item.": "保存后将取消与密码库条目的关联。",
+	"linked to a vault item":                  "关联密码库条目",
+	"vault item unlinked":                     "取消关联密码库条目",
+	// ---- end of a cluster's credential from a vault item ----
 }

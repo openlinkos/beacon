@@ -157,8 +157,11 @@ const wordings: [string, string[], Say][] = [
   ['store: cluster_update', ['server {a} -> {b}'], (v, w) => changed(w.t('Address'), v.a, v.b) || ''],
   ['store: cluster_update', ['TLS settings'], () => 'TLS'],
   ['store: cluster_update', ['credential replaced ({kind})'], (v, w) => w.t('Credential') + ' ' + part('.credential', v.kind, w)],
+  ['store: cluster_add cluster_replace cluster_remove cluster_update', ['linked to a vault item'], msg('linked to a vault item')],
+  ['store: cluster_update', ['vault item unlinked'], msg('vault item unlinked')],
   ['store: cluster_update', ['impersonate {on}'], (v, w) => w.t('Impersonation') + ' ' + yes(v.on, w)],
   ['store: .credential', ['token'], msg('Token')],
+  ['store: .credential', ['client_certificate'], msg('Client certificate')],
   ['kube: cluster_check', ['reachable {reachable}, authenticated {signed}', '?, {version}', '?: {text}'], (v, w) => wide(v.signed === 'true' ? w.t('Ready') : v.reachable === 'true' ? w.t('Credential refused') : w.t('Unreachable'), v.version, v.text && w.fault(v.text))],
   ['kube: kube_credential_issue', ['a credential for kubectl {id}, until {time}'], (v, w) => w.t('Until {when}', { when: v.time })],
 

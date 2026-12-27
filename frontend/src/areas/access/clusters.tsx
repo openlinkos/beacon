@@ -20,6 +20,8 @@ import {
   useAsked, useConfirm, useDraft, useFilters, useOpen, usePaged, useTimeRange, Who,
 } from '../../ui'
 import type { Column, Labels } from '../../ui'
+import { LinkedItem, useVaultSource, VaultSource } from '../vault/link'
+import type { ItemType } from '../vault/shared'
 import { AuthorisedNames, AuthorisedUsers, useAuthorised } from './authorised'
 import type { Authorised } from './authorised'
 import { ClusterObjects, KubeObjectPage } from './cluster'
@@ -239,6 +241,8 @@ function Basic({ cluster: c, signedIn }: { cluster: Cluster; signedIn?: string }
         <dl className="facts">
           <div><dt>{t('API server')}</dt><dd className="fact-mono">{c.server}</dd></div>
           <div><dt>{t('Credential')}</dt><dd>{credentialText(t, c)}</dd></div>
+          {c.link && <div><dt>{t('Vault item')}</dt><dd><LinkedItem link={c.link} /></dd></div>}
+          {c.link?.pushed_at && <div><dt>{t('Value updated')}</dt><dd>{format.dateTime(c.link.pushed_at)}</dd></div>}
           <div><dt>{t('TLS')}</dt><dd>{c.insecure_skip_tls_verify ? t('TLS, certificate not checked') : t('TLS, certificate checked')}</dd></div>
           <div><dt>{t('Impersonation')}</dt><dd>{c.impersonate ? t('Yes') : t('No')}</dd></div>
           {signedIn && <div><dt>{t('Signed in as')}</dt><dd className="fact-mono">{signedIn}</dd></div>}
@@ -402,8 +406,11 @@ function CommonFields({ id, value: v, onChange }: { id: string; value: Common; o
 
 type CredentialKind = 'keep' | 'token' | 'client_certificate'
 
+// The items a cluster's certificate and key may be fields of.
+const withFields: ItemType[] = ['api', 'login', 'ssh_key', 'note']
+
 // ClusterForm adds a cluster by its API server and a credential for it, or changes one, whose credential stays
-// unless another is given: what is kept is never shown.
+// unless another is given: what is kept is never shown. A credential is typed, or comes from a vault item.
 function ClusterForm({ cluster, onClose, onSaved }: { cluster?: Cluster; onClose: () => void; onSaved: (c: Cluster) => Promise<void> }) {
   const { t } = useI18n()
   const id = useId()
@@ -412,7 +419,11 @@ function ClusterForm({ cluster, onClose, onSaved }: { cluster?: Cluster; onClose
   const [token, setToken] = useState('')
   const [cert, setCert] = useState('')
   const [key, setKey] = useState('')
-  const draft = useDraft({ server: cluster?.server ?? '', ca: cluster?.ca ?? '', insecure: cluster?.insecure_skip_tls_verify ?? false, ...commonOf(cluster) }, cluster?.version, !!(token || cert || key))
+  const wants = [{ to: 'client_certificate', label: t('Client certificate') }, { to: 'client_key', label: t('Its key') }]
+  const tokenFrom = useVaultSource()
+  const certFrom = useVaultSource(undefined, wants)
+  const draft = useDraft({ server: cluster?.server ?? '', ca: cluster?.ca ?? '', insecure: cluster?.insecure_skip_tls_verify ?? false, ...commonOf(cluster) }, cluster?.version,
+    !!(token || cert || key || tokenFrom.choice.item || certFrom.choice.item))
   const { value: v, own, set } = draft
   const groups = useResource<{ groups: MachineGroup[] }>(draft.theirs?.to.groups ? '/machine-groups' : null)
   const [error, setError] = useState('')
@@ -421,6 +432,10 @@ function ClusterForm({ cluster, onClose, onSaved }: { cluster?: Cluster; onClose
   const moved = !!cluster && cluster.credential.set && cluster.credential.kind !== 'client_certificate'
     && (('server' in own && !sameDestination(cluster.server, v.server)) || (!cluster.insecure_skip_tls_verify && (v.insecure || ('ca' in own && v.ca.trim() !== (cluster.ca ?? '')))))
   const kind = moved && picked === 'keep' ? 'token' : picked
+  const from = kind === 'token' ? tokenFrom : kind === 'client_certificate' ? certFrom : undefined
+  // A link holds for the server it was made for, checked as it was.
+  const unlinks = !!cluster?.link && kind === 'keep'
+    && (('server' in own && v.server.trim() !== cluster.server) || v.insecure !== !!cluster.insecure_skip_tls_verify || ('ca' in own && v.ca.trim() !== (cluster.ca ?? '')))
 
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -429,7 +444,7 @@ function ClusterForm({ cluster, onClose, onSaved }: { cluster?: Cluster; onClose
     const body = ({ ca, insecure, ...f }: Partial<typeof v>) => ({
       ...commonBody(f), critical: f.critical, server: f.server,
       ...((ca !== undefined || insecure !== undefined) && { ca: v.insecure ? '' : v.ca, insecure_skip_tls_verify: v.insecure }),
-      ...(kind === 'token' ? { token } : kind === 'client_certificate' ? { client_certificate: cert, client_key: key } : {}),
+      ...(from && !from.typed ? from.body : kind === 'token' ? { token } : kind === 'client_certificate' ? { client_certificate: cert, client_key: key } : {}),
     })
     try {
       const saved = await draft.save((own, version) => cluster
@@ -452,7 +467,7 @@ function ClusterForm({ cluster, onClose, onSaved }: { cluster?: Cluster; onClose
     <Dialog wide title={cluster ? t('Edit {name}', { name: cluster.name }) : t('Add cluster')} onClose={onClose}
       footer={<>
         <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>
-        <button type="submit" form={id} className="button primary" disabled={busy || !v.server.trim() || (!cluster && !name.trim())}>{cluster ? t('Save') : t('Add cluster')}</button>
+        <button type="submit" form={id} className="button primary" disabled={busy || !v.server.trim() || (!cluster && !name.trim()) || (!!from && !from.ready)}>{cluster ? t('Save') : t('Add cluster')}</button>
       </>}>
       <form id={id} className="ws-form" onSubmit={save}>
         <div className="field-pair">
@@ -463,18 +478,23 @@ function ClusterForm({ cluster, onClose, onSaved }: { cluster?: Cluster; onClose
           <textarea id={id + '-ca'} className="mono-textarea" rows={3} value={v.ca} spellCheck={false} disabled={v.insecure} placeholder="-----BEGIN CERTIFICATE-----" onChange={e => set({ ca: e.target.value })} />
         </Field>
         <label className="check-line"><input type="checkbox" checked={v.insecure} onChange={e => set({ insecure: e.target.checked })} /> {t('Check no certificate (insecure)')}</label>
-        <Field label={t('Credential')} help={moved ? t('The destination changed. Give its secrets again.') : t('It is not shown again after saving.')}>
+        <Field label={t('Credential')} help={moved ? t('The destination changed. Give its secrets again.') : unlinks ? t('Saving ends the link to the vault item.') : t('It is not shown again after saving.')}>
           <div className="segmented-choice" role="radiogroup" aria-label={t('Credential')}>
             {cluster && !moved && choice('keep', t('Keep the one set'))}
             {choice('token', t('Token'))}
             {choice('client_certificate', t('Client certificate'))}
           </div>
         </Field>
-        {kind === 'token' && <Field label={t('Token')} htmlFor={id + '-token'}><textarea id={id + '-token'} className="mono-textarea" rows={3} required={moved} value={token} spellCheck={false} autoComplete="off" onChange={e => setToken(e.target.value)} /></Field>}
-        {kind === 'client_certificate' && <div className="field-pair">
-          <Field label={t('Client certificate')} htmlFor={id + '-cert'}><textarea id={id + '-cert'} className="mono-textarea" rows={4} required={moved} value={cert} spellCheck={false} onChange={e => setCert(e.target.value)} /></Field>
-          <Field label={t('Its key')} htmlFor={id + '-key'}><textarea id={id + '-key'} className="mono-textarea" rows={4} required={moved} value={key} spellCheck={false} autoComplete="off" onChange={e => setKey(e.target.value)} /></Field>
-        </div>}
+        {kind === 'keep' && cluster?.link && <LinkedItem link={cluster.link} />}
+        {kind === 'token' && <VaultSource from={tokenFrom} id={id + '-token'} types={['api']}>
+          <Field label={t('Token')} htmlFor={id + '-token'}><textarea id={id + '-token'} className="mono-textarea" rows={3} required={moved} value={token} spellCheck={false} autoComplete="off" onChange={e => setToken(e.target.value)} /></Field>
+        </VaultSource>}
+        {kind === 'client_certificate' && <VaultSource from={certFrom} id={id + '-pair'} types={withFields} wants={wants}>
+          <div className="field-pair">
+            <Field label={t('Client certificate')} htmlFor={id + '-cert'}><textarea id={id + '-cert'} className="mono-textarea" rows={4} required={moved} value={cert} spellCheck={false} onChange={e => setCert(e.target.value)} /></Field>
+            <Field label={t('Its key')} htmlFor={id + '-key'}><textarea id={id + '-key'} className="mono-textarea" rows={4} required={moved} value={key} spellCheck={false} autoComplete="off" onChange={e => setKey(e.target.value)} /></Field>
+          </div>
+        </VaultSource>}
         <CommonFields id={id} value={v} onChange={set} />
         <FormProblem draft={draft} labels={words} error={error} />
       </form>

@@ -83,6 +83,9 @@ docker compose exec beacon beacon machine list
 | --- | --- |
 | Token | A ServiceAccount's, or another that does not expire soon |
 | Client certificate | With its key, both PEM |
+| Vault item | [In place of a typed credential](vault.md#links), in the console or the API: an API credential for the token, or an item with the certificate and its key in two hidden fields |
+| A changed item | The cluster gets the new credential and is checked at once. If the cluster refuses it, its last check says so |
+| The end of the link | Typing a credential, or changing the server or how its certificate is checked. The cluster keeps the credential it has |
 | Where it goes | Only to the server it was given for. A new server needs the credential again |
 | A cluster at Beacon's own `localhost` | Added with this command only. By the server's LAN or public address, in the console too |
 | Who acts, in the cluster's own log | With `-impersonate`, and a credential that may impersonate: the user `beacon:alice` in the groups `beacon:people` and `beacon:group:GROUP`, or `beacon:agent:claude-code` in `beacon:agents` and `beacon:agents-of:alice`. Otherwise, the credential's own user |

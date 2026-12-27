@@ -675,7 +675,7 @@ const texts: [string, string][] = [
   ['give a token, or a client certificate and key', msg('Give a token, or a client certificate with its key.')],
   ['give a token or a client certificate and key, not both', msg('Give a token or a client certificate, not both.')],
   ['a client certificate needs its key, and a key its certificate', msg('Give both the client certificate and its key.')],
-  ['a cluster needs a credential: a token, a client certificate and key, or a kubeconfig', msg('Give a token, or a client certificate with its key.')],
+  ['a cluster needs a credential: a token, a client certificate and key, a vault item, or a kubeconfig', msg('Give a token, or a client certificate with its key.')],
   ['a cluster keeps a credential: a token, or a client certificate and key', msg('Give a token, or a client certificate with its key.')],
   ['a kubeconfig gives the server, its CA and the credential; give it alone', msg('Give the kubeconfig alone.')],
   ['a kubeconfig is at most 1 MiB', msg('The kubeconfig is too large.')],
