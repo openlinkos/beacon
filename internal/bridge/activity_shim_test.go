@@ -16,6 +16,13 @@ func (b *Bridge) CallBackNow() {
 	b.activity.wg.Wait()
 }
 
+// WaitCalls waits for every call still made to an agent. A test's environment does so at its end, before the store is
+// closed: a call that outlived its test would read what the next one sets, such as the wait between two tries.
+func (b *Bridge) WaitCalls() {
+	b.hooks.wg.Wait()
+	b.activity.wg.Wait()
+}
+
 // NextCallIn is how long the next call to the agent waits.
 func (b *Bridge) NextCallIn(agent string) time.Duration {
 	b.activity.mu.Lock()

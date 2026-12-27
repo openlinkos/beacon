@@ -27,6 +27,7 @@ type adminEnv struct {
 func newAdminEnv(t *testing.T) *adminEnv {
 	t.Helper()
 	e := &adminEnv{Env: testutil.New(t), t: t}
+	t.Cleanup(func() { e.Bridge.WaitCalls() })
 	e.cli = accounts(t, e.Env)
 	e.join("carol", "owner")
 	for _, m := range []string{"edge-1", "edge-2"} {

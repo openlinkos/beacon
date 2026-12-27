@@ -159,6 +159,7 @@ func newEnv(t *testing.T) *env {
 	e.b = New(Deps{Config: cfg, Store: st, AM: e.am, Feishu: e.fs, Pushover: e.push, Bot: e.bot, VM: fakeVM{},
 		Catalog: func() *catalog.Catalog { return cat }, Now: func() time.Time { return e.now }})
 	e.fs.count = e.b.CountFeishuCall
+	t.Cleanup(func() { e.b.WaitCalls() })
 	return e
 }
 
