@@ -3,6 +3,7 @@
 package sshgate
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -164,7 +165,8 @@ func atInnerPrompt(x *ptyShell, line string) bool { return prompted(line) && x.h
 // prompted reports whether line ends with a prompt of the shells below, or the one sh has when it is given
 // none.
 func prompted(line string) bool {
-	return strings.HasSuffix(line, "$ ") || strings.HasSuffix(line, "# ") || strings.HasSuffix(line, "%1~ ")
+	line = strings.TrimRight(line, " ")
+	return strings.HasSuffix(line, "$") || strings.HasSuffix(line, "#") || strings.HasSuffix(line, "%1~")
 }
 
 // atMore is a line that is not a whole command, and the prompt for more of it.
@@ -193,12 +195,18 @@ func atScreen(x *ptyShell, line string) bool {
 	return atInnerPrompt(x, line) || atKeys(x, line) && strings.Contains(x.out.String(), "Press Space")
 }
 
+// atScreenPrompt is its shell after that space: at the prompt the notice hid, or with the space behind the
+// prompt that was there.
+func atScreenPrompt(x *ptyShell, line string) bool { return atInnerPrompt(x, line) || line == " " }
+
 // atDrawn is something printed, by a program that was there before the key and reads it when it can.
 func atDrawn(x *ptyShell, _ string) bool { return x.out.Len() > 0 }
 
-// atEnd is a program whose last line ends with text.
+// atEnd is a program whose last line ends with text, but for spaces: some indent the next line themselves.
 func atEnd(text string) state {
-	return func(x *ptyShell, line string) bool { return x.holds() != x.shell && strings.HasSuffix(line, text) }
+	return func(x *ptyShell, line string) bool {
+		return x.holds() != x.shell && strings.HasSuffix(strings.TrimRight(line, " "), text)
+	}
 }
 
 // atTyped is the shell at its prompt, with text after it that was typed before it.
@@ -257,8 +265,8 @@ func (x *ptyShell) wait(want string, at state) {
 }
 
 // step is what is typed at once, and what to wait for before the next: text the program prints, and what it
-// leaves the terminal at. That is the shell's prompt after Enter, Ctrl-C and Ctrl-D, and something printed
-// after other keys, where at does not say. Nothing is waited for when the next is typed ahead of it. Open lets
+// leaves the terminal at. That is the shell's prompt, on a line of its own after Enter, and also after Ctrl-C and
+// Ctrl-D, and something printed after other keys, where at does not say. Nothing is waited for when the next is typed ahead of it. Open lets
 // "grep -q . gate" end, after the keys. A size resizes the terminal instead.
 type step struct {
 	keys, until string
@@ -304,7 +312,9 @@ func (x *ptyShell) run(steps []step) ([]Command, []moment) {
 			time.Sleep(30 * time.Millisecond)
 		case s.at != nil:
 			x.wait(s.until, s.at)
-		case strings.HasSuffix(s.keys, "\r") || s.keys == ctrlC || s.keys == ctrlD:
+		case strings.HasSuffix(s.keys, "\r"):
+			x.wait(cmp.Or(s.until, "\n"), atPrompt)
+		case s.keys == ctrlC || s.keys == ctrlD:
 			x.wait(s.until, atPrompt)
 		default:
 			x.wait(s.until, atDrawn)
@@ -354,6 +364,7 @@ var shells = []ptyKind{
 }
 
 func TestCaptureShells(t *testing.T) {
+	t.Parallel()
 	// A test run in the background may have been started with SIGINT ignored, which the shells would
 	// inherit: Ctrl-C would do nothing. A signal that is caught here is theirs by default.
 	caught := make(chan os.Signal, 1)
@@ -395,9 +406,9 @@ func TestCaptureShells(t *testing.T) {
 		{name: "Ctrl-C on a half-typed line", steps: []step{{keys: "echo no"}, {keys: ctrlC}, {keys: "echo yes\r", until: "\nyes"}}, want: []string{"echo yes"},
 			outputs: map[string]string{"echo yes": "yes"}},
 		{name: "Ctrl-C on a command", steps: []step{{keys: "sh -c \"echo g''o; exec grep -q . gate\"\r", until: "\ngo", at: atStarted}, {keys: ctrlC}, {keys: "echo yes\r", until: "\nyes"}}, want: []string{"sh -c \"echo g''o; exec grep -q . gate\"", "echo yes"}},
-		{name: "not echoed", steps: []step{{keys: "stty -echo; printf 'Password: '; read x; stty echo\r", until: "Password: ", at: atHidden}, {keys: "hunter2\r"}, {keys: "echo ok\r", until: "\nok"}},
+		{name: "not echoed", steps: []step{{keys: "stty -echo; printf 'Password: '; read x; stty echo\r", until: "Password: ", at: atHidden}, {keys: "hunter2\r", at: atPrompt}, {keys: "echo ok\r", until: "\nok"}},
 			want: []string{"stty -echo; printf 'Password: '; read x; stty echo", "echo ok"}, skip: []string{"tcsh"}},
-		{name: "not echoed, without a prompt", steps: []step{{keys: "stty -echo; read x; stty echo\r", at: atHidden}, {keys: "hunter2\r"}, {keys: "echo ok\r", until: "\nok"}},
+		{name: "not echoed, without a prompt", steps: []step{{keys: "stty -echo; read x; stty echo\r", at: atHidden}, {keys: "hunter2\r", at: atPrompt}, {keys: "echo ok\r", until: "\nok"}},
 			want: []string{"stty -echo; read x; stty echo", "echo ok"}, skip: []string{"tcsh"}},
 		{name: "a question", steps: []step{{keys: "printf 'Name: '; read x; echo \"hi $x\"\r", until: "\nName: ", at: atDrawn}, {keys: "bob\r", until: "hi bob"}, {keys: "echo ok\r", until: "\nok"}},
 			want: []string{"printf 'Name: '; read x; echo \"hi $x\"", "printf 'Name: '; read x; echo \"hi $x\" > bob", "echo ok"}, skip: []string{"tcsh"}},
@@ -405,11 +416,11 @@ func TestCaptureShells(t *testing.T) {
 			want: []string{"cat", "cat > hello", "cat > world", "echo ok"}, outputs: map[string]string{"hello": "hello", "world": "world", "echo ok": "ok"}},
 		{name: "a shell inside", steps: []step{{keys: "/bin/sh\r", at: atInnerPrompt}, {keys: "echo inside\r", until: "\ninside", at: atInnerPrompt}, {keys: "exit\r"}, {keys: "echo outside\r", until: "\noutside"}},
 			want: nil, outputs: map[string]string{"echo inside": "inside", "echo outside": "outside"}},
-		{name: "root's shell inside", steps: []step{{keys: "env PS1='root@box:# ' /bin/sh\r", at: atEnd("root@box:# ")}, {keys: "echo inside\r", until: "\ninside", at: atEnd("root@box:# ")}, {keys: "cat\r", at: atStarted}, {keys: "x1\r", until: "\nx1", at: atProgram}, {keys: ctrlD, at: atEnd("root@box:# ")},
+		{name: "root's shell inside", steps: []step{{keys: "env PS1='root@box:# ' /bin/sh\r", at: atEnd("root@box:#")}, {keys: "echo inside\r", until: "\ninside", at: atEnd("root@box:#")}, {keys: "cat\r", at: atStarted}, {keys: "x1\r", until: "\nx1", at: atProgram}, {keys: ctrlD, at: atEnd("root@box:#")},
 			{keys: "exit\r"}, {keys: "echo outside\r", until: "\noutside"}},
 			want: []string{"env PS1='root@box:# ' /bin/sh", "env PS1='root@box:# ' /bin/sh > echo inside", "env PS1='root@box:# ' /bin/sh > cat", "cat > x1",
 				"env PS1='root@box:# ' /bin/sh > exit", "echo outside"}, outputs: map[string]string{"echo inside": "inside", "x1": "x1", "echo outside": "outside"}},
-		{name: "closed inside root's shell", steps: []step{{keys: "env PS1='root@box:# ' /bin/sh\r", at: atEnd("root@box:# ")}, {keys: "echo inside\r", until: "\ninside", at: atEnd("root@box:# ")}, {keys: "grep -q . gate\r", at: atStarted}},
+		{name: "closed inside root's shell", steps: []step{{keys: "env PS1='root@box:# ' /bin/sh\r", at: atEnd("root@box:#")}, {keys: "echo inside\r", until: "\ninside", at: atEnd("root@box:#")}, {keys: "grep -q . gate\r", at: atStarted}},
 			want: []string{"env PS1='root@box:# ' /bin/sh", "env PS1='root@box:# ' /bin/sh > echo inside", "env PS1='root@box:# ' /bin/sh > grep -q . gate"}},
 		{name: "vi", steps: []step{{keys: "vi note\r", until: "\x1b[?1049h", at: atKeys}, {keys: "ihello\rrm -rf x\r", at: atDrawn}, {keys: "\x1b"}, {keys: ":wq\r", until: "\x1b[?1049l"}, {keys: "cat note\r", until: "\nhello"}},
 			want: []string{"vi note", "cat note"}, outputs: map[string]string{"cat note": "hello\nrm -rf x"}},
@@ -427,21 +438,21 @@ func TestCaptureShells(t *testing.T) {
 			want: []string{pager, "echo ok", "echo s''o"}},
 		{name: "a program's pager of one screen", steps: []step{{keys: strings.ReplaceAll(pager, "99", "9") + "\r", until: "\n9"}, {keys: "echo ok\r", until: "\nok"}},
 			want: []string{strings.ReplaceAll(pager, "99", "9"), "echo ok"}},
-		{name: "a program's pager in root's shell", steps: []step{{keys: "env PS1='root@box:# ' /bin/sh\r", at: atEnd("root@box:# ")}, {keys: pager + "\r", at: atEnd(":")}, {keys: "G", at: atEnd("(END)")}, {keys: "/9\r", at: atDrawn}, {keys: "q", at: atEnd("root@box:# ")}, {keys: "echo ok\r", until: "\nok", at: atEnd("root@box:# ")}, {keys: "exit\r"}},
+		{name: "a program's pager in root's shell", steps: []step{{keys: "env PS1='root@box:# ' /bin/sh\r", at: atEnd("root@box:#")}, {keys: pager + "\r", at: atEnd(":")}, {keys: "G", at: atEnd("(END)")}, {keys: "/9\r", at: atDrawn}, {keys: "q", at: atEnd("root@box:#")}, {keys: "echo ok\r", until: "\nok", at: atEnd("root@box:#")}, {keys: "exit\r"}},
 			want: []string{"env PS1='root@box:# ' /bin/sh", "env PS1='root@box:# ' /bin/sh > " + pager, "env PS1='root@box:# ' /bin/sh > echo ok", "env PS1='root@box:# ' /bin/sh > exit"}},
 		{name: "git's pager", steps: []step{{keys: "seq 1 99 > n\r"}, {keys: "env LESS=FRX git -c core.pager=less diff --no-index /dev/null n\r", at: atEnd(":")}, {keys: "/9\r", at: atDrawn}, {keys: "q", at: atPrompt}, {keys: "echo ok\r", until: "\nok"}},
 			want: []string{"seq 1 99 > n", "env LESS=FRX git -c core.pager=less diff --no-index /dev/null n", "echo ok"}},
 		{name: "more", steps: []step{{keys: "seq 1 99 | more\r", until: "\n2", at: atKeys}, {keys: " "}, {keys: "q", at: atPrompt}, {keys: "echo ok\r", until: "\nok"}},
 			want: []string{"seq 1 99 | more", "echo ok"}},
-		{name: "python", steps: []step{{keys: "python3 -q\r", at: atEnd(">>> ")}, {keys: "1+1\r", until: "\n2", at: atEnd(">>> ")}, {keys: "for i in range(2):\r", at: atEnd("... ")}, {keys: "  print('n', i)\r", at: atEnd("... ")}, {keys: "\r", until: "\nn 1", at: atEnd(">>> ")},
-			{keys: "x = 5\r", at: atEnd(">>> ")}, {keys: ctrlD}, {keys: "echo ok\r", until: "\nok"}},
+		{name: "python", steps: []step{{keys: "python3 -q\r", at: atEnd(">>>")}, {keys: "1+1\r", until: "\n2", at: atEnd(">>>")}, {keys: "for i in range(2):\r", until: "\n", at: atEnd("...")}, {keys: "  print('n', i)\r", until: "i)", at: atEnd("...")}, {keys: "\r", until: "\nn 1", at: atEnd(">>>")},
+			{keys: "x = 5\r", until: "\n", at: atEnd(">>>")}, {keys: ctrlD}, {keys: "echo ok\r", until: "\nok"}},
 			want:    []string{"python3 -q", "python3 -q > 1+1", "python3 -q > for i in range(2):\nprint('n', i)", "python3 -q > x = 5", "echo ok"},
 			outputs: map[string]string{"1+1": "2", "for i in range(2):\nprint('n', i)": "n 0\nn 1", "echo ok": "ok"}},
-		{name: "sqlite", steps: []step{{keys: "sqlite3 t.db\r", at: atEnd("> ")}, {keys: "create table t (a int);\r", at: atEnd("> ")}, {keys: "insert into t\r", at: atEnd("> ")}, {keys: "values (7);\r", at: atEnd("> ")},
-			{keys: "select a from t;\r", until: "7", at: atEnd("> ")}, {keys: ".quit\r"}, {keys: "echo ok\r", until: "\nok"}},
+		{name: "sqlite", steps: []step{{keys: "sqlite3 t.db\r", at: atEnd(">")}, {keys: "create table t (a int);\r", until: "\n", at: atEnd(">")}, {keys: "insert into t\r", until: "\n", at: atEnd(">")}, {keys: "values (7);\r", until: "\n", at: atEnd(">")},
+			{keys: "select a from t;\r", until: "7", at: atEnd(">")}, {keys: ".quit\r"}, {keys: "echo ok\r", until: "\nok"}},
 			want:    []string{"sqlite3 t.db", "sqlite3 t.db > create table t (a int);", "sqlite3 t.db > insert into t\nvalues (7);", "sqlite3 t.db > select a from t;", "sqlite3 t.db > .quit", "echo ok"},
 			outputs: map[string]string{".quit": "", "echo ok": "ok"}},
-		{name: "GNU screen", steps: []step{{keys: "screen -c /dev/null /bin/sh\r", at: atScreen}, {keys: " "}, {keys: "echo in''side\r", until: "inside", at: atInnerPrompt}, {keys: "ls -d /bin\r", until: "\n/bin", at: atInnerPrompt}, {keys: "exit\r", until: "terminating"}, {keys: "echo ok\r", until: "\nok"}},
+		{name: "GNU screen", steps: []step{{keys: "screen -c /dev/null /bin/sh\r", at: atScreen}, {keys: " ", at: atScreenPrompt}, {keys: "echo in''side\r", until: "inside", at: atInnerPrompt}, {keys: "ls -d /bin\r", until: "\n/bin", at: atInnerPrompt}, {keys: "exit\r", until: "terminating"}, {keys: "echo ok\r", until: "\nok"}},
 			want: []string{"screen -c /dev/null /bin/sh", "screen -c /dev/null /bin/sh > echo in''side", "screen -c /dev/null /bin/sh > ls -d /bin", "screen -c /dev/null /bin/sh > exit", "echo ok"}},
 		{name: "cd changes the prompt", steps: []step{{keys: "mkdir d\r"}, {keys: "cd d\r"}, {keys: "echo in\r", until: "\nin"}, {keys: "cd ..\r"}, {keys: "echo out\r", until: "\nout"}},
 			want: []string{"mkdir d", "cd d", "echo in", "cd ..", "echo out"}},
