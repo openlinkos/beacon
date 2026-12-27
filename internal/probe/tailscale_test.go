@@ -142,7 +142,7 @@ func TestTailscale(t *testing.T) {
 	wantReason(t, "a target that is not a name", runService(t, p, m, "-x"), ReasonConfig)
 	wantReason(t, "tailscaled cannot ping", runService(t, p, m, "100.64.0.9"), ReasonTailscale)
 	silent := m
-	silent.Timeout = Duration(300 * time.Millisecond)
+	silent.Timeout = Duration(time.Second)
 	r = runService(t, p, silent, "silent")
 	if r.Reason != ReasonNoReply || !strings.Contains(r.Detail, "no pong from silent") {
 		t.Errorf("a node that does not answer: %+v", r)

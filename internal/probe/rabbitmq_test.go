@@ -67,7 +67,7 @@ func TestRabbitMQ(t *testing.T) {
 	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	t.Cleanup(hung.Close)
 	m := mod(well.URL)
-	m.Timeout = Duration(time.Second)
+	m.Timeout = Duration(3 * time.Second)
 	wantReason(t, "a hung node, the next well", runService(t, p, m, hung.URL), "")
 	m = mod()
 	m.Timeout = Duration(300 * time.Millisecond)

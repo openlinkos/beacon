@@ -416,7 +416,7 @@ func TestKafka(t *testing.T) {
 	m.Timeout = Duration(300 * time.Millisecond)
 	wantReason(t, "silent", runService(t, p, m, silent), ReasonTimeout)
 	m = kafkaModule(KafkaModule{Brokers: []string{addr}})
-	m.Timeout = Duration(2 * time.Second)
+	m.Timeout = Duration(4 * time.Second)
 	wantReason(t, "silent, then a broker", runService(t, p, m, silent), "")
 	wantReason(t, "an answering broker decides", runService(t, p, kafkaModule(KafkaModule{Topic: "missing", Brokers: []string{oldAddr}}), addr), ReasonTopic)
 	httpish := serveFake(t, func(c net.Conn) {

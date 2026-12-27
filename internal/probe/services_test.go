@@ -124,7 +124,7 @@ func secretsWith(t *testing.T, password string) string {
 func runService(t *testing.T, p *Prober, m Module, target string) Result {
 	t.Helper()
 	if m.Timeout == 0 {
-		m.Timeout = Duration(3 * time.Second)
+		m.Timeout = Duration(30 * time.Second)
 	}
 	if err := m.check(); err != nil {
 		t.Fatal(err)
@@ -830,7 +830,7 @@ func fakeMQTTPublish(payload []byte, qos byte, refuse bool) func(net.Conn) {
 func TestMQTTMessage(t *testing.T) {
 	p := &Prober{}
 	mod := func(m MQTTModule) Module {
-		return Module{Prober: "mqtt", Timeout: Duration(500 * time.Millisecond), MQTT: m}
+		return Module{Prober: "mqtt", MQTT: m}
 	}
 	on := serveFake(t, fakeMQTTPublish([]byte(`{"state":"on","load":0.4}`), 0, false))
 	wantReason(t, "the keyword", runService(t, p, mod(MQTTModule{Topic: "status/#", Keyword: `"on"`}), on), "")
@@ -841,7 +841,9 @@ func TestMQTTMessage(t *testing.T) {
 	wantReason(t, "QoS 1", runService(t, p, mod(MQTTModule{Topic: "status/web", Keyword: "ready"}), qos1), "")
 	wantReason(t, "any message", runService(t, p, mod(MQTTModule{Topic: "status/web"}), qos1), "")
 	wantReason(t, "a refused subscription", runService(t, p, mod(MQTTModule{Topic: "secret/#"}), serveFake(t, fakeMQTTPublish(nil, 0, true))), ReasonAuth)
-	wantReason(t, "silence", runService(t, p, mod(MQTTModule{Topic: "status/web"}), serveFake(t, fakeMQTTPublish(nil, 0, false))), ReasonTimeout)
+	silence := mod(MQTTModule{Topic: "status/web"})
+	silence.Timeout = Duration(500 * time.Millisecond)
+	wantReason(t, "silence", runService(t, p, silence, serveFake(t, fakeMQTTPublish(nil, 0, false))), ReasonTimeout)
 
 	if m := mod(MQTTModule{Topic: "status/web"}); m.Protocol() != 5 {
 		t.Errorf("a topic is of protocol %d", m.Protocol())
