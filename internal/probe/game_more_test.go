@@ -71,7 +71,7 @@ func TestGameBedrock(t *testing.T) {
 	quick := m
 	quick.Timeout = Duration(300 * time.Millisecond)
 	wantReason(t, "silent", runService(t, p, quick, serveUDP(t, func([]byte) [][]byte { return nil })), ReasonTimeout)
-	wantReason(t, "closed", runService(t, p, m, ports.RefusingUDP(t)), closedUDPReason())
+	wantClosed(t, p, m)
 }
 
 func TestGameQuake3(t *testing.T) {
@@ -101,7 +101,7 @@ func TestGameQuake3(t *testing.T) {
 	wantReason(t, "another answer", runService(t, p, quick, serveUDP(t, func(req []byte) [][]byte {
 		return [][]byte{append(bytes.Clone(q3Prefix), "print\nbanned\n"...)}
 	})), ReasonTimeout)
-	wantReason(t, "closed", runService(t, p, m, ports.RefusingUDP(t)), closedUDPReason())
+	wantClosed(t, p, m)
 }
 
 func TestGameFiveM(t *testing.T) {

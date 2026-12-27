@@ -83,13 +83,15 @@ func serveUDP(t *testing.T, handle func(req []byte) [][]byte) string {
 	return pc.LocalAddr().String()
 }
 
-// closedUDPReason is how a datagram to a closed port fails: the ICMP answer refuses it, except on
-// Windows, where the read waits until the timeout.
-func closedUDPReason() string {
+// wantClosed probes a UDP port that takes nothing: the ICMP answer refuses the datagram, except on Windows, which
+// says nothing of it, so that the probe waits until its timeout. There it is a short one.
+func wantClosed(t *testing.T, p *Prober, m Module) {
+	t.Helper()
+	reason := ReasonConnect
 	if runtime.GOOS == "windows" {
-		return ReasonTimeout
+		reason, m.Timeout = ReasonTimeout, Duration(300*time.Millisecond)
 	}
-	return ReasonConnect
+	wantReason(t, "closed", runService(t, p, m, ports.RefusingUDP(t)), reason)
 }
 
 // fakeTLS is a server certificate for 127.0.0.1 and a pool that trusts it.
