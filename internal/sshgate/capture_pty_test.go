@@ -163,10 +163,13 @@ func atPrompt(x *ptyShell, line string) bool {
 // atInnerPrompt is a shell inside that one, at its prompt.
 func atInnerPrompt(x *ptyShell, line string) bool { return prompted(line) && x.holds() != x.shell }
 
+// markAsWritten is what the launcher adds to bash's prompt, as dash prints it: it knows none of bash's escapes.
+const markAsWritten = `\[\033]133;B;aid=beacon\007\]`
+
 // prompted reports whether line ends with a prompt of the shells below, or the one sh has when it is given
 // none.
 func prompted(line string) bool {
-	line = strings.TrimRight(line, " ")
+	line = strings.TrimRight(strings.TrimSuffix(strings.TrimRight(line, " "), markAsWritten), " ")
 	return strings.HasSuffix(line, "$") || strings.HasSuffix(line, "#") || strings.HasSuffix(line, "%1~")
 }
 
@@ -357,10 +360,27 @@ type ptyKind struct {
 	cooked bool   // it leaves the line at its prompt to the terminal
 	ready  string // what it prints last at its prompt, where the prompt is not the end
 	marks  bool
+	inner  string // the shell started inside it, where that is another than /bin/sh
 }
+
+// ubuntuProfile is what the login files of Ubuntu add to a bash that a Mac does not have: systemd's own marks
+// around each prompt and command (OSC 3008, /etc/profile.d/80-systemd-osc-context.sh).
+const ubuntuProfile = `PS1='me@box:$ '
+__context() { printf '\033]3008;%s;user=me;hostname=box;pid=%s;cwd=%s\033\\' "$1" "$$" "$PWD"; }
+__context_prompt() {
+  [ -z "$context" ] || printf '\033]3008;end=%s;exit=success\033\\' "$context"
+  __context "start=shell;type=shell"
+  context=$RANDOM
+}
+PROMPT_COMMAND+=(__context_prompt)
+PS0='$(__context "start=$context;type=command")'
+`
 
 var shells = []ptyKind{
 	{name: "bash as Beacon starts it", args: []string{"sh", "-c", launcher}, files: map[string]string{".bash_profile": "PS1='me@box:$ '\n"}, editor: true, marks: true},
+	// On Ubuntu /bin/sh is dash: it runs the launcher, and inside that bash it takes over the prompt with the
+	// environment, of which it prints bash's escapes as they are written.
+	{name: "bash as Beacon starts it on Ubuntu", args: []string{"dash", "-c", launcher}, files: map[string]string{".bash_profile": ubuntuProfile}, editor: true, marks: true, inner: "/bin/dash"},
 	{name: "bash", args: []string{"bash", "--noprofile", "--norc", "-i"}, editor: true},
 	{name: "zsh", args: []string{"zsh", "-i"}, files: map[string]string{".zshrc": "PS1='me@box:%1~%# '\nunsetopt beep\nbindkey -e\n"}, editor: true, ready: "\x1b[?2004h"},
 	{name: "zsh with a prompt on the right", args: []string{"zsh", "-i"}, files: map[string]string{".zshrc": "autoload -Uz compinit && compinit -u -D\n" +
@@ -508,6 +528,15 @@ func TestCaptureShells(t *testing.T) {
 				if skip {
 					continue
 				}
+				if sh.inner != "" {
+					c.steps, c.want = slices.Clone(c.steps), slices.Clone(c.want)
+					for i := range c.steps {
+						c.steps[i].keys = strings.ReplaceAll(c.steps[i].keys, "/bin/sh", sh.inner)
+					}
+					for i := range c.want {
+						c.want[i] = strings.ReplaceAll(c.want[i], "/bin/sh", sh.inner)
+					}
+				}
 				t.Run(c.name, func(t *testing.T) {
 					t.Parallel()
 					x := startTerminal(t, 80, sh)
@@ -533,9 +562,9 @@ func TestCaptureShells(t *testing.T) {
 						want = []string{pager} // the terminal shows nothing of what came while less read the keys, and dash has no line editor to
 					}
 					if want == nil { // a shell inside, which cannot be told when it has the same prompt
-						want = []string{"/bin/sh", "echo inside", "exit", "echo outside"}
+						want = []string{cmp.Or(sh.inner, "/bin/sh"), "echo inside", "exit", "echo outside"}
 						if sh.marks || sh.name != "bash" && sh.name != "dash" && sh.name != "ksh" { // they have another prompt than sh
-							want[1], want[2] = "/bin/sh > "+want[1], "/bin/sh > "+want[2]
+							want[1], want[2] = want[0]+" > "+want[1], want[0]+" > "+want[2]
 						}
 					}
 					if compare(t, cs, want, c.outputs); t.Failed() {
