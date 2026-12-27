@@ -168,12 +168,23 @@ func TestSignInChallenge(t *testing.T) {
 	if _, err := s.Challenge(id); !errors.Is(err, ErrNoChallenge) {
 		t.Fatalf("after five wrong codes: %v", err)
 	}
-	id, _, _ = s.CreateSignInChallenge("alice", SignInConsole, false)
+	open := func(user, kind string) string {
+		t.Helper()
+		id, _, err := s.CreateSignInChallenge(user, kind, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Challenge(id); err != nil {
+			t.Fatalf("a new challenge: %v", err)
+		}
+		return id
+	}
+	id = open("alice", SignInConsole)
 	*now = now.Add(challengeTTL)
 	if _, err := s.Challenge(id); !errors.Is(err, ErrNoChallenge) {
 		t.Fatalf("expired: %v", err)
 	}
-	id, _, _ = s.CreateSignInChallenge("bob", SignInOAuth, false)
+	id = open("bob", SignInOAuth)
 	s.EndChallenge(id)
 	if _, err := s.Challenge(id); !errors.Is(err, ErrNoChallenge) {
 		t.Fatalf("ended: %v", err)

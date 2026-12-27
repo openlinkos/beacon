@@ -38,6 +38,9 @@ func TestLinksWorkOnlyWhileTheirMakerMay(t *testing.T) {
 	if _, err := s.Link(LinkInvite, inv); err != nil {
 		t.Fatalf("the invitation before: %v", err)
 	}
+	if _, err := s.Link(LinkReset, reset); err != nil {
+		t.Fatalf("the reset link before: %v", err)
+	}
 	if _, err := s.UpdateAccount("mallory", func(a *Account) error { a.Disabled = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +63,9 @@ func TestLinksWorkOnlyWhileTheirMakerMay(t *testing.T) {
 
 	// demoted: the same
 	inv, _, _ = s.CreateInvitation("viewer", "", maker("mallory"))
+	if _, err := s.Link(LinkInvite, inv); err != nil {
+		t.Fatalf("the invitation before: %v", err)
+	}
 	if _, err := s.UpdateAccount("mallory", func(a *Account) error { a.Role = "operator"; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +100,9 @@ func TestLinksWorkOnlyWhileTheirMakerMay(t *testing.T) {
 	if err := s.RevokeToken("admin"); err != nil {
 		t.Fatal(err)
 	}
-	_, _, _ = s.CreateToken("admin", PeopleScopes, 2*time.Hour, "cli:root") // the same name again
+	if _, _, err := s.CreateToken("admin", PeopleScopes, 2*time.Hour, "cli:root"); err != nil { // the same name again
+		t.Fatal(err)
+	}
 	if _, err := s.Link(LinkInvite, inv); !errors.Is(err, ErrBadLink) || errors.Is(err, ErrLinkWithdrawn) {
 		t.Errorf("an invitation of a revoked token, under a new token of its name: %v", err)
 	}
@@ -231,7 +239,10 @@ func TestNewPasswordEndsOAuthSignInsAndResetLinks(t *testing.T) {
 	// the person changes it themself: their agents' sign-ins and the reset links for them end; the
 	// invitations they made stay
 	bobs = grant("codex")
-	pending, _, _ := s.CreateResetLink("bob", maker("alice"))
+	pending, _, err := s.CreateResetLink("bob", maker("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	bobsInvitation, _, _ = s.CreateInvitation("viewer", "", maker("bob"))
 	if err := s.ChangePassword("bob", "bob's brand new password", "bob's newer password", ""); err != nil {
 		t.Fatal(err)
