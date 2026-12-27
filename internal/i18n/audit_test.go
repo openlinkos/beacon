@@ -2,14 +2,11 @@ package i18n
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"testing"
 )
 
@@ -39,19 +36,11 @@ func TestAuditActionsHaveWords(t *testing.T) {
 		words[string(m[1])+string(m[2])] = true
 	}
 	ownKind := regexp.MustCompile(`^(vault\.|ssh_(exec|shell|file|sftp|subsystem|forward)|telnet_|kube_(exec|attach|port_forward|request|stream)|database_session)`)
-	fset := token.NewFileSet()
 	missing := map[string]string{}
-	err = filepath.WalkDir(filepath.Join(repoRoot, "internal"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return err
-		}
-		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
+	for _, src := range sources(t, "internal") {
 		// the configuration's changes are audited as config_ and their action (configdb/echo.go)
 		prefix := ""
-		if filepath.Base(filepath.Dir(path)) == "configdb" {
+		if src.dir == "internal/configdb" {
 			prefix = "config_"
 		}
 		check := func(e ast.Expr) {
@@ -65,7 +54,7 @@ func TestAuditActionsHaveWords(t *testing.T) {
 				missing[action] = fset.Position(lit.Pos()).String()
 			}
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
+		ast.Inspect(src.file, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.CompositeLit:
 				if !auditType(n.Type) {
@@ -85,10 +74,6 @@ func TestAuditActionsHaveWords(t *testing.T) {
 			}
 			return true
 		})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	for action, where := range missing {
 		t.Errorf("audit action %q (%s) has no words in the timeline's auditWords", action, where)
