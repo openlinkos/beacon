@@ -88,10 +88,28 @@ func TestNobodyPressesAsARecipient(t *testing.T) {
 	if code, out := c.do("PUT", "/api/v1/notification-channels/quiet", tuner, body("on", forger.URL)); code != 403 || out["code"] != "auth.scope" {
 		t.Errorf("actions switched on afterwards: %d %v", code, out)
 	}
-	ctx, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	// an owner's own bot, which is asked: by its second question the channel beside it would have been asked too
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 	ch.Run(ctx)
+	var own atomic.Int32
+	theirs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var res any = map[string]any{"url": ""}
+		if strings.HasSuffix(r.URL.Path, "getUpdates") {
+			if res = []telegram.Update{}; own.Add(1) == 2 {
+				stop()
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": res})
+	}))
+	t.Cleanup(theirs.Close)
+	if code, out := c.do("POST", "/api/v1/notification-channels", admin, strings.Replace(body("on", theirs.URL), "Quiet", "Asked", 1)); code != 201 {
+		t.Fatalf("an owner's agent with the owner role adds a channel with actions: %d %v", code, out)
+	}
 	if g, _ := e.Store.Group(g.ID); g.Ack != nil || asked.Load() != 0 {
+	if own.Load() < 2 {
+		t.Fatalf("the bot of the channel with actions was asked %d times", own.Load())
+	}
 		t.Fatalf("acknowledged as %+v, its server asked %d times", g.Ack, asked.Load())
 	}
 

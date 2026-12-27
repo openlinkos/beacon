@@ -213,6 +213,9 @@ func whereKept(t *testing.T, e *testutil.Env, value string) []string {
 		}
 		in(k, string(v))
 	}
+	if err := rows.Err(); err != nil { // a read that ended early proves nothing
+		t.Fatal(err)
+	}
 	for _, table := range recordTables {
 		rows, err := db.Query("SELECT action || ' ' || object || ' ' || detail || ' ' || reason || ' ' || context FROM " + table)
 		if err != nil {
@@ -224,6 +227,9 @@ func whereKept(t *testing.T, e *testutil.Env, value string) []string {
 				t.Fatal(err)
 			}
 			in(table+": "+text, text)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
 		}
 		_ = rows.Close()
 	}
