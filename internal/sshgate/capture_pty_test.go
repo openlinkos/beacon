@@ -312,7 +312,8 @@ func (x *ptyShell) run(steps []step) ([]Command, []moment) {
 		if _, err := x.master.WriteString(s.keys); err != nil {
 			x.t.Fatalf("typing %q: %v", s.keys, err)
 		}
-		if s.open {
+		if s.open { // once the terminal has shown the keys: Linux takes them after the write, on a busy machine long after
+			x.wait(strings.ReplaceAll(s.keys, "\r", "\n"), atProgram)
 			if _, err := x.gate.WriteString("open\n"); err != nil {
 				x.t.Fatal(err)
 			}
