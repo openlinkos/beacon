@@ -83,29 +83,32 @@ func TestSQLSecretsLinear(t *testing.T) { // not beside others: it compares how 
 		t.Run(name, func(t *testing.T) {
 			const size = 8 << 10
 			small, large := strings.Repeat(part, size/len(part))+" 'password=x'", strings.Repeat(part, 8*size/len(part))+" 'password=x'"
-			if short, long := growth(24, func() { _ = sqlText(small) }, func() { _ = sqlText(large) }); long >= 24*short {
+			if short, long := growth(8, 24, func() { _ = sqlText(small) }, func() { _ = sqlText(large) }); long >= 24*short {
 				t.Errorf("%v for %d bytes, %v for 8 times as many", short, size, long)
 			}
 		})
 	}
 }
 
-// growth is how long two runs of the same work take, the long one on several times as much, for a test that
+// growth is how long two runs of the same work take, the long one on so many times as much, for a test that
 // it does not grow with the square: a comparison that holds on a slow machine and under the race detector.
-// Each is the least of its runs, as others may hold the machine, and more are made while long takes most
-// times as long as short or more.
-func growth(most time.Duration, short, long func()) (s, l time.Duration) {
-	took := func(f func()) time.Duration {
+// The short one is run as many times in a row, and what one of them took is told: a busy machine holds up a
+// long run more often than a short one, and two of about the same length alike. Each is the least of a few,
+// and more are made while long takes most times as long as short or more.
+func growth(times int, most time.Duration, short, long func()) (s, l time.Duration) {
+	took := func(times int, f func()) time.Duration {
 		start := time.Now()
-		f()
-		return max(time.Since(start), 100*time.Microsecond)
+		for range times {
+			f()
+		}
+		return max(time.Since(start)/time.Duration(times), 100*time.Microsecond)
 	}
 	s, l = time.Hour, time.Hour
 	for range 5 {
-		for range 3 {
-			s = min(s, took(short))
+		for range 2 {
+			s = min(s, took(times, short))
 		}
-		if l = min(l, took(long)); l < most*s {
+		if l = min(l, took(1, long)); l < most*s {
 			break
 		}
 	}

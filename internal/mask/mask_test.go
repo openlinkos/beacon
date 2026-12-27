@@ -363,7 +363,7 @@ func TestManyReadingsOfAText(t *testing.T) {
 	}
 	// Characters each of which could open an escape: a reading that tried every way through them would never
 	// end. The one that does takes four times as long for four times as many, on any machine: the least of a
-	// few runs each, as others may hold it.
+	// few runs each, of the short one four in a row, as others may hold it and hold up a long run more often.
 	m := New(Secret{strings.Repeat(`\`, 40), "[A]"})
 	least := []time.Duration{time.Hour, time.Hour}
 	done := make(chan struct{})
@@ -371,9 +371,12 @@ func TestManyReadingsOfAText(t *testing.T) {
 		defer close(done)
 		for run := 0; run == 0 || run < 5 && least[1] >= 9*least[0]; run++ {
 			for i, n := range []int{500, 2000} {
+				text, times := strings.Repeat(`\`, n)+"x", 2000/n
 				start := time.Now()
-				m.String(strings.Repeat(`\`, n) + "x")
-				least[i] = min(least[i], time.Since(start))
+				for range times {
+					m.String(text)
+				}
+				least[i] = min(least[i], time.Since(start)/time.Duration(times))
 			}
 		}
 	}()

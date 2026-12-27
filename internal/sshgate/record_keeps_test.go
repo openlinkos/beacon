@@ -208,7 +208,7 @@ func TestCaptureLongLineTakesNoTime(t *testing.T) { // not beside others: it com
 	}
 	// Four times as long takes about four times the time, and sixteen times when all before each colon is
 	// read again.
-	if short, long := growth(9, asks(line(150)), asks(line(600))); long >= 9*short {
+	if short, long := growth(4, 9, asks(line(150)), asks(line(600))); long >= 9*short {
 		t.Errorf("a line takes %v, and one four times as long %v", short, long)
 	}
 	l, n := &sentLines{}, 0
