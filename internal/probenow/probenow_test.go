@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/catalog"
@@ -158,40 +159,44 @@ func TestCreateErrors(t *testing.T) {
 	}
 }
 
-func TestWaitAndAnswer(t *testing.T) {
+// The polls and the waits run in a bubble, where their time is not the machine's.
+func TestWaitAndAnswer(t *testing.T) { synctest.Test(t, waitAndAnswer) }
+
+func waitAndAnswer(t *testing.T) {
 	b, c, m := newBoard(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	if got := b.Wait(ctx, "edge-1", 0); len(got) != 0 {
 		t.Fatalf("nothing pending: %v", got)
 	}
 	// a long-poll hanging is woken by a request for its location, and not by one for another
 	woke := make(chan []targets.Request, 1)
 	go func() { woke <- b.Wait(ctx, "edge-1", 5*time.Second) }()
-	time.Sleep(20 * time.Millisecond)
+	synctest.Wait() // it hangs
 	start := time.Now()
 	v, err := b.Create("claude-code", []Want{{Target: "https://api.example.com/"}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	synctest.Wait()
 	select {
 	case got := <-woke:
-		if time.Since(start) > time.Second || len(got) != 1 || got[0].ID != v.ID || len(got[0].Groups) != 1 ||
+		if len(got) != 1 || got[0].ID != v.ID || len(got[0].Groups) != 1 ||
 			got[0].Groups[0].Targets[0] != "https://api.example.com/" || got[0].Groups[0].Labels["module"] != "http_2xx" || got[0].Groups[0].Labels["service"] != "api" {
-			t.Fatalf("woken after %v with %+v", time.Since(start), got)
+			t.Fatalf("woken with %+v", got)
 		}
-	case <-time.After(2 * time.Second):
+	default:
 		t.Fatal("the poll was not woken")
 	}
 	// expected locations only: edge-2 has nothing, and the wait passes
-	start = time.Now()
-	if got := b.Wait(ctx, "edge-2", 30*time.Millisecond); len(got) != 0 || time.Since(start) < 30*time.Millisecond {
+	if got := b.Wait(ctx, "edge-2", 30*time.Second); len(got) != 0 || time.Since(start) != 30*time.Second {
 		t.Fatalf("edge-2: %v after %v", got, time.Since(start))
 	}
 	// a cancelled poll returns at once
 	cctx, cancel := context.WithCancel(ctx)
 	cancel()
-	if got := b.Wait(cctx, "edge-2", time.Minute); len(got) != 0 {
-		t.Fatalf("cancelled: %v", got)
+	start = time.Now()
+	if got := b.Wait(cctx, "edge-2", time.Minute); len(got) != 0 || time.Since(start) != 0 {
+		t.Fatalf("cancelled: %v after %v", got, time.Since(start))
 	}
 	// edge-3 is expected too, and still pending after edge-1 answers
 	if got := b.Wait(ctx, "edge-3", 0); len(got) != 1 {
@@ -215,7 +220,7 @@ func TestWaitAndAnswer(t *testing.T) {
 		t.Fatalf("unknown request: %v", err)
 	}
 	// awaiting with a deadline: edge-3 is missing
-	actx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	actx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
 	got, ok := b.Await(actx, v.ID)
 	if !ok || got.Done || strings.Join(got.Missing, ",") != "edge-3" || len(got.Results) != 1 || got.Results[0].Location != "edge-1" ||

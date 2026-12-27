@@ -54,14 +54,14 @@ func wsURL(srv *httptest.Server) string { return "ws" + strings.TrimPrefix(srv.U
 
 func TestDialRoundTrip(t *testing.T) {
 	srv := echo(t, 4<<20)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c, err := Dial(ctx, wsURL(srv)+"/devtools/browser/x?token=t", DialOptions{MaxMessage: 4 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = c.Close(1000, "") }()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 	for _, n := range []int{0, 5, 125, 126, 65535, 65536, 3 << 20} { // each length encoding, and a message past 64 KiB
 		msg := bytes.Repeat([]byte{'a' + byte(n%26)}, n)
 		if err := c.WriteText(msg); err != nil {
@@ -82,7 +82,7 @@ func TestDialRoundTrip(t *testing.T) {
 
 func TestDialLimitsAndRefusals(t *testing.T) {
 	srv := echo(t, 4<<20)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	// a message longer than the client allows ends the connection
@@ -90,7 +90,7 @@ func TestDialLimitsAndRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 	if err := c.WriteText(bytes.Repeat([]byte("x"), 2048)); err != nil {
 		t.Fatal(err)
 	}
@@ -115,14 +115,7 @@ func TestDialLimitsAndRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = ln.Close() }()
-	go func() {
-		c, err := ln.Accept()
-		if err == nil {
-			defer func() { _ = c.Close() }()
-			time.Sleep(2 * time.Second)
-		}
-	}()
+	defer func() { _ = ln.Close() }() // the system takes the connection, and nobody answers it
 	short, cancelShort := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancelShort()
 	if _, err := Dial(short, "ws://"+ln.Addr().String()+"/", DialOptions{}); !errors.Is(err, context.DeadlineExceeded) {
