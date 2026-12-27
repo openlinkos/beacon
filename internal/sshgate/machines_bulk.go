@@ -70,6 +70,7 @@ func (g *Gate) ChangeMachines(ctx context.Context, who Actor, c MachinesChange) 
 			return nil, fmt.Errorf("%w %q", ErrNoGroup, id)
 		}
 	}
+	defer g.endLinks(ctx, who)()
 	results := make([]MachineResult, 0, len(names))
 	var done []string
 	for _, name := range names {

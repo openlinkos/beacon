@@ -23,6 +23,9 @@ import (
 // registered again or reached through another machine, or an account it no longer has, keeps no login, as
 // Telnet shows it to whatever it goes through. They are written, never shown: what
 // is shown is that a login is kept, and the prompts Beacon waits for.
+//
+// A login may come from an item of the vault (internal/vault/links.go): Link, the mark of that link, is kept
+// beside the sealed login and goes with it, and whoever types a user name or a password takes it away.
 
 var bucketMachineLogins = []byte("machine-logins")
 
@@ -38,6 +41,7 @@ type MachineLogin struct {
 	ShellPrompt    string    `json:"shell_prompt,omitempty"`
 	Set            time.Time `json:"set"`
 	SetBy          string    `json:"set_by,omitempty"`
+	Link           string    `json:"link,omitempty"`
 }
 
 // DeviceLogin is a Telnet device's user name and password, as Beacon types them at its prompts. Either
@@ -80,7 +84,9 @@ func (l MachineLogin) current(m Machine) bool {
 }
 
 // MachineLoginChange is what PutMachineLogin keeps: the login (nil keeps the user name or password
-// kept already) and the prompts (nil keeps them; "" is the default).
+// kept already) and the prompts (nil keeps them; "" is the default). Link is the mark of the vault's link the
+// user name and the password come by, "" for typed ones. If, when given, is asked in the transaction with the
+// machine and the login kept for the account (nil: none), and may refuse the change.
 type MachineLoginChange struct {
 	Username       *string
 	Password       *string
@@ -88,6 +94,8 @@ type MachineLoginChange struct {
 	PasswordPrompt *string
 	ShellPrompt    *string
 	By             string
+	Link           string
+	If             func(m Machine, now *MachineLogin) error
 }
 
 // PutMachineLogin keeps a login for the Telnet device machine's account, or changes the one kept,
@@ -119,10 +127,22 @@ func (s *Store) PutMachineLogin(machine, account string, c MachineLoginChange, c
 			return fmt.Errorf("%w: %s has no account %q", ErrMachineLogin, machine, account)
 		}
 		before, had := machineLoginIn(tx, m, account)
-		next := MachineLogin{Machine: machine, Account: account, Registration: m.Registration(), Set: s.now().UTC(), SetBy: c.By}
+		if c.If != nil {
+			now := &before
+			if !had {
+				now = nil
+			}
+			if err := c.If(m, now); err != nil {
+				return err
+			}
+		}
+		next := MachineLogin{Machine: machine, Account: account, Registration: m.Registration(), Set: s.now().UTC(), SetBy: c.By, Link: c.Link}
 		var secret DeviceLogin
 		if had {
 			next.LoginPrompt, next.PasswordPrompt, next.ShellPrompt = before.LoginPrompt, before.PasswordPrompt, before.ShellPrompt
+			if c.Username == nil && c.Password == nil { // the prompts alone: the login is who gave it's still
+				next.Set, next.SetBy, next.Link = before.Set, before.SetBy, before.Link
+			}
 			if secret, err = openLogin(k, before); err != nil && (c.Username == nil || c.Password == nil) {
 				return err
 			}
@@ -176,6 +196,32 @@ func (s *Store) DeleteMachineLogin(machine, account string) (bool, error) {
 		key := machineLoginKeyOf(machine, account)
 		found = tx.Get(bucketMachineLogins, key) != nil
 		return tx.Delete(bucketMachineLogins, key)
+	})
+	return found, err
+}
+
+// UnlinkMachineLogin takes the mark link off the login kept for machine's account, if it still has it; the login
+// stays, as a typed one. It reports whether a login is kept.
+func (s *Store) UnlinkMachineLogin(machine, account, link string) (bool, error) {
+	found := false
+	err := s.db.Update(func(tx kv.Tx) error {
+		m, err := machineIn(tx, machine)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		l, ok := machineLoginIn(tx, m, account)
+		if found = ok; !ok || link == "" || l.Link != link {
+			return nil
+		}
+		l.Link = ""
+		b, err := json.Marshal(l)
+		if err != nil {
+			return err
+		}
+		return tx.Put(bucketMachineLogins, machineLoginKeyOf(machine, account), b)
 	})
 	return found, err
 }
@@ -306,7 +352,7 @@ func (s *Store) dropLoginsThrough(tx kv.Tx, raw *sql.Tx, m Machine, again bool, 
 			continue
 		}
 		for i := range d.Accounts {
-			d.Accounts[i].Sealed, d.Accounts[i].Set, d.Accounts[i].SetBy = nil, time.Time{}, ""
+			d.Accounts[i].forget()
 		}
 		if err := putDatabase(tx, d); err != nil {
 			return err

@@ -12,12 +12,13 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // The SSH channel's routes: machines, the tools that work on them, sessions, the pause switch.
 
 func gateActor(who bridge.Actor) sshgate.Actor {
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason, Address: who.Address}
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason, Address: who.Address, As: who.As}
 }
 
 // gateError maps the channel's errors to HTTP answers.
@@ -28,6 +29,16 @@ func (s *Server) gateError(w http.ResponseWriter, err error) {
 	}
 	s.Log.Error("ssh channel operation failed", "err", err)
 	writeError(w, http.StatusServiceUnavailable, "upstream", err.Error())
+}
+
+// keptLoginError is gateError for a login that may come from a vault item: what the vault refuses is answered as
+// its own routes answer it.
+func (s *Server) keptLoginError(w http.ResponseWriter, from vault.FromItem, err error) {
+	if _, _, known := gateProblem(err); !known && from.Item != "" {
+		vaultError(w, err)
+		return
+	}
+	s.gateError(w, err)
 }
 
 // gateProblem is the HTTP status and the stable code of one of the channel's errors; false for one it
@@ -340,7 +351,7 @@ func (s *Server) setTelnetLogin(w http.ResponseWriter, r *http.Request, who brid
 	}
 	v, err := s.SSH.SetTelnetLogin(r.Context(), gateActor(who), r.PathValue("name"), r.PathValue("account"), in)
 	if err != nil {
-		s.gateError(w, err)
+		s.keptLoginError(w, in.FromItem, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
