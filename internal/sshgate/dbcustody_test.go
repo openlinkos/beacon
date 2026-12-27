@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -250,8 +252,9 @@ func TestDatabaseForwardPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = cl.Close() }()
-	if _, err := cl.Dial("tcp", "nowhere:5432"); err == nil {
-		t.Fatal("a forward to a name that is no database was taken")
+	var refused *ssh.OpenChannelError
+	if _, err := cl.Dial("tcp", "nowhere:5432"); !errors.As(err, &refused) || refused.Reason != ssh.Prohibited {
+		t.Fatalf("a forward to a name that is no database: %v", err)
 	}
 	conn, err := cl.Dial("tcp", "orders:5432")
 	if err != nil {

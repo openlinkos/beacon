@@ -607,7 +607,7 @@ func TestGatewaySetup(t *testing.T) {
 	if err != nil || !strings.Contains(res.Output, "setting up fresh") || res.Check.Status != SSHCheckReady || res.Check.Route != "gateway" {
 		t.Fatalf("setting up a machine behind a gateway: %+v %v", res, err)
 	}
-	e.routes(map[string]route{"gw.example.net:22": {to: "127.0.0.1:1"}})
+	e.routes(map[string]route{"gw.example.net:22": {to: ports.Refusing(t)}})
 	if _, err := e.g.SetupMachine(ctx, alice, "fresh", SetupInput{Username: "root", Password: "hunter2"}); !errors.Is(err, ErrUnreachable) ||
 		!strings.Contains(err.Error(), "the gateway edge-gw is unreachable") || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("setting up through an unreachable gateway: %v", err)

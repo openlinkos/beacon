@@ -171,9 +171,8 @@ func TestServingEndsWithItsContext(t *testing.T) {
 	case <-time.After(testWait):
 		t.Fatal("Serve did not return")
 	}
-	if c, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second); err == nil {
-		_ = c.Close()
-		t.Fatal("the listener outlived the lease")
+	if _, err := ln.Accept(); !errors.Is(err, net.ErrClosed) { // its port may be another's by now
+		t.Fatalf("the listener outlived the lease: %v", err)
 	}
 	e.waitOpen(t, 0)
 }

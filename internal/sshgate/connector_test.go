@@ -212,11 +212,12 @@ func TestConnectorRefusals(t *testing.T) {
 
 	// a connector connection carries no channels
 	cl := e.connectOut(t, "nat-box", ck)
-	if _, err := cl.NewSession(); err == nil {
-		t.Error("a connector opened a session")
+	var refused *ssh.OpenChannelError
+	if _, err := cl.NewSession(); !errors.As(err, &refused) || refused.Reason != ssh.Prohibited {
+		t.Errorf("a connector's session: %v", err)
 	}
-	if _, err := cl.Dial("tcp", "127.0.0.1:1"); err == nil {
-		t.Error("a connector opened a forwarded port")
+	if _, err := cl.Dial("tcp", listener(t)); !errors.As(err, &refused) || refused.Reason != ssh.Prohibited {
+		t.Errorf("a connector's forwarded port: %v", err)
 	}
 	// a token's key registers no forward
 	agent, err := e.client(t, "box", e.agentKey)

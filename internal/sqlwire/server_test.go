@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/mysqlwire"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // pgPacket is a client's first packet: its length, code and rest.
@@ -357,7 +358,7 @@ func TestMyDialRefused(t *testing.T) {
 	if _, err := MyDial(t.Context(), s); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "1130 Host") {
 		t.Errorf("%v", err)
 	}
-	if _, err := MyDial(t.Context(), server(MySQL, "127.0.0.1:1")); !errors.Is(err, ErrUnreachable) {
+	if _, err := MyDial(t.Context(), server(MySQL, ports.Refusing(t))); !errors.Is(err, ErrUnreachable) {
 		t.Errorf("nothing listening: %v", err)
 	}
 }
