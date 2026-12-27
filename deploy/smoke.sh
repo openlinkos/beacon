@@ -488,6 +488,7 @@ smoke_scoped_search
 # Give an Agent a vault item and take it back before the backup. The endpoint is inside the Beacon
 # container and is unused by the test: the grant is checked without sending any upstream request.
 smoke_vault_grant
+smoke_vault_links
 
 # Rehearse the documented cold backup and restore with the same Alpine helper. The independent
 # epoch is captured from the stopped service into its own directory before restoring the archive.
