@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // The settings by section, as the console's Settings page shows them: each section is a few of the
@@ -80,6 +82,10 @@ type SectionView struct {
 	Settings   map[string]any                      `json:"settings"`
 	Configured map[string]bool                     `json:"configured_secrets,omitempty"`
 	Hooks      map[string]config.AgentSecretStatus `json:"configured_agent_secrets,omitempty"`
+	// Links are the secrets that come from items of the vault, as vault_secrets names them.
+	Links map[string]vault.LinkView `json:"links,omitempty"`
+	// Destinations are where the secrets go that an item may give, named so too, for whoever links one.
+	Destinations map[string]string `json:"destinations,omitempty"`
 	// Mail, for the email section, is how the mailer stands: how many messages wait, when one last
 	// went, and the last failure.
 	Mail *mail.Status `json:"mail,omitempty"`
@@ -263,7 +269,7 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, _ store.Principal) {
+func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	name, sec, ok := s.section(w, r)
 	if !ok {
 		return
@@ -274,11 +280,14 @@ func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, _ st
 		return
 	}
 	s.mailStatus(&out)
+	out.Links, out.Destinations = s.settingLinks(p, sec), s.destinations(sec)
 	writeJSON(w, http.StatusOK, out)
 }
 
 // patchSettingsSection changes one section: {if_version, settings: {key: merge patch}, secrets: {key:
-// value, "" clears; agent_secrets: {hook: {secret, headers}}}, note}. Keys outside the section are
+// value, "" clears; agent_secrets: {hook: {secret, headers}}}, vault_secrets: {key: {vault_item, vault_fields,
+// destination}},
+// note}. Keys outside the section are
 // refused, and so is a hook's secret for a hook the patched agents do not list.
 func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	name, sec, ok := s.section(w, r)
@@ -289,7 +298,9 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		IfVersion int64                      `json:"if_version"`
 		Settings  map[string]any             `json:"settings"`
 		Secrets   map[string]json.RawMessage `json:"secrets"`
-		Note      string                     `json:"note"`
+		// VaultSecrets are the secrets that come from items of the vault, a healing rule's as agent_secrets/RULE.
+		VaultSecrets map[string]vault.FromItem `json:"vault_secrets"`
+		Note         string                    `json:"note"`
 	}
 	if !readBody(w, r, &in, 256<<10) {
 		return
@@ -304,7 +315,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 			return
 		}
 	}
-	for k := range in.Secrets {
+	for _, k := range slices.Concat(slices.Collect(maps.Keys(in.Secrets)), sectionsOf(in.VaultSecrets)) {
 		if !slices.Contains(sec.secrets, k) {
 			writeError(w, http.StatusBadRequest, "settings.not_in_section", cmp.Or(config.OlderSetting(k), "the secret "+k+" is not in the "+name+" section"))
 			return
@@ -331,7 +342,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	if !ok {
 		return
 	}
-	savedBy(p, who, &upd)
+	upd.SavedBy(p, store.Cause{Run: who.Run, Reason: who.Reason})
 	if len(in.Secrets) > 0 {
 		su, err := secretUpdates(in.Secrets)
 		if err != nil {
@@ -346,9 +357,24 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		}
 		upd.Secrets = &su
 	}
-	warning := s.watchAlerts()
-	_, after, err := s.Settings.Update(r.Context(), who.Name, who.Via, upd)
+	links, err := s.Settings.LinkInputs(&upd, in.VaultSecrets)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		return
+	}
+	warning, had := s.watchAlerts(), s.Settings.Linked()
+	var after config.SettingsView
+	err, unlinked := s.savesLinked(r.Context(), p, who.Via, SettingPlace(s.Settings), links, func(ctx context.Context, values map[string]vault.LinkValue) (err error) {
+		upd.Linked = values
+		_, after, err = s.Settings.Update(ctx, who.Name, who.Via, upd)
+		return err
+	})
+	if err == nil && unlinked == nil {
+		s.unlinks(r.Context(), p, who.Via, config.LinkKind, had, links)
+	}
 	switch {
+	case unlinked != nil:
+		vaultError(w, unlinked)
 	case err == nil:
 		if store.Rehearsing(r.Context()) {
 			writeJSON(w, http.StatusOK, map[string]any{})
@@ -359,7 +385,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		}
 		out, _ := sectionView(name, sec, after)
 		s.mailStatus(&out)
-		out.Warning = warning()
+		out.Warning, out.Links, out.Destinations = warning(), s.settingLinks(p, sec), s.destinations(sec)
 		writeJSON(w, http.StatusOK, out)
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())

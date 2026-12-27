@@ -16,6 +16,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 func newKey() (ssh.Signer, error) {
@@ -37,6 +38,8 @@ type MachineView struct {
 	// GatewayFor lists the machines that go through it.
 	Gateway    string   `json:"gateway,omitempty"`
 	GatewayFor []string `json:"gateway_for,omitempty"`
+	// Destination is where the logins of a Telnet device's accounts are sent, for who links one to a vault item.
+	Destination string `json:"destination,omitempty"`
 	// Protocol is ssh, or telnet for a Telnet device, which has a shell and no files, and no host key.
 	Protocol string    `json:"protocol"`
 	User     string    `json:"user"` // the default account
@@ -71,13 +74,15 @@ type MachineView struct {
 }
 
 // AccountView is a machine's account as the API shows it. On a Telnet device, LoginSet says that Beacon
-// keeps a login for it, which it signs in with; the login itself is never shown. The prompts are those
+// keeps a login for it, which it signs in with; the login itself is never shown. Link says that it comes from a
+// vault item, and whether it has the item's value. The prompts are those
 // Beacon waits for, when they are not the defaults (telnet_login.go). Connectivity is its last check of
 // SSH, and History, on the machine's own page, its checks in runs of the same outcome, oldest first: at
 // most 50 runs, over 30 days.
 type AccountView struct {
 	store.MachineAccount
 	LoginSet       bool                    `json:"login_set,omitempty"`
+	Link           *vault.LinkView         `json:"link,omitempty"`
 	LoginPrompt    string                  `json:"login_prompt,omitempty"`
 	PasswordPrompt string                  `json:"password_prompt,omitempty"`
 	ShellPrompt    string                  `json:"shell_prompt,omitempty"`
@@ -86,7 +91,7 @@ type AccountView struct {
 }
 
 // accountViews are m's accounts as the API shows them.
-func (g *Gate) accountViews(m store.Machine) []AccountView {
+func (g *Gate) accountViews(m store.Machine, links linkViews) []AccountView {
 	var logins map[string]store.MachineLogin
 	if m.Telnet() {
 		logins = g.d.Store.MachineLogins(m.Name)
@@ -96,17 +101,21 @@ func (g *Gate) accountViews(m store.Machine) []AccountView {
 		v := AccountView{MachineAccount: a}
 		if l, ok := logins[a.Name]; ok {
 			v.LoginSet, v.LoginPrompt, v.PasswordPrompt, v.ShellPrompt = true, l.LoginPrompt, l.PasswordPrompt, l.ShellPrompt
+			v.Link = links(placeID(m.Name, a.Name), l.Link)
 		}
 		out = append(out, v)
 	}
 	return out
 }
 
-// view is a machine as the API shows it to t.
-func (g *Gate) view(m store.Machine, t store.Principal) MachineView {
+// view is a machine as the API shows it to t, with what links says of its logins (linksFor).
+func (g *Gate) view(m store.Machine, t store.Principal, links linkViews) MachineView {
 	v := MachineView{Name: m.Name, Version: m.MetadataVersion, Address: m.Address, Gateway: m.Gateway, Protocol: m.ProtocolName(), User: m.User, HostKey: fingerprint(m.HostKey), Critical: m.Critical,
 		Note: m.Note, Added: m.Added, AddedBy: m.AddedBy, Reachable: t.Reaches(m.Name), Registration: m.Registration(),
-		Accounts: g.accountViews(m), Platform: m.PlatformName(), Labels: m.Labels, Groups: m.Groups, Access: t.Grants(m)}
+		Accounts: g.accountViews(m, links), Platform: m.PlatformName(), Labels: m.Labels, Groups: m.Groups, Access: t.Grants(m)}
+	if m.Telnet() {
+		v.Destination = loginGoes(m.Address, m.Gateway)
+	}
 	if v.Labels == nil {
 		v.Labels = map[string]string{}
 	}
@@ -179,8 +188,9 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 	var cfg strings.Builder
 	host, port, _ := net.SplitHostPort(address)
 	checks := g.d.Store.MachineConnectivity()
+	links := g.linksFor(who, PlaceTelnet)
 	for _, m := range ms {
-		v := g.view(m, t)
+		v := g.view(m, t, links)
 		v.GatewayFor = users[m.Name]
 		c, checked := checks[m.Name]
 		withConnectivity(&v, c, checked, false)
@@ -221,7 +231,7 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 		return MachineDetail{}, fmt.Errorf("%w called %q", ErrNoMachine, name)
 	}
 	t, _ := g.principal(who)
-	d := MachineDetail{Machine: g.view(m, t), Setup: g.machineSetup(m)}
+	d := MachineDetail{Machine: g.view(m, t, g.linksFor(who, PlaceTelnet)), Setup: g.machineSetup(m)}
 	if m.Connector() {
 		d.Connector = g.connectorSetup(m)
 	}
@@ -417,6 +427,7 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 	if in.Gateway != "" {
 		route += " through the gateway " + in.Gateway
 	}
+	defer g.endLinks(ctx, who)()
 	m, err = g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
 		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_add", Target: m.Name, Detail: route + " " + keys.fingerprints()}}
 	})
@@ -435,7 +446,7 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 		}
 	}
 	t, _ := g.principal(who)
-	return Added{Machine: g.view(m, t), TrustedUserCAKey: g.CAPublicKey(), Setup: g.machineSetup(m)}, nil
+	return Added{Machine: g.view(m, t, g.linksFor(who, PlaceTelnet)), TrustedUserCAKey: g.CAPublicKey(), Setup: g.machineSetup(m)}, nil
 }
 
 // addTelnet adds the Telnet device in at addr, in place of old when it exists, once Add has checked what
@@ -452,6 +463,7 @@ func (g *Gate) addTelnet(ctx context.Context, who Actor, in MachineInput, addr s
 	if in.Gateway != "" {
 		route += " through the gateway " + in.Gateway
 	}
+	defer g.endLinks(ctx, who)()
 	m, err := g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
 		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_add", Target: m.Name, Detail: route}}
 	})
@@ -470,7 +482,7 @@ func (g *Gate) addTelnet(ctx context.Context, who Actor, in MachineInput, addr s
 		}
 	}
 	t, _ := g.principal(who)
-	return Added{Machine: g.view(m, t)}, nil
+	return Added{Machine: g.view(m, t, g.linksFor(who, PlaceTelnet))}, nil
 }
 
 // machineSetup is what a machine Beacon dials needs, as root: the certificate authority, trusted for
@@ -575,6 +587,7 @@ func (g *Gate) applyMachineMetadata(ctx context.Context, who Actor, name string,
 	if g == nil {
 		return MachineView{}, ErrDisabled
 	}
+	defer g.endLinks(ctx, who)()
 	before, m, err := g.patchMachine(who, name, in, restore)
 	if err != nil {
 		return MachineView{}, err
@@ -593,7 +606,7 @@ func (g *Gate) applyMachineMetadata(ctx context.Context, who Actor, name string,
 		}
 	}
 	t, _ := g.principal(who)
-	return g.view(m, t), nil
+	return g.view(m, t, g.linksFor(who, PlaceTelnet)), nil
 }
 
 // Remove forgets a machine; its sessions stay on record. What is open on it closes, and a connector
@@ -609,6 +622,7 @@ func (g *Gate) remove(ctx context.Context, who Actor, name string) error {
 	if g == nil {
 		return ErrDisabled
 	}
+	defer g.endLinks(ctx, who)()
 	if err := g.forget(who, name); err != nil {
 		return err
 	}

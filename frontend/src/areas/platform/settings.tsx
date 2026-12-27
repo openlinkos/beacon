@@ -9,6 +9,7 @@ import type { I18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Field, PageHeader, toast } from '../../ui'
+import { passwordItems, tokenItems } from '../vault/linked-secrets'
 import { SettingsGroup } from './parts'
 import { SettingsForm } from './settings-form'
 import type { GroupDef, Section } from './settings-form'
@@ -53,7 +54,7 @@ function sections(t: I18n['t'], languages: I18n['languages']): Sections {
             ],
           },
           // pinged while Beacon itself is well
-          { title: 'healthchecks.io', configured: 'healthchecks', fields: [{ path: '', label: t('Ping URL'), kind: 'secret', secret: 'healthchecks_bridge_url', configured: 'healthchecks' }] },
+          { title: 'healthchecks.io', configured: 'healthchecks', fields: [{ path: '', label: t('Ping URL'), kind: 'secret', secret: 'healthchecks_bridge_url', configured: 'healthchecks', items: tokenItems }] },
         ],
       },
       security: {
@@ -83,7 +84,7 @@ function sections(t: I18n['t'], languages: I18n['languages']): Sections {
             fields: [
               { path: 'victoriametrics.url', label: t('Address'), kind: 'text' },
               { path: 'victoriametrics.username', label: t('Username'), kind: 'text' },
-              { path: '', label: t('Password'), kind: 'secret', secret: 'victoriametrics_password', configured: 'victoriametrics_password', user: 'victoriametrics.username',
+              { path: '', label: t('Password'), kind: 'secret', secret: 'victoriametrics_password', configured: 'victoriametrics_password', user: 'victoriametrics.username', items: passwordItems,
                 moved: (was, now) => !sameDestination(was('victoriametrics.url'), now('victoriametrics.url')) },
             ],
           },
@@ -99,7 +100,7 @@ function sections(t: I18n['t'], languages: I18n['languages']): Sections {
             { path: 'email.port', label: t('Port'), help: t('587 for STARTTLS, 465 for TLS.'), kind: 'number' },
             { path: 'email.security', label: t('Connection'), kind: 'select', options: [['starttls', 'STARTTLS'], ['tls', 'TLS'], ['none', t('Not encrypted (local relay)')]] },
             { path: 'email.username', label: t('Username'), kind: 'text' },
-            { path: '', label: t('Password'), kind: 'secret', secret: 'email_password', configured: 'email_password', user: 'email.username',
+            { path: '', label: t('Password'), kind: 'secret', secret: 'email_password', configured: 'email_password', user: 'email.username', items: passwordItems,
               moved: (was, now) => !sameMailServer(mailServer(was), mailServer(now)) },
             { path: 'email.from', label: t('From address'), help: t('Such as beacon@example.com.'), kind: 'text' },
             { path: 'email.from_name', label: t('From name'), help: t('Empty: the name on the public pages.'), kind: 'text' },

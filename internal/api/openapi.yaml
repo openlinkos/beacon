@@ -107,7 +107,7 @@ components:
             input.not_secret_field, input.destination_blank, input.ambiguous_key, input.no_target, input.changed, input.failed, input.interrupted,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
-            vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
+            vault.collection_not_empty, vault.linked, vault.too_many_links, vault.place_moved, vault.place_changed, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
             vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported, secret.reflected, secret.too_short, secret.too_weak,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
@@ -361,6 +361,7 @@ components:
             password_history_count: {type: integer}
             totp: {$ref: "#/components/schemas/VaultTOTP"}
             attachments: {type: array, items: {$ref: "#/components/schemas/VaultAttachment"}, description: "A person's view: the item's files, without their content"}
+            links: {type: array, items: {$ref: "#/components/schemas/VaultLink"}, description: "The places that use its value. After a change of the item, each says whether it has the new one (state)"}
     VaultItemInput:
       allOf:
         - $ref: "#/components/schemas/VaultContent"
@@ -512,6 +513,60 @@ components:
         created_at: {type: string, format: date-time}
         created_by: {type: string}
         last_used: {type: string, format: date-time, description: "When its agent last used, read or changed something by it; left out when it has not"}
+    VaultLink:
+      type: object
+      required: [id, kind, place, name, fields, state]
+      description: "A place that takes its credential from a vault item: Beacon copies the item's value there, sealed, and again each time the item changes. It never says anything of the value. To who sees the place and not the item it says only that there is one and whether the place has its value: item_id, item_name, fields, revision, pushed_at and created_at are left out"
+      properties:
+        id: {type: string}
+        item_id: {type: string}
+        item_name: {type: string}
+        kind: {type: string, enum: [telnet, database, cluster, channel, setting]}
+        place: {type: string, description: "The place's id, as GET /vault/credentials lists it"}
+        name: {type: string, description: "The place as people know it, such as orders / app; a secret of the settings in English, such as Mail server password"}
+        destination: {type: string, description: "Where the value is sent, such as db.example.com:5432; for a secret that is itself an address, the kind of service. It gets no new value once this is another than when it was linked"}
+        fields:
+          type: array
+          description: "Which of the item's fields (from) is which of the place's (to); empty for who does not see the item"
+          items:
+            type: object
+            required: [to, from]
+            properties:
+              to: {type: string}
+              from: {type: string}
+              optional: {type: boolean}
+              sealed: {type: boolean, description: "The place never shows it"}
+        state: {type: string, enum: [current, behind], description: "current: the place has the item's value. behind: it has the last one it got, and works on with that; reason says why, or is left out while the new one is on its way"}
+        reason: {type: string, enum: [maker, maker_item, maker_place, moved, address, item_reprompt, item_field, item_hidden, item_gone, refused, unavailable, relink], description: "Why it has no new value. maker, maker_item, maker_place: whoever linked it is gone, may not read the item or may not change the place any more; moved: the place sends it elsewhere now; address: the new value is another address than the one that was linked, or has another in it; item_reprompt, item_field, item_hidden, item_gone: the item asks for a password each time, has no such field, keeps it hidden now though the place shows it, or is not available; refused, unavailable: the place did not take it, which Beacon tries again. Any other takes linking it again, which is all that who does not see the item is told (relink)"}
+        message: {type: string, description: "The reason in words"}
+        revision: {type: integer, description: "The item's revision whose value the place has"}
+        pushed_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string, description: "Left out for who sees neither the item nor the operation log (status:read)"}
+    VaultLinkInput:
+      type: object
+      additionalProperties: false
+      required: [item_id, kind, place, destination]
+      properties:
+        item_id: {type: string, description: "A shared item (in a collection) whose secret you may read, which does not ask for a password each time: a login for a database, a Telnet device or the mail server, an API credential for a token, a key or a webhook's address"}
+        kind: {type: string, enum: [telnet, database, cluster, channel, setting]}
+        place: {type: string, description: "The place's id, as GET /vault/credentials lists it. A place that has no credential yet is linked with vault_item in its own route"}
+        destination: {type: string, description: "Where you saw that the place sends its credential, as GET /vault/credentials and the place's own GET answer it. When it sends it elsewhere now, nothing is linked (vault.place_moved)"}
+        if_version: {type: integer, description: "Refuse the link if the place's version has changed (vault.place_moved)"}
+        fields: {type: object, additionalProperties: {type: string}, description: "Which of the item's fields goes to which of the place's, by the place's name: {\"client_certificate\": \"cert\", \"client_key\": \"key\"} for two custom fields. Left out, the item's own password (with its username) or secret. A password, a secret or a hidden field goes only to a field that the place never shows"}
+    VaultCredential:
+      type: object
+      required: [kind, place, name]
+      description: "A credential Beacon keeps for its own use. It never says what the credential is"
+      properties:
+        kind: {type: string, enum: [telnet, database, cluster, channel, setting]}
+        place: {type: string, description: "The place's id, for POST /vault/links"}
+        name: {type: string, description: "The place as people know it"}
+        destination: {type: string, description: "Where Beacon sends it; for a secret that is itself an address, the kind of service"}
+        version: {type: integer, description: "The place's version, for if_version of POST /vault/links"}
+        set_by: {type: string, description: "Who gave it, or whose change of the linked item did; left out where it was not kept, and with set_at for who sees neither the item nor the operation log"}
+        set_at: {type: string, format: date-time}
+        link: {$ref: "#/components/schemas/VaultLink", description: "The vault item it comes from; none for a typed one"}
     VaultSend:
       type: object
       required: [id, has_password, hide_sender, disabled, views, available, revision, deletion_at]
@@ -583,6 +638,17 @@ components:
               name: {type: string}
               message: {type: string}
         imported: {type: integer}
+    VaultSecrets:
+      type: object
+      description: "Secrets that come from vault items, by the names secrets has for them; a name in both is refused (bad_input). It takes what reading the item's secret takes; the item is in a collection and asks for no password each time (vault.*, the codes of the vault's routes). When the item changes, Beacon brings its new value here for as long as whoever linked it may read the item and make this change, unless the value is itself an address, or has one in it, and that is another now. Typing the secret, or a change of where it is sent, ends the link"
+      additionalProperties:
+        type: object
+        additionalProperties: false
+        required: [vault_item]
+        properties:
+          vault_item: {type: string, x-destination: true, description: "The item's id"}
+          vault_fields: {type: object, x-destination: true, additionalProperties: {type: string}, description: "The item's field for the secret, by the secret's name, when it is not a login's password or an API credential's secret: a custom field's name. A password, a secret or a hidden field is not taken for the user name"}
+          destination: {type: string, x-destination: true, description: "Where you saw that this secret is sent, as destinations of the GET answers it, also when the same change sends it elsewhere; refused when it is another now (vault.place_moved). A channel or a healing rule that the request adds needs none"}
     VaultReportItem:
       type: object
       properties:
@@ -1268,6 +1334,7 @@ components:
             live: {type: boolean}
         favourite: {type: boolean, description: "In lists: the person asking starred it (PUT /machines/{name}/favourite)"}
         metadata_version: {type: integer, description: Current settings version (0 for an unversioned machine)}
+        destination: {type: string, description: "On a Telnet device: where Beacon sends its login, the address and the gateway it is reached through. Give it as destination with vault_item"}
         registration: {type: string, description: Current enrolment for a response-machine assignment. Returned when the caller can change the designation and reach this machine.}
         host_key_fingerprint: {type: string, description: "SHA256 fingerprint of the host key pinned when the machine was added; empty for a connector machine whose key is learned when it first connects"}
         critical: {type: boolean}
@@ -1364,6 +1431,7 @@ components:
         name: {type: string, description: The login name}
         note: {type: string, description: What it may do there}
         login_set: {type: boolean, description: "On a Telnet device: Beacon keeps a login for the account and signs in with it (PUT /machines/{name}/accounts/{account}/login). The login itself is never shown"}
+        link: {$ref: "#/components/schemas/VaultLink", description: "The vault item its login comes from; none for a typed one"}
         login_prompt: {type: string, description: "The login prompt Beacon waits for, when not the default"}
         password_prompt: {type: string, description: "The password prompt Beacon waits for, when not the default"}
         shell_prompt: {type: string, description: "The shell prompt Beacon waits for, when not the default"}
@@ -1883,6 +1951,7 @@ components:
           properties:
             kind: {type: string, enum: [token, client_certificate]}
             set: {type: boolean}
+        link: {$ref: "#/components/schemas/VaultLink", description: "The vault item its credential comes from; none for a typed one"}
         impersonate: {type: boolean, description: "Beacon sends Impersonate-User and Impersonate-Group naming who acts, so the cluster's RBAC applies to each"}
         labels: {type: object, additionalProperties: {type: string}}
         groups: {type: array, items: {type: string}, description: Machine group IDs}
@@ -1914,7 +1983,7 @@ components:
       type: object
       additionalProperties: false
       required: [name]
-      description: "The server, its CA and a credential (a token, or a client certificate and key), or a kubeconfig alone, of which context's cluster and user are taken (none: its current context). A user that runs an exec or auth-provider plugin is refused (kube.plugin), as are files and passwords."
+      description: "The server, its CA and a credential (a token, a client certificate and key, or vault_item in their place), or a kubeconfig alone, of which context's cluster and user are taken (none: its current context). A user that runs an exec or auth-provider plugin is refused (kube.plugin), as are files and passwords."
       properties:
         name: {type: string, x-destination: true}
         server: {type: string, x-destination: true}
@@ -1924,6 +1993,8 @@ components:
         token: {type: string, writeOnly: true}
         client_certificate: {type: string, writeOnly: true, description: PEM}
         client_key: {type: string, writeOnly: true, description: PEM}
+        vault_item: {type: string, description: "Instead of token, client_certificate and client_key: the id of an API credential in the vault (GET /vault/items, list_secrets), whose secret is copied here as the token. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches the cluster too, which is then checked, until a credential is typed here, the cluster is added again, or server, ca, tls_server_name or insecure_skip_tls_verify changes: it keeps the credential it has"}
+        vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when it is not its own secret: {\"token\": \"FIELD\"}, or {\"client_certificate\": \"FIELD\", \"client_key\": \"FIELD\"} for a certificate and its key in two hidden custom fields of one item"}
         kubeconfig: {type: string, writeOnly: true, description: YAML}
         context: {type: string, x-destination: true}
         impersonate: {type: boolean}
@@ -1935,7 +2006,7 @@ components:
     ClusterUpdate:
       type: object
       additionalProperties: false
-      description: What is given changes; a token, or a client certificate and key, replaces the credential kept.
+      description: "What is given changes; a token, a client certificate and key, or vault_item in their place, replaces the credential kept."
       properties:
         server: {type: string, x-destination: true}
         ca: {type: string, x-destination: true}
@@ -1944,6 +2015,9 @@ components:
         token: {type: string, writeOnly: true}
         client_certificate: {type: string, writeOnly: true, description: PEM}
         client_key: {type: string, writeOnly: true, description: PEM}
+        vault_item: {type: string, description: "Instead of token, client_certificate and client_key: the id of an API credential in the vault (GET /vault/items, list_secrets), whose secret is copied here as the token. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches the cluster too, which is then checked, until a credential is typed here, the cluster is added again, or server, ca, tls_server_name or insecure_skip_tls_verify changes: it keeps the credential it has"}
+        vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when it is not its own secret: {\"token\": \"FIELD\"}, or {\"client_certificate\": \"FIELD\", \"client_key\": \"FIELD\"} for a certificate and its key in two hidden custom fields of one item"}
+        destination: {type: string, x-destination: true, description: "With vault_item, the server you saw that the cluster has, as GET answers it, also when the same change gives it another; refused when it is another now (vault.place_moved)"}
         impersonate: {type: boolean}
         labels: {type: object, x-destination: true, additionalProperties: {type: string}}
         groups: {type: array, x-destination: true, items: {type: string}}
@@ -1958,6 +2032,7 @@ components:
         engine: {type: string, enum: [postgres, mysql, sqlserver, mongodb, redis]}
         address: {type: string, description: "host:port, as Beacon, or the machine it is reached through, dials it"}
         via: {type: string, description: "The machine Beacon reaches it through, as a gateway; none: from Beacon's host"}
+        destination: {type: string, description: "Where Beacon sends its logins: address, and via when it is reached through a machine. Give it as destination with vault_item"}
         tls: {type: string, enum: ["off", require, verify], description: "TLS from Beacon to the server: off, require (encrypted, the certificate not checked) or verify (checked against ca, or the system's roots)"}
         ca: {type: string}
         tls_server_name: {type: string}
@@ -1973,6 +2048,7 @@ components:
               login_set: {type: boolean, description: Whether Beacon keeps a login for it}
               login_set_at: {type: string, format: date-time}
               login_set_by: {type: string}
+              link: {$ref: "#/components/schemas/VaultLink", description: "The vault item its login comes from; none for a typed one"}
               use: {type: boolean, description: Whether the caller may use the database as it now}
         labels: {type: object, additionalProperties: {type: string}}
         groups: {type: array, items: {type: string}, description: Machine group IDs}
@@ -2846,6 +2922,8 @@ components:
         type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}}
         secrets_set: {type: array, items: {type: string}, description: The secret fields that are set}
+        links: {type: object, additionalProperties: {$ref: "#/components/schemas/VaultLink"}, description: "The vault items its secret fields come from, by the field; those typed are left out"}
+        destinations: {type: object, additionalProperties: {type: string}, description: "Where its secret fields are sent, by the field, set or not: the server, or the kind of service when the address is itself secret. Give it as destination in vault_secrets"}
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
         every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels"}
         disabled: {type: boolean}
@@ -2887,6 +2965,9 @@ components:
         type: {type: string, x-destination: true, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields, as providers of GET /notification-channels lists them; of a webhook, version is the payload it sends, 2 when left out or 1"}
         secrets: {type: object, additionalProperties: {type: string, writeOnly: true}, description: "Secret fields to set; written, never read back"}
+        vault_secrets:
+          $ref: "#/components/schemas/VaultSecrets"
+          description: "Secret fields that come from vault items. A password brings the item's user name, which vault_fields calls username, unless settings gives another than the channel has. bot_token of a telegram channel with actions on and an api_url of its own is not linked"
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
         every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels; left out of a change, as it was"}
         disabled: {type: boolean}
@@ -3639,6 +3720,8 @@ components:
         settings: {type: object, additionalProperties: true}
         warning: {type: string, description: "In the answer to a change: which critical alerts reach nobody now, that reached somebody before"}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
+        links: {type: object, additionalProperties: {$ref: "#/components/schemas/VaultLink"}, description: "The section's secrets that come from vault items, as vault_secrets of a change names them"}
+        destinations: {type: object, additionalProperties: {type: string}, description: "Where the section's secrets are sent that may come from vault items, named so too, set or not: the server, or the kind of service when the address is itself secret; empty while no server is set. Give it as destination in vault_secrets"}
         configured_agent_secrets:
           type: object
           description: "alerting: for each hook in agents, whether it has a signing secret or token, and the names of its custom headers (never their values)"
@@ -3935,7 +4018,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change an item
-      description: "Edit on the item. A person's folder, favourite and archive are their own marks, for whoever sees the item; an agent sets the folder and the archive of its owner with an edit grant on their personal vault, and never a favourite (auth.person_required). Turning reprompt off needs a person's password (vault.password_wrong). Secrets that change go to the password history (the last 5)."
+      description: "Edit on the item. A person's folder, favourite and archive are their own marks, for whoever sees the item; an agent sets the folder and the archive of its owner with an edit grant on their personal vault, and never a favourite (auth.person_required). Turning reprompt off needs a person's password (vault.password_wrong). Secrets that change go to the password history (the last 5), and the new value to every place the item is linked to: links in the answer says which have it."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3953,7 +4036,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Move an item to the trash
-      description: "Edit on the item. Agents that may not edit it lose it at once; it is deleted for good after 30 days."
+      description: "Edit on the item. Agents that may not edit it lose it at once; it is deleted for good after 30 days. One that places are linked to stays (vault.linked): unlink them first (DELETE /vault/links/{id}), which takes no more than this does."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4510,6 +4593,60 @@ paths:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         "204": {description: Done}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/links:
+    get:
+      tags: [Governance]
+      summary: Where vault items are used, the places linked to them
+      description: "A link has a place that keeps a credential (a database's login, a Telnet device's, a cluster's token, a notification channel's secret, a secret of the settings) take it from a vault item, so that it is changed once, in the item. The links of the items the caller sees, and those of the places they may change, these without a word of the item."
+      parameters:
+        - {name: item, in: query, schema: {type: string}, description: "An item's id"}
+        - {name: kind, in: query, schema: {type: string, enum: [telnet, database, cluster, channel, setting]}}
+        - {name: place, in: query, schema: {type: string}, description: "A place's id"}
+      responses:
+        "200":
+          description: The links
+          content:
+            application/json:
+              schema: {type: object, properties: {links: {type: array, items: {$ref: "#/components/schemas/VaultLink"}}}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Governance]
+      summary: Link a place to a vault item
+      description: "For a place that has a credential already, typed or linked, which the item's value takes the place of at once. It takes reading the item's secret (a use grant is not enough: vault.use_only), as whoever says where a value goes receives it, and the right to change the place as its own route decides it. The link is made to the place you saw: destination says where it sends its credential, and when it sends it elsewhere now, nothing is linked (vault.place_moved). From then on every change of the item reaches the place, as long as whoever linked it could still link it and the place still sends the value to the same address; otherwise the place keeps the value it has and the link says why. A value that is itself an address, or has one in it, such as a webhook's, is taken only for the same scheme, host and port: a change of the item never moves where a place sends. Typing a value there, or changing its address, ends the link. An item has at most 50 links (vault.too_many_links). Recorded as a use of the item and echoed to the chat; vault.place_changed when another change of the place came first."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/VaultLinkInput"}
+      responses:
+        "201":
+          description: The link
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultLink"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/links/{id}:
+    delete:
+      tags: [Governance]
+      summary: Unlink a place from its vault item
+      description: "Whoever may edit the item, or change the place. The place keeps the value it has and works on; the item's changes reach it no more. Recorded and echoed to the chat."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Done}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/credentials:
+    get:
+      tags: [Governance]
+      summary: The credentials Beacon keeps for its own use
+      description: "Every login, token and secret kept for databases, Telnet devices, clusters, notification channels and the settings, in the places the caller may change: where it is, whether it was typed or comes from a vault item, who gave it and when, never what it is. Whoever may change none of them gets an empty list."
+      responses:
+        "200":
+          description: The credentials
+          content:
+            application/json:
+              schema: {type: object, properties: {credentials: {type: array, items: {$ref: "#/components/schemas/VaultCredential"}}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/emergency-access:
     get:
@@ -5084,8 +5221,9 @@ paths:
         change of the host, of the port, or from TLS to none, of the server it is sent to gives it again
         (settings.invalid: the destination changed), and a new path asks for nothing. This holds for
         victoriametrics_password, email_password, the S3 keys, Pushover's keys, the Feishu app's (feishu.domain),
-        a callback's headers and a workflow's token; a signing secret, which is never sent, stays. With if_version, a change made since that version is settings.conflict (409); without it, one made while
-        the patch was applied is. Validated
+        a callback's headers and a workflow's token; a signing secret, which is never sent, stays. vault_secrets
+        takes a secret from a vault item instead, which then follows the item. With if_version, a change made since
+        that version is settings.conflict (409); without it, one made while the patch was applied is. Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
         - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, probe, alerting, vault, email]}}
@@ -5099,6 +5237,9 @@ paths:
                 if_version: {type: integer}
                 settings: {type: object, additionalProperties: true, examples: [{security: {require_two_factor: true}}]}
                 secrets: {$ref: "#/components/schemas/SettingsSecrets"}
+                vault_secrets:
+                  $ref: "#/components/schemas/VaultSecrets"
+                  description: "The section's secrets that come from vault items: victoriametrics_password, email_password, s3_secret_access_key, feishu_app_secret, feishu_webhook_url, feishu_webhook_secret, hibp_api_key, pushover_user_key, pushover_token, bark_url, healthchecks_bridge_url, and a healing rule's as agent_secrets/RULE, whose field vault_fields calls secret. The item's user name comes with a password as username, with s3_secret_access_key as s3_access_key_id and with feishu_app_secret as feishu_app_id, unless the change gives another"
                 note: {type: string}
       responses:
         "200":
@@ -5779,6 +5920,10 @@ paths:
               properties:
                 user: {type: string, description: The database server's user name}
                 password: {type: string, writeOnly: true}
+                vault_item: {type: string, description: "Instead of user and password: the id of a login in the vault (GET /vault/items, list_secrets), whose username and password are copied here. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
+                vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when they are not its own username and password: {\"user\": \"FIELD\", \"password\": \"FIELD\"}. A password or a hidden field is not taken for the user name"}
+                destination: {type: string, x-destination: true, description: "With vault_item, the destination of the database as you saw it (GET /databases/{name}); refused when it is another now (vault.place_moved)"}
+                if_version: {type: integer, description: "Refuse the login if the database's version has changed (database.changed)"}
       responses:
         "200":
           description: The database
@@ -8133,6 +8278,10 @@ paths:
               properties:
                 username: {type: string, maxLength: 256, description: "The device's user name; one line without control characters"}
                 password: {type: string, maxLength: 256, format: password, writeOnly: true, description: "The device's password; one line without control characters"}
+                vault_item: {type: string, description: "Instead of username and password: the id of a login in the vault (GET /vault/items, list_secrets), whose username and password are copied here. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
+                vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when they are not its own username and password: {\"username\": \"FIELD\", \"password\": \"FIELD\"}. A password or a hidden field is not taken for the user name"}
+                destination: {type: string, x-destination: true, description: "With vault_item, the destination of the device as you saw it (GET /machines/{name}); refused when it is another now (vault.place_moved)"}
+                if_version: {type: integer, description: "Refuse the login if the device's metadata_version has changed (machine.changed)"}
                 login_prompt: {type: string, maxLength: 200, description: "Default (?i)(login|username|user name)\\s*:\\s*$"}
                 password_prompt: {type: string, maxLength: 200, description: "Default (?i)password\\s*:\\s*$"}
                 shell_prompt: {type: string, maxLength: 200, description: "Default [>#$%]\\s*$"}
@@ -10690,7 +10839,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Send a test message through a channel's form, before it is saved
-      description: "Scope: config:write. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: another host, port or region, or TLS turned off, gives the channel's secrets again (bad_input: the destination changed), as a save does; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
+      description: "Scope: config:write. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored, but for vault_secrets, which are tested once they are saved), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: another host, port or region, or TLS turned off, gives the channel's secrets again (bad_input: the destination changed), as a save does; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
       requestBody:
         required: true
         content:

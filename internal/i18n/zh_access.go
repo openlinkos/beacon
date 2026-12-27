@@ -440,6 +440,8 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Check connection":             "检测连接",
 	"Sign-in":                      "登录",
 	"Kept by Beacon":               "由 Beacon 保存",
+	"Last updated {when}":          "上次更新：{when}",
+	"updated from its vault item":  "已随密码库条目更新",
 	"No login":                     "没有登录信息",
 	"TLS failed":                   "TLS 失败",
 	"Query":                        "查询",
@@ -885,4 +887,11 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"{name} has the {role} role and cannot connect.": "{name} 的角色是{role}，不能连接。",
 	"Account {account}": "账号 {account}",
 	"as {account}":      "以 {account} 身份",
+
+	// ---- a cluster's credential from a vault item ----
+	"Value updated": "凭据更新于",
+	"Saving ends the link to the vault item.": "保存后将解除与密码库条目的关联。",
+	"linked to a vault item":                  "关联密码库条目",
+	"vault item unlinked":                     "解除密码库条目关联",
+	// ---- end of a cluster's credential from a vault item ----
 }

@@ -10,7 +10,7 @@ A person or an agent that needs to query production data usually has to be given
 
    For a database that accepts connections only from its own machine, enter `127.0.0.1:5432` as the address and select that machine under **Reached through**.
 
-2. On the database's page, under **Accounts**, click **Set login** for the account, enter the database's user name and password, and click **Save**. Beacon tries the login and says whether it works. The password is stored encrypted and never shown again.
+2. On the database's page, under **Accounts**, click **Set login** for the account, enter the database's user name and password, and click **Save**. Beacon tries the login and says whether it works. The password is stored encrypted and never shown again. If it is already in the vault, click **Use vault item** and [choose the item](vault.md#link) instead.
 
 3. Open **Query**, enter a statement and click **Run**.
 

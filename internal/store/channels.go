@@ -50,6 +50,24 @@ type NotificationChannel struct {
 	Severities []string       `json:"severities,omitempty"`
 	Hours      []ChannelHours `json:"hours,omitempty"`
 	Version    int64          `json:"version"` // moves with every save (versions.go)
+	// Sources say of the secrets where each came from, by the field's name; none for those from before they were kept.
+	Sources map[string]SecretSource `json:"secret_sources,omitempty"`
+}
+
+// SecretSource is kept beside a secret of Beacon's own use: who gave it and when, and of one that came from the
+// vault the mark of its link (vault.LinkValue), without which the vault pushes nothing there.
+type SecretSource struct {
+	Link string `json:"link,omitempty"`
+	// User says that the user name kept beside the secret came by the link as well.
+	User bool      `json:"user,omitempty"`
+	By   string    `json:"by,omitempty"`
+	At   time.Time `json:"at,omitzero"`
+}
+
+// Unlinked is s once its link is over: the secret stays, as one that was typed.
+func (s SecretSource) Unlinked() SecretSource {
+	s.Link, s.User = "", false
+	return s
 }
 
 // ChannelHours are hours of the week, in Beacon's time zone: from StartTime to EndTime (HH:MM) on each of
@@ -115,8 +133,14 @@ type ChannelNotice struct {
 
 // Channels lists the channels, by name.
 func (s *Store) Channels() []NotificationChannel {
+	out, _ := s.FindChannels()
+	return out
+}
+
+// FindChannels is Channels for whoever has to tell that there are none from that they could not be read.
+func (s *Store) FindChannels() ([]NotificationChannel, error) {
 	var out []NotificationChannel
-	_ = s.view(func(tx kv.Tx) error {
+	err := s.view(func(tx kv.Tx) error {
 		tx.Range(bucketChannels, kv.Range{}, func(_, v []byte) bool {
 			var c NotificationChannel
 			if json.Unmarshal(v, &c) == nil {
@@ -129,20 +153,21 @@ func (s *Store) Channels() []NotificationChannel {
 	slices.SortFunc(out, func(a, b NotificationChannel) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
-	return out
+	return out, err
 }
 
 // Channel returns the channel with id.
 func (s *Store) Channel(id string) (NotificationChannel, bool) {
+	c, err := s.FindChannel(id)
+	return c, err == nil
+}
+
+// FindChannel is Channel for whoever has to tell a channel that is not there (ErrNotFound) from one that could not
+// be read.
+func (s *Store) FindChannel(id string) (NotificationChannel, error) {
 	var c NotificationChannel
-	found := false
-	_ = s.view(func(tx kv.Tx) error {
-		if v := tx.Get(bucketChannels, []byte(id)); v != nil {
-			found = json.Unmarshal(v, &c) == nil
-		}
-		return nil
-	})
-	return c, found
+	err := s.view(func(tx kv.Tx) error { return findKey(tx, bucketChannels, []byte(id), &c) })
+	return c, err
 }
 
 // PutChannel stores a channel, and then its audit entry; ifVersion is the version it was read at, if it

@@ -1285,11 +1285,13 @@ type Actor struct {
 	Address string
 	// Lang is the language of who is answered (store.Principal.Lang); empty: Beacon's own.
 	Lang i18n.Lang
+	// As is the principal as it came with the request, for what the vault checks itself; nil for others.
+	As *store.Principal
 }
 
 // ActorOf is the actor a principal is when it comes through via.
 func ActorOf(p store.Principal, via string) Actor {
-	return Actor{Name: p.Name(), Via: via, Key: p.Key(), Cred: p.Cred(), Lang: p.Lang}
+	return Actor{Name: p.Name(), Via: via, Key: p.Key(), Cred: p.Cred(), Lang: p.Lang, As: &p}
 }
 
 // GroupView is an alert group as the API shows it.

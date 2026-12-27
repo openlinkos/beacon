@@ -160,6 +160,22 @@ func secretFields(v any) []string {
 	return out
 }
 
+// checkItemPlaces refuses a request that asks a person which item of the vault gives a value, and which field of it:
+// whoever asks names it, and may link only what they may read.
+func checkItemPlaces(found map[string][]string) error {
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		for _, at := range found[name] {
+			for part := range strings.SplitSeq(at, ".") {
+				if strings.EqualFold(part, "vault_item") || strings.EqualFold(part, "vault_fields") {
+					return &InputProblem{http.StatusBadRequest, "input.not_secret_field",
+						placeName(at) + " says which item of the vault gives the value, so it takes no secret; list_secrets (GET /api/v1/vault/items) lists those you may use or read"}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // checkSecretPlaces refuses a request that asks for a secret where the operation takes none, and one that asks for
 // the person's own password, whatever it says of it.
 func checkSecretPlaces(o *Operation, in InputAsk) error {

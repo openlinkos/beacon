@@ -10,12 +10,14 @@ import { msg, useI18n } from '../../lib/i18n'
 import { leave } from '../../lib/panels'
 import { useMe } from '../../lib/session'
 import { Dialog, Fold, Menu, SkeletonRows, Who, copyText, hueOf, toast, useConfirm } from '../../ui'
-import { useEntryWords } from '../platform/entry-words'
+import { placeName } from '../platform/entries'
+import { useEntryWords, useWords } from '../platform/entry-words'
 import { AttachmentsSection, useAttachmentUploads } from './attachments'
 import { CollectionsDialog, FolderDialog, useBulk } from './bulk'
 import { CloneForm } from './clone'
 import { ItemForm } from './editor'
 import { GrantsPanel } from './grants'
+import { UsedBy } from './link'
 import { ColouredPassword, TypeMark, canEdit, canManage, canSeeSecrets, hostOf, permissionLabels, typeOf, useFirstClick, useManagesVault, usePassword } from './shared'
 import type { Collection, Folder, Item, ItemType, Passkey, TOTPCode } from './shared'
 
@@ -37,6 +39,10 @@ export const vaultActionWords: Record<string, string> = {
   'vault.item.use': msg('Secret used'),
   'vault.item.use_result': msg('Request ended'),
   'vault.item.use_reflected': msg('Answer held the secret'),
+  'vault.item.link': msg('Item linked'),
+  'vault.item.unlink': msg('Item unlinked'),
+  'vault.item.push': msg('Value pushed'),
+  'vault.item.push_result': msg('Push result'),
   'vault.item.totp': msg('TOTP code shown'),
   'vault.item.takeover': msg('Taken over through emergency access'),
   'vault.item.use_resumed': msg('Use resumed'),
@@ -80,6 +86,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
   const [test, setTest] = useState('')
   const changed = () => { void detail.reload(); onChanged() }
   const [bulk, bulkProblems] = useBulk(changed)
+  const words = useWords()
   const root = useFirstClick((id ?? 'new') + mode)
   const item = detail.data
   const attachable = !!item && !borrowed && !item.deleted_at && canEdit(item.permission)
@@ -198,17 +205,23 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
     }
   }
 
-  const trash = () => confirm({
-    title: t('Move {name} to the trash?', { name: item.name }),
-    consequence: t('Agents that cannot edit it lose it at once. It is deleted for good after 30 days.'),
-    confirmLabel: t('Move to trash'),
-    run: async () => {
-      await api.del(`/vault/items/${item.id}`)
-      toast(t('Moved to the trash'))
-      onChanged()
-      onClose() // the item has left the list it was opened from, as in Bitwarden
-    },
-  })
+  const trash = () => {
+    if (item.links?.length) {
+      const names = item.links.map(l => placeName(l.kind, l.name, words))
+      return toast(t('Used by {places}. Unlink it first.', { places: names.slice(0, 3).join(t(', ')) + (names.length > 3 ? ' …' : '') }), 'danger')
+    }
+    confirm({
+      title: t('Move {name} to the trash?', { name: item.name }),
+      consequence: t('Agents that cannot edit it lose it at once. It is deleted for good after 30 days.'),
+      confirmLabel: t('Move to trash'),
+      run: async () => {
+        await api.del(`/vault/items/${item.id}`)
+        toast(t('Moved to the trash'))
+        onChanged()
+        onClose() // the item has left the list it was opened from, as in Bitwarden
+      },
+    })
+  }
   const deletePasskey = (k: Passkey) => confirm({
     title: t('Delete the passkey for {site}?', { site: k.rp_id }),
     consequence: t('Nobody can sign in to {site} with it any more. Remove it at the site too.', { site: k.rp_id }),
@@ -415,6 +428,8 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
           </Part>
         )}
         {item.notes && <section className="vault-part"><header><h3>{t('Notes')}</h3></header><p className="vault-note">{item.notes}</p></section>}
+
+        {(item.links ?? []).length > 0 && <UsedBy links={item.links!} edit={mayEdit} onChanged={changed} />}
 
         <AttachmentsSection item={item} canUpload={attachable} canDownload={secrets} canDelete={attachable} uploads={files.uploads}
           onAdd={list => void files.add(list)} onDismiss={files.dismiss} onChanged={changed} unlock={unlock} />

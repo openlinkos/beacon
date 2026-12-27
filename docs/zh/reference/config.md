@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-70f09eaf
+sourceHash: sha256-d1cc8b21
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -237,3 +237,28 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 | `agents.url`、`agents.api`、`agents.kind` | 规则的请求头或令牌 |
 
 规则引擎令牌 `secrets.rules_token` 用 `beacon config rules-token` 查看。
+
+### 来自密码库条目 {#vault-secrets}
+
+密钥可以来自[密码库条目](vault.md#links)，以后只需修改条目。使用 API 时，在 `vault_secrets` 里指定条目，并在 `destination` 里填写密钥发往的地址。这个地址见 `GET` 该分组时响应里的 `destinations`：
+
+```bash
+curl -X PATCH https://beacon.example.com/api/v1/settings/email \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H "Content-Type: application/json" \
+  -d '{"vault_secrets": {"email_password": {"vault_item": "ITEM_ID", "destination": "smtp.example.com:587"}}}'
+```
+
+| 密钥 | 条目 | 同时取自条目 |
+| --- | --- | --- |
+| `email_password`、`victoriametrics_password` | 登录信息 | 用户名 |
+| `s3_secret_access_key` | 登录信息或 API 凭据 | `s3_access_key_id`，取登录信息的用户名 |
+| `feishu_app_secret` | 登录信息或 API 凭据 | `feishu_app_id`，取登录信息的用户名 |
+| `feishu_webhook_url`、`feishu_webhook_secret`、`pushover_user_key`、`pushover_token`、`bark_url`、`healthchecks_bridge_url`、`hibp_api_key` | API 凭据 |  |
+| `agent_secrets/ID`，自愈规则的签名密钥或 GitHub 令牌 | API 凭据 |  |
+
+- 同一个请求里，可以有的密钥直接填写，有的取自条目。同一个密钥只能选一种方式。
+- 请求里填写了新的用户名或 ID 时，以填写的为准，不取条目里的。
+- 直接填写密钥，或者修改它发往的地址，关联随之解除。修改取自条目的用户名或 ID 也是如此。
+- 填写自愈规则的密钥，或者改为取自条目的人，会成为这条规则的 `agents.saved_by`。
+- 响应里的 `links` 列出每个密钥来自哪个条目，最新的值是否已经送达。
+- `feishu_verification_token`、`feishu_encrypt_key` 和自愈规则的请求头需要手动填写。

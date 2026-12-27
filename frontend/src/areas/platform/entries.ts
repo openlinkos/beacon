@@ -16,6 +16,7 @@ export type Words = {
   bytes: (n: number) => string
   fault: (text: string) => string // what went wrong, as Beacon's server says it
   why: (reason: string) => string // why a healing rule did not run, by its code
+  field: (name: string) => string // a notification channel's setting, by its name
 }
 
 type Said = { name: string; detail: string }
@@ -103,6 +104,8 @@ const wordings: [string, string[], Say][] = [
   ['sshgate: .login', ['user name changed'], msg('user name changed')],
   ['sshgate: .login', ['password changed'], msg('password changed')],
   ['sshgate: .login', ['kept as it was'], msg('unchanged')],
+  ['sshgate: .login', ['linked to a vault item'], msg('linked to a vault item')],
+  ['sshgate: .login', ['updated from its vault item'], msg('updated from its vault item')],
   ['store: machine_restore machine_update', ['restored version {a} as {b}'], (v, w) => changed(w.t('Version'), v.a, v.b) || ''],
   ['store: machine_restore machine_update', ['version {n}; note {quoted1} -> {quoted2}; critical {c1} -> {c2}; user {u1} -> {u2}', '?; accounts {a1} -> {a2}', '?; groups {g1} -> {g2}', '?; labels {l1} -> {l2}', '?; platform {p1} -> {p2}', '?; databases {d1} -> {d2}', '?; gateway {w1} -> {w2}', '?; kept logins forgotten (the route changed)'], (v, w) => wide(
     changed(w.t('Note'), v.quoted1, v.quoted2), changed(w.t('Core'), yes(v.c1, w), yes(v.c2, w)), changed(w.t('Default account'), v.u1, v.u2),
@@ -157,8 +160,11 @@ const wordings: [string, string[], Say][] = [
   ['store: cluster_update', ['server {a} -> {b}'], (v, w) => changed(w.t('Address'), v.a, v.b) || ''],
   ['store: cluster_update', ['TLS settings'], () => 'TLS'],
   ['store: cluster_update', ['credential replaced ({kind})'], (v, w) => w.t('Credential') + ' ' + part('.credential', v.kind, w)],
+  ['store: cluster_add cluster_replace cluster_remove cluster_update', ['linked to a vault item'], msg('linked to a vault item')],
+  ['store: cluster_update', ['vault item unlinked'], msg('vault item unlinked')],
   ['store: cluster_update', ['impersonate {on}'], (v, w) => w.t('Impersonation') + ' ' + yes(v.on, w)],
   ['store: .credential', ['token'], msg('Token')],
+  ['store: .credential', ['client_certificate'], msg('Client certificate')],
   ['kube: cluster_check', ['reachable {reachable}, authenticated {signed}', '?, {version}', '?: {text}'], (v, w) => wide(v.signed === 'true' ? w.t('Ready') : v.reachable === 'true' ? w.t('Credential refused') : w.t('Unreachable'), v.version, v.text && w.fault(v.text))],
   ['kube: kube_credential_issue', ['a credential for kubectl {id}, until {time}'], (v, w) => w.t('Until {when}', { when: v.time })],
 
@@ -285,6 +291,16 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.item.reveal vault.item.copy vault.item.fill', ['{field}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(field(v.field, w), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(usedOn(v, w), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use_result', ['{method} {address}: {outcome}'], (v, w) => wide(v.method + ' ' + v.address, part('.answer', v.outcome, w))],
+  ['vault: vault.item.link', ['{fields} to {at}'], (v, w) => wide(fields(v.fields, w), linkedTo(v.at, w))],
+  ['vault: vault.item.push', ['{fields} to {at}, revision {n} by {who}'], (v, w) => wide(fields(v.fields, w), linkedTo(v.at, w))],
+  ['vault: vault.item.push_result', ['{at}: updated'], (v, w) => wide(linkedTo(v.at, w), w.t('Delivered'))],
+  ['vault: vault.item.push_result', ['{at}: not updated, {why}'], (v, w) => wide(linkedTo(v.at, w), w.t('Not updated'), w.t(v.why))],
+  ['vault: vault.item.push_result', ['{at}: not linked'], (v, w) => wide(linkedTo(v.at, w), w.t('Not linked'))],
+  ['vault: vault.item.unlink', ['{at}: {why}'], (v, w) => wide(linkedTo(v.at, w), v.why !== 'unlinked' && part('.unlinked', v.why, w))],
+  ['vault: .unlinked', ['another item was linked there'], msg('another item was linked there')],
+  ['vault: .unlinked', ['its value or its address was changed there'], msg('its value or its address was changed there')],
+  ['vault: .unlinked', ['it is no longer there'], msg('it is no longer there')],
+  ['vault: .unlinked', ['the item is gone'], msg('the item is gone')],
   ['vault: .answer', ['no answer'], msg('No answer')],
   ['vault: .answer', ['not sent'], msg('Not sent')],
   ['vault: vault.item.totp vault.attachment.download', [' (emergency access to {who}\'s vault)'], msg('emergency access to {who}\'s vault')],
@@ -422,6 +438,37 @@ function field(name: string, w: Words): string {
     case 'private_key': return w.t('Private key')
   }
   return name
+}
+
+// placeKinds are the kinds of places whose credential may come from a vault item, as the API names them.
+export const placeKinds: Record<string, string> = {
+  telnet: msg('Telnet device'), database: msg('Database'), cluster: msg('Cluster'), channel: msg('Notification channel'), setting: msg('System settings'),
+}
+
+const fields = (names: string, w: Words) => names.split(', ').map(f => field(f, w)).join(', ')
+
+// linkedTo says a place that uses an item's value, "KIND NAME (DESTINATION)" in the record.
+function linkedTo(text: string, w: Words): string {
+  const [, kind, name, address] = /^(\S+) ([\s\S]*?)(?: \(([^()]*)\))?$/.exec(text) ?? ['', '', text, '']
+  return placeKinds[kind] ? w.t(placeKinds[kind]) + ' ' + placeName(kind, name, w) + (address ? ' (' + placeAddress(address, w) + ')' : '') : text
+}
+
+// placeName says the name of such a place: a setting goes by words of Beacon's own, and a channel's name may end with
+// which of its secrets it is.
+export function placeName(kind: string, name: string, w: Pick<Words, 't' | 'field'>): string {
+  if (kind === 'setting') {
+    const rule = /^Healing rule ([\s\S]+)$/.exec(name)
+    return rule ? w.t('Healing rule {name}', { name: rule[1] }) : w.t(name)
+  }
+  const [, channel, secret] = /^([\s\S]*) \/ ([a-z0-9 ]+)$/.exec(kind === 'channel' ? name : '') ?? []
+  const key = secret?.replaceAll(' ', '_')
+  return key && w.field(key) !== key ? channel + ' / ' + w.field(key) : name
+}
+
+// placeAddress says where such a place sends the value, and through which machine.
+export function placeAddress(address: string, w: Pick<Words, 't'>): string {
+  const [, to, machine] = /^(\S+) through (\S+)$/.exec(address) ?? []
+  return machine ? w.t('{address} through {machine}', { address: to, machine }) : address
 }
 
 // usedOn says what of an item was used on a machine, for a command or for a file: and of which item, where what shows

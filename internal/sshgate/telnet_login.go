@@ -32,6 +32,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // The prompts Beacon waits for when a login does not say otherwise.
@@ -60,14 +61,18 @@ var (
 var ErrTelnetSignIn = errors.New("Beacon could not sign in to the Telnet device") //nolint:staticcheck // Beacon is a name
 
 // TelnetLoginInput is the login Beacon keeps for a Telnet device's account. A user name or password left
-// out keeps the one kept; the prompts are regular expressions matched against the device's current line,
-// left out to keep them and empty for the default.
+// out keeps the one kept, and in their place the vault item they come from may be given; the prompts are
+// regular expressions matched against the device's current line, left out to keep them and empty for the
+// default.
 type TelnetLoginInput struct {
 	Username       *string `json:"username,omitempty"`
 	Password       *string `json:"password,omitempty"`
 	LoginPrompt    *string `json:"login_prompt,omitempty"`
 	PasswordPrompt *string `json:"password_prompt,omitempty"`
 	ShellPrompt    *string `json:"shell_prompt,omitempty"`
+	vault.FromItem
+	// IfVersion is the metadata version the device was read at, if it matters.
+	IfVersion int64 `json:"if_version,omitempty"`
 }
 
 // checkPrompt reads a prompt as given: a regular expression of at most maxPromptPattern characters that
@@ -89,14 +94,16 @@ func checkPrompt(name, p string) error {
 	return nil
 }
 
-// checkLoginField reads a user name or password as given: one line of at most maxLoginField bytes,
-// without control characters, which Beacon types followed by Enter.
-func checkLoginField(name string, v *string) error {
-	if v == nil {
-		return nil
-	}
-	if len(*v) > maxLoginField || !utf8.ValidString(*v) || strings.ContainsFunc(*v, unicode.IsControl) {
-		return fmt.Errorf("%w: %s is one line of at most %d bytes, without control characters", ErrBadInput, name, maxLoginField)
+// checkTelnetLogin reads a user name and a password as given, or nil: each one line of at most maxLoginField
+// bytes, without control characters, which Beacon types followed by Enter.
+func checkTelnetLogin(username, password *string) error {
+	for _, f := range []struct {
+		name string
+		v    *string
+	}{{"username", username}, {"password", password}} {
+		if v := f.v; v != nil && (len(*v) > maxLoginField || !utf8.ValidString(*v) || strings.ContainsFunc(*v, unicode.IsControl)) {
+			return fmt.Errorf("%w: %s is one line of at most %d bytes, without control characters", ErrBadInput, f.name, maxLoginField)
+		}
 	}
 	return nil
 }
@@ -122,19 +129,11 @@ func loginError(name string, err error) error {
 }
 
 // SetTelnetLogin keeps a login for the Telnet device machine's account (none: its default one), or
-// changes the one kept, for Beacon to sign in with. The audit log and the chat say that it was set, and
-// by whom: never the login.
+// changes the one kept, for Beacon to sign in with, or has it come from a vault item. The audit log and the
+// chat say that it was set, and by whom: never the login.
 func (g *Gate) SetTelnetLogin(ctx context.Context, who Actor, machine, account string, in TelnetLoginInput) (MachineView, error) {
 	if g == nil {
 		return MachineView{}, ErrDisabled
-	}
-	for _, f := range []struct {
-		name string
-		v    *string
-	}{{"username", in.Username}, {"password", in.Password}} {
-		if err := checkLoginField(f.name, f.v); err != nil {
-			return MachineView{}, err
-		}
 	}
 	for _, p := range []struct {
 		name string
@@ -153,24 +152,101 @@ func (g *Gate) SetTelnetLogin(ctx context.Context, who Actor, machine, account s
 	if account == "" {
 		account = m.User
 	}
-	check := func(cur store.Machine) error { return g.mayKeepLogin(who, cur) }
-	change := store.MachineLoginChange{Username: in.Username, Password: in.Password, LoginPrompt: in.LoginPrompt,
-		PasswordPrompt: in.PasswordPrompt, ShellPrompt: in.ShellPrompt, By: who.Name}
-	_, err := g.d.Store.PutMachineLogin(machine, account, change, check, func(before *store.MachineLogin, after store.MachineLogin) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_login_set", Target: machine, Detail: loginChangeText(account, in, before)}}
+	if in.Set() {
+		if err := g.linkTelnetLogin(ctx, who, m, account, in); err != nil {
+			return MachineView{}, err
+		}
+		return g.machineView(who, machine)
+	}
+	after := g.endLinks(ctx, who)
+	_, err := g.keepTelnetLogin(ctx, who, m, account, store.MachineLoginChange{Username: in.Username, Password: in.Password, By: who.Name}, in)
+	after()
+	if err != nil {
+		return MachineView{}, err
+	}
+	if !store.Rehearsing(ctx) {
+		g.post(ctx, i18n.T(g.lang(), "%s set the login Beacon keeps for account %s on Telnet device %s", who.Name, account, machine))
+	}
+	return g.machineView(who, machine)
+}
+
+// linkTelnetLogin has the login of m's account come from the vault item in names, with the prompts in gives.
+func (g *Gate) linkTelnetLogin(ctx context.Context, who Actor, m store.Machine, account string, in TelnetLoginInput) error {
+	if err := checkFrom(who, in.FromItem, in.Username, in.Password); err != nil {
+		return err
+	}
+	if err := g.takesLogin(who, m, account); err != nil { // before the vault is asked for anything
+		return err
+	}
+	if err := sameVersion(m, in.IfVersion); err != nil {
+		return err
+	}
+	return g.linkFrom(ctx, who, PlaceTelnet, m.Name, account, in.FromItem, func(ctx context.Context, v vault.LinkValue) (vault.At, error) {
+		c := telnetChange(v)
+		c.If = func(now store.Machine, l *store.MachineLogin) error { return v.Fits(telnetAt(now, account, l)) }
+		return g.keepTelnetLogin(ctx, who, m, account, c, in)
+	})
+}
+
+// takesLogin reports whether who may give Beacon a login for m's account, and there can be one.
+func (g *Gate) takesLogin(who Actor, m store.Machine, account string) error {
+	if err := g.mayKeepLogin(who, m); err != nil {
+		return err
+	}
+	if !m.Telnet() || !m.HasAccount(account) {
+		return fmt.Errorf("%w: %s is not a Telnet device with an account %q", ErrBadInput, m.Name, account)
+	}
+	return nil
+}
+
+// sameVersion refuses a change for who read m at another version (0: any) than it has.
+func sameVersion(m store.Machine, version int64) error {
+	if version != 0 && version != m.MetadataVersion {
+		return ErrMachineChanged
+	}
+	return nil
+}
+
+// keepTelnetLogin stores c as the login of m's account, with the prompts in gives, for who, with its audit
+// entry, and returns the account as the vault knows it.
+func (g *Gate) keepTelnetLogin(ctx context.Context, who Actor, m store.Machine, account string, c store.MachineLoginChange, in TelnetLoginInput) (vault.At, error) {
+	if err := checkTelnetLogin(c.Username, c.Password); err != nil {
+		return vault.At{}, err
+	}
+	if store.Rehearsing(ctx) {
+		return telnetAt(m, account, nil), errors.Join(g.takesLogin(who, m, account), sameVersion(m, in.IfVersion))
+	}
+	c.LoginPrompt, c.PasswordPrompt, c.ShellPrompt = in.LoginPrompt, in.PasswordPrompt, in.ShellPrompt
+	fits := c.If
+	c.If = func(now store.Machine, l *store.MachineLogin) error {
+		if m = now; fits == nil { // as it is stored for
+			return nil
+		}
+		return fits(now, l)
+	}
+	check := func(cur store.Machine) error {
+		if err := g.mayKeepLogin(who, cur); err != nil {
+			return err
+		}
+		return sameVersion(cur, in.IfVersion)
+	}
+	l, err := g.d.Store.PutMachineLogin(m.Name, account, c, check, func(before *store.MachineLogin, _ store.MachineLogin) []store.AuditEntry {
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_login_set", Target: m.Name, Detail: loginChangeText(account, in, before)}}
 	})
 	if err != nil {
-		return MachineView{}, loginError(machine, err)
+		return vault.At{}, loginError(m.Name, err)
 	}
-	g.post(ctx, i18n.T(g.lang(), "%s set the login Beacon keeps for account %s on Telnet device %s", who.Name, account, machine))
-	return g.machineView(who, machine)
+	return telnetAt(m, account, &l), nil
 }
 
 // loginChangeText says what a change of a kept login changed, for the audit log: which parts, never
 // their values, and the prompts, which are not secret.
 func loginChangeText(account string, in TelnetLoginInput, before *store.MachineLogin) string {
 	var parts []string
-	if before == nil {
+	switch {
+	case in.Item != "":
+		parts = append(parts, loginLinked)
+	case before == nil:
 		parts = append(parts, "kept a login")
 	}
 	if in.Username != nil && before != nil {
@@ -214,6 +290,7 @@ func (g *Gate) ClearTelnetLogin(ctx context.Context, who Actor, machine, account
 	if account == "" {
 		account = m.User
 	}
+	defer g.endLinks(ctx, who)()
 	found, err := g.d.Store.DeleteMachineLogin(machine, account)
 	if err != nil {
 		return MachineView{}, err
@@ -232,7 +309,7 @@ func (g *Gate) machineView(who Actor, name string) (MachineView, error) {
 		return MachineView{}, fmt.Errorf("%w called %q", ErrNoMachine, name)
 	}
 	t, _ := g.principal(who)
-	return g.view(m, t), nil
+	return g.view(m, t, g.linksFor(who, PlaceTelnet)), nil
 }
 
 // telnetLogin is how Beacon signs in to a Telnet device as one of its accounts: the login it keeps (kept

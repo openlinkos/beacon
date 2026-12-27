@@ -351,6 +351,9 @@ func (s *Server) AskInput(ctx context.Context, p store.Principal, who bridge.Act
 	if r.Inputs, err = inputFields(in.Inputs, found); err != nil {
 		return InputView{}, err
 	}
+	if err := checkItemPlaces(found); err != nil {
+		return InputView{}, err
+	}
 	body, err := json.Marshal(in.Body)
 	if err != nil || len(body) > maxInputBody {
 		return InputView{}, badInput("body has at most %d KB of JSON", maxInputBody>>10)

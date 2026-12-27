@@ -100,6 +100,8 @@ type Item struct {
 	// is on the page's own host (uri.go): what a browser extension fills when a page loads.
 	SameHost    bool         `json:"same_host,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
+	// Links are the places that have the item's value from the vault (links.go).
+	Links []LinkView `json:"links,omitempty"`
 	*Content
 }
 
@@ -157,6 +159,7 @@ func (st *state) view(w who, it *itemRow) Item {
 	if len(it.Attachments) > 0 {
 		v.Attachments = attachmentViews(it)
 	}
+	v.Links = st.itemLinks(it)
 	if st.vaultAccess(w).sees() { // an agent sees its person's marks with a grant on their personal vault
 		p := st.prefs(w.user, it.ID)
 		v.FolderID, v.Favourite, v.ArchivedAt = p.Folder, p.Favourite, p.Archived
@@ -553,7 +556,21 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		out = st.view(w, &next)
 		return nil
 	})
+	s.pushed(&out)
 	return out, err
+}
+
+// pushed has an item that was just changed say what became of its value at the places it is linked to.
+func (s *Service) pushed(it *Item) {
+	if len(it.Links) == 0 {
+		return
+	}
+	_ = s.peek(func(st *state) error {
+		if row := st.item(it.ID); row != nil {
+			it.Links = st.itemLinks(row)
+		}
+		return nil
+	})
 }
 
 // seen is the item w sees, for a change: someone else's personal item, seen through emergency access,
@@ -726,6 +743,11 @@ func (st *state) setTrashed(w who, via, id string, trash bool) (Item, error) {
 	if trash == !it.Deleted.IsZero() {
 		return st.view(w, it), nil
 	}
+	if trash {
+		if err := st.unlinked(it); err != nil {
+			return Item{}, err
+		}
+	}
 	next := *it
 	action := "vault.item.restore"
 	if trash {
@@ -783,6 +805,11 @@ func (st *state) purgeItem(items ...*itemRow) {
 		if gone[g.Item] {
 			st.drop(grantKey + id)
 			delete(st.grants, id)
+		}
+	}
+	for id, l := range st.links {
+		if gone[l.Item] {
+			st.dropLink(id)
 		}
 	}
 	var stale [][]byte

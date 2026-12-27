@@ -236,3 +236,28 @@ A secret goes only to the server it was given for. When one of these changes, gi
 | `agents.url`, `agents.api`, `agents.kind` | The rule's headers or token |
 
 The rule engine's token, `secrets.rules_token`, is read with `beacon config rules-token`.
+
+### From a vault item {#vault-secrets}
+
+A secret can come from a [vault item](vault.md#links), so that you change it only there. With the API, name the item in `vault_secrets`, with where the secret is sent as `destination`. You read that in `destinations`, in the answer to a `GET` of the section:
+
+```bash
+curl -X PATCH https://beacon.example.com/api/v1/settings/email \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H "Content-Type: application/json" \
+  -d '{"vault_secrets": {"email_password": {"vault_item": "ITEM_ID", "destination": "smtp.example.com:587"}}}'
+```
+
+| Secret | Item | Also taken from the item |
+| --- | --- | --- |
+| `email_password`, `victoriametrics_password` | A login | The username |
+| `s3_secret_access_key` | A login or an API credential | `s3_access_key_id`, from a login's username |
+| `feishu_app_secret` | A login or an API credential | `feishu_app_id`, from a login's username |
+| `feishu_webhook_url`, `feishu_webhook_secret`, `pushover_user_key`, `pushover_token`, `bark_url`, `healthchecks_bridge_url`, `hibp_api_key` | An API credential |  |
+| `agent_secrets/ID`, a self-healing rule's signing secret or GitHub token | An API credential |  |
+
+- One request can enter some secrets in `secrets` and take others from items, but the same one only from one of them.
+- A username or an ID you enter in the same request is kept, and the item's is left out.
+- Entering the secret, or changing where it is sent, ends the link. Changing a username or an ID that came from the item does too.
+- Whoever gives a self-healing rule its secret, typed or from an item, becomes its `agents.saved_by`.
+- `links` in the answer names the item of each secret, and says whether its latest value has arrived.
+- `feishu_verification_token`, `feishu_encrypt_key` and a self-healing rule's headers are entered by hand.

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const epochsName = "epochs"
@@ -27,6 +28,10 @@ var (
 		return err
 	}
 )
+
+// epochsMu has one Record at a time write an epochs file, and nobody read one that is being replaced: whoever reads
+// a head that is ahead of the file brings the file up to it (Table.Load), beside the change that wrote the head.
+var epochsMu sync.RWMutex
 
 // FileAnchor is the rollback anchor: Dir+"/epochs", one line per head ("<name> <epoch>\n").
 type FileAnchor struct {
@@ -48,10 +53,12 @@ func (a FileAnchor) Record(name string, epoch uint64) error {
 	if name == "" || strings.Contains(name, " ") {
 		return fmt.Errorf("signed head name %q", name)
 	}
+	epochsMu.Lock()
+	defer epochsMu.Unlock()
 	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
 		return err
 	}
-	m, err := a.readAll()
+	m, err := a.read()
 	if err != nil {
 		// a corrupt file must not be overwritten with a single line; the caller treats it as failsafe
 		return err
@@ -119,6 +126,12 @@ func (a FileAnchor) Tracks(name string) (bool, error) {
 }
 
 func (a FileAnchor) readAll() (map[string]uint64, error) {
+	epochsMu.RLock()
+	defer epochsMu.RUnlock()
+	return a.read()
+}
+
+func (a FileAnchor) read() (map[string]uint64, error) {
 	path := a.path()
 	if path == "" {
 		return map[string]uint64{}, nil

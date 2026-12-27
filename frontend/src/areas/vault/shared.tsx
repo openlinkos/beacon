@@ -72,6 +72,18 @@ export type Item = Content & {
   password_history_count?: number
   totp?: TOTPCode
   attachments?: Attachment[]
+  links?: VaultLink[] // the places that use its value
+}
+
+// VaultLink is a place that takes its credential from an item (GET /vault/links); a place's own answer has it as link.
+// Whoever does not see the item is told of the place alone.
+export type VaultLink = {
+  id: string
+  item_id?: string; item_name?: string
+  kind: string; place: string; name: string; destination?: string
+  fields: { to: string; from: string; optional?: boolean; sealed?: boolean }[]
+  state: 'current' | 'behind'; reason?: string; message?: string
+  revision?: number; pushed_at?: string; created_at?: string; created_by?: string
 }
 
 export type Attachment = { id: string; name: string; size: number; uploaded_at: string; uploaded_by?: string }

@@ -39,6 +39,16 @@ When you only need a random password, open **Vault › Generator**. Choose passw
 
 ![The generator with a strong password and its options](/media/guide/generator-en.webp)
 
+## Change a password once for Beacon too {#link}
+
+When Beacon signs in to a database, a cluster or a notification service, it can take the password from an item. From then on you change it only in the item.
+
+1. [Assign the item to a collection](sharing.md).
+2. Open the form where the password is entered, for example **Set login** on a database's page. Click **Use vault item**, choose the item and click **Save**.
+3. The item now shows the database under **Used by**. When you change the item, the new password arrives there at once, and a place it did not reach is marked **Not updated**.
+
+**Vault › System credentials** shows every password and token Beacon uses, and which of them come from an item. What each kind of item can be used for is in the [reference](../reference/vault.md#links).
+
 ## Next {#next}
 
 - [Fill passwords in the browser](extension.md)

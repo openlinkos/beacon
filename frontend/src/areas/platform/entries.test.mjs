@@ -11,6 +11,7 @@ const words = {
   t: (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, name) => String(vars[name])),
   role: r => ({ viewer: 'Viewer', oncall: 'User', readonly: 'Read only' })[r] ?? r, scope: s => ({ 'probe:write': 'Send probe results' })[s] ?? s,
   part: k => ({ monitor: 'Monitor' })[k] ?? k, time: x => (x.length === 10 ? 'THAT DAY' : 'THEN'), duration: ms => ms / 60_000 + ' min', bytes: n => n + ' B', fault: x => x, why: r => r,
+  field: f => ({ bot_token: 'Bot token' })[f] ?? f,
 }
 const says = (action, target, detail, target_name) => { const w = entryWords({ seq: 1, time: '', actor: 'ana', via: 'console', action, target, detail, target_name }, words); return [w.name, w.detail] }
 
@@ -37,6 +38,14 @@ test('a name in the detail is the object', () => {
   assert.deepEqual(says('vault.item.use_result', 'b6fe76ed1595d587cb643a445295ad9e', 'GET https://api.example.com/v1/status: 200', 'Console'), ['Console', 'GET https://api.example.com/v1/status · 200'])
   assert.deepEqual(says('vault.item.use_result', 'b6fe76ed1595d587cb643a445295ad9e', 'GET https://api.example.com/v1/status: no answer', 'Console'), ['Console', 'GET https://api.example.com/v1/status · No answer'])
   assert.deepEqual(says('vault.item.use_reflected', 'b6fe76ed1595d587cb643a445295ad9e', 'GET https://api.example.com/v1/me', 'Console'), ['Console', 'GET https://api.example.com/v1/me'])
+  const linked = (action, detail) => says(action, 'b6fe76ed1595d587cb643a445295ad9e', detail, 'Console')[1]
+  assert.equal(linked('vault.item.link', 'username, password to database orders / app'), 'Username, Password · Database orders / app')
+  assert.equal(linked('vault.item.push', 'password to database orders / app (db.example.com:5432), revision 2 by ana'), 'Password · Database orders / app (db.example.com:5432)')
+  assert.equal(linked('vault.item.push_result', 'database orders / app (db.example.com:5432): updated'), 'Database orders / app (db.example.com:5432) · Delivered')
+  assert.equal(linked('vault.item.push_result', 'cluster shop: not updated, its address is not the one that was linked'), 'Cluster shop · Not updated · its address is not the one that was linked')
+  assert.equal(linked('vault.item.push_result', 'channel Ops: not linked'), 'Notification channel Ops · Not linked')
+  assert.equal(linked('vault.item.unlink', 'cluster shop: unlinked'), 'Cluster shop')
+  assert.equal(linked('vault.item.unlink', 'cluster shop: another item was linked there'), 'Cluster shop · another item was linked there')
   assert.deepEqual(says('vault.item.trash', '743b833d27138fe8c9d18e02c3786e00', 'Console'), ['Console', ''])
   assert.deepEqual(says('vault.item.clone', 'b6fe76ed1595d587cb643a445295ad9e', 'as 743b833d27138fe8c9d18e02c3786e00, without secrets', 'Console'), ['Console', 'without secrets'])
   assert.deepEqual(says('job_start', '20261222-122331-3e7d51', '2 machines: df -h\nuptime; ls'), ['df -h\nuptime; ls', '2 machines'])
@@ -73,6 +82,8 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('ssh_terminate', 'web-02', '20261222-120838-618650-1 (ana): too long; ask me'), ['web-02', 'ana\'s session · too long; ask me'])
   assert.deepEqual(says('ssh_refused', 'web-09', 'no such machine; 4 more not recorded'), ['web-09', 'No such machine · 4 more not recorded'])
   assert.deepEqual(says('kube_credential_issue', 'cluster:shop', 'a credential for kubectl c168aebf1ec77575, until 2026-12-22T22:38:21Z'), ['shop', 'Until THEN'])
+  assert.deepEqual(says('cluster_update', 'cluster:shop', 'credential replaced (token); linked to a vault item'), ['shop', 'Credential Token · linked to a vault item'])
+  assert.deepEqual(says('cluster_update', 'cluster:shop', 'credential replaced (client_certificate)'), ['shop', 'Credential Client certificate'])
   assert.deepEqual(says('cluster_check', 'cluster:shop', 'reachable true, authenticated true, v1.34.2'), ['shop', 'Ready · v1.34.2'])
   assert.deepEqual(says('cluster_check', 'cluster:shop', 'reachable false, authenticated false: dial tcp: i/o timeout'), ['shop', 'Unreachable · dial tcp: i/o timeout'])
   assert.deepEqual(says('user_invite', 'ac5f1c300b0b25de', 'viewer '), ['', 'Viewer'])
@@ -91,6 +102,8 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('machine_update', 'web-01', 'version 21; note "" -> ""; critical false -> false; user ops -> ops; groups  -> web; gateway edge -> '), ['web-01', 'Machine group – → web · Gateway edge → –'])
   assert.deepEqual(says('machine_update', 'switch-1', 'version 22; note "" -> ""; critical false -> false; user ops -> ops; gateway edge -> core; kept logins forgotten (the route changed)'), ['switch-1', 'Gateway edge → core · kept logins deleted'])
   assert.deepEqual(says('machine_login_clear', 'switch-1', 'kept logins forgotten (edge was registered again with another host key)'), ['switch-1', 'edge was registered again with another host key'])
+  assert.deepEqual(says('database_login_set', 'database:orders', 'account app: linked to a vault item'), ['orders', 'Account app · linked to a vault item'])
+  assert.deepEqual(says('machine_login_set', 'switch-1', 'account admin: updated from its vault item'), ['switch-1', 'Account admin · updated from its vault item'])
   assert.deepEqual(says('database_add', 'database:shop', 'postgres at db.example.com:5432; TLS require; TLS name db; accounts app,ro'), ['shop', 'postgres db.example.com:5432 · TLS, certificate not checked · TLS server name db · Accounts app,ro'])
   assert.deepEqual(says('database_update', 'database:shop', 'accounts app; groups '), ['shop', 'Accounts app · Machine group –'])
   assert.deepEqual(says('silence', '52a765f932ed', '1h30m0s: working; back soon', 'Shop is down'), ['Shop is down', '90 min · working; back soon'])
@@ -99,6 +112,16 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('vault.send.create', '0aed713903320aed', 'a file of 6428 bytes, encrypted'), ['', 'a file of 6428 B'])
   assert.deepEqual(says('vault.send.create', '0aed713903320aed', 'notes (a file of 6428 bytes, encrypted)'), ['notes', 'a file of 6428 B'])
   assert.deepEqual(says('config_put', 'monitor shop', 'version 32: clone of api'), ['Monitor shop', 'version 32 · clone of api'])
+})
+
+test('a place that uses an item is named in the words of whoever reads', () => {
+  const at = text => says('vault.item.push_result', 'ef2db727dd83cad658b61f00ad5791d8', text + ': updated', 'Item')[1].split(' · ')[0]
+  assert.equal(at('setting Mail server password (smtp.example.com:587)'), 'System settings Mail server password (smtp.example.com:587)')
+  assert.equal(at('setting Healing rule restart shop (hooks.example.com)'), 'System settings Healing rule restart shop (hooks.example.com)')
+  assert.equal(at('channel Ops chat / bot token (api.telegram.org)'), 'Notification channel Ops chat / Bot token (api.telegram.org)')
+  assert.equal(at('channel on call / night (push.example.com)'), 'Notification channel on call / night (push.example.com)')
+  assert.equal(at('telnet switch-1 / admin (192.0.2.20:23 through edge-1)'), 'Telnet device switch-1 / admin (192.0.2.20:23 through edge-1)')
+  assert.equal(at('database orders / app'), 'Database orders / app')
 })
 
 test('what has no wording keeps its text', () => {

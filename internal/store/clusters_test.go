@@ -128,3 +128,52 @@ func TestKubeCredential(t *testing.T) {
 		t.Fatal("the credential outlives the person's sessions")
 	}
 }
+
+// TestAClusterLosesTheMarkOfItsLink: whatever changes where a cluster's credential goes takes the mark of the vault's
+// link away in the same write, unless a new one comes with it; who gave the credential is kept.
+func TestAClusterLosesTheMarkOfItsLink(t *testing.T) {
+	s, _ := openTest(t)
+	add := func(name string) Cluster {
+		t.Helper()
+		_, c, err := s.AddCluster(Cluster{Name: name, Server: "https://k8s.example.com", CA: "ca", TLSServerName: "k8s", Credential: CredentialToken, Sealed: []byte("sealed"), Link: "l1"}, false, "alice", "api", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if c := add("prod"); c.Link != "l1" || c.CredentialBy != "alice" || c.CredentialAt.IsZero() {
+		t.Fatalf("added: %+v", c)
+	}
+	for what, x := range map[string]struct {
+		change func(*Cluster)
+		link   string
+		by     string
+	}{
+		"server":      {func(c *Cluster) { c.Server = "https://evil.example.com" }, "", "alice"},
+		"CA":          {func(c *Cluster) { c.CA = "another" }, "", "alice"},
+		"no check":    {func(c *Cluster) { c.CA, c.Insecure = "", true }, "", "alice"},
+		"name":        {func(c *Cluster) { c.TLSServerName = "" }, "", "alice"},
+		"note":        {func(c *Cluster) { c.Note = "the main one" }, "l1", "alice"},
+		"linked anew": {func(c *Cluster) { c.Server, c.Sealed, c.Link = "https://new.example.com", []byte("other"), "l2" }, "l2", "bob"},
+		"pushed":      {func(c *Cluster) { c.Sealed = []byte("other") }, "l1", "bob"},
+	} {
+		name := strings.ReplaceAll(strings.ToLower(what), " ", "-")
+		add(name)
+		_, c, err := s.UpdateCluster(name, 0, "bob", "api", func(c *Cluster) error { x.change(c); return nil }, nil)
+		if err != nil || c.Link != x.link || c.CredentialBy != x.by {
+			t.Errorf("%s: %+v %v", what, c, err)
+		}
+	}
+	was := add("staging")
+	for _, link := range []string{"l0", "", "l1"} {
+		if err := s.UnlinkCluster("staging", link); err != nil {
+			t.Fatal(err)
+		}
+		if c, _ := s.Cluster("staging"); (c.Link == "") != (link == "l1") || c.Version != was.Version || len(c.Sealed) == 0 {
+			t.Errorf("unlinked %q: %+v", link, c)
+		}
+	}
+	if err := s.UnlinkCluster("nowhere", "l1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no such cluster: %v", err)
+	}
+}

@@ -62,7 +62,8 @@ func (x *shownTargets) seen(id, version string) *InputTarget {
 	return nil
 }
 
-// heldWhole are the routes that take no version of what the value is given to, which is held whole meanwhile.
+// heldWhole are the routes that have what the value is given to held whole meanwhile: those that take no version of it,
+// and those of a login, which goes by way of machines that the version says nothing of.
 var heldWhole = map[string]bool{
 	"PUT " + prefix + "databases/{name}/accounts/{account}/login": true,
 	"PUT " + prefix + "machines/{name}/accounts/{account}/login":  true,
@@ -70,10 +71,10 @@ var heldWhole = map[string]bool{
 	"POST " + prefix + "notification-channels/test":               true,
 }
 
-// keep has what is called object stay as it was shown while the call is made: by its version where the route takes
-// that, and else whole.
+// keep has what is called object stay as it was shown while the call is made: whole (heldWhole), or by its version where
+// the route takes that.
 func (t *InputTarget) keep(c inputCall, object, field string, version int64) {
-	if takesField(c.route, field) {
+	if takesField(c.route, field) && !heldWhole[c.route.Name()] {
 		t.pin, object = map[string]any{field: version}, store.Versioned(object)
 	}
 	t.hold = append(t.hold, object)

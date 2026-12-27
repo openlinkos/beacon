@@ -53,8 +53,13 @@ func (s *Service) Check(ctx context.Context, who sshgate.Actor, name string) (Ch
 	if _, err := s.mayUseOrManage(who, c); err != nil {
 		return CheckResult{}, err
 	}
+	return s.check(ctx, who, c), nil
+}
+
+// check is Check for whoever may have it.
+func (s *Service) check(ctx context.Context, who sshgate.Actor, c store.Cluster) (res CheckResult) {
 	start := s.now()
-	res := CheckResult{Cluster: name}
+	res.Cluster = c.Name
 	defer func() {
 		res.Ms = s.now().Sub(start).Milliseconds()
 		detail := fmt.Sprintf("reachable %t, authenticated %t", res.Reachable, res.Authenticated)
@@ -64,12 +69,12 @@ func (s *Service) Check(ctx context.Context, who sshgate.Actor, name string) (Ch
 		if res.Problem != "" {
 			detail += ": " + res.Problem
 		}
-		_ = s.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "cluster_check", Target: store.ClusterTarget(name), Detail: clip(detail, 500)})
+		_ = s.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "cluster_check", Target: store.ClusterTarget(c.Name), Detail: clip(detail, 500)})
 	}()
 	cc, err := s.connFor(c)
 	if err != nil {
 		res.Problem = err.Error()
-		return res, nil
+		return res
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -100,7 +105,7 @@ func (s *Service) Check(ctx context.Context, who sshgate.Actor, name string) (Ch
 	code, b, err := call(http.MethodGet, "/version", nil)
 	if err != nil {
 		res.Problem = clip(errorText(err), 300)
-		return res, nil
+		return res
 	}
 	res.Reachable = true
 	var v struct {
@@ -113,15 +118,15 @@ func (s *Service) Check(ctx context.Context, who sshgate.Actor, name string) (Ch
 	switch {
 	case err != nil:
 		res.Problem = clip(errorText(err), 300)
-		return res, nil
+		return res
 	case code == http.StatusUnauthorized:
 		res.Problem = "the cluster does not take the credential Beacon keeps (401): give it a valid one"
-		return res, nil
+		return res
 	case code == http.StatusOK || code == http.StatusForbidden:
 		res.Authenticated = true // 403: it knows the credential, which may not read discovery
 	default:
 		res.Problem = fmt.Sprintf("the cluster answered /api with %d", code)
-		return res, nil
+		return res
 	}
 	review := []byte(`{"apiVersion":"authentication.k8s.io/v1","kind":"SelfSubjectReview"}`)
 	if code, b, err := call(http.MethodPost, "/apis/authentication.k8s.io/v1/selfsubjectreviews", review); err == nil && code == http.StatusCreated {
@@ -136,7 +141,7 @@ func (s *Service) Check(ctx context.Context, who sshgate.Actor, name string) (Ch
 			res.User = r.Status.UserInfo.Username
 		}
 	}
-	return res, nil
+	return res
 }
 
 // KubeconfigOptions shape a kubeconfig: Base is Beacon's URL (its public URL, else as the caller

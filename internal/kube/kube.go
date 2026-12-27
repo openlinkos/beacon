@@ -36,6 +36,7 @@ import (
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // sealDomain derives the key clusters' credentials are sealed with from the master key.
@@ -83,8 +84,9 @@ type Deps struct {
 
 // Service keeps clusters and proxies requests to them.
 type Service struct {
-	d    Deps
-	aead cipher.AEAD
+	d     Deps
+	aead  cipher.AEAD
+	vault *vault.Service // whose items credentials may come from (UseVault); nil without a vault
 
 	mu    sync.Mutex
 	conns map[string]*clusterConn // by cluster name: its transport, for its registration and version
@@ -126,8 +128,9 @@ type credential struct {
 // aad binds a sealed credential to the cluster and the registration it was sealed for.
 func aad(c store.Cluster) string { return sealDomain + "/" + c.Name + "/" + c.Registration }
 
-// seal puts cred in c, sealed to its name and registration.
-func (s *Service) seal(c *store.Cluster, cred credential) error {
+// seal puts cred in c, sealed to its name and registration, with the mark of the vault's link it came by; none for a
+// typed one.
+func (s *Service) seal(c *store.Cluster, cred credential, link string) error {
 	plain, err := json.Marshal(cred)
 	if err != nil {
 		return err
@@ -137,7 +140,7 @@ func (s *Service) seal(c *store.Cluster, cred credential) error {
 	if err != nil {
 		return err
 	}
-	c.Sealed, c.Credential = box, cred.Kind
+	c.Sealed, c.Credential, c.Link = box, cred.Kind, link
 	return nil
 }
 
@@ -213,8 +216,13 @@ func (s *Service) mayManage(who sshgate.Actor, critical bool) error {
 	if cli(who) {
 		return nil
 	}
-	p, ok := s.principal(who)
-	if !ok || !p.Has("machines:write") {
+	p, _ := s.principal(who) // nobody has no scope
+	return manages(p, critical)
+}
+
+// manages is mayManage for a principal as it is now.
+func manages(p store.Principal, critical bool) error {
+	if !p.Has("machines:write") {
 		return fmt.Errorf("%w: changing clusters requires the machines:write scope", ErrForbidden)
 	}
 	if !p.IsAll() {
@@ -229,6 +237,12 @@ func (s *Service) mayManage(who sshgate.Actor, critical bool) error {
 // manager reports whether p may manage clusters (mayManage), for what the API shows it.
 func manager(p store.Principal) bool { return p.Has("machines:write") && p.IsAll() }
 
+// sees reports whether p may see cluster c: who may manage clusters sees every one, anyone else those their rules give
+// them.
+func sees(p store.Principal, c store.Cluster) bool {
+	return p.CoversCluster(c) || manager(p) || p.Owner()
+}
+
 // localServer reports whether a cluster's API server is at this host's own address or link, by the
 // name given: only beacon on the host adds one there (the dialer checks the address reached too).
 func localServer(server string) bool {
@@ -240,7 +254,7 @@ func localServer(server string) bool {
 
 // ClusterView is a cluster as the API, the command line and the console show it: never its credential,
 // only its kind and that it is set. URL is where kubectl reaches it through Beacon; Use whether the
-// caller may use it now.
+// caller may use it now; Link the vault's link its credential came by.
 type ClusterView struct {
 	Name          string            `json:"name"`
 	Server        string            `json:"server"`
@@ -248,6 +262,7 @@ type ClusterView struct {
 	Insecure      bool              `json:"insecure_skip_tls_verify,omitempty"`
 	TLSServerName string            `json:"tls_server_name,omitempty"`
 	Credential    CredentialView    `json:"credential"`
+	Link          *vault.LinkView   `json:"link,omitempty"`
 	Impersonate   bool              `json:"impersonate"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	Groups        []string          `json:"groups,omitempty"`
@@ -276,9 +291,9 @@ func ProxyURL(base, name string) string {
 	return strings.TrimSuffix(base, "/") + "/k8s/" + name
 }
 
-func (s *Service) view(c store.Cluster, use bool) ClusterView {
+func (s *Service) view(c store.Cluster, use bool, link *vault.LinkView) ClusterView {
 	return ClusterView{Name: c.Name, Server: c.Server, CA: c.CA, Insecure: c.Insecure, TLSServerName: c.TLSServerName,
-		Credential: CredentialView{Kind: c.Credential, Set: len(c.Sealed) > 0}, Impersonate: c.Impersonate, Labels: c.Labels,
+		Credential: CredentialView{Kind: c.Credential, Set: len(c.Sealed) > 0}, Link: link, Impersonate: c.Impersonate, Labels: c.Labels,
 		Groups: c.Groups, Critical: c.Critical, Note: c.Note, URL: ProxyURL(s.d.PublicURL(), c.Name), Use: use, Version: c.Version,
 		Added: c.Added, AddedBy: c.AddedBy, Updated: c.Updated, UpdatedBy: c.UpdatedBy}
 }
@@ -287,10 +302,10 @@ func (s *Service) view(c store.Cluster, use bool) ClusterView {
 // give it.
 func (s *Service) Clusters(p store.Principal) []ClusterView {
 	out := []ClusterView{}
+	link := s.links(p)
 	for _, c := range s.d.Store.Clusters() {
-		covers := p.CoversCluster(c)
-		if covers || manager(p) || p.Owner() {
-			out = append(out, s.view(c, covers && p.UsesCluster(c)))
+		if sees(p, c) {
+			out = append(out, s.view(c, p.UsesCluster(c), link(c)))
 		}
 	}
 	return out
@@ -300,7 +315,7 @@ func (s *Service) Clusters(p store.Principal) []ClusterView {
 func (s *Service) AllClusters() []ClusterView {
 	out := []ClusterView{}
 	for _, c := range s.d.Store.Clusters() {
-		out = append(out, s.view(c, false))
+		out = append(out, s.view(c, false, nil))
 	}
 	return out
 }
@@ -311,18 +326,17 @@ func (s *Service) Cluster(p store.Principal, name string) (ClusterView, error) {
 	if !ok {
 		return ClusterView{}, fmt.Errorf("%w called %q", ErrNoCluster, name)
 	}
-	covers := p.CoversCluster(c)
-	if !covers && !manager(p) && !p.Owner() {
+	if !sees(p, c) {
 		return ClusterView{}, fmt.Errorf("%w called %q", ErrNoCluster, name)
 	}
-	return s.view(c, covers && p.UsesCluster(c)), nil
+	return s.view(c, p.UsesCluster(c), s.links(p)(c)), nil
 }
 
 // ---- adding, changing and removing clusters
 
 // ClusterInput adds a cluster: its API server and how to trust it, and its credential, given as a token,
-// as a client certificate and key, or as a kubeconfig (YAML) of which Context's cluster and user are
-// taken (none: its current context). Replace replaces a cluster of the same name.
+// as a client certificate and key, as the vault item that holds one of these, or as a kubeconfig (YAML) of which
+// Context's cluster and user are taken (none: its current context). Replace replaces a cluster of the same name.
 type ClusterInput struct {
 	Name          string            `json:"name"`
 	Server        string            `json:"server,omitempty"`
@@ -340,6 +354,7 @@ type ClusterInput struct {
 	Critical      bool              `json:"critical,omitempty"`
 	Note          string            `json:"note,omitempty"`
 	Replace       bool              `json:"replace,omitempty"`
+	FromVault
 }
 
 // credentialOf is the credential given: a token, or a client certificate and key; none when none is.
@@ -388,11 +403,16 @@ func (s *Service) Add(ctx context.Context, who sshgate.Actor, in ClusterInput) (
 		c.Server, c.CA, c.Insecure, c.TLSServerName = imp.Server, imp.CA, imp.Insecure, imp.TLSServerName
 		cred, given = imp.cred, true
 	}
-	if !given {
-		return ClusterView{}, fmt.Errorf("%w: a cluster needs a credential: a token, a client certificate and key, or a kubeconfig", ErrBadInput)
-	}
-	if err := checkCredential(cred); err != nil {
+	if err := in.check(who, given); err != nil {
 		return ClusterView{}, err
+	}
+	if !given && in.Item == "" {
+		return ClusterView{}, fmt.Errorf("%w: a cluster needs a credential: a token, a client certificate and key, a vault item, or a kubeconfig", ErrBadInput)
+	}
+	if given {
+		if err := checkCredential(cred); err != nil {
+			return ClusterView{}, err
+		}
 	}
 	if err := checkCA(c.CA); err != nil {
 		return ClusterView{}, err
@@ -404,22 +424,44 @@ func (s *Service) Add(ctx context.Context, who sshgate.Actor, in ClusterInput) (
 		return ClusterView{}, fmt.Errorf("%w: %s is this host's own address or link; only beacon kube on the host adds a cluster there", ErrForbidden, c.Server)
 	}
 	c.Local = cli(who) // its server, by address or by a name, may be this host's own
-	_, after, err := s.d.Store.AddCluster(c, in.Replace, who.Name, who.Via, func(c *store.Cluster) error { return s.seal(c, cred) },
-		func(before, after *store.Cluster) error {
-			return s.mayManage(who, after.Critical || before != nil && before.Critical)
-		}, store.Cause{Run: who.Run, Reason: who.Reason})
-	if err != nil {
-		return ClusterView{}, storeError(err)
+	var before *store.Cluster
+	var after store.Cluster
+	save := func(cred credential, v vault.LinkValue) (_ store.Cluster, err error) {
+		before, after, err = s.d.Store.AddCluster(c, in.Replace, who.Name, who.Via, func(c *store.Cluster) error { return s.seal(c, cred, v.Link) },
+			func(before, after *store.Cluster) error {
+				return s.mayManage(who, after.Critical || before != nil && before.Critical)
+			}, store.Cause{Run: who.Run, Reason: who.Reason})
+		if err != nil {
+			after = store.Cluster{} // there is none, or it is as it was
+		}
+		return after, storeError(err)
 	}
-	s.forget(after.Name)
-	s.d.Gate.Recheck() // what was open on a cluster replaced closes
-	s.echo(ctx, i18n.T(s.lang(), "%s added Kubernetes cluster %s (%s)", who.Name, after.Name, after.Server))
-	return s.view(after, false), nil
+	if in.Item != "" {
+		was, _ := s.d.Store.Cluster(c.Name)
+		if err := s.mayManage(who, c.Critical || was.Critical); err != nil { // before the vault is asked
+			return ClusterView{}, err
+		}
+		err = s.link(ctx, who, c.Name, in.FromVault, true, save)
+	} else {
+		_, err = save(cred, vault.LinkValue{})
+	}
+	if after.Name != "" { // stored, whatever the vault then said
+		s.forget(after.Name)
+		s.d.Gate.Recheck() // what was open on a cluster replaced closes
+		s.echo(ctx, i18n.T(s.lang(), "%s added Kubernetes cluster %s (%s)", who.Name, after.Name, after.Server))
+		if before != nil && before.Link != "" && in.Item == "" {
+			s.unlinked(ctx, who, after.Name)
+		}
+	}
+	if err != nil {
+		return ClusterView{}, err
+	}
+	return s.view(after, false, s.links(in.As)(after)), nil
 }
 
 // ClusterUpdate changes a cluster: what is given changes, the rest stays. A credential given (a token,
-// or a client certificate and key) replaces the one kept, which is never shown. A kept token goes only to the
-// server it was given for: another one, or a weaker check of its certificate, needs the token again.
+// a client certificate and key, or a vault item) replaces the one kept, which is never shown. A kept token goes only
+// to the server it was given for: another one, or a weaker check of its certificate, needs the token again.
 type ClusterUpdate struct {
 	Server        *string            `json:"server,omitempty"`
 	CA            *string            `json:"ca,omitempty"`
@@ -434,6 +476,7 @@ type ClusterUpdate struct {
 	Critical      *bool              `json:"critical,omitempty"`
 	Note          *string            `json:"note,omitempty"`
 	IfVersion     int64              `json:"if_version,omitempty"`
+	FromVault
 }
 
 // Pointing is c with where in points it: its API server, and what that one's certificate is checked against.
@@ -475,6 +518,9 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 	if err != nil {
 		return ClusterView{}, err
 	}
+	if err := in.check(who, given); err != nil {
+		return ClusterView{}, err
+	}
 	if given {
 		if err := checkCredential(cred); err != nil {
 			return ClusterView{}, err
@@ -490,71 +536,100 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 			return ClusterView{}, fmt.Errorf("%w: %w", ErrBadInput, err)
 		}
 	}
-	before, after, err := s.d.Store.UpdateCluster(name, in.IfVersion, who.Name, who.Via, func(c *store.Cluster) error {
-		was := *c
-		*c = in.Pointing(*c)
-		if in.Server != nil {
-			c.Local = cli(who)
-			if localServer(c.Server) && !cli(who) && !s.d.LocalClusters {
-				return fmt.Errorf("%w: %s is this host's own address or link; only beacon kube on the host puts a cluster there", ErrForbidden, c.Server)
+	var before, after store.Cluster
+	save := func(cred credential, v vault.LinkValue) (_ store.Cluster, err error) {
+		before, after, err = s.d.Store.UpdateCluster(name, in.IfVersion, who.Name, who.Via, func(c *store.Cluster) error {
+			was := *c
+			if v.Link != "" { // the item's credential goes to the server who links it was shown, or to the one they give here
+				if err := v.Fits(placeOf(was)); err != nil {
+					return err
+				}
 			}
+			*c = in.Pointing(*c)
+			if in.Server != nil {
+				c.Local = cli(who)
+				if localServer(c.Server) && !cli(who) && !s.d.LocalClusters {
+					return fmt.Errorf("%w: %s is this host's own address or link; only beacon kube on the host puts a cluster there", ErrForbidden, c.Server)
+				}
+			}
+			if in.Impersonate != nil {
+				c.Impersonate = *in.Impersonate
+			}
+			if in.Labels != nil {
+				c.Labels = *in.Labels
+			}
+			if in.Groups != nil {
+				c.Groups = *in.Groups
+			}
+			if in.Critical != nil {
+				c.Critical = *in.Critical
+			}
+			if in.Note != nil {
+				c.Note = *in.Note
+			}
+			if cred.Kind != "" {
+				return s.seal(c, cred, v.Link)
+			}
+			if sendsElsewhere(was, *c) {
+				return fmt.Errorf("%w: "+secrets.GiveAgain, ErrBadInput, "the token")
+			}
+			return nil
+		}, func(before, after *store.Cluster) error {
+			if err := s.mayManage(who, before.Critical || after.Critical); err != nil || cli(who) {
+				return err
+			}
+			p, ok := s.principal(who)
+			if !ok {
+				return ErrForbidden
+			}
+			if err := s.d.Store.Reach(p).MovesCluster(*before, *after); err != nil {
+				return fmt.Errorf("%w: %w", ErrForbidden, err)
+			}
+			return nil
+		}, store.Cause{Run: who.Run, Reason: who.Reason})
+		if err != nil {
+			after = store.Cluster{} // it is as it was
 		}
-		if in.Impersonate != nil {
-			c.Impersonate = *in.Impersonate
-		}
-		if in.Labels != nil {
-			c.Labels = *in.Labels
-		}
-		if in.Groups != nil {
-			c.Groups = *in.Groups
-		}
-		if in.Critical != nil {
-			c.Critical = *in.Critical
-		}
-		if in.Note != nil {
-			c.Note = *in.Note
-		}
-		if given {
-			return s.seal(c, cred)
-		}
-		if sendsElsewhere(was, *c) {
-			return fmt.Errorf("%w: "+secrets.GiveAgain, ErrBadInput, "the token")
-		}
-		return nil
-	}, func(before, after *store.Cluster) error {
-		if err := s.mayManage(who, before.Critical || after.Critical); err != nil || cli(who) {
-			return err
-		}
-		p, ok := s.principal(who)
+		return after, storeError(err)
+	}
+	if in.Item != "" {
+		was, ok := s.d.Store.Cluster(name)
 		if !ok {
-			return ErrForbidden
+			return ClusterView{}, fmt.Errorf("%w called %q", ErrNoCluster, name)
 		}
-		if err := s.d.Store.Reach(p).MovesCluster(*before, *after); err != nil {
-			return fmt.Errorf("%w: %w", ErrForbidden, err)
+		if err := s.mayManage(who, was.Critical || in.Critical != nil && *in.Critical); err != nil { // before the vault is asked
+			return ClusterView{}, err
 		}
-		return nil
-	}, store.Cause{Run: who.Run, Reason: who.Reason})
+		err = s.link(ctx, who, name, in.FromVault, false, save)
+	} else {
+		_, err = save(cred, vault.LinkValue{})
+	}
+	if after.Name != "" { // stored, whatever the vault then said
+		s.forget(name)
+		s.d.Gate.Recheck() // those who reached it through its groups or labels may not now
+		if before.Link != "" && after.Link == "" {
+			s.unlinked(ctx, who, name)
+		}
+		what := []string{}
+		if given {
+			what = append(what, "credential")
+		}
+		if before.Server != after.Server {
+			what = append(what, "server")
+		}
+		if len(what) > 0 {
+			s.echo(ctx, i18n.T(s.lang(), "%s changed Kubernetes cluster %s: %s", who.Name, name, strings.Join(what, ", ")))
+		}
+	}
 	if err != nil {
-		return ClusterView{}, storeError(err)
+		return ClusterView{}, err
 	}
-	s.forget(name)
-	s.d.Gate.Recheck() // those who reached it through its groups or labels may not now
-	what := []string{}
-	if given {
-		what = append(what, "credential")
-	}
-	if before.Server != after.Server {
-		what = append(what, "server")
-	}
-	if len(what) > 0 {
-		s.echo(ctx, i18n.T(s.lang(), "%s changed Kubernetes cluster %s: %s", who.Name, name, strings.Join(what, ", ")))
-	}
-	return s.view(after, false), nil
+	return s.view(after, false, s.links(in.As)(after)), nil
 }
 
 // Remove removes cluster name for who: what is open on it closes.
 func (s *Service) Remove(ctx context.Context, who sshgate.Actor, name string) error {
-	_, err := s.d.Store.DeleteCluster(name, who.Name, who.Via, func(before, _ *store.Cluster) error {
+	was, err := s.d.Store.DeleteCluster(name, who.Name, who.Via, func(before, _ *store.Cluster) error {
 		return s.mayManage(who, before.Critical)
 	}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
@@ -562,6 +637,9 @@ func (s *Service) Remove(ctx context.Context, who sshgate.Actor, name string) er
 	}
 	s.forget(name)
 	s.d.Gate.Recheck()
+	if was.Link != "" {
+		s.unlinked(ctx, who, name)
+	}
 	s.echo(ctx, i18n.T(s.lang(), "%s removed Kubernetes cluster %s", who.Name, name))
 	return nil
 }

@@ -15,16 +15,20 @@ import (
 // or the collections themselves: to another there is none.
 type Kept struct {
 	Name        string
-	Owner       string   // whose personal vault holds it; "" when it is shared
-	Collections []string // their names, when it is shared
-	Readers     []string // the people and the agents who may read its secrets, by name
-	Addresses   []string // where a login is used, or an API credential is sent
+	Owner       string        // whose personal vault holds it; "" when it is shared
+	Collections []string      // their names, when it is shared
+	Readers     []string      // the people and the agents who may read its secrets, by name
+	Addresses   []string      // where a login is used, or an API credential is sent
+	Links       []LinkedPlace // those that get its value too
 	Revision    int64
 	Updated     time.Time
 	UpdatedBy   string
 
 	asked whereabouts // what it is the answer to
 }
+
+// LinkedPlace is a place an item is linked to (links.go), by its kind, its name and where it sends the value.
+type LinkedPlace struct{ Kind, Name, Destination string }
 
 // whereabouts is an item, or where a new one would go, as someone asks for it.
 type whereabouts struct {
@@ -126,6 +130,9 @@ func (st *state) placed(it *itemRow, all []who) Kept {
 	}
 	for _, u := range it.Summary.URIs {
 		out.Addresses = append(out.Addresses, u.URI)
+	}
+	for _, l := range st.linksOf(it.ID, false) {
+		out.Links = append(out.Links, LinkedPlace{l.Kind, l.Name, l.Destination})
 	}
 	slices.SortFunc(out.Collections, strings.Compare)
 	slices.SortFunc(out.Readers, strings.Compare)

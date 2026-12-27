@@ -16,10 +16,13 @@ import { useCan, useMe } from '../../lib/session'
 import { Card, copyText, DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, ObjectPage, PageHeader, SkeletonRows, Tag, toast, useConfirm, useDraft, useOpen, Who } from '../../ui'
 import type { Column, Labels, MenuItem } from '../../ui'
 import { typeMarks } from '../monitoring/shared'
+import { placeAddress } from '../platform/entries'
+import { VaultSource, linkError, useVaultSource } from '../vault/link'
 import { AuthorisedNames, AuthorisedUsers, useAuthorised } from './authorised'
 import type { Authorised } from './authorised'
 import { useLoginChecks } from './last-check'
 import type { LastCheck } from './last-check'
+import { LoginKept } from './login'
 import { GroupPicker } from './machines'
 import { CommandTable } from './records'
 import { SessionPage, SessionTable } from './sessions'
@@ -302,7 +305,7 @@ function Accounts({ d, editable, lastOf, checking, onCheck, onForm, onChanged }:
   onForm: (form: string) => void
   onChanged: () => Promise<void>
 }) {
-  const { t, format } = useI18n()
+  const { t } = useI18n()
   const [confirm, confirmDialog] = useConfirm()
   const forget = (account: string) => confirm({
     title: t('Forget the login of {account} on {name}?', { account, name: d.name }),
@@ -329,9 +332,7 @@ function Accounts({ d, editable, lastOf, checking, onCheck, onForm, onChanged }:
     { key: 'note', header: t('Note'), render: a => a.note ? <span className="cell-clip" title={a.note}>{a.note}</span> : null },
     {
       key: 'login', header: t('Login'), value: a => (a.login_set ? a.login_set_at : ''),
-      render: a => a.login_set
-        ? <span className="last-check"><span className="pill-status success">{t('Kept by Beacon')}</span>{a.login_set_at && <small title={format.dateTime(a.login_set_at)}>{t('Set by {who} {when}', { who: a.login_set_by ?? '–', when: format.relative(a.login_set_at) })}</small>}</span>
-        : <span className="pill-status warning">{t('Not kept')}</span>,
+      render: a => <LoginKept login={a} />,
     },
     {
       key: 'state', header: t('Last check'), width: '180px', value: a => lastOf(d, a)?.status ?? '',
@@ -748,13 +749,15 @@ function Result({ engine, result }: { engine: Engine; result: SQLResult }) {
 // ---- a login
 
 // LoginForm gives Beacon the login of a database's account, or changes it, over the database: write-only, so the form starts
-// empty and, for a login kept, a field left empty keeps what Beacon keeps.
+// empty and, for a login kept, a field left empty keeps what Beacon keeps. Or it comes from an item of the vault.
 function LoginForm({ database, account, onClose, onSaved }: { database: Database; account: DatabaseAccount; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n()
   const kept = account.login_set
   // Redis's own user for a server with requirepass alone is default; an ACL user is named instead
   const [user, setUser] = useState(kept ? '' : database.engine === 'redis' ? 'default' : account.name)
   const [password, setPassword] = useState('')
+  const [seen] = useState(database) // what the form says of it, though it changes meanwhile
+  const from = useVaultSource(account.link, undefined, seen.destination)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function save(e: FormEvent) {
@@ -762,32 +765,34 @@ function LoginForm({ database, account, onClose, onSaved }: { database: Database
     setBusy(true)
     setError('')
     try {
-      const body: { user?: string; password?: string } = {}
-      if (!kept || user.trim()) body.user = user.trim()
-      if (!kept || password) body.password = password
-      await api.put<Database>('/databases/' + enc(database.name) + '/accounts/' + enc(account.name) + '/login', body)
+      const typed: { user?: string; password?: string } = {}
+      if (!kept || user.trim()) typed.user = user.trim()
+      if (!kept || password) typed.password = password
+      await api.put<Database>('/databases/' + enc(database.name) + '/accounts/' + enc(account.name) + '/login', from.typed ? typed : from.linked ? {} : { ...from.body, if_version: seen.version })
       setPassword('')
       toast(t('Beacon keeps the login for {account}', { account: account.name }))
       await onSaved()
     } catch (err) {
-      setError(errorText(err))
+      setError(linkError(err, from))
     } finally {
       setBusy(false)
     }
   }
   return (
-    <Dialog title={t('Login for {account} on {name}', { account: account.name, name: database.name })} onClose={onClose}
+    <Dialog title={t('Login for {account} on {name}', { account: account.name, name: database.name })} subtitle={placeAddress(seen.destination, { t })} onClose={onClose}
       footer={<>
         <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>
-        <button type="submit" form="db-login" className="button primary" disabled={busy || (!kept && !user.trim())}>{t('Save')}</button>
+        <button type="submit" form="db-login" className="button primary" disabled={busy || !from.ready || from.typed && !user.trim() && (!kept || !password)}>{t('Save')}</button>
       </>}>
       <form id="db-login" className="ws-form" onSubmit={save}>
-        <Field label={t('Username')} htmlFor="db-login-user" help={kept ? t('Leave a field empty to keep what is saved.') : database.engine === 'redis' ? t('default with requirepass alone, or an ACL user') : undefined}>
-          <input id="db-login-user" value={user} autoFocus autoComplete="off" spellCheck={false} onChange={e => setUser(e.target.value)} />
-        </Field>
-        <Field label={t('Password')} htmlFor="db-login-password">
-          <input id="db-login-password" type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} />
-        </Field>
+        <VaultSource from={from} id="db-login" types={['login']} disabled={busy}>
+          <Field label={t('Username')} htmlFor="db-login-user" help={kept ? t('Leave a field empty to keep what is saved.') : database.engine === 'redis' ? t('default with requirepass alone, or an ACL user') : undefined}>
+            <input id="db-login-user" value={user} autoFocus autoComplete="off" spellCheck={false} onChange={e => setUser(e.target.value)} />
+          </Field>
+          <Field label={t('Password')} htmlFor="db-login-password">
+            <input id="db-login-password" type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} />
+          </Field>
+        </VaultSource>
         {error && <p className="operation-error" role="alert">{error}</p>}
       </form>
     </Dialog>

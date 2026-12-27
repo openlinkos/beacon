@@ -22,6 +22,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 const (
@@ -54,6 +55,8 @@ type storedSecrets struct {
 	S3SecretAccessKey       string                 `json:"s3_secret_access_key,omitempty"`
 	VictoriaMetricsPassword string                 `json:"victoriametrics_password,omitempty"`
 	AgentSecrets            map[string]AgentSecret `json:"agent_secrets,omitempty"`
+	// Sources say of the secrets above where each came from, by its place (links.go).
+	Sources map[string]store.SecretSource `json:"sources,omitempty"`
 	olderSecrets
 }
 
@@ -152,14 +155,31 @@ type SettingsInput struct {
 	// administer (store.Principal.Administers). A recipient's press on a card or a message acts as that person,
 	// so whoever chose the recipients, or the keys the presses are checked with, would act as anyone.
 	SamePeople bool `json:"-"`
+	// Linked are the secrets that come from items of the vault in place of typed ones, by their place (LinkInputs).
+	// pushed says that the vault brings one by itself, which changes nothing else, nor whose the rules are.
+	Linked map[string]vault.LinkValue `json:"-"`
+	pushed bool
 	// gone are the agents that are no more (names.go): the rules they saved are nobody's.
 	gone []string
 }
 
+// SavedBy says who saves the settings, for the healing rules, which are whoever's saved them: p's key when it is a
+// person or an agent, or no one; the credential p came with, since an OAuth sign-in may allow less than the agent has;
+// whether p is an agent, and may run jobs, as a rule that runs one does with its rights; whether p may change who the
+// recipients are, which only who administers does; and the run and the reason who came with, for the record.
+func (in *SettingsInput) SavedBy(p store.Principal, why store.Cause) {
+	in.Cause = why
+	in.ByAgent, in.NoJobs, in.SamePeople = p.Agent != "", !p.Has("machines:ssh"), !p.Administers()
+	if p.ActsForPerson() {
+		in.By, in.ByCred = p.Key(), p.Cred()
+	}
+}
+
 // Manager coordinates reading, encrypting, validating and hot-reloading Beacon's database settings.
 type Manager struct {
-	store *store.Store
-	aead  cipher.AEAD
+	store   *store.Store
+	aead    cipher.AEAD
+	linkMAC []byte // of what the secrets are bound to (links.go)
 
 	mu      sync.RWMutex
 	version int64
@@ -183,7 +203,11 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{store: st, aead: aead}
+	mac, err := secrets.DeriveKey(masterKey, linkCipherDomain)
+	if err != nil {
+		return nil, err
+	}
+	m := &Manager{store: st, aead: aead, linkMAC: mac}
 	stored, err := st.LoadSettings()
 	if err != nil {
 		return nil, err
@@ -568,6 +592,11 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		}
 	}
 	giveRuleIDs(nextCfg.Agents, m.raw.Agents)
+	given, err := m.takeLinked(&nextCfg, &in, actor)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, SettingsView{}, err
+	}
 	if err := m.ownRules(nextCfg.Agents, in); err != nil {
 		m.mu.Unlock()
 		return nil, SettingsView{}, err
@@ -589,6 +618,9 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 	compiled, err := Compile(nextCfg, nextSec)
 	if err == nil {
 		err = carriedSettings(m.cfg, compiled, m.sec, in.Secrets)
+	}
+	if err == nil {
+		err = m.staysPut(compiled, &nextSec, in.Linked)
 	}
 	if err == nil {
 		err = m.knownChats(nextCfg.Feishu.OnCall, nextSec)
@@ -616,6 +648,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		m.mu.Unlock()
 		return compiled, view, nil
 	}
+	nextSec.Sources = m.sources(compiled, &nextSec, given)
 	ssec := fromSecrets(nextSec)
 	secBytes, err := m.sealSecrets(ssec)
 	if err != nil {
@@ -726,6 +759,12 @@ func (m *Manager) ownRules(next []Agent, in SettingsInput) error {
 	for i := range next {
 		a := &next[i]
 		a.SavedBy, a.SavedCred = "", ""
+		if in.pushed {
+			if j := slices.IndexFunc(m.raw.Agents, func(old Agent) bool { return old.Key() == a.Key() }); j >= 0 {
+				a.SavedBy, a.SavedCred = m.raw.Agents[j].SavedBy, m.raw.Agents[j].SavedCred
+			}
+			continue
+		}
 		if a.Kind != RuleJob {
 			if err := m.ownCall(a, in); err != nil {
 				return fmt.Errorf("agents.%s: %w", a.Name, err)
@@ -1067,6 +1106,7 @@ func toSecrets(s storedSecrets, sshPair storedSSHKeys) Secrets {
 		S3SecretAccessKey:       s.S3SecretAccessKey,
 		VictoriaMetricsPassword: s.VictoriaMetricsPassword,
 		AgentSecrets:            s.AgentSecrets,
+		Sources:                 s.Sources,
 	}
 }
 
@@ -1089,6 +1129,7 @@ func fromSecrets(s Secrets) storedSecrets {
 		S3SecretAccessKey:       s.S3SecretAccessKey,
 		VictoriaMetricsPassword: s.VictoriaMetricsPassword,
 		AgentSecrets:            s.AgentSecrets,
+		Sources:                 s.Sources,
 	}
 }
 

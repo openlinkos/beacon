@@ -1,4 +1,5 @@
 // The bastion's resources as the REST API answers them (internal/api/openapi.yaml).
+import type { VaultLink } from '../vault/shared'
 
 // Cluster is a Kubernetes cluster whose credential Beacon keeps (never shown: only its kind and that it
 // is set). url is where kubectl reaches it through Beacon; use, whether the reader may use it now.
@@ -9,6 +10,7 @@ export type Cluster = {
   insecure_skip_tls_verify?: boolean
   tls_server_name?: string
   credential: { kind?: 'token' | 'client_certificate'; set: boolean }
+  link?: VaultLink // the vault item it comes from
   impersonate: boolean
   labels?: Record<string, string>
   groups?: string[]
@@ -34,15 +36,16 @@ export type KubeRequest = {
 }
 
 // Database is a database server whose logins Beacon keeps (never shown: each account says only whether
-// one is kept, when and by whom). use: whether the reader may use it now, as an account whose use
+// one is kept, when and by whom, and the vault item it comes from, if one). use: whether the reader may use it now, as an account whose use
 // is set; forward, the ssh command that forwards a local port to it for the reader's own client.
 export type DatabaseEngine = 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis'
-export type DatabaseAccount = { name: string; note?: string; login_set: boolean; login_set_at?: string; login_set_by?: string; use: boolean }
+export type DatabaseAccount = { name: string; note?: string; login_set: boolean; login_set_at?: string; login_set_by?: string; link?: VaultLink; use: boolean }
 export type Database = {
   name: string
   engine: DatabaseEngine
   address: string
   via?: string // the machine Beacon reaches it through; none: from Beacon's host
+  destination: string // where its logins are sent: address, and via
   tls: 'off' | 'require' | 'verify'
   ca?: string
   tls_server_name?: string
@@ -108,7 +111,7 @@ export type MachineAccount = { name: string; note?: string }
 // An account as a machine shows it: on a Telnet device, whether Beacon keeps its login (never the login)
 // and the prompts it waits for when they are not the defaults.
 export type MachineAccountView = MachineAccount & {
-  login_set?: boolean; login_prompt?: string; password_prompt?: string; shell_prompt?: string
+  login_set?: boolean; link?: VaultLink; login_prompt?: string; password_prompt?: string; shell_prompt?: string
   connectivity?: Connectivity // its last check of SSH
   connectivity_history?: ConnectivityRun[] // on the machine's own page: its checks in runs of the same outcome, oldest first
 }
@@ -127,6 +130,7 @@ export type Machine = {
   metadata_version: number
   address: string // where its gateway connects to, for a machine behind one
   gateway?: string // the machine Beacon reaches it through
+  destination?: string // of a Telnet device: where its login is sent, address and gateway
   gateway_for?: string[] // the machines that go through it
   // telnet: a network device with a shell and no files: no host key, no setup, no file manager; Beacon
   // signs in with the login it keeps for the account (login_set), or a person types it at its prompt

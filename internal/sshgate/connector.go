@@ -580,6 +580,7 @@ func (g *Gate) addConnector(ctx context.Context, who Actor, in MachineInput) (Ad
 		}
 	}
 	var err error
+	defer g.endLinks(ctx, who)()
 	m, err = g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
 		detail := strings.Join(strings.Fields("connector "+m.ConnectorFingerprint+" "+keyFingerprints(m)), " ")
 		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_add", Target: m.Name, Detail: detail}}
@@ -597,7 +598,7 @@ func (g *Gate) addConnector(ctx context.Context, who Actor, in MachineInput) (Ad
 		g.post(ctx, i18n.T(g.d.Lang, "%s added machine %s (%s)", who.Name, m.Name, store.ConnectorAddress))
 	}
 	t, _ := g.principal(who)
-	return Added{Machine: g.view(m, t), TrustedUserCAKey: g.CAPublicKey(), Connector: g.connectorSetup(m)}, nil
+	return Added{Machine: g.view(m, t, g.linksFor(who, PlaceTelnet)), TrustedUserCAKey: g.CAPublicKey(), Connector: g.connectorSetup(m)}, nil
 }
 
 // SetConnector sets or changes the key a connector machine connects out with. A connection signed in
@@ -639,7 +640,7 @@ func (g *Gate) SetConnector(ctx context.Context, who Actor, name, key string) (M
 	}
 	g.post(ctx, i18n.T(g.d.Lang, "%s set the connector key of machine %s", who.Name, name))
 	t, _ := g.principal(who)
-	return g.view(m, t), nil
+	return g.view(m, t, g.linksFor(who, PlaceTelnet)), nil
 }
 
 // ConnectorSetup is what a machine behind NAT needs on its side, as machine add prints it.

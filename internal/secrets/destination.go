@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"net"
 	"net/url"
 	"strings"
 )
@@ -23,6 +24,26 @@ func SameDestination(was, now string) bool {
 	a, okA := serverOf(was)
 	b, okB := serverOf(now)
 	return okA && okB && a.host == b.host && a.port == b.port && (b.tls || !a.tls)
+}
+
+// ServerOf names the server a web address leads to, without the path, in which there may be a secret: "" for what is
+// no web address. Two addresses with one name are one destination.
+func ServerOf(address string) string {
+	s, ok := serverOf(address)
+	if !ok {
+		return ""
+	}
+	scheme, usual := "http", "80"
+	if s.tls {
+		scheme, usual = "https", "443"
+	}
+	host := s.host
+	if s.port != usual {
+		host = net.JoinHostPort(host, s.port)
+	} else if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return scheme + "://" + host
 }
 
 type server struct {

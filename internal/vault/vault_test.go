@@ -564,3 +564,35 @@ func TestReopenKeepsTheHeadAndRefusesRollback(t *testing.T) {
 }
 
 type kvTx = kv.Tx
+
+// TestReadingBesideAChange: whoever reads finds a head its anchor does not have yet, and brings the anchor up to it,
+// at the moment the change does.
+func TestReadingBesideAChange(t *testing.T) {
+	e := newEnv(t)
+	it := e.login(e.alice, "Database", e.collection("Ops").ID)
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if list, err := e.v.List(e.alice, Filter{}); err != nil || len(list) != 1 {
+					t.Errorf("a list beside a change: %d items, %v", len(list), err)
+					return
+				}
+			}
+		})
+	}
+	for i := range 150 {
+		if _, err := e.v.SetPassword(e.ctx, e.alice, "console", it.ID, "Correct-Horse-1"+itoa(i), 0); err != nil {
+			t.Errorf("change %d: %v", i, err)
+			break
+		}
+	}
+	close(stop)
+	wg.Wait()
+}
