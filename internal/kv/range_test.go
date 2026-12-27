@@ -12,6 +12,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"log"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -380,13 +381,17 @@ func TestRangeStopsWhenItFails(t *testing.T) {
 // not its caller looks at the error.
 func TestFailedReadIsLogged(t *testing.T) {
 	db, _ := openSQLite(t)
-	var log bytes.Buffer
-	before := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-	defer slog.SetDefault(before)
+	var logged bytes.Buffer
+	before, out, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	defer func() { // SetDefault sends the log package into the buffer as well, and does not take it out again
+		slog.SetDefault(before)
+		log.SetOutput(out)
+		log.SetFlags(flags)
+	}()
 	failedReads.Clear()
-	if err := db.View(func(Tx) error { return errors.New("the caller's own") }); err == nil || log.Len() > 0 {
-		t.Fatalf("an error of the caller's own: %v, logged %q", err, log.String())
+	if err := db.View(func(Tx) error { return errors.New("the caller's own") }); err == nil || logged.Len() > 0 {
+		t.Fatalf("an error of the caller's own: %v, logged %q", err, logged.String())
 	}
 	for range 2 {
 		_ = db.View(func(tx Tx) error {
@@ -394,7 +399,7 @@ func TestFailedReadIsLogged(t *testing.T) {
 			return nil
 		})
 	}
-	if s := log.String(); strings.Count(s, "database read failed") != 1 || !strings.Contains(s, "reader=kv.TestFailedReadIsLogged") || !strings.Contains(s, "conn busy") {
+	if s := logged.String(); strings.Count(s, "database read failed") != 1 || !strings.Contains(s, "reader=kv.TestFailedReadIsLogged") || !strings.Contains(s, "conn busy") {
 		t.Fatalf("logged %q", s)
 	}
 }
