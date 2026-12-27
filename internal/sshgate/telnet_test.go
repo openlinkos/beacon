@@ -424,6 +424,7 @@ var (
 // device but neither the recording nor the transcript nor any record; the lines entered are the
 // transcript and the command records, as typed; the audit log and the chat hear of the session.
 func TestTelnetSession(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := newTelnetDevice(t, "router")
@@ -553,6 +554,7 @@ func TestTelnetSession(t *testing.T) {
 // in the terminal and its recording; it takes the echo over to read a token at a prompt that names no
 // password, and Beacon hides that line as well.
 func TestTelnetLineMode(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	dev := newTelnetDevice(t, "line")
 	e.routes(map[string]route{"old-box.example.net:23": {to: dev.addr}})
@@ -585,6 +587,7 @@ func TestTelnetLineMode(t *testing.T) {
 // TestTelnetTerminateRecheck: a session on a Telnet device is ended by a person, and closed by Recheck
 // once its person's access is gone, as an SSH browser session is.
 func TestTelnetTerminateRecheck(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := newTelnetDevice(t, "router")
@@ -650,6 +653,7 @@ func TestTelnetTerminateRecheck(t *testing.T) {
 // for the gateway's hop; the session names the gateway; Check connection goes the same way. A Telnet
 // device is nobody's gateway.
 func TestTelnetThroughGateway(t *testing.T) {
+	t.Parallel()
 	n := newGatewayNet(t)
 	e := n.e
 	ctx := context.Background()
@@ -703,6 +707,7 @@ func TestTelnetThroughGateway(t *testing.T) {
 // says what works there; a file sent to a group passes it by. A device behind NAT, a machine through a
 // Telnet device and a name that turns out to be Beacon's own host are refused.
 func TestTelnetRefused(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := newTelnetDevice(t, "router")
@@ -809,7 +814,7 @@ func mustPrincipal(t *testing.T, e *env, name string) store.Principal {
 // TestTelnetCheck: Check connection opens the connection and reads the device's first bytes: ready when
 // it answers, telnet_silent when it says nothing, telnet_closed when it closes at once, unreachable when
 // nothing listens.
-func TestTelnetCheck(t *testing.T) {
+func TestTelnetCheck(t *testing.T) { // not beside others: it changes a time all share
 	e := telnetPeople(t)
 	ctx := context.Background()
 	wait := telnetAnswerWait
@@ -840,6 +845,7 @@ func TestTelnetCheck(t *testing.T) {
 // TestTelnetAnswerIsACheck: a device that sends anything in a session has passed a check, as Check
 // connection has it, for a person at its terminal and for an agent's command; one that says nothing has not.
 func TestTelnetAnswerIsACheck(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	for _, c := range []struct {
 		name, mode string
@@ -869,6 +875,7 @@ func TestTelnetAnswerIsACheck(t *testing.T) {
 // pasted together); or while a device in line mode hides it. A shell prompt is not a password prompt,
 // whatever its host is called, and a line too long for a password is not hidden past its limit.
 func TestTelnetSecrets(t *testing.T) {
+	t.Parallel()
 	hidden := func(prompt, typed string) bool {
 		s := &telnetSecrets{}
 		s.output([]byte(prompt), false)
@@ -932,6 +939,7 @@ func TestTelnetSecrets(t *testing.T) {
 // stays on (asking again would wait for an answer a device never gives, and Beacon would echo every
 // line a second time), and the window size it asked for is told on each resize.
 func TestTelnetOfferAfterTheDevice(t *testing.T) {
+	t.Parallel()
 	var c telnetCodec
 	c.cols, c.rows = 80, 24
 	_, answer := c.feed([]byte{tnIAC, tnWILL, optEcho, tnIAC, tnWILL, optSGA, tnIAC, tnDO, optNAWS}, nil, nil)
@@ -952,6 +960,7 @@ func TestTelnetOfferAfterTheDevice(t *testing.T) {
 // TestTelnetAsksAfterClose: a device that goes on asking for options as its session ends gets no
 // answer, and nothing else comes of it.
 func TestTelnetAsksAfterClose(t *testing.T) {
+	t.Parallel()
 	near, device := net.Pipe()
 	defer func() { _ = near.Close() }()
 	tc := newTelnetConn(near, 80, 24, func() {})
@@ -984,6 +993,7 @@ func TestTelnetAsksAfterClose(t *testing.T) {
 // terminal type and window size, refuses the rest once, never answers what changes nothing, and tells the
 // device each new window size once it agreed to NAWS, 255 doubled.
 func TestTelnetCodec(t *testing.T) {
+	t.Parallel()
 	var c telnetCodec
 	c.cols, c.rows = 80, 24
 	offer := c.offer()

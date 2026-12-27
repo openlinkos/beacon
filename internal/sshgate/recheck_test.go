@@ -13,6 +13,7 @@ import (
 )
 
 func TestPersonalSSHIdentity(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	code, _, err := e.st.CreateSetupLink()
@@ -124,6 +125,7 @@ func alive(t *testing.T, done <-chan struct{}, what string) {
 // owner, revoking its OAuth grant or removing its key closes what it has open on the channel at once;
 // what may still reach its machine stays open.
 func TestRecheckClosesSessions(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 

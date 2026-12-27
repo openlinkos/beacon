@@ -31,6 +31,7 @@ func connectivity(t *testing.T, e *env) map[string]*Connectivity {
 // and time, as Check SSH does and with no session; that it checks nothing while paused or on a standby;
 // and that a machine added again, or removed, keeps no earlier outcome.
 func TestScheduledConnectivity(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	down := store.Machine{Name: "down", Address: ports.Refusing(t), User: "beacon", HostKey: authorized(testutil.Signer(t)), Added: time.Now()}
 	if err := e.st.PutMachine(down); err != nil {
@@ -104,6 +105,7 @@ func TestScheduledConnectivity(t *testing.T) {
 // the caller may use; each account keeps its last outcome, and its history in runs of the same outcome;
 // the machine's is its default account's.
 func TestConnectivityByAccount(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	refuseOps := true
 	tg := newTargetWith(t, e.g.d.CA.PublicKey(), func(cfg *ssh.ServerConfig) {
@@ -201,6 +203,7 @@ func TestConnectivityByAccount(t *testing.T) {
 // TestConnectivityHistoryBounds: an account's history keeps at most store.ConnectivityRuns runs, and
 // none that ended more than store.ConnectivityKeep ago but its last.
 func TestConnectivityHistoryBounds(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	m, _ := e.st.Machine("box")
 	at := time.Now().Add(-40 * 24 * time.Hour)
@@ -233,6 +236,7 @@ func TestConnectivityHistoryBounds(t *testing.T) {
 // TestConnectivityFilters: account_failed keeps a machine whose last check as any of its accounts failed,
 // another than its default too, which failed does not; a machine never checked is in neither.
 func TestConnectivityFilters(t *testing.T) {
+	t.Parallel()
 	ready := &Connectivity{Status: SSHCheckReady}
 	refused := &Connectivity{Status: SSHCheckAuthenticationIncomplete}
 	for _, c := range []struct {
@@ -258,6 +262,7 @@ func TestConnectivityFilters(t *testing.T) {
 // TestConnectivityEvery: Beacon checks every machine every five minutes unless ssh.connectivity_check
 // says otherwise, and not at all when it says off, until it is set again.
 func TestConnectivityEvery(t *testing.T) {
+	t.Parallel()
 	g := &Gate{}
 	if d := g.connectivityEvery(); d != connectivityDefault {
 		t.Errorf("unset: %v", d)

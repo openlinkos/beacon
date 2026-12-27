@@ -19,6 +19,7 @@ import (
 // output, also when its \r ended the event before; what is \r\n already, the header and the input
 // stay as they are.
 func TestReplayable(t *testing.T) {
+	t.Parallel()
 	in := strings.Join([]string{
 		`{"version":3,"term":{"cols":80,"rows":24},"command":"ls\n"}`,
 		`[0.1,"o","a\nb\r\nc\r"]`,
@@ -43,6 +44,7 @@ func TestReplayable(t *testing.T) {
 }
 
 func TestTerminal(t *testing.T) {
+	t.Parallel()
 	yes, no := true, false
 	for _, c := range []struct {
 		r    store.SessionRecord
@@ -63,6 +65,7 @@ func TestTerminal(t *testing.T) {
 // TestNoKeysRecorded: what is typed into a terminal is in neither the recording nor the transcript's
 // stdin, whatever opened the terminal; it is counted. A command without one keeps its stdin.
 func TestNoKeysRecorded(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	m, _ := e.st.Machine("box")
 	for i, c := range []struct {
@@ -108,6 +111,7 @@ func TestNoKeysRecorded(t *testing.T) {
 // TestOlderRecordings: a session recorded when keys still were keeps its files as they were sealed, and
 // no reader is handed the keys in them; what is left plays at its own times.
 func TestOlderRecordings(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	yes := true
 	r := store.SessionRecord{ID: "20260101-120000-abcdef-1", Agent: "alice", Principal: "user:alice", Machine: "box", Kind: "shell", PTY: &yes, Started: time.Now().Add(-time.Hour).UTC(),

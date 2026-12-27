@@ -239,6 +239,7 @@ func pgServer(answer byte) func(io.Reader, io.Writer) error {
 }
 
 func TestForwardRecordsPostgres(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	reply := append(pgMsg('Z', []byte{'I'}), noise(200<<10, 1)...)
 	f := startFakeDB(t, pgServer('N'), reply)
@@ -306,6 +307,7 @@ func TestForwardRecordsPostgres(t *testing.T) {
 }
 
 func TestForwardPostgresEncrypted(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	f := startFakeDB(t, pgServer('S'), noise(4<<10, 2))
 	e.declare(t, f.port, store.DatabasePostgres)
@@ -341,6 +343,7 @@ func TestForwardPostgresEncrypted(t *testing.T) {
 // Garbage stops the reading, never the forward, and a huge statement neither, which is recorded cut: the
 // bytes on both sides stay the same.
 func TestForwardPostgresGarbageAndHuge(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	reply := noise(300<<10, 4)
 
@@ -451,6 +454,7 @@ func readMyPacket(t *testing.T, r io.Reader) []byte {
 }
 
 func TestForwardRecordsMySQL(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	reply := append(myPacket(2, []byte{0, 0, 0, 2, 0, 0, 0}), noise(200<<10, 6)...)
 	f := startFakeDB(t, myHello(myCaps), reply)
@@ -507,6 +511,7 @@ func TestForwardRecordsMySQL(t *testing.T) {
 }
 
 func TestForwardMySQLEncryptedGarbageAndHuge(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	reply := noise(100<<10, 7)
 
@@ -599,6 +604,7 @@ func (s *slowReader) client(p []byte) {
 // A reader that falls behind is dropped, without the relay ever waiting for it, and the forward's record
 // says so; what it had read before stays recorded.
 func TestInspectorDroppedWhenBehind(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	m, _ := e.st.Machine("box")
 	s := e.g.newSession(Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}, m, "20261203-120000-abcdef")
@@ -664,6 +670,7 @@ func validStreams() map[string][2][]byte {
 }
 
 func TestDBReadersSurviveAnything(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(7, 11))
 	streams := validStreams()
 	for round := range 3000 {
@@ -719,6 +726,7 @@ func FuzzMySQLReader(f *testing.F) {
 // TestScrubSecrets: a server's message that repeats a password the statement sets (PostgreSQL, MySQL and
 // SQL Server each quote the statement where it went wrong) keeps none of it.
 func TestScrubSecrets(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ stmt, msg, want string }{
 		{"ALTER ROLE app PASSWORD 'n3w-Pa55word", `unterminated quoted string at or near "'n3w-Pa55word"`, `unterminated quoted string at or near "'***"`},
 		{"ALTER USER 'app'@'%' IDENTIFIED BY 'n3w-Pa55word' REQUIRE NONE x",
@@ -738,6 +746,7 @@ func TestScrubSecrets(t *testing.T) {
 // TestServerMessagesCut: a server's message is kept the same way whichever the engine: on one line,
 // then cut at 500 characters, so that a message with many line breaks keeps as much of itself as any.
 func TestServerMessagesCut(t *testing.T) {
+	t.Parallel()
 	msg := strings.Repeat("near \n\t  ", 120) // 120 words, 599 characters on one line
 	want := strings.Repeat("near ", 100) + "…"
 	if got := cutMessage(msg); got != want {
@@ -754,6 +763,7 @@ func TestServerMessagesCut(t *testing.T) {
 }
 
 func TestSQLText(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"SELECT 1":                    "SELECT 1",
 		"ALTER USER app PASSWORD 'x'": "ALTER USER app PASSWORD '***'",

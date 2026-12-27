@@ -18,6 +18,7 @@ import (
 // longer run jobs is refused and on record; only the maker changes what it runs, and a person with
 // machines:write may switch it off; agents and tokens schedule nothing.
 func TestScheduledJobs(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -128,6 +129,7 @@ func TestScheduledJobs(t *testing.T) {
 // TestSavedJobByHand: a saved job without a schedule is never started by the clock; its maker runs it, the
 // run a job of its own through what they asked with, in its history with how it went; no one else runs it.
 func TestSavedJobByHand(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -221,6 +223,7 @@ func runsEnd(t *testing.T, saved string, gates ...*Gate) {
 // TestSavedJobOneRunAtATime: while a run of a saved job goes on, neither its schedule nor its maker starts
 // another, whatever ran in between: here an alert's run on another machine.
 func TestSavedJobOneRunAtATime(t *testing.T) {
+	t.Parallel()
 	e, alice, v := savedJobEnv(t)
 	ctx := context.Background()
 	other, _ := e.st.Machine("box")
@@ -269,6 +272,7 @@ func TestSavedJobOneRunAtATime(t *testing.T) {
 
 // TestRunNowTwice: a saved job asked for several times at once runs once.
 func TestRunNowTwice(t *testing.T) {
+	t.Parallel()
 	e, alice, v := savedJobEnv(t)
 	var wg sync.WaitGroup
 	var ran atomic.Int32
@@ -290,6 +294,7 @@ func TestRunNowTwice(t *testing.T) {
 // TestMissedRuns: a run that Beacon was stopped for is not made up; one a restart or a change of the
 // leader held up for a moment is not lost.
 func TestMissedRuns(t *testing.T) {
+	t.Parallel()
 	e, _, v := savedJobEnv(t)
 	ctx := context.Background()
 	for _, late := range []time.Duration{72 * time.Hour, 3 * time.Minute} {
@@ -314,6 +319,7 @@ func TestMissedRuns(t *testing.T) {
 // does not lead starts nothing; the one that takes over starts the next run, though the run before never
 // came to its end.
 func TestSavedJobOnTwoInstances(t *testing.T) {
+	t.Parallel()
 	e, alice, v := savedJobEnv(t)
 	ctx := context.Background()
 	g2, err := New(e.g.d)

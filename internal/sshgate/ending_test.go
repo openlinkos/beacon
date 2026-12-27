@@ -113,7 +113,7 @@ func listener(t *testing.T) string {
 // TestStopFilesOpenSessions: as Beacon stops, every session open then is on record with its end before
 // Stop returns, its recording sealed, whatever it is: a command over ssh, a forwarded port, a terminal in
 // the console, a visit of the file manager, a command of the API and of a job. Nothing starts afterwards.
-func TestStopFilesOpenSessions(t *testing.T) {
+func TestStopFilesOpenSessions(t *testing.T) { // not beside others: what it holds against Beacon's own times leaves little for a busy machine
 	needShell(t)
 	e := setup(t)
 	alice, _ := e.people(t)
@@ -223,6 +223,7 @@ func TestStopFilesOpenSessions(t *testing.T) {
 
 // Stop waits for a record that is being written after its session's end, and for no longer than it has to.
 func TestStopWaitsForRecords(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	id := e.killed(t, Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}, "exec", "true", false, nil)
 	written := e.g.working()
@@ -251,6 +252,7 @@ func TestStopWaitsForRecords(t *testing.T) {
 
 // TestHoldFilesOpenSessions: an instance that gives up the lease does so once its sessions are on record.
 func TestHoldFilesOpenSessions(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.openPTY(t, "sleep 20")
@@ -316,6 +318,7 @@ func (e *env) next(t *testing.T) *Gate {
 // its end and says it was interrupted, the recording is sealed as far as it goes and played like any
 // other, and a command that ran is on record as one. A session open now is left alone.
 func TestEndInterrupted(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	alice, _ := e.people(t)
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
@@ -401,6 +404,7 @@ func TestEndInterrupted(t *testing.T) {
 
 // A session whose transcript was sealed had ended: only its record was not stored, and it is read back.
 func TestEndInterruptedKeepsAFiledEnd(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
 	var before store.SessionRecord
@@ -425,6 +429,7 @@ func TestEndInterruptedKeepsAFiledEnd(t *testing.T) {
 
 // Of a pair, an instance leaves a session alone whose recording it does not have: the other recorded it.
 func TestEndInterruptedOfAPair(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
 	here := e.killed(t, who, "exec", "here", false, nil)
@@ -450,7 +455,7 @@ func TestEndInterruptedOfAPair(t *testing.T) {
 
 // TestStalledClient: a client that reads nothing any more is ended as fast as any other, and holds up
 // neither a person who shares, joins or ends the session nor the end of others' access.
-func TestStalledClient(t *testing.T) {
+func TestStalledClient(t *testing.T) { // not beside others: what it holds against Beacon's own times leaves little for a busy machine
 	needShell(t)
 	const flood = "yes 0123456789012345678901234567890123456789; true"
 	ended := func(e *env, id string) func() bool {
@@ -634,6 +639,7 @@ func (e *env) startShell(t *testing.T) *session {
 // it once they may see it no longer: a person whose account is disabled, a token that is revoked. Whoever
 // still may goes on.
 func TestWatchingEndsWithAccess(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	alice, bob := e.people(t)
 	if _, _, err := e.st.CreateToken("reader", []string{"status:read", "sessions:read"}, time.Hour, "test"); err != nil {
@@ -709,6 +715,7 @@ func TestWatchingEndsWithAccess(t *testing.T) {
 // TestLateWatcherSeesTheScreen: whoever comes late is given the newest output, however many small pieces
 // it came in, and still follows what comes next.
 func TestLateWatcherSeesTheScreen(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	alice, _ := e.people(t)
 	p, _ := e.g.principal(alice)
@@ -752,10 +759,11 @@ func TestLateWatcherSeesTheScreen(t *testing.T) {
 	if got := catchUp(); !strings.Contains(got, line(2999)) {
 		t.Errorf("the newest line is missing between resizes: %q", got[max(0, len(got)-40):])
 	}
-	for i := range 30000 {
-		s.output([]byte(line(i)), false)
+	pad := strings.Repeat(".", 200) // more than is kept: 660 KiB of output
+	for i := range 3000 {
+		s.output([]byte(pad+line(i)), false)
 	}
-	if got := catchUp(); !strings.Contains(got, line(29999)) || len(got) > liveBacklog+livePiece {
+	if got := catchUp(); !strings.Contains(got, line(2999)) || len(got) > liveBacklog+livePiece {
 		t.Errorf("%d bytes, the last %q", len(got), got[max(0, len(got)-40):])
 	}
 }

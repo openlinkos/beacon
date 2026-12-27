@@ -27,6 +27,7 @@ func checkAudits(e *env) []string {
 // opening no session; a wrong password, no login, TLS the server does not offer and a server not there
 // are each said so; the check is audited before and after, and nothing holds the password.
 func TestCheckDatabasePostgres(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", password)
@@ -110,6 +111,7 @@ func TestCheckDatabasePostgres(t *testing.T) {
 // TestCheckDatabaseMySQL: as for PostgreSQL, with MySQL's handshake; a PostgreSQL database whose address
 // answers as MySQL is said to speak another protocol.
 func TestCheckDatabaseMySQL(t *testing.T) {
+	t.Parallel()
 	const password = "my-s3cret-Pa55"
 	f := myCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabaseMySQL, f.addr, "orders_ro", password)
@@ -141,6 +143,7 @@ func TestCheckDatabaseMySQL(t *testing.T) {
 // TestCheckDatabaseThroughMachine: a database in a machine's network is checked through that machine, as
 // a statement reaches it, and whoever may change databases checks it without an access rule.
 func TestCheckDatabaseThroughMachine(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	n := newGatewayNet(t)

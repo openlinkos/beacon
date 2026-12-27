@@ -28,6 +28,7 @@ func (f *readCountingFiles) Open(name string) (io.ReadCloser, error) {
 }
 
 func TestSessionReadersAuthoriseBeforeOpeningFiles(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)

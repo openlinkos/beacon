@@ -77,6 +77,7 @@ func (e *env) noSecretAnywhere(t *testing.T) {
 // Beacon signed in, and as whom, and never holds the password; the transcript is what the person typed.
 // The login is forgotten when cleared, when the account goes and when the device is registered again.
 func TestTelnetKeptLogin(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
@@ -206,7 +207,7 @@ func recording(t *testing.T, e *env, id string) string {
 // device that asks for none within the time, one that shows no shell prompt; an agent cannot reach a
 // device that asks for a login Beacon does not keep, and reaches one that asks for none. A device in line
 // mode that reads a token is signed in to with a password prompt of its own.
-func TestTelnetSignInFails(t *testing.T) {
+func TestTelnetSignInFails(t *testing.T) { // not beside others: it changes a time all share
 	e := telnetPeople(t)
 	ctx := context.Background()
 	wait := telnetSignInWait
@@ -268,6 +269,7 @@ func TestTelnetSignInFails(t *testing.T) {
 // the device prints, there and in every record; each line is a command record and a command of the
 // transcript, with its output; an access rule that does not give the device's account refuses it.
 func TestTelnetRun(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
@@ -333,6 +335,7 @@ func TestTelnetRun(t *testing.T) {
 // commands, and it ends with exit status 0 when the device closes it. An access rule that does not give
 // the device's account refuses it.
 func TestTelnetAgentSSH(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	dev := e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.keptLogin(t, "switch-1", TelnetLoginInput{})
@@ -406,6 +409,7 @@ func TestTelnetAgentSSH(t *testing.T) {
 // TestTelnetJob: a job runs on Telnet devices as on machines, the group's devices with them: each
 // device's run is done, with its output and no exit status, and the chat says how many ran so.
 func TestTelnetJob(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	routes := map[string]route{}
@@ -446,6 +450,7 @@ func TestTelnetJob(t *testing.T) {
 // TestScrubber: the password is taken out of a stream however it is split, and what begins like it passes as
 // anything else does.
 func TestScrubber(t *testing.T) {
+	t.Parallel()
 	for _, parts := range [][]string{
 		{"user admin password s3cret-Pa55 end"},
 		{"user admin password s3c", "ret-Pa55 end"},

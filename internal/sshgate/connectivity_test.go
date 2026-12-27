@@ -57,6 +57,7 @@ func readinessListen(t *testing.T, serve func(net.Conn)) net.Listener {
 }
 
 func TestMachineSSHCheckDirect(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 	host, other := testutil.Signer(t), testutil.Signer(t)
@@ -108,6 +109,7 @@ func TestMachineSSHCheckDirect(t *testing.T) {
 // trust) is ErrAuthRefused, saying what to check, while a connection that fails, before or during
 // authentication, or a different host key stays ErrUnreachable; the right certificate gets in.
 func TestDialTellsRefusalFromUnreachable(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
 	host, other := testutil.Signer(t), testutil.Signer(t)
@@ -155,6 +157,7 @@ func TestDialTellsRefusalFromUnreachable(t *testing.T) {
 // that a machine someone works on does not stay failing until the next check on the schedule. A refused one
 // leaves what the last check found, and so does a machine that lets Beacon in without its certificate.
 func TestGettingInIsACheck(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
 	host, other := testutil.Signer(t), testutil.Signer(t)
@@ -198,6 +201,7 @@ func TestGettingInIsACheck(t *testing.T) {
 }
 
 func TestMachineSSHCheckNAT(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 	connectorKey := testutil.Signer(t)
@@ -234,6 +238,7 @@ func (d deadline) Err() error {
 }
 
 func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
 	connectorKey := testutil.Signer(t)
@@ -290,6 +295,7 @@ func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
 }
 
 func TestMachineSSHCheckAdmissionAndRevocation(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 	dials := &atomic.Int64{}

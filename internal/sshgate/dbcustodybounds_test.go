@@ -61,6 +61,7 @@ func hangsUp(t *testing.T, conn net.Conn) string {
 }
 
 func TestCustodyPostgresLargeStatement(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", password)
@@ -90,6 +91,7 @@ func TestCustodyPostgresLargeStatement(t *testing.T) {
 
 // What of PostgreSQL's messages Beacon cannot read ends the session, and does not reach the server.
 func TestCustodyPostgresUnread(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		message []byte
 		why     string
@@ -120,6 +122,7 @@ func TestCustodyPostgresUnread(t *testing.T) {
 
 // A function call runs a function by its number, without a statement: it is recorded with that.
 func TestPostgresFunctionCall(t *testing.T) {
+	t.Parallel()
 	p := newPostgresAnswers("u", "d")
 	arg := []byte("DELETE FROM orders RETURNING 1") // query_to_xml's
 	body := append(append(append(append(append(be32(2923), be16(1)...), be16(0)...), be16(1)...), be32(len(arg))...), arg...)
@@ -140,7 +143,7 @@ func heapMiB() int {
 
 // A client that sends on without a sync, or without waiting for an answer, holds a bounded amount of
 // Beacon's memory: what waits is recorded before its answer, in its order, and nothing is lost.
-func TestDatabaseWaitingBounded(t *testing.T) {
+func TestDatabaseWaitingBounded(t *testing.T) { // not beside others: it reads what memory the whole process has taken
 	before := heapMiB()
 	p := newPostgresAnswers("u", "d")
 	large := append(pgMsg('P', cstr(""), cstr("SELECT 1 -- "+strings.Repeat("x", 1<<20-100)), be16(0)), pgMsg('H')...)
@@ -211,6 +214,7 @@ func TestDatabaseWaitingBounded(t *testing.T) {
 
 // A procedure's loop answers with as many results as it likes: each is counted, not kept.
 func TestAnswerCountsBounded(t *testing.T) {
+	t.Parallel()
 	r := dbReading{answers: true}
 	r.statementIn([]byte("CALL loop()"), false, true)
 	for range maxDBCounts * 4 {
@@ -226,6 +230,7 @@ func TestAnswerCountsBounded(t *testing.T) {
 }
 
 func TestCustodyMySQL(t *testing.T) {
+	t.Parallel()
 	const password = "my-s3cret-Pa55"
 	open := func(t *testing.T) (*env, *custodyDB, net.Conn) {
 		f := myCustodyServer(t, "orders_ro", password)
@@ -292,6 +297,7 @@ func TestCustodyMySQL(t *testing.T) {
 // A file sent for LOAD DATA LOCAL INFILE is no command, however many packets it has (their numbers start
 // over after 255), and commands sent before the first is answered each take their own answer.
 func TestMySQLFileAndPipeline(t *testing.T) {
+	t.Parallel()
 	m := newMySQLAnswers("u", "d", myProtocol41|mySecureConnection)
 	const load = "LOAD DATA LOCAL INFILE 'orders.csv' INTO TABLE orders"
 	m.client(myPacket(0, []byte{myQuery}, []byte(load)))
@@ -324,6 +330,7 @@ func TestMySQLFileAndPipeline(t *testing.T) {
 }
 
 func TestCustodyMongoUnread(t *testing.T) {
+	t.Parallel()
 	const password = "m0ngo-s3cret-Pa55"
 	ping := mongoMsg(4, 0, bson.Document(bson.Int32("ping", 1), bson.String("$db", "shop")))
 	insert := bson.Document(bson.String("insert", "orders"), bson.String("$db", "shop"))
@@ -354,6 +361,7 @@ func TestCustodyMongoUnread(t *testing.T) {
 // A command's statements are recorded wherever the message holds them: a driver sends an update's and a
 // delete's as a document sequence.
 func TestMongoSequences(t *testing.T) {
+	t.Parallel()
 	section := func(name string, docs ...[]byte) []byte {
 		s := append([]byte(name), 0)
 		for _, d := range docs {
@@ -435,6 +443,7 @@ func tdsMessage(t *testing.T, typ byte, body []byte) []byte {
 // number, under a parameter's name or its place, in whatever type; each call of a message that holds
 // several; and past the parameters that are none, tables among them.
 func TestSQLServerCalls(t *testing.T) {
+	t.Parallel()
 	ntext := func(v string) []byte { // as FreeTDS sends a statement: four bytes of length, no pointer
 		u := tds.UCS2(v)
 		return rpcParam("", []byte{0x63, 0xff, 0xff, 0xff, 0x7f, 9, 4, 0xd0, 0, 0x34}, append(binary.LittleEndian.AppendUint32(nil, uint32(len(u))), u...))
@@ -503,6 +512,7 @@ func TestSQLServerCalls(t *testing.T) {
 // The readers of MongoDB's, SQL Server's and Redis's messages take whatever comes: none panics, none loses
 // its place for good, and what each finds stays within what a record keeps.
 func TestPullReadersSurviveAnything(t *testing.T) {
+	t.Parallel()
 	type reader = func(*pullProtocol, io.Reader) error
 	filter := bson.Document(bson.Elem(bson.TypeDocument, "q", bson.Document(bson.String("state", "open"))), bson.Int32("limit", 1))
 	section := append(binary.LittleEndian.AppendUint32([]byte{1}, uint32(4+len("deletes")+1+2*len(filter))), "deletes\x00"...)
@@ -555,6 +565,7 @@ func TestPullReadersSurviveAnything(t *testing.T) {
 }
 
 func TestCustodySQLServerUnread(t *testing.T) {
+	t.Parallel()
 	p := newPullProtocol("u", "d", readTDSRequests, readTDSReplies)
 	defer p.close()
 	p.client(tdsMessage(t, 0x09, tds.UCS2("DELETE FROM t"))) // of a type a client does not send
@@ -620,6 +631,7 @@ func redisOf(t *testing.T, hello func([]string) string) (addr string, seen *cust
 }
 
 func TestRedisHelloOdd(t *testing.T) {
+	t.Parallel()
 	const password = "kept-s3cret-Pa55"
 	for name, args := range map[string][]string{
 		"a NUL in AUTH":      {"HELLO", "3", "AUTH\x00", "AUTH", "ro", "y"},
@@ -647,6 +659,7 @@ func TestRedisHelloOdd(t *testing.T) {
 // A Redis before 6 answers HELLO with an error that repeats its arguments: the kept password in it does
 // not reach the client or the record.
 func TestRedisHelloRepeated(t *testing.T) {
+	t.Parallel()
 	const password = "kept-s3cret-Pa55"
 	addr, seen := redisOf(t, func(args []string) string {
 		s := "-ERR unknown command `HELLO`, with args beginning with: "
@@ -688,6 +701,7 @@ func TestRedisHelloRepeated(t *testing.T) {
 
 // A line that ends for Redis where it holds a NUL is not one Beacon passes on as unreadable.
 func TestRedisInlineNUL(t *testing.T) {
+	t.Parallel()
 	addr, seen := redisOf(t, redisHelloAnswer)
 	e := engineEnv(t, store.DatabaseRedis, addr, "orders_ro", "kept-s3cret-Pa55", "0")
 	conn := e.forward(t, "6379")
@@ -701,6 +715,7 @@ func TestRedisInlineNUL(t *testing.T) {
 
 // Replies nested without an end are no Redis's: the relay stops there.
 func TestRedisRepliesNested(t *testing.T) {
+	t.Parallel()
 	r := &redisReplies{}
 	r.ask(askPlain)
 	n := r.relay(nil, io.LimitReader(endless("*1\r\n"), 64<<20), io.Discard)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestSearchFilesReturnsExactPathsAndRecordedEvidence(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -73,6 +74,7 @@ func TestSearchFilesReturnsExactPathsAndRecordedEvidence(t *testing.T) {
 }
 
 func TestSearchFilesReportsBoundsAndRefusesUnsafeRoots(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -115,6 +117,7 @@ func TestSearchFilesReportsBoundsAndRefusesUnsafeRoots(t *testing.T) {
 }
 
 func TestSearchFramesPreservePartialResultsWithoutInventingProgress(t *testing.T) {
+	t.Parallel()
 	got := SearchResult{Directory: "/project", TimedOut: true, Limited: true}
 	got.collect("{\"type\":\"match\",\"path\":\"first.txt\",\"line\":9,\"text\":\"match\"}\n{\"type\":\"match", 5)
 	if got.ScannedFiles != nil || len(got.Matches) != 1 || got.Matches[0].Path != "/project/first.txt" || !got.Limited {

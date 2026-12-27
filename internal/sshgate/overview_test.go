@@ -13,6 +13,7 @@ import (
 
 // What the overview counts and shows as open is what the list of sessions has, for each caller.
 func TestSessionsForTheOverview(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)

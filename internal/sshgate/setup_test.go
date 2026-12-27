@@ -21,7 +21,7 @@ import (
 // one. A wrong login, a wrong sudo password or a machine that does not show its pinned host key sets
 // nothing up; an agent may not; and no password reaches the audit, the chat or the answer. (The machine
 // here runs a harmless script in place of the setup lines, and a stand-in for sudo.)
-func TestSetupMachine(t *testing.T) {
+func TestSetupMachine(t *testing.T) { // not beside others: it sets the environment
 	needShell(t)
 	e := setup(t)
 	e.g.testSetupScript = func(m store.Machine) string { return "echo setting up " + m.Name + "\necho done\n" }

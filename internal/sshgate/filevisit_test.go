@@ -44,6 +44,7 @@ func waitEnded(t *testing.T, e *env, id string) {
 }
 
 func TestFileManagerVisitIsOneSession(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	visitSFTP(t, e)
 	ctx := context.Background()
@@ -169,7 +170,7 @@ func TestFileManagerVisitIsOneSession(t *testing.T) {
 	}
 }
 
-func TestFileManagerVisitEndsWhenIdle(t *testing.T) {
+func TestFileManagerVisitEndsWhenIdle(t *testing.T) { // not beside others: it changes a time all share
 	e := setup(t)
 	visitSFTP(t, e)
 	was := fileVisitIdle
@@ -186,6 +187,7 @@ func TestFileManagerVisitEndsWhenIdle(t *testing.T) {
 // TestFileManagerVisitKeepsEachRun checks that a call naming another agent run, or another reason, than
 // the visit was opened with is not recorded as the earlier one's: it has a visit of its own.
 func TestFileManagerVisitKeepsEachRun(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	visitSFTP(t, e)
 	ctx := context.Background()

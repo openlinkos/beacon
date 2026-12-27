@@ -195,6 +195,7 @@ func (e *linkedEnv) nothingSaid(t *testing.T) {
 // TestALinkedDatabaseLogin: a database's login comes from a vault item, whose user name and password Beacon
 // signs in with; the item's next password arrives by itself, and the account says so.
 func TestALinkedDatabaseLogin(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	first := pgCustodyServer(t, "app", firstPassword)
 	e.database(t, store.DatabasePostgres, first.addr)
@@ -234,6 +235,7 @@ func TestALinkedDatabaseLogin(t *testing.T) {
 // TestALinkedDatabaseMoved: dave does not have the item. Whatever he does to a database that is linked to it,
 // the login leaves with the change, or stays as it was, and the item's next password arrives nowhere.
 func TestALinkedDatabaseMoved(t *testing.T) {
+	t.Parallel()
 	for what, c := range map[string]struct {
 		change func(t *testing.T, e *linkedEnv, dave Actor, theirs string) error
 		keeps  bool // the login kept stays, typed or not
@@ -295,6 +297,7 @@ func TestALinkedDatabaseMoved(t *testing.T) {
 	} {
 		for _, told := range []bool{true, false} { // whether the vault heard of the change, or Beacon stopped before it could
 			t.Run(fmt.Sprintf("%s, told %v", what, told), func(t *testing.T) {
+				t.Parallel()
 				e := linked(t)
 				e.database(t, store.DatabasePostgres, pgCustodyServer(t, "app", firstPassword).addr)
 				e.link(t, e.as(t, "carol"))
@@ -332,6 +335,7 @@ func TestALinkedDatabaseMoved(t *testing.T) {
 
 // TestALinkedDatabaseStays: what does not change where the login goes keeps the link.
 func TestALinkedDatabaseStays(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
 	e.link(t, e.as(t, "carol"))
@@ -363,6 +367,7 @@ func TestALinkedDatabaseStays(t *testing.T) {
 // TestADatabaseMovedAsTheItemChanges: whichever comes first, a server the database is moved to never gets the
 // item's login.
 func TestADatabaseMovedAsTheItemChanges(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	alice, dave, carol := e.as(t, "alice"), e.as(t, "dave"), e.as(t, "carol")
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
@@ -399,6 +404,7 @@ func TestADatabaseMovedAsTheItemChanges(t *testing.T) {
 // more, or somebody else has their name, no new password flows; the database keeps the login it has, which still
 // signs in, and says why.
 func TestWhoLinkedADatabaseIsLookedAtAfresh(t *testing.T) {
+	t.Parallel()
 	for what, c := range map[string]struct {
 		lose   func(t *testing.T, e *linkedEnv)
 		reason string
@@ -473,6 +479,7 @@ func TestWhoLinkedADatabaseIsLookedAtAfresh(t *testing.T) {
 
 // TestALinkedDatabaseWithoutTheVault: Beacon signs in with the copy it has, and says that no item can be linked.
 func TestALinkedDatabaseWithoutTheVault(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.database(t, store.DatabasePostgres, pgCustodyServer(t, "app", firstPassword).addr)
 	e.link(t, e.as(t, "carol"))
@@ -499,6 +506,7 @@ func TestALinkedDatabaseWithoutTheVault(t *testing.T) {
 // TestWhoMayLinkALogin: it takes changing the database and reading the item. Whoever lacks either links nothing,
 // and learns nothing of the item.
 func TestWhoMayLinkALogin(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
 	alice := e.as(t, "alice")
@@ -589,6 +597,7 @@ func TestWhoMayLinkALogin(t *testing.T) {
 
 // TestARehearsedLinkKeepsNothing: a call that is only worked out checks who may and stores nothing.
 func TestARehearsedLinkKeepsNothing(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
 	ctx := store.Rehearsal(t.Context())
@@ -607,6 +616,7 @@ func TestARehearsedLinkKeepsNothing(t *testing.T) {
 
 // TestALinkedRedis: a Redis server with a password alone signs in its user default, whom the item need not name.
 func TestALinkedRedis(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.database(t, store.DatabaseRedis, "cache.example.com:6379")
 	it := e.login(t, "Cache", "", firstPassword)
@@ -642,6 +652,7 @@ func (e *linkedEnv) linkTelnet(t *testing.T, who Actor, in TelnetLoginInput) Mac
 // TestALinkedTelnetLogin: a device's login comes from a vault item, with the prompts given beside it, and Beacon
 // signs in with it. The prompts alone may change; what types a login or sends it elsewhere ends the link.
 func TestALinkedTelnetLogin(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	dev := e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	alice, dave, carol := e.as(t, "alice"), e.as(t, "dave"), e.as(t, "carol")
@@ -727,6 +738,7 @@ func TestALinkedTelnetLogin(t *testing.T) {
 
 // TestWhoMayLinkATelnetLogin, and what a device cannot be typed is refused without being repeated.
 func TestWhoMayLinkATelnetLogin(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.role(t, "bob", "viewer")
@@ -773,6 +785,7 @@ func TestWhoMayLinkATelnetLogin(t *testing.T) {
 // TestALoginLinkedAndUnlinkedInTheVault: a typed login is linked from the vault's own route too, by whoever may
 // change the place alone; unlinked, it stays, as a typed one that the item's next password does not reach.
 func TestALoginLinkedAndUnlinkedInTheVault(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
@@ -846,6 +859,7 @@ func (m movedMeanwhile) Takes(id, typ string, asked map[string]string) ([]vault.
 // TestALoginMovedAsItIsLinked: a login goes where it was to go when it was asked for or when it was linked, or
 // nowhere, however late somebody moves the database or the device.
 func TestALoginMovedAsItIsLinked(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
@@ -918,6 +932,7 @@ func TestALoginMovedAsItIsLinked(t *testing.T) {
 
 // TestLinkedPlacesAreListed: the list of what Beacon keeps for its own use has every login kept, typed or linked.
 func TestLinkedPlacesAreListed(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
@@ -951,6 +966,7 @@ func TestLinkedPlacesAreListed(t *testing.T) {
 // TestALoginIsLinkedToThePlaceItsMakerSaw: a database or a device that somebody moved since it was looked at takes
 // no item's login, by its own route or the vault's, and neither does one whose place is not said.
 func TestALoginIsLinkedToThePlaceItsMakerSaw(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
@@ -1032,6 +1048,7 @@ func TestALoginIsLinkedToThePlaceItsMakerSaw(t *testing.T) {
 // TestALoginThatCannotBeReadKeepsItsLink: a store that does not answer is not a database or a device that is gone,
 // which would end their links.
 func TestALoginThatCannotBeReadKeepsItsLink(t *testing.T) {
+	t.Parallel()
 	e := linked(t)
 	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")

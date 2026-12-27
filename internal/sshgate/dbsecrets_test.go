@@ -9,6 +9,7 @@ import (
 // TestSQLSecrets: a statement's record keeps none of the passwords it sets, however the statement writes
 // them, and the rest of it as it was sent.
 func TestSQLSecrets(t *testing.T) {
+	t.Parallel()
 	const pw = "hunter2-Pa55"
 	for in, want := range map[string]string{
 		// PostgreSQL's literals
@@ -74,7 +75,7 @@ func TestSQLSecrets(t *testing.T) {
 }
 
 // The work a statement takes grows with its size, not with its square, whatever it is made of.
-func TestSQLSecretsLinear(t *testing.T) {
+func TestSQLSecretsLinear(t *testing.T) { // not beside others: it compares how long work takes
 	for name, part := range map[string]string{
 		"parentheses": "password((", "quotes": "password'\\'", "comments": "password/*", "nested": "password/*/*", "dollars": "password $a", "for": "password for a ",
 		"brackets": "sp_addlogin {'", "quote runs": "password''''", "equals": "password=", "hashes": "password #", "urls": "a://b:", "pairs": "'password=x", "escapes": `\'`,

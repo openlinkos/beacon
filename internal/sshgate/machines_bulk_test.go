@@ -14,6 +14,7 @@ import (
 // one is (a core machine only by an owner), each recorded as its own version and audit entry, the others
 // going on past one refused, and the chat told once.
 func TestChangeMachines(t *testing.T) {
+	t.Parallel()
 	e := setup(t, "status:read", "machines:ssh", "machines:write")
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
 	cli := Actor{Name: "ada", Via: "cli"}
@@ -97,6 +98,7 @@ func TestChangeMachines(t *testing.T) {
 // keeps at least one account, and the first left is its default when its default goes; each machine is
 // its own version and audit entry.
 func TestChangeMachinesAccountsAndNote(t *testing.T) {
+	t.Parallel()
 	e := setup(t, "status:read", "machines:ssh", "machines:write")
 	alice, bob := e.people(t)
 	agent := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}

@@ -20,6 +20,7 @@ import (
 // its host key, by anyone, the command line included; a connector that forwards another machine's sshd
 // pins nothing.
 func TestMachineIsOneRecord(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.routes(map[string]route{
 		"elsewhere.example.net:22": {to: e.tg.addr},  // box's sshd under another name
@@ -99,6 +100,7 @@ func TestMachineIsOneRecord(t *testing.T) {
 // TestResumeNotByToken: a token of its own pauses the channel and cannot resume it, nor can an operator; an
 // owner, or beacon on the host, resumes it.
 func TestResumeNotByToken(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	wide := e.token(t, "wide", store.AllAccess())
@@ -122,6 +124,7 @@ func TestResumeNotByToken(t *testing.T) {
 // TestCriticalMarkKeepsReach: marking a machine critical takes it from nobody: what a credential with all
 // machines has open on it stays open through Recheck. Only an owner marks it.
 func TestCriticalMarkKeepsReach(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -167,6 +170,7 @@ func ecdsaSigner(t *testing.T) ssh.Signer {
 // nothing a change could not; and a machine on Beacon's own host, or its link, takes the command line,
 // whatever its address is called.
 func TestNewMachinesAccountAndAddress(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.routes(map[string]route{
 		"box.example.net:22":   {to: e.tg.addr},

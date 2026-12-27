@@ -240,6 +240,7 @@ func pgUntilReady(t *testing.T, r *bufio.Reader) (string, [][]byte) {
 // name, signs in as its account without a password; Beacon signs in with the login it keeps and records
 // each statement with its rows or its error; the password is nowhere Beacon keeps things.
 func TestDatabaseForwardPostgres(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", password)
@@ -324,6 +325,7 @@ func TestDatabaseForwardPostgres(t *testing.T) {
 // TestDatabaseForwardRefusals: an account no rule gives, an account without a login and a login the
 // server refuses are each a client's sign-in refused, saying why.
 func TestDatabaseForwardRefusals(t *testing.T) {
+	t.Parallel()
 	f := pgCustodyServer(t, "orders_ro", "right")
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", "wrong")
 	cl, err := e.client(t, "claude-code", e.agentKey)
@@ -355,6 +357,7 @@ func TestDatabaseForwardRefusals(t *testing.T) {
 // TestRunSQL: one statement on a connection of its own, its result as data and as its output; the
 // pause switch stops it; an account without a login is said so.
 func TestRunSQL(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", password)
@@ -400,6 +403,7 @@ func TestRunSQL(t *testing.T) {
 
 // TestDatabaseCancel: a cancel request through the forward reaches the server with the key it carries.
 func TestDatabaseCancel(t *testing.T) {
+	t.Parallel()
 	f := pgCustodyServer(t, "orders_ro", "pw")
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", "pw")
 	cl, err := e.client(t, "claude-code", e.agentKey)
@@ -498,6 +502,7 @@ func myCustodyServer(t *testing.T, user, password string) *custodyDB {
 // TestDatabaseForwardMySQL: as for PostgreSQL, with MySQL's client: Beacon greets it, takes its sign-in
 // without a password, signs in to the server with the login it keeps, and records each statement.
 func TestDatabaseForwardMySQL(t *testing.T) {
+	t.Parallel()
 	const password = "my-s3cret-Pa55"
 	f := myCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabaseMySQL, f.addr, "orders_ro", password)

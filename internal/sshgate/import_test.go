@@ -15,6 +15,7 @@ import (
 // what remains on each; rows with problems are left out, a machine that cannot be reached fails alone,
 // and whoever may not add machines may not import them.
 func TestImportMachines(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	root := Actor{Name: "root", Via: "cli"}

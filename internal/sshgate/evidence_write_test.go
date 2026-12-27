@@ -84,6 +84,7 @@ func (w *evidenceFaultWriter) Close() error {
 }
 
 func TestSSHEvidenceAdmissionRefusesUnrecordableOperations(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	for _, tc := range []struct {
 		name  string
@@ -137,6 +138,7 @@ func TestSSHEvidenceAdmissionRefusesUnrecordableOperations(t *testing.T) {
 }
 
 func TestSSHEvidenceAdmissionRequiresInitialSessionIndex(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.g.d.Files = evidenceFaultFiles{DirFiles: DirFiles{Dir: e.dir}, beforeSync: func() {
@@ -162,6 +164,7 @@ func TestSSHEvidenceAdmissionRequiresInitialSessionIndex(t *testing.T) {
 }
 
 func TestSSHFinalisationPreservesRemoteResultAndIndependentArtifacts(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	for _, tc := range []struct {
 		name       string
@@ -203,6 +206,7 @@ func TestSSHFinalisationPreservesRemoteResultAndIndependentArtifacts(t *testing.
 // takes nothing more, so what the machine sends next does not reach the agent: the call is stopped and
 // says so, naming the session, and the session is marked as closed for it.
 func TestSSHRecordingFailureMidSessionStopsATool(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	for _, tc := range []struct {
 		name  string
@@ -240,6 +244,7 @@ func TestSSHRecordingFailureMidSessionStopsATool(t *testing.T) {
 // TestSSHRecordingFailureMidSessionClosesTheConnection: over the agent's own ssh, input that the recording
 // could not take does not reach the machine; the session is closed and the agent told why.
 func TestSSHRecordingFailureMidSessionClosesTheConnection(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.g.d.Files = evidenceFaultFiles{DirFiles: DirFiles{Dir: e.dir}, castWrite: 2}
@@ -274,6 +279,7 @@ func TestSSHRecordingFailureMidSessionClosesTheConnection(t *testing.T) {
 }
 
 func TestSSHEvidenceDistinguishesCastAndTranscriptCaps(t *testing.T) {
+	t.Parallel()
 	for _, cap := range []string{"cast", "text"} {
 		t.Run(cap, func(t *testing.T) {
 			e := setup(t)
@@ -303,6 +309,7 @@ func TestSSHEvidenceDistinguishesCastAndTranscriptCaps(t *testing.T) {
 }
 
 func TestSSHEvidenceRecorderClosesOnceAfterConcurrentEvents(t *testing.T) {
+	t.Parallel()
 	files := DirFiles{Dir: t.TempDir()}
 	const name = "nested/race.cast"
 	w, err := files.CreateStaged(name)
@@ -331,6 +338,7 @@ func TestSSHEvidenceRecorderClosesOnceAfterConcurrentEvents(t *testing.T) {
 }
 
 func TestSSHEvidenceReportsMetadataOnlyModes(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"sftp", "forward"} {
 		t.Run(kind, func(t *testing.T) {
 			e := setup(t)
@@ -354,6 +362,7 @@ func TestSSHEvidenceReportsMetadataOnlyModes(t *testing.T) {
 }
 
 func TestSSHEvidenceOnlyAdmitsOneOperationPerChannel(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)

@@ -21,6 +21,7 @@ import (
 // downloading it as a gzipped tar, changing permissions, moving a file to another directory and removing
 // the directory, each file or directory a file transfer of the visit's session.
 func TestFileManagerTree(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	visitSFTP(t, e)
 	ctx := t.Context()
@@ -146,6 +147,7 @@ func TestFileManagerTree(t *testing.T) {
 // A name listed again is left out too: an archive never has a link and a directory of one name, which
 // an extractor would follow out of the directory.
 func TestReadDirKeepsToTheDirectory(t *testing.T) {
+	t.Parallel()
 	client, server := net.Pipe()
 	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
 	go func() {

@@ -15,6 +15,7 @@ import (
 // a person runs their own, an agent its owner's with its own access; and it is refused, with nothing
 // run, once the job is gone, its owner may no longer run it or access is paused.
 func TestAlertJobs(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()

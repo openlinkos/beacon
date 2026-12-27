@@ -47,6 +47,7 @@ func (e *env) disable(t *testing.T, off bool) {
 // has open ends at once, and neither a saved job of its nor a healing rule with its rights runs. Enabled,
 // all of it works again.
 func TestDisabledAgentOnTheBastion(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -114,6 +115,7 @@ func TestDisabledAgentOnTheBastion(t *testing.T) {
 // TestEndedAgentOnTheBastion: from an agent's end on what it has open closes, its key and its tools are
 // refused, and its saved job does not run, as with a disabled one.
 func TestEndedAgentOnTheBastion(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -157,6 +159,7 @@ func reacherNames(rs []Reacher) string {
 // TestDisabledAgentOnADatabase: disabling an agent ends its open connection to a database at once, and it
 // opens no other, neither with its own client nor with a statement of a tool's.
 func TestDisabledAgentOnADatabase(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", password)

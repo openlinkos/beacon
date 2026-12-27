@@ -12,6 +12,7 @@ import (
 )
 
 func TestSessionEvidenceReadsIndependently(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +88,7 @@ func TestSessionEvidenceReadsIndependently(t *testing.T) {
 }
 
 func TestSessionDetailBoundsContextAwareStorage(t *testing.T) {
+	t.Parallel()
 	files := &cancelledReplay{Files: DirFiles{Dir: t.TempDir()}}
 	g := &Gate{d: Deps{Files: files}}
 	now := time.Now()

@@ -31,6 +31,7 @@ func (e *env) waitJob(t *testing.T, id string) store.Job {
 // that machine alone) and is a session of its own; the job and the audit log say what was sent, its size
 // and its SHA-256; the path must be absolute and the file not too large.
 func TestSendFile(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()

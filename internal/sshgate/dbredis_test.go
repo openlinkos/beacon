@@ -21,6 +21,7 @@ import (
 // The passwords Redis's and MongoDB's commands carry are not in their records: Sentinel's, and those a
 // connection signs in with after Beacon has (PLAIN's, as it is; MONGODB-CR's key).
 func TestCommandRecordSecrets(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"SENTINEL SET mymaster auth-pass n3w-Pa55 quorum 2":   "SENTINEL SET mymaster auth-pass *** quorum 2",
 		"SENTINEL CONFIG SET sentinel-pass n3w-Pa55":          "SENTINEL CONFIG SET sentinel-pass ***",
@@ -53,7 +54,7 @@ func TestCommandRecordSecrets(t *testing.T) {
 // A client's command costs Beacon what its record keeps of it, however many arguments it has: an AUTH
 // or HELLO with more than any has is refused at once, rather than read whole, and a command's arguments
 // past what the record keeps pass on as they come, counted.
-func TestRedisPumpBounds(t *testing.T) {
+func TestRedisPumpBounds(t *testing.T) { // not beside others: it reads what memory the whole process has taken
 	off := &dbTap{}
 	off.off.Store(true)
 
@@ -107,6 +108,7 @@ func TestRedisPumpBounds(t *testing.T) {
 // The user a Redis client's first command names, read as its bytes come: AUTH's, HELLO's AUTH's, an
 // inline AUTH's; none for another command, whose bytes Beacon does not wait for.
 func TestRedisFirstUser(t *testing.T) {
+	t.Parallel()
 	auth := string(resp.AppendCommand(nil, "AUTH", "ro", "pw"))
 	for in, want := range map[string]string{
 		auth: "ro",
@@ -147,6 +149,7 @@ func TestRedisFirstUser(t *testing.T) {
 // a push or an attribute; and, once replies can no longer be told apart (MONITOR, REPLCONF ACK, a reply
 // nothing asked for), wherever such an answer stands. A snapshot after SYNC passes as it is.
 func TestRedisRepliesHidden(t *testing.T) {
+	t.Parallel()
 	bulk := func(s string) string { return "$" + strconv.Itoa(len(s)) + "\r\n" + s + "\r\n" }
 	config := func(head, pw string) string {
 		return head + bulk("requirepass") + bulk(pw) + bulk("maxmemory") + bulk("0")
@@ -218,6 +221,7 @@ func TestRedisRepliesHidden(t *testing.T) {
 // in ACL LIST's lines, among other commands sent at once; every other reply comes as the server sent it,
 // a hash's field called requirepass too.
 func TestDatabaseForwardRedisSecrets(t *testing.T) {
+	t.Parallel()
 	const password = "r3dis-s3cret-Pa55"
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(password)))
 	srv := wiretest.Redis(t, "", password, nil) // requirepass: the login Beacon keeps is the default user's

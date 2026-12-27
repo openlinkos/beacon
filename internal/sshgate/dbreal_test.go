@@ -71,6 +71,7 @@ var realEngines = []realEngine{
 }
 
 func TestRealDatabases(t *testing.T) {
+	t.Parallel()
 	ran := false
 	for _, c := range realEngines {
 		dsn := os.Getenv(c.env)

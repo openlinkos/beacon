@@ -12,6 +12,7 @@ import (
 // same name since, is not for whoever covers the new machine: neither itself, nor on the list, nor by the
 // audit log's detail. One run since is.
 func TestJobOfAnEarlierEnrolment(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	added := time.Now().UTC().Add(-time.Hour)
 	if _, err := e.st.RegisterMachine(store.Machine{Name: "edge-9", User: "beacon", Added: added}, nil, "api"); err != nil {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,7 @@ func castOf(t *testing.T, file, code string) (events []string) {
 // TestRecordingKeepsWhatItHadWhenItsFileFails: a write that fails midway ends the session, and what was
 // recorded until then is evidence all the same: the whole lines, marked truncated.
 func TestRecordingKeepsWhatItHadWhenItsFileFails(t *testing.T) {
+	t.Parallel()
 	for _, short := range []bool{false, true} {
 		t.Run(fmt.Sprintf("part of the line written %v", short), func(t *testing.T) {
 			e := setup(t)
@@ -77,6 +79,7 @@ func TestRecordingKeepsWhatItHadWhenItsFileFails(t *testing.T) {
 // TestRecordingKeepsCharactersCutInTwo: a character whose bytes come in two reads is recorded whole, on
 // each stream for itself; what never was a character stays what it was before.
 func TestRecordingKeepsCharactersCutInTwo(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	m, _ := e.st.Machine("box")
 	s := e.g.newSession(Actor{Name: "claude-code", Key: "token:claude-code", Via: "ssh"}, m, newID(time.Now())+"-1")
@@ -111,38 +114,42 @@ func TestRecordingKeepsCharactersCutInTwo(t *testing.T) {
 // TestCaptureLongCommands: a command longer than Beacon keeps has its beginning and its end on record, and
 // says how much is left out, whether the marks or the screen told it; its end alone could be what matters.
 func TestCaptureLongCommands(t *testing.T) {
+	t.Parallel()
 	const me, sh = "me@web-01:~$ ", "me@db-01:~$ "
 	for _, n := range []int{5000, 40000, 60000, 70000, 130000, 300000} {
-		long := "echo " + strings.Repeat("0123456789", n/10) + "; touch /tmp/the-end"
-		marks := passed(marked(0, me), "i"+long, "o"+long, "i\r", runs("", long), "o0123\r\n", marked(0, me), typedLine("id"), runs("", "id"), "ouid\r\n", marked(0, me))
-		plain := passed("o"+sh, "i"+long, "o"+long, "i\r", "o\r\n0123\r\n"+sh, typedLine("id"), "o\r\nuid\r\n"+sh)
-		// moved about in, and typed on at its end
-		edited := passed("o"+sh, "i"+long[:len(long)-4], "o"+long[:len(long)-4], "i\x1b[D\x1b[C", "o\b\x1b[C", "i-end", "o-end", "i\r", "o\r\n0123\r\n"+sh, typedLine("id"), "o\r\nuid\r\n"+sh)
-		for name, cast := range map[string][]string{"marks": marks, "screen": plain, "edited": edited} {
-			for _, piece := range []int{1 << 20, 4096, 1000} {
-				if piece == 1000 && n > 70000 && name != "marks" {
-					continue // what is cut, and how, is the same from 70000 on: TestCutText has the sizes and the pieces
-				}
-				cs := replayed(timed(cast), 80, piece)
-				if len(cs) != 2 || cs[1].Command != "id" || strings.TrimSpace(cs[0].Output) != "0123" {
-					t.Errorf("%s, %d bytes, pieces of %d: %d commands, the first with the output %.100q", name, len(long), piece, len(cs), append(cs, Command{})[0].Output)
-					continue
-				}
-				got, rec := cs[0].Command, commandText(cs[0].Command)
-				if !strings.HasSuffix(got, long[len(long)-20:]) || !strings.HasSuffix(rec, long[len(long)-20:]) {
-					t.Errorf("%s, %d bytes, pieces of %d: the end is %q, on record %q", name, len(long), piece, got[len(got)-40:], rec[len(rec)-40:])
-				}
-				if name != "edited" && (!strings.HasPrefix(got, "echo 0123") || !strings.HasPrefix(rec, "echo 0123")) {
-					t.Errorf("%s, %d bytes, pieces of %d: it begins %q, on record %q", name, len(long), piece, got[:40], rec[:40])
-				}
-				if len(rec) > maxCommand+len(long)/100 || !strings.Contains(rec, "characters left out") {
-					t.Errorf("%s, %d bytes, pieces of %d: %d on record, which do not say what is left out", name, len(long), piece, len(rec))
-				}
-				if name == "marks" && len(long) < maxMark && got != long {
-					t.Errorf("a command of %d bytes is not whole in the transcript", len(long))
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			t.Parallel()
+			long := "echo " + strings.Repeat("0123456789", n/10) + "; touch /tmp/the-end"
+			marks := passed(marked(0, me), "i"+long, "o"+long, "i\r", runs("", long), "o0123\r\n", marked(0, me), typedLine("id"), runs("", "id"), "ouid\r\n", marked(0, me))
+			plain := passed("o"+sh, "i"+long, "o"+long, "i\r", "o\r\n0123\r\n"+sh, typedLine("id"), "o\r\nuid\r\n"+sh)
+			// moved about in, and typed on at its end
+			edited := passed("o"+sh, "i"+long[:len(long)-4], "o"+long[:len(long)-4], "i\x1b[D\x1b[C", "o\b\x1b[C", "i-end", "o-end", "i\r", "o\r\n0123\r\n"+sh, typedLine("id"), "o\r\nuid\r\n"+sh)
+			for name, cast := range map[string][]string{"marks": marks, "screen": plain, "edited": edited} {
+				for _, piece := range []int{1 << 20, 4096, 1000} {
+					if piece == 1000 && n > 70000 && name != "marks" {
+						continue // what is cut, and how, is the same from 70000 on: TestCutText has the sizes and the pieces
+					}
+					cs := replayed(timed(cast), 80, piece)
+					if len(cs) != 2 || cs[1].Command != "id" || strings.TrimSpace(cs[0].Output) != "0123" {
+						t.Errorf("%s, %d bytes, pieces of %d: %d commands, the first with the output %.100q", name, len(long), piece, len(cs), append(cs, Command{})[0].Output)
+						continue
+					}
+					got, rec := cs[0].Command, commandText(cs[0].Command)
+					if !strings.HasSuffix(got, long[len(long)-20:]) || !strings.HasSuffix(rec, long[len(long)-20:]) {
+						t.Errorf("%s, %d bytes, pieces of %d: the end is %q, on record %q", name, len(long), piece, got[len(got)-40:], rec[len(rec)-40:])
+					}
+					if name != "edited" && (!strings.HasPrefix(got, "echo 0123") || !strings.HasPrefix(rec, "echo 0123")) {
+						t.Errorf("%s, %d bytes, pieces of %d: it begins %q, on record %q", name, len(long), piece, got[:40], rec[:40])
+					}
+					if len(rec) > maxCommand+len(long)/100 || !strings.Contains(rec, "characters left out") {
+						t.Errorf("%s, %d bytes, pieces of %d: %d on record, which do not say what is left out", name, len(long), piece, len(rec))
+					}
+					if name == "marks" && len(long) < maxMark && got != long {
+						t.Errorf("a command of %d bytes is not whole in the transcript", len(long))
+					}
 				}
 			}
-		}
+		})
 	}
 	if got := commandText(strings.Repeat("a", maxCommand)); got != strings.Repeat("a", maxCommand) {
 		t.Error("a command that fits is changed")
@@ -157,6 +164,7 @@ func TestCaptureLongCommands(t *testing.T) {
 // TestCutText: a text of any length keeps its beginning and its end and says how many characters are left
 // out between them, however it came.
 func TestCutText(t *testing.T) {
+	t.Parallel()
 	const all = cutHead + cutTail
 	for _, n := range []int{0, 1, cutHead - 1, cutHead, cutHead + 1, all, all + 1, cutHead + 2*cutTail - 1, cutHead + 2*cutTail, all + 5*cutTail + 7} {
 		text := strings.Repeat("0123456789", n/10+1)[:n]
@@ -184,7 +192,7 @@ func TestCutText(t *testing.T) {
 
 // TestCaptureLongLineTakesNoTime: a long line full of colons, pasted at a prompt and into a shell without a
 // terminal, is read in a moment: the session waits for it.
-func TestCaptureLongLineTakesNoTime(t *testing.T) {
+func TestCaptureLongLineTakesNoTime(t *testing.T) { // not beside others: it compares how long work takes
 	const sh = "me@db-01:~$ "
 	line := func(n int) string { return "echo '{" + strings.Repeat(`"a":"b",`, n) + "}'" }
 	long := line(7000)
@@ -214,7 +222,7 @@ func TestCaptureLongLineTakesNoTime(t *testing.T) {
 
 // TestCaptureManyLinesPasted: many lines, pasted before the first is echoed, as on a slow link, are
 // one heredoc, and the session does not wait while it is read.
-func TestCaptureManyLinesPasted(t *testing.T) {
+func TestCaptureManyLinesPasted(t *testing.T) { // not beside others: it compares how long work takes
 	const sh, me, n = "me@db-01:~$ ", "me@web-01:~$ ", 3000
 	var in, out strings.Builder
 	want := "cat > a.json <<END\n"
@@ -241,6 +249,7 @@ func TestCaptureManyLinesPasted(t *testing.T) {
 // TestCaptureLongLineNotShown: no password is taken for the end of a command because the line it stands
 // on has lost its beginning.
 func TestCaptureLongLineNotShown(t *testing.T) {
+	t.Parallel()
 	const sh = "me@db-01:~$ "
 	cs := replayed(timed(passed("o"+sh, typedLine("./report"), "o\r\n"+strings.Repeat("0123456789", 6000)+"Password: ", "ihunter2\r", "o\r\nok\r\n"+sh, typedLine("id"), "o\r\nuid\r\n"+sh)), 80, 4096)
 	for _, c := range cs {
@@ -256,6 +265,7 @@ func TestCaptureLongLineNotShown(t *testing.T) {
 // TestShellWithoutATerminal: what is sent to a shell without a terminal (ssh -T, ssh m <<EOF) is in the
 // transcript, and its lines are commands on record as far as none of them can be a password.
 func TestShellWithoutATerminal(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
@@ -313,6 +323,7 @@ func TestShellWithoutATerminal(t *testing.T) {
 // TestShellWithoutATerminalGetsNone: a terminal asked for once the shell runs is refused, as the shell has
 // none and what is sent to it would be recorded as if it had.
 func TestShellWithoutATerminalGetsNone(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
@@ -359,6 +370,7 @@ func TestShellWithoutATerminalGetsNone(t *testing.T) {
 // kept/, a line is a command as long as nothing before it reads what is sent; and no password/, where
 // something may, what follows is none.
 func TestSentLines(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, sent string
 		asked      string // what the machine had said last

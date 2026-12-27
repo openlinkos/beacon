@@ -28,6 +28,7 @@ func (f failFiles) Remove(name string) error {
 // TestPruneDeletesTheObjectBeforeTheRow: a failed object delete must leave the session row so the
 // next tidy retries, instead of forgetting the row and leaking the object.
 func TestPruneDeletesTheObjectBeforeTheRow(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)

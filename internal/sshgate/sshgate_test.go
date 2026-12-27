@@ -467,6 +467,7 @@ func waitSessions(t *testing.T, st *store.Store, n int) []store.SessionRecord {
 }
 
 func TestExec(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	out, errOut, code := e.run(t, "box", "echo hello; echo oops >&2; exit 3")
@@ -534,6 +535,7 @@ func TestExec(t *testing.T) {
 }
 
 func TestShell(t *testing.T) {
+	t.Parallel()
 	needBash(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
@@ -593,6 +595,7 @@ func TestShell(t *testing.T) {
 // TestShellTypeAhead types every line before the first prompt, as ssh -tt fed from a pipe does: the
 // shell still names each command.
 func TestShellTypeAhead(t *testing.T) {
+	t.Parallel()
 	needBash(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
@@ -638,6 +641,7 @@ func (s *syncBuffer) Write(p []byte) (int, error) {
 func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 func TestRefusals(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	_, errOut, code := e.run(t, "nowhere", "true")
@@ -675,6 +679,7 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestToolsRefuseOnStandby(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.g.SetLeader(func() bool { return false })
 	_, err := e.g.Run(context.Background(), Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}, "box", RunInput{Command: "true"})
@@ -684,6 +689,7 @@ func TestToolsRefuseOnStandby(t *testing.T) {
 }
 
 func TestNoScope(t *testing.T) {
+	t.Parallel()
 	e := setup(t, "status:read")
 	if _, err := e.client(t, "box", e.agentKey); err == nil {
 		t.Error("a token without machines:ssh signed in")
@@ -691,6 +697,7 @@ func TestNoScope(t *testing.T) {
 }
 
 func TestTools(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -743,6 +750,7 @@ func TestTools(t *testing.T) {
 }
 
 func TestAdd(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -777,6 +785,7 @@ func TestAdd(t *testing.T) {
 func (l *shellLog) typed(s string) { l.inputBy([]byte(s), nil) }
 
 func TestShellLog(t *testing.T) {
+	t.Parallel()
 	l := newShellLog(nil, time.Now, 80, 24)
 	feed := func(s string) string {
 		var out []byte
@@ -806,6 +815,7 @@ func TestShellLog(t *testing.T) {
 }
 
 func TestClean(t *testing.T) {
+	t.Parallel()
 	in := "\x1b[?2004h\x1b]0;title\a\x1b[01;32mgreen\x1b[00m\r\nprogress 10%\rprogress 100%\r\nab\bc\n"
 	if got := clean(in); got != "green\nprogress 100%\nac\n" {
 		t.Errorf("clean: %q", got)
@@ -813,6 +823,7 @@ func TestClean(t *testing.T) {
 }
 
 func TestPrune(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.run(t, "box", "true")
@@ -829,6 +840,7 @@ func TestPrune(t *testing.T) {
 }
 
 func TestUpdateMachine(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "cli:op", Via: "cli"}
 	before, ok := e.st.Machine("box")

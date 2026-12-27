@@ -53,6 +53,7 @@ func (e *env) due(t *testing.T, saved string) int {
 // changes what they run nor runs them; another person without machines:write does not see them. An agent that
 // may not run jobs, or whose owner may not, saves none. Removed, the agent leaves them nobody's.
 func TestAgentsSaveJobs(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -139,6 +140,7 @@ func TestAgentsSaveJobs(t *testing.T) {
 // all once its credentials are gone. Saved through an OAuth sign-in it keeps to that sign-in, for its
 // schedule and for a healing rule, and ends with it.
 func TestAgentsJobsKeepToTheAgent(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -257,6 +259,7 @@ func TestAgentsJobsKeepToTheAgent(t *testing.T) {
 // or an agent, switches it off, changes nothing of what it runs, and does not switch it on again unless they
 // are an owner, or the person whose agent made it. An agent does neither with its person's.
 func TestNobodySwitchesOnWiderRights(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -328,6 +331,7 @@ func TestNobodySwitchesOnWiderRights(t *testing.T) {
 // TestAgentsStopJobs: an agent with machines:write stops a job it may see, whoever started it; one without
 // it, or whose owner lost it, does not.
 func TestAgentsStopJobs(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := telnetPeople(t)
 	ctx := context.Background()

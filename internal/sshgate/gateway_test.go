@@ -88,6 +88,7 @@ func (tg *target) route(addr, to string) {
 // SFTP, port forwards and Check SSH. The gateway hop is Beacon's own certificate for the gateway's
 // account, for forwarding alone; the session's record and recording name the gateway.
 func TestGatewayAddAndReach(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
@@ -238,6 +239,7 @@ func TestGatewayAddAndReach(t *testing.T) {
 // TestGatewayThroughConnector: a machine behind NAT, reached through its own connector, is the gateway
 // of a machine in its network.
 func TestGatewayThroughConnector(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ca := e.g.d.CA.PublicKey()
@@ -260,6 +262,7 @@ func TestGatewayThroughConnector(t *testing.T) {
 // answer at the address), or the machine (another host key, the certificate refused); Check SSH names
 // each.
 func TestGatewayHops(t *testing.T) {
+	t.Parallel()
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
 	n.addDB(t, n.ops)
@@ -374,6 +377,7 @@ func TestGatewayHops(t *testing.T) {
 // through it drops it; a gateway is named only where it may be; and what applies to an address applies
 // through a gateway: the one-record rule, Beacon's own host, critical machines.
 func TestGatewayRules(t *testing.T) {
+	t.Parallel()
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
 	n.addDB(t, n.ops)
@@ -489,6 +493,7 @@ func TestGatewayRules(t *testing.T) {
 // chat and kept in its versions, restoring a version restores the route, and what was open on the old
 // route closes.
 func TestGatewayRoute(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
@@ -542,6 +547,7 @@ func TestGatewayRoute(t *testing.T) {
 // only; the gateway hop is Beacon's certificate, never the person's or agent's, and grants nothing on the
 // gateway.
 func TestGatewayAccessIsTheMachines(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	n := newGatewayNet(t)
 	e := n.e
@@ -579,6 +585,7 @@ func TestGatewayAccessIsTheMachines(t *testing.T) {
 // TestGatewaySetup: Set it up for me reaches a machine behind a gateway through it, with the login
 // given for the machine alone; the gateway hop is Beacon's own certificate.
 func TestGatewaySetup(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()

@@ -87,6 +87,7 @@ func signInLog(t *testing.T, st *store.Store, n int) []store.SignIn {
 // name, get the same refusal a wrong key does; the sign-in log, the audit log and the chat have it all.
 // Agents and tokens get none.
 func TestConnectToken(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	alice, _ := e.people(t)
@@ -232,6 +233,7 @@ func TestConnectToken(t *testing.T) {
 // TestConnectTokenEnds: a token signs in as many times as it allows, the first within five minutes; what
 // it opened closes when it ends, or when its person revokes it, and it signs in no more.
 func TestConnectTokenEnds(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	alice, _ := e.people(t)
@@ -332,6 +334,7 @@ func TestConnectTokenEnds(t *testing.T) {
 // TestConnectTokenAccessRules: a connection with a token is its person's, checked against the access
 // rules at sign-in and while it is open, as with a key.
 func TestConnectTokenAccessRules(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	_, bob := e.people(t) // an operator, whom the rule for everyone gives every machine
@@ -389,6 +392,7 @@ func (c fakeConn) LocalAddr() net.Addr   { return &net.TCPAddr{IP: net.IPv4(127,
 // TestConnectTokenLockout: each wrong token counts against its address as a failed handshake does; a
 // locked address has even a right token refused unread, so it makes no sign-in.
 func TestConnectTokenLockout(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	alice, _ := e.people(t)
 	issued, err := e.g.CreateConnectToken(context.Background(), alice, ConnectTokenInput{Machine: "box"}, "", store.SessionInfo{})

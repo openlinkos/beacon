@@ -12,6 +12,7 @@ import (
 )
 
 func TestInteractiveShellRecordsSessionAndHonoursPause(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the test machine runs commands with sh")
 	}

@@ -25,6 +25,7 @@ import (
 // TestSubsystemKindsAreFixed: a subsystem's name, which the client chooses, is kept as its command only;
 // the kind, the audit action and the metric label come from a fixed list.
 func TestSubsystemKindsAreFixed(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	m := metrics.New("test")
@@ -65,6 +66,7 @@ func TestSubsystemKindsAreFixed(t *testing.T) {
 // TestRefusedConnectionsAreAudited: an identity turned away from a machine is on record, once a minute
 // for the same machine and reason; a name that is no machine's is not repeated.
 func TestRefusedConnectionsAreAudited(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	if _, err := e.st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.NamedAccess("other"); return nil }); err != nil {
@@ -118,6 +120,7 @@ func TestRefusedConnectionsAreAudited(t *testing.T) {
 // TestRefusalAuditIsLimited: refusals cannot flood the audit log; those left out are counted into the next
 // entry for the same identity, machine and reason.
 func TestRefusalAuditIsLimited(t *testing.T) {
+	t.Parallel()
 	g, st, clock := unitGate(t)
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
 	for i := range 25 {
@@ -157,6 +160,7 @@ func TestRefusalAuditIsLimited(t *testing.T) {
 // TestHandshakeSlots: the SSH port holds only so many connections that have not signed in, in all and
 // from one address; a slot comes back when its handshake ends.
 func TestHandshakeSlots(t *testing.T) {
+	t.Parallel()
 	g, _, _ := unitGate(t)
 	var releases []func()
 	for i := range maxHandshakes {
@@ -198,6 +202,7 @@ func TestHandshakeSlots(t *testing.T) {
 // TestHandshakeSlotsOverTheNetwork: connections that do not sign in hold the address's slots; the next one
 // is closed before the handshake, until one of them ends.
 func TestHandshakeSlotsOverTheNetwork(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	var conns []net.Conn
 	defer func() {
@@ -229,6 +234,7 @@ func TestHandshakeSlotsOverTheNetwork(t *testing.T) {
 // TestFailedHandshakesCount: every failed handshake counts against its address, not only a refused key;
 // a connection closed before it said anything (a port check) does not.
 func TestFailedHandshakesCount(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	for range maxFails + 5 { // port checks
 		c, ok := banner(t, e.addr)
@@ -264,6 +270,7 @@ func TestFailedHandshakesCount(t *testing.T) {
 // at the first deadline and counts as a failure; one that asks has the whole time to sign in, as for a
 // key's passphrase.
 func TestIdleConnectionsLoseTheirSlotBeforeSignIn(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.g.adm.mu.Lock()
 	e.g.adm.firstAuth, e.g.adm.signIn = 300*time.Millisecond, 10*time.Second
@@ -307,6 +314,7 @@ func TestIdleConnectionsLoseTheirSlotBeforeSignIn(t *testing.T) {
 // does not know is: someone holding only the public key learns nothing, and nothing goes to the audit
 // log. The sign-in log has each refusal.
 func TestRefusedKeysAnswerAsUnknown(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	if _, _, err := e.st.CreateToken("dashboards", []string{"status:read"}, 24*time.Hour, "test"); err != nil {
 		t.Fatal(err)
@@ -378,6 +386,7 @@ func (u *unsigned) Sign(io.Reader, []byte) (*ssh.Signature, error) {
 // TestFailureTableEvictsTheOldest: a full table of failures makes room by its oldest entry, so an address
 // blocked recently stays blocked.
 func TestFailureTableEvictsTheOldest(t *testing.T) {
+	t.Parallel()
 	g, _, clock := unitGate(t)
 	for i := range maxFailAddresses - 1 {
 		g.fail(fmt.Sprintf("a%d", i))
@@ -401,6 +410,7 @@ func TestFailureTableEvictsTheOldest(t *testing.T) {
 }
 
 func TestAddressKey(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"192.0.2.1":            "192.0.2.1",
 		"::ffff:192.0.2.1":     "192.0.2.1",

@@ -20,6 +20,7 @@ import (
 // recording can be played. A record outlives its session: its output's answer then says so plainly, to
 // those who may see the record, and to nobody else.
 func TestCommandsSayWhatIsThereOfTheirSessions(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -114,6 +115,7 @@ func TestCommandsSayWhatIsThereOfTheirSessions(t *testing.T) {
 
 // A command's record keeps its new lines and spaces, and the time it started.
 func TestCommandRecordAsGiven(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	const command = "for i in 1 2; do\n    echo  \"$i   x\"\ndone; sleep 0.3"
@@ -144,6 +146,7 @@ func TestCommandRecordAsGiven(t *testing.T) {
 // A command that runs is in the list of those running, with its kind, to whoever may see its machine and
 // only with filters that select it; once it ends it is a record, and never both.
 func TestRunningCommandsListed(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
@@ -195,6 +198,7 @@ func TestRunningCommandsListed(t *testing.T) {
 // Each command of a transcript is given its own record: by where it starts first, so that the same
 // command twice is never swapped, then by its text.
 func TestNameRecords(t *testing.T) {
+	t.Parallel()
 	cs := []Command{{Command: "ls", Offset: 1}, {Command: "ls", Offset: 5}, {Command: "for i in 1; do\n  ls\ndone", Offset: 9}, {Command: "pwd"}, {Command: "who"}}
 	recs := []store.CommandRecord{{Seq: 7, Command: "ls", Offset: 5.0004}, {Seq: 8, Command: "for i in 1; do ls done", Offset: 9}, {Seq: 9, Command: "ls", Offset: 1}, {Seq: 10, Command: "pwd", Offset: 12}}
 	nameRecords(cs, recs)
@@ -211,6 +215,7 @@ func TestNameRecords(t *testing.T) {
 // sessions and their recordings, and leaves the later ones. Nothing of what they said is left in the
 // database's file, nor in its log.
 func TestKeepDeletesCommandRecords(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "s.db")
 	st, err := store.Open(path)
 	if err != nil {

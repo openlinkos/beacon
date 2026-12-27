@@ -53,6 +53,7 @@ func (e *env) connectOutTo(t *testing.T, machine string, key ssh.Signer, serve f
 }
 
 func TestConnectorKeepsFastExecReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ck := testutil.Signer(t)
 	e.addConnector(t, "nat-box", ck, authorized(e.nat.hostKey))
@@ -137,6 +138,7 @@ func closed(cl *ssh.Client) bool {
 }
 
 func TestConnectorLearnsHostKey(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.g.d.PublicAddress = "ssh.example.com:17002"
 	ck := testutil.Signer(t)
@@ -201,6 +203,7 @@ func TestConnectorLearnsHostKey(t *testing.T) {
 }
 
 func TestConnectorRefusals(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	root := Actor{Name: "root", Via: "cli"}
@@ -278,6 +281,7 @@ func TestConnectorRefusals(t *testing.T) {
 }
 
 func TestConnectorSessions(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.g.d.SourceAddresses = []string{"127.0.0.0/8"} // the test machines see every connection come from loopback

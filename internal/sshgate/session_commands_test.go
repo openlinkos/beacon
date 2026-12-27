@@ -10,6 +10,7 @@ import (
 // TestSessionCommandsNameRecords checks that a session's list of commands names each one's command
 // record, whose output the console opens from the session's page.
 func TestSessionCommandsNameRecords(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.run(t, "box", "echo first")

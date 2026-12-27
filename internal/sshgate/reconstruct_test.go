@@ -44,6 +44,7 @@ func lastTransfer(t *testing.T, st *store.Store, path string) store.TransferReco
 }
 
 func TestToolsKeepWhatFilesBecame(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -131,6 +132,7 @@ func TestToolsKeepWhatFilesBecame(t *testing.T) {
 }
 
 func TestCommandOutputOfACommand(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -189,6 +191,7 @@ func TestCommandOutputOfACommand(t *testing.T) {
 // TestCommandOutputOfAShell: a shell's commands, as its recording shows them from where each starts to
 // where the next does, cleaned of terminal codes; a SQL statement has none.
 func TestCommandOutputOfAShell(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -273,6 +276,7 @@ func TestCommandOutputOfAShell(t *testing.T) {
 // TestSFTPUploadsKeepWhatFilesBecame: a file uploaded over SFTP keeps its hashes before and after, and a
 // diff, Beacon reading what was there over a second channel; a secret's keeps its hashes only.
 func TestSFTPUploadsKeepWhatFilesBecame(t *testing.T) {
+	t.Parallel()
 	server := sftpServer()
 	if server == "" {
 		t.Skip("no sftp-server here")
@@ -360,6 +364,7 @@ func TestSFTPUploadsKeepWhatFilesBecame(t *testing.T) {
 // reason on the session, its command's record and its audit entry; a malformed run is said so, and not
 // recorded.
 func TestSetEnvNamesTheRun(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	run := func(env map[string]string, cmd string) string {

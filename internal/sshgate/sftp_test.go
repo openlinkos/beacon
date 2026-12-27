@@ -112,6 +112,7 @@ func sameMoves(t *testing.T, got, want []string) {
 // not take that one's place in what Beacon follows: an upload whose open shared its number with a read
 // left no record.
 func TestSFTPRequestNumberInUse(t *testing.T) {
+	t.Parallel()
 	e, c, dir, end := channelSFTP(t)
 	file := dir + "/authorized_keys"
 	both := append(packet(fxpOpen, 7, file, uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0)), packet(fxpRead, 7, "none", uint64(0), uint32(1))...)
@@ -142,6 +143,7 @@ func TestSFTPRequestNumberInUse(t *testing.T) {
 // taken back, is not written: handles can be guessed, and such a write was in no record, while the upload's
 // claimed an empty file.
 func TestSFTPHandleNotGiven(t *testing.T) {
+	t.Parallel()
 	e, c, dir, end := channelSFTP(t)
 	first, guess := dir+"/first", "\x00\x00\x00\x00" // sftp-server's first handle
 	batch := packet(fxpOpen, 101, first, uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0))
@@ -175,6 +177,7 @@ func TestSFTPHandleNotGiven(t *testing.T) {
 // TestSFTPWritesAreOnRecord: every request that changes something on the machine is a file transfer: what
 // it did to which file, and what it set. Those that only look are not.
 func TestSFTPWritesAreOnRecord(t *testing.T) {
+	t.Parallel()
 	e, c, dir, end := channelSFTP(t)
 	conf, link, hard := dir+"/app.conf", dir+"/link", dir+"/hard"
 	if err := os.WriteFile(conf, []byte("important\n"), 0o600); err != nil {
@@ -238,6 +241,7 @@ func TestSFTPWritesAreOnRecord(t *testing.T) {
 // TestSFTPCopyOnTheMachine: a copy the machine makes itself (copy-data) is on record as one, from which file
 // to which, and claims no content: it was an upload of 0 bytes with the hash of nothing.
 func TestSFTPCopyOnTheMachine(t *testing.T) {
+	t.Parallel()
 	e, c, dir, end := channelSFTP(t)
 	from, to := dir+"/a", dir+"/b"
 	for file, content := range map[string]string{from: "twenty bytes of data", to: "what it was"} {
@@ -294,6 +298,7 @@ func TestSFTPCopyOnTheMachine(t *testing.T) {
 // TestSFTPOpenThatWrites: an open that makes or empties a file is an upload though nothing is written
 // after it, and what was read from a file opened for both is a download beside it.
 func TestSFTPOpenThatWrites(t *testing.T) {
+	t.Parallel()
 	e, c, dir, end := channelSFTP(t)
 	conf := dir + "/app.conf"
 	if err := os.WriteFile(conf, []byte("important\n"), 0o600); err != nil {
@@ -340,6 +345,7 @@ func TestSFTPOpenThatWrites(t *testing.T) {
 // TestSFTPContentNotSeen: an upload claims what its file became only when Beacon saw all of it: not once
 // another request of the session changed the file under it.
 func TestSFTPContentNotSeen(t *testing.T) {
+	t.Parallel()
 	e, c, dir, end := channelSFTP(t)
 	open := func(file string) string {
 		h, err := c.handle(fxpOpen, file, file, uint32(fxfWrite|fxfCreat|fxfTrunc), uint32(0))
@@ -402,6 +408,7 @@ func toldExtensions(p []byte) []string {
 // the one it reads, and a request or an extension it does not know, or cannot read, is refused, with
 // nothing passed on to the machine.
 func TestSFTPUnknownRequests(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
 	m, err := e.g.admit(who, "box", "")
@@ -469,6 +476,7 @@ func TestSFTPUnknownRequests(t *testing.T) {
 // request whose number is in use is refused, and is on record so; and a change whose answer never came is on
 // record, since the machine may have made it.
 func TestSFTPAnswersThatFail(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
 	m, err := e.g.admit(who, "box", "")
@@ -512,6 +520,7 @@ func TestSFTPAnswersThatFail(t *testing.T) {
 // So are those of a file it renamed meanwhile. A size set by path, a file not uploaded, and one the client
 // uploaded another after, keep theirs.
 func TestSFTPUploadHasItsAttributes(t *testing.T) {
+	t.Parallel()
 	e, c, dir, end := channelSFTP(t)
 	const size, ids, perms, times = uint32(1), uint32(2), uint32(4), uint32(8)
 	uid, gid := uint32(os.Getuid()), uint32(os.Getgid())
@@ -599,6 +608,7 @@ func TestSFTPUploadHasItsAttributes(t *testing.T) {
 // it, no longer, and is on record as of when it ended; one whose attributes were never answered for is on
 // record without them, and so are they.
 func TestSFTPUploadWaitsForItsAttributes(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
 	m, err := e.g.admit(who, "box", "")
@@ -650,7 +660,7 @@ func TestSFTPUploadWaitsForItsAttributes(t *testing.T) {
 
 // TestSFTPAttributesEnd: attributes that claim more extensions than there are bytes are read to their end
 // and no further: eight bytes kept the parser busy for seconds.
-func TestSFTPAttributesEnd(t *testing.T) {
+func TestSFTPAttributesEnd(t *testing.T) { // not beside others: it compares how long work takes
 	b := binary.BigEndian.AppendUint32(nil, 0x80000000)
 	b = binary.BigEndian.AppendUint32(b, 0xffffffff)
 	took := time.Hour
@@ -668,6 +678,7 @@ func TestSFTPAttributesEnd(t *testing.T) {
 // TestOpenSSHClientsAreOnRecord runs OpenSSH's own sftp and scp through the channel: every command works
 // as it does without Beacon, and all that changes the machine is on record as what it is.
 func TestOpenSSHClientsAreOnRecord(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	for _, name := range []string{"sftp", "scp"} {
 		if _, err := exec.LookPath(name); err != nil {
