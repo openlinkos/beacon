@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
 	"github.com/openlinkos/beacon/internal/totp"
 )
 
@@ -52,8 +53,10 @@ func TestTwoFactor(t *testing.T) {
 	if a.TwoFactorEnabled() {
 		t.Fatal("enabled before it was confirmed")
 	}
-	if strings.Contains(string(a.TwoFactor.PendingSealed), setup.Secret) {
-		t.Fatal("the secret is stored in the clear")
+	for _, secret := range []string{setup.Secret, string(setup.Key.Secret)} {
+		if found := atrest.Database(t, s.db, secret); len(found) != 0 {
+			t.Fatalf("the secret is stored in the clear: %q", found)
+		}
 	}
 	if _, err := s.ConfirmTwoFactor("alice", "000000", nil); !errors.Is(err, ErrBadCode) {
 		t.Fatalf("a wrong code confirmed: %v", err)
@@ -74,8 +77,8 @@ func TestTwoFactor(t *testing.T) {
 		t.Fatalf("after confirming: %+v", a.TwoFactor)
 	}
 	for _, c := range codes {
-		if strings.Contains(strings.Join(a.TwoFactor.Recovery, ","), c) {
-			t.Fatal("a recovery code is stored in the clear")
+		if found := atrest.Database(t, s.db, c); len(found) != 0 {
+			t.Fatalf("a recovery code is stored in the clear: %q", found)
 		}
 	}
 

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
 )
 
 // receiver is where a supervisor's harness listens.
@@ -153,8 +153,8 @@ func TestActivityCallback(t *testing.T) {
 		t.Fatalf("its callback shows as %+v: %v", v.Callback, err)
 	}
 	out, _ := json.Marshal(v)
-	if raw, err := os.ReadFile(e.Path); err != nil || bytes.Contains(raw, []byte(e.to.secret)) || strings.Contains(string(out), e.to.secret) {
-		t.Fatal("the secret is in the answer or the database")
+	if found := atrest.Database(t, e.Store.Storage(), e.to.secret); len(found) != 0 || strings.Contains(string(out), e.to.secret) {
+		t.Fatalf("the secret is in the answer or the database: %q", found)
 	}
 	for _, a := range e.Store.AuditLog(100) {
 		if strings.Contains(a.Detail, e.to.secret) || strings.Contains(a.Detail, "t0k3n") {

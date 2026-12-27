@@ -21,6 +21,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/mail/mailtest"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
 	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
@@ -225,9 +226,10 @@ func TestQueueRetriesAndKeepsNoSecret(t *testing.T) {
 	if len(q) != 1 || q[0].Kind != "invitation" {
 		t.Fatalf("queued: %+v", q)
 	}
-	raw, _ := json.Marshal(q)
-	if bytes.Contains(raw, []byte(code)) || bytes.Contains(raw, []byte("bob@example.com")) {
-		t.Fatal("the queue holds the link or the address in the clear")
+	for _, secret := range []string{code, "bob@example.com"} {
+		if raw, _ := json.Marshal(q); atrest.Holds(raw, secret) {
+			t.Fatalf("the queue holds %q in the clear", secret)
+		}
 	}
 
 	f.m.Deliver(ctx)
@@ -406,7 +408,7 @@ func TestEmailCodeMessages(t *testing.T) {
 	}
 	q := f.st.QueuedMail()
 	raw, _ := json.Marshal(q)
-	if len(q) != 1 || q[0].Kind != "code:sign_in" || !q[0].Until.Equal(code.Expires) || bytes.Contains(raw, []byte("407193")) {
+	if len(q) != 1 || q[0].Kind != "code:sign_in" || !q[0].Until.Equal(code.Expires) || atrest.Holds(raw, "407193") {
 		t.Fatalf("queued, sealed, until it expires: %+v", q)
 	}
 	f.m.Deliver(ctx)

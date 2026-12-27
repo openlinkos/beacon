@@ -26,6 +26,7 @@ import (
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
 )
 
 const (
@@ -265,7 +266,7 @@ func TestOlderDestinationsBecomeChannels(t *testing.T) {
 			log, _ := json.Marshal(i.st.AuditLog(50))
 			stored, _ := json.Marshal(i.st.Channels())
 			views, _ := json.Marshal(svc.List())
-			if all := string(log) + string(stored) + string(views); strings.Contains(all, "marker") {
+			if all := string(log) + string(stored) + string(views); atrest.Holds([]byte(all), "marker") {
 				t.Errorf("a secret is readable: %s", all)
 			}
 			if n := strings.Count(string(log), `"channel_add"`); n != len(tc.channels) {
