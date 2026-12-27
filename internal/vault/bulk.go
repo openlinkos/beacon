@@ -129,13 +129,18 @@ func (s *Service) Bulk(ctx context.Context, p store.Principal, via string, in Bu
 	if err != nil {
 		return nil, err
 	}
+	for _, r := range out {
+		if r.Item != nil {
+			s.pushed(r.Item)
+		}
+	}
 	return out, nil
 }
 
 // refusal reports whether err is the vault refusing an item, which leaves it as it was, rather than
 // failing.
 func refusal(err error) bool {
-	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrDenied) || errors.Is(err, ErrInput) || errors.Is(err, ErrConflict)
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrDenied) || errors.Is(err, ErrInput) || errors.Is(err, ErrConflict) || errors.Is(err, ErrLinked)
 }
 
 // regroup adds an item to collections and takes it out of others, as a change of its collection_ids

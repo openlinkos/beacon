@@ -16,6 +16,20 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"%s exported every vault collection (%d items) via %s": "%[1]s 经%[3]s导出了全部密码库集合（%[2]d 个条目）",
 	"%s exported vault collection %s (%d items) via %s":    "%[1]s 经%[4]s导出了密码库集合 %[2]s（%[3]d 个条目）",
 
+	// chat echoes of links, and why a place does not have an item's value
+	"%s linked %s to vault item %s via %s":                            "%[1]s 经%[4]s将 %[2]s 关联到密码库条目 %[3]s",
+	"%s unlinked %s from vault item %s via %s":                        "%[1]s 经%[4]s解除了 %[2]s 与密码库条目 %[3]s 的关联",
+	"The new value of vault item %s did not reach %s: %s":             "密码库条目 %[1]s 的新值未同步到 %[2]s：%[3]s",
+	"whoever linked it has no working account or credential any more": "建立关联的账号已停用，或其凭据已失效",
+	"whoever linked it may not read the item any more":                "建立关联的账号已无权查看该条目",
+	"whoever linked it may not change this place any more":            "建立关联的账号已无权修改此处",
+	"its address is not the one that was linked":                      "地址与关联时不同",
+	"the item asks for a password each time":                          "该条目每次都要求输入密码",
+	"the item has no such field any more":                             "条目中已没有该字段",
+	"the item is not available":                                       "条目不可用",
+	"the value was not accepted there":                                "该值未被接受",
+	"it could not be reached":                                         "暂时无法访问",
+
 	// chat echoes of emergency access
 	"%s named %s as an emergency contact who may view their vault after a wait of %d days, via %s":      "%[1]s 经%[4]s指定 %[2]s 为紧急联系人：申请后等待 %[3]d 天即可查看其密码库",
 	"%s named %s as an emergency contact who may take over their vault after a wait of %d days, via %s": "%[1]s 经%[4]s指定 %[2]s 为紧急联系人：申请后等待 %[3]d 天即可接管其密码库",

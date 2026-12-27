@@ -19,6 +19,7 @@ type Kept struct {
 	Collections []string // their names, when it is shared
 	Readers     []string // the people and the agents who may read its secrets, by name
 	Addresses   []string // where a login is used, or an API credential is sent
+	Links       []string // the places it is linked to, which get its value too (links.go)
 	Revision    int64
 	Updated     time.Time
 	UpdatedBy   string
@@ -126,6 +127,9 @@ func (st *state) placed(it *itemRow, all []who) Kept {
 	}
 	for _, u := range it.Summary.URIs {
 		out.Addresses = append(out.Addresses, u.URI)
+	}
+	for _, l := range st.linksOf(it.ID, false) {
+		out.Links = append(out.Links, l.at())
 	}
 	slices.SortFunc(out.Collections, strings.Compare)
 	slices.SortFunc(out.Readers, strings.Compare)

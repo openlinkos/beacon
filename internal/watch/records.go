@@ -50,9 +50,9 @@ const (
 // person types a password for a name, and an address says where somebody is.
 const AboutAnnotation = "beacon_about"
 
-// secretReads are the actions by which the value of a secret goes to whoever does them. Using one without
-// seeing it (vault.item.use) is none.
-var secretReads = []string{"vault.item.read", "vault.item.reveal", "vault.item.copy", "vault.item.fill", "vault.item.totp", "vault.attachment.download", "vault.export"}
+// secretReads are the actions by which the value of a secret goes to whoever does them, or where they say
+// (vault.item.link). Using one without seeing it (vault.item.use) is none.
+var secretReads = []string{"vault.item.read", "vault.item.reveal", "vault.item.copy", "vault.item.fill", "vault.item.totp", "vault.item.link", "vault.attachment.download", "vault.export"}
 
 const reflectedAction = "vault.item.use_reflected"
 

@@ -111,6 +111,8 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Someone changed this meanwhile.":                                                          "其间有人修改过",
 	"Keep my changes":                                                                          "保留我的修改",
 	"Items are only in this collection. Move or delete them first.":                            "有条目只在这个集合里，请先移动或删除它们。",
+	"This item is linked. Unlink it first.":                                                    "该条目已被关联，请先解除关联。",
+	"This changed meanwhile. Reload the page and link it again.":                               "内容已变更，请刷新页面后重新关联。",
 	"The exposed password check is off in the vault's settings.":                               "密码库设置里没有启用泄露密码检查。",
 	"The breach report needs an API key in the vault's settings.":                              "数据泄露报告需要在密码库设置里填写 API 密钥。",
 	"The service could not be reached.":                                                        "连不上这个服务。",

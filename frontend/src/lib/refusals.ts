@@ -200,6 +200,8 @@ const codes: Record<string, string> = {
   'vault.password_wrong': msg('The password is not right.'),
   'vault.rate_limited': msg('Too many attempts. Wait a few minutes and try again.'),
   'vault.collection_not_empty': msg('Items are only in this collection. Move or delete them first.'),
+  'vault.linked': msg('This item is linked. Unlink it first.'),
+  'vault.place_changed': msg('This changed meanwhile. Reload the page and link it again.'),
   'vault.exposed_check_off': msg('The exposed password check is off in the vault\'s settings.'),
   'vault.breach_check_off': msg('The breach report needs an API key in the vault\'s settings.'),
   'vault.upstream': msg('The service could not be reached.'),

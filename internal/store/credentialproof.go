@@ -1,6 +1,7 @@
 package store
 
 import (
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
@@ -87,6 +88,22 @@ func (s *Store) TeamAgent(tx kv.Tx, name string) (Principal, Agent, bool) {
 		return Principal{}, Agent{}, false
 	}
 	a, ok := getAgent(tx, name)
+	return p, a, ok
+}
+
+// TeamMaker is who made something at since that the vault does for them later (a link), by their Key and Cred, as
+// they are now: a person whose account is enabled, or an agent whose very credential still works, as for an input
+// request (askerIn); and nobody made since under their name.
+func (s *Store) TeamMaker(tx kv.Tx, key, cred string, since time.Time) (Principal, Agent, bool) {
+	if name, ok := strings.CutPrefix(key, "user:"); ok {
+		p, ok := s.TeamPerson(tx, name)
+		return p, Agent{}, ok && p.Did(key, since)
+	}
+	p, ok := askerIn(tx, InputRequest{Asker: key, AskerCred: cred, Created: since}, s.now())
+	if !ok || p.Agent == "" {
+		return Principal{}, Agent{}, false
+	}
+	a, ok := getAgent(tx, p.Agent)
 	return p, a, ok
 }
 

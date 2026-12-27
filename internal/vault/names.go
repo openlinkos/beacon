@@ -186,6 +186,16 @@ func (st *state) forget(names []store.Name) ([]string, error) {
 			grants++
 		}
 	}
+	for _, l := range st.links {
+		kind, name, _ := strings.Cut(l.Maker, ":")
+		if (kind == "user" && slices.Contains(people, name)) || (kind == "agent" && slices.Contains(agents, name)) {
+			next := *l // nobody's now: the place keeps its value, and gets no other until somebody links it again
+			next.Maker, next.Cred, next.CreatedBy = "", "", former(l.CreatedBy)
+			if err := st.saveLink(&next); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return counted(count{len(items), " vault items"}, count{sends, " Sends"}, count{colls, " collections"},
 		count{contacts, " emergency contacts"}, count{grants, " vault grants"}), nil
 }

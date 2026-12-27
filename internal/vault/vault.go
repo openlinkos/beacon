@@ -133,6 +133,7 @@ const (
 	collectionKey = "c/"
 	grantKey      = "g/"
 	emergencyKey  = "e/"
+	linkKey       = "l/"
 )
 
 var (
@@ -321,6 +322,10 @@ type Service struct {
 	tfa       tfaCache            // 2fa.directory's sites, read at most once a day
 	admins    []string            // the vault's admins besides the owners (admins.go), under smu
 	since     time.Time           // from when the rows of removed people are told apart (names.go)
+
+	places     map[string]LinkPlace // what items may be linked to, by its kind (links.go), under smu
+	placeLocks sync.Map             // kind and id of a place -> *sync.Mutex (lockPlace)
+	linkMAC    []byte               // of the links' digests
 }
 
 // Open opens the vault in Deps.Store, checks the key against the database, migrates the team
@@ -367,11 +372,15 @@ func Open(key []byte, d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	linkMAC, err := secrets.DeriveKey(key, "beacon/vault/link-digest/v1")
+	if err != nil {
+		return nil, err
+	}
 	allowed, err := parseAllowedHosts(d.AllowedHosts)
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{d: d, aead: a, allowed: allowed, web: httpClient(d.RootCAs), limits: newLimiter(d.Now)}
+	s := &Service{linkMAC: linkMAC, d: d, aead: a, allowed: allowed, web: httpClient(d.RootCAs), limits: newLimiter(d.Now)}
 	s.http = s.useClient(d.RootCAs)
 	s.breaches = &passwords.Breaches{Base: d.HIBP, Client: s.web, Keep: time.Hour, Now: d.Now}
 	s.head = signedhead.Table{
@@ -575,10 +584,12 @@ type state struct {
 	colls  map[string]*Collection
 	grants map[string]*Grant
 	emerg  map[string]*emergencyRow
+	links  map[string]*linkRow
 	owners map[string]*who // agents' owners, as people
 	people map[string]*store.Account
 	ghosts map[string][]string // the people a collection's row names who are not its members (names.go)
 
+	saved []string // the items saved, whose links may be behind now
 	put   map[string][]byte
 	del   []string
 	audit []events.Event
@@ -598,7 +609,7 @@ func (s *Service) newState(tx kv.Tx) (*state, error) {
 	}
 	lang, _, _ := s.settings()
 	st := &state{s: s, tx: tx, h: h, now: s.d.Now().UTC(), lang: lang, items: map[string]*itemRow{}, colls: map[string]*Collection{},
-		grants: map[string]*Grant{}, emerg: map[string]*emergencyRow{}, owners: map[string]*who{}, people: map[string]*store.Account{},
+		grants: map[string]*Grant{}, emerg: map[string]*emergencyRow{}, links: map[string]*linkRow{}, owners: map[string]*who{}, people: map[string]*store.Account{},
 		ghosts: map[string][]string{}, put: map[string][]byte{}}
 	for key := range h.Head.Entries {
 		switch {
@@ -617,6 +628,11 @@ func (s *Service) newState(tx kv.Tx) (*state, error) {
 			var r emergencyRow
 			if st.verified(key, &r) && r.ID == key[len(emergencyKey):] {
 				st.emerg[r.ID] = &r
+			}
+		case strings.HasPrefix(key, linkKey):
+			var l linkRow
+			if st.verified(key, &l) && l.ID == key[len(linkKey):] {
+				st.links[l.ID] = &l
 			}
 		}
 	}
@@ -678,6 +694,7 @@ func (st *state) save(key string, v any) error {
 
 func (st *state) saveItem(it *itemRow) error {
 	st.items[it.ID] = it
+	st.saved = append(st.saved, it.ID)
 	return st.save(it.ID, it)
 }
 
@@ -883,7 +900,11 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 		s.mu.Unlock()
 		return err
 	}
-	return s.finish(ctx, d)
+	if err := s.finish(ctx, d); err != nil {
+		return err
+	}
+	s.pushAll(ctx, d.links, d.by)
+	return nil
 }
 
 // done is what is left to do of a change once its transaction has committed.
@@ -892,12 +913,15 @@ type done struct {
 	tells []string
 	notes []EmergencyEvent
 	after []func()
+	links []string // that the change left behind (links_push.go)
+	by    doer     // who made it, as its records say
 }
 
 // commit writes the state's changed rows under a new signed head, and its audit records, in the
 // transaction it was read in.
 func (st *state) commit(raw *sql.Tx) (done, error) {
 	s, d := st.s, done{tells: st.tells, notes: st.notes, after: st.after}
+	d.links, d.by = st.behind()
 	if len(st.put) > 0 || len(st.del) > 0 {
 		for k, v := range st.put {
 			if err := st.tx.Put(bucket, []byte(k), v); err != nil {
