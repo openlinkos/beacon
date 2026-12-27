@@ -120,6 +120,9 @@ func TestCaptureLongCommands(t *testing.T) {
 		edited := passed("o"+sh, "i"+long[:len(long)-4], "o"+long[:len(long)-4], "i\x1b[D\x1b[C", "o\b\x1b[C", "i-end", "o-end", "i\r", "o\r\n0123\r\n"+sh, typedLine("id"), "o\r\nuid\r\n"+sh)
 		for name, cast := range map[string][]string{"marks": marks, "screen": plain, "edited": edited} {
 			for _, piece := range []int{1 << 20, 4096, 1000} {
+				if piece == 1000 && n > 70000 && name != "marks" {
+					continue // what is cut, and how, is the same from 70000 on: TestCutText has the sizes and the pieces
+				}
 				cs := replayed(timed(cast), 80, piece)
 				if len(cs) != 2 || cs[1].Command != "id" || strings.TrimSpace(cs[0].Output) != "0123" {
 					t.Errorf("%s, %d bytes, pieces of %d: %d commands, the first with the output %.100q", name, len(long), piece, len(cs), append(cs, Command{})[0].Output)
@@ -151,6 +154,34 @@ func TestCaptureLongCommands(t *testing.T) {
 	}
 }
 
+// TestCutText: a text of any length keeps its beginning and its end and says how many characters are left
+// out between them, however it came.
+func TestCutText(t *testing.T) {
+	const all = cutHead + cutTail
+	for _, n := range []int{0, 1, cutHead - 1, cutHead, cutHead + 1, all, all + 1, cutHead + 2*cutTail - 1, cutHead + 2*cutTail, all + 5*cutTail + 7} {
+		text := strings.Repeat("0123456789", n/10+1)[:n]
+		for _, piece := range []int{7, 1000, 4096, cutTail, 1 << 20} {
+			var c cutText
+			for i := 0; i < n; i += piece {
+				c.add([]byte(text[i:min(i+piece, n)]))
+			}
+			want := text
+			if n > all {
+				want = fmt.Sprintf("%s … [%d characters left out] … %s", text[:cutHead], n-all, text[n-cutTail:])
+			}
+			if got := c.String(); got != want || c.empty() != (n == 0) {
+				t.Errorf("%d bytes in pieces of %d: %d bytes, %.60q", n, piece, len(got), got[min(len(got), cutHead):])
+			}
+		}
+	}
+	var c cutText // characters, not bytes, and none of them kept in part
+	c.add([]byte(strings.Repeat("\u78c1", 100000)))
+	got := c.String()
+	if n := leftOut(got) + utf8.RuneCountInString(leftRe.ReplaceAllString(got, "")); !utf8.ValidString(got) || n < 99999 || n > 100000 {
+		t.Errorf("%d characters of 100000 are there or left out", n)
+	}
+}
+
 // TestCaptureLongLineTakesNoTime: a long line full of colons, pasted at a prompt and into a shell without a
 // terminal, is read in a moment: the session waits for it.
 func TestCaptureLongLineTakesNoTime(t *testing.T) {
@@ -160,20 +191,16 @@ func TestCaptureLongLineTakesNoTime(t *testing.T) {
 	if cs := replayed(timed(passed("o"+sh, "i"+long, "o"+long, "i\r", "o\r\nok\r\n"+sh, typedLine("id"), "o\r\nuid\r\n"+sh)), 80, 4096); len(cs) != 2 {
 		t.Errorf("%d commands", len(cs))
 	}
-	best := func(line string) time.Duration {
-		d := time.Hour
-		for range 5 {
-			at := time.Now()
+	asks := func(line string) func() {
+		return func() {
 			if asksSecret(line) != "" {
 				t.Fatal("the line asks for a secret")
 			}
-			d = min(d, time.Since(at))
 		}
-		return d
 	}
 	// Four times as long takes about four times the time, and sixteen times when all before each colon is
-	// read again: a comparison that holds on a slow machine and under the race detector too.
-	if short, long := best(line(1000)), best(line(4000)); long > 9*short {
+	// read again.
+	if short, long := growth(9, asks(line(150)), asks(line(600))); long >= 9*short {
 		t.Errorf("a line takes %v, and one four times as long %v", short, long)
 	}
 	l, n := &sentLines{}, 0

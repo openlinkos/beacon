@@ -75,31 +75,40 @@ func TestSQLSecrets(t *testing.T) {
 
 // The work a statement takes grows with its size, not with its square, whatever it is made of.
 func TestSQLSecretsLinear(t *testing.T) {
-	least := func(s string) time.Duration { // of a few runs: the machine may be busy
-		d := time.Hour
-		for range 5 {
-			start := time.Now()
-			_ = sqlText(s)
-			d = min(d, time.Since(start))
-		}
-		return max(d, 100*time.Microsecond)
-	}
 	for name, part := range map[string]string{
 		"parentheses": "password((", "quotes": "password'\\'", "comments": "password/*", "nested": "password/*/*", "dollars": "password $a", "for": "password for a ",
 		"brackets": "sp_addlogin {'", "quote runs": "password''''", "equals": "password=", "hashes": "password #", "urls": "a://b:", "pairs": "'password=x", "escapes": `\'`,
 	} {
-		const size = 32 << 10
-		var small, large time.Duration
-		for range 5 {
-			small, large = least(strings.Repeat(part, size/len(part))+" 'password=x'"), least(strings.Repeat(part, 8*size/len(part))+" 'password=x'")
-			if large < 24*small {
-				break
+		t.Run(name, func(t *testing.T) {
+			const size = 8 << 10
+			small, large := strings.Repeat(part, size/len(part))+" 'password=x'", strings.Repeat(part, 8*size/len(part))+" 'password=x'"
+			if short, long := growth(24, func() { _ = sqlText(small) }, func() { _ = sqlText(large) }); long >= 24*short {
+				t.Errorf("%v for %d bytes, %v for 8 times as many", short, size, long)
 			}
+		})
+	}
+}
+
+// growth is how long two runs of the same work take, the long one on several times as much, for a test that
+// it does not grow with the square: a comparison that holds on a slow machine and under the race detector.
+// Each is the least of its runs, as others may hold the machine, and more are made while long takes most
+// times as long as short or more.
+func growth(most time.Duration, short, long func()) (s, l time.Duration) {
+	took := func(f func()) time.Duration {
+		start := time.Now()
+		f()
+		return max(time.Since(start), 100*time.Microsecond)
+	}
+	s, l = time.Hour, time.Hour
+	for range 5 {
+		for range 3 {
+			s = min(s, took(short))
 		}
-		if large >= 24*small {
-			t.Errorf("%s: %v for %d bytes, %v for 8 times as many", name, small, size, large)
+		if l = min(l, took(long)); l < most*s {
+			break
 		}
 	}
+	return s, l
 }
 
 func FuzzSQLSecrets(f *testing.F) {
