@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // The SNMP prober against a fake agent in the test: values of each kind, the conditions, the agent's
@@ -202,7 +204,7 @@ func TestSNMP(t *testing.T) {
 	// silence, a closed port
 	silent := serveUDP(t, func([]byte) [][]byte { return nil })
 	wantReason(t, "silent", runService(t, p, short, silent), ReasonTimeout)
-	wantReason(t, "closed", runService(t, p, get("1.3.6.1.2.1.2.1.0", nil), closedUDP(t)), closedUDPReason())
+	wantReason(t, "closed", runService(t, p, get("1.3.6.1.2.1.2.1.0", nil), ports.RefusingUDP(t)), closedUDPReason())
 }
 
 // The agent's answers that are not what was asked: the request is sent again when the first goes

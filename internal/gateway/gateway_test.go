@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,6 +22,7 @@ import (
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 type seen struct {
@@ -199,12 +199,7 @@ func TestProbeWriteIsLabelledByTheGateway(t *testing.T) {
 // and Beacon's log says what failed, once a minute at most, whatever the machines keep sending.
 func TestWriteWithoutVictoriaMetrics(t *testing.T) {
 	e := newEnv(t, false)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	down, _ := url.Parse("http://" + ln.Addr().String())
-	_ = ln.Close() // nothing answers there now
+	down, _ := url.Parse("http://" + ports.Refusing(t))
 	var logged bytes.Buffer
 	e.deps.VM, e.deps.Log = down, slog.New(slog.NewTextHandler(&logged, nil))
 	e.h = Handler(e.deps)

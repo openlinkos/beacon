@@ -2,12 +2,13 @@ package probe
 
 import (
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // fakeRabbit is a node's management API: the health checks for the user probe with password s3cret;
@@ -57,14 +58,7 @@ func TestRabbitMQ(t *testing.T) {
 	}
 
 	// the nodes in turn: up on the first that is well; the last failure when none is
-	closed := func() string {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = ln.Close()
-		return "http://" + ln.Addr().String()
-	}()
+	closed := "http://" + ports.Refusing(t)
 	wantReason(t, "a node down, the next well", runService(t, p, mod(well.URL), closed), "")
 	wantReason(t, "an alarm, the next well", runService(t, p, mod(local.URL, well.URL), alarmed.URL), "")
 	wantReason(t, "all down", runService(t, p, mod(closed), alarmed.URL), ReasonConnect)

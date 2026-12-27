@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // The module file the ops repository uses with the Blackbox Exporter, shortened.
@@ -112,7 +114,7 @@ func TestHTTP(t *testing.T) {
 		case "/moved":
 			http.Redirect(w, r, "/ok", http.StatusFound)
 		case "/slow":
-			time.Sleep(2 * time.Second)
+			<-r.Context().Done() // no answer before the probe gives up
 		}
 	})
 	r := run(p, ms, "http_get_gitea", srv.URL+"/ok")
@@ -143,10 +145,7 @@ func TestHTTP(t *testing.T) {
 		t.Errorf("timeout: %+v", r)
 	}
 	// connection refused
-	ln, _ := net.Listen("tcp4", "127.0.0.1:0")
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	if r := run(p, ms, "http_head", "https://"+addr+"/"); r.Success || r.Reason != ReasonConnect {
+	if r := run(p, ms, "http_head", "https://"+ports.Refusing(t)+"/"); r.Success || r.Reason != ReasonConnect {
 		t.Errorf("refused: %+v", r)
 	} else if !slices.Contains(r.Samples, statusSample(0)) {
 		t.Errorf("refused: no status 0 to replace the last answer's: %+v", r.Samples)

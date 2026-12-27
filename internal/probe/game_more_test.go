@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // The game protocols of the seventh probe protocol against fake servers: Minecraft Bedrock and id Tech 3
@@ -69,7 +71,7 @@ func TestGameBedrock(t *testing.T) {
 	quick := m
 	quick.Timeout = Duration(300 * time.Millisecond)
 	wantReason(t, "silent", runService(t, p, quick, serveUDP(t, func([]byte) [][]byte { return nil })), ReasonTimeout)
-	wantReason(t, "closed", runService(t, p, m, closedUDP(t)), closedUDPReason())
+	wantReason(t, "closed", runService(t, p, m, ports.RefusingUDP(t)), closedUDPReason())
 }
 
 func TestGameQuake3(t *testing.T) {
@@ -99,7 +101,7 @@ func TestGameQuake3(t *testing.T) {
 	wantReason(t, "another answer", runService(t, p, quick, serveUDP(t, func(req []byte) [][]byte {
 		return [][]byte{append(bytes.Clone(q3Prefix), "print\nbanned\n"...)}
 	})), ReasonTimeout)
-	wantReason(t, "closed", runService(t, p, m, closedUDP(t)), closedUDPReason())
+	wantReason(t, "closed", runService(t, p, m, ports.RefusingUDP(t)), closedUDPReason())
 }
 
 func TestGameFiveM(t *testing.T) {
@@ -148,7 +150,7 @@ func TestGameFiveM(t *testing.T) {
 	missing := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(missing.Close)
 	wantReason(t, "no info.json", runService(t, p, m, strings.TrimPrefix(missing.URL, "http://")), ReasonHTTPStatus)
-	wantReason(t, "closed", runService(t, p, m, closedAddr(t)), ReasonConnect)
+	wantReason(t, "closed", runService(t, p, m, ports.Refusing(t)), ReasonConnect)
 
 	// a game protocol an older probe does not know is of the seventh protocol; the first two are not
 	for proto, want := range map[string]int{"minecraft": 5, "source": 5, "bedrock": 7, "quake3": 7, "fivem": 7} {

@@ -26,6 +26,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // testProxy is an HTTP forward proxy: it tunnels CONNECT and forwards requests in absolute form, and
@@ -215,18 +217,6 @@ func socksProxy(t *testing.T, user, pass string, hosts map[string]string) (addr 
 
 func itoa(n int) string { return big.NewInt(int64(n)).String() }
 
-// closedAddr is an address nothing listens on.
-func closedAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
-}
-
 func httpModule(h HTTPModule) *Module {
 	m := &Module{Prober: "http", Timeout: Duration(5 * time.Second), HTTP: h}
 	if err := m.check(); err != nil {
@@ -290,7 +280,7 @@ func TestHTTPProxy(t *testing.T) {
 	}
 
 	// a proxy that is not there, or cannot reach the target
-	if r := p.runT(httpModule(HTTPModule{ProxyURL: "http://" + closedAddr(t)}), tlsTarget.URL); r.Reason != ReasonProxy {
+	if r := p.runT(httpModule(HTTPModule{ProxyURL: "http://" + ports.Refusing(t)}), tlsTarget.URL); r.Reason != ReasonProxy {
 		t.Errorf("no proxy listening: %+v", r)
 	}
 	plain.connectStatus = http.StatusBadGateway
@@ -331,7 +321,7 @@ func TestHTTPProxy(t *testing.T) {
 	if r.Reason != ReasonProxy || strings.Contains(r.Detail, "not-it") {
 		t.Errorf("a wrong SOCKS password: %+v", r)
 	}
-	r = p.runT(httpModule(HTTPModule{ProxyURL: "socks5://" + socks, ProxyAuth: auth("proxy-password")}), "http://"+closedAddr(t))
+	r = p.runT(httpModule(HTTPModule{ProxyURL: "socks5://" + socks, ProxyAuth: auth("proxy-password")}), "http://"+ports.Refusing(t))
 	if r.Reason != ReasonConnect {
 		t.Errorf("a SOCKS proxy whose target refuses the connection: %+v", r)
 	}
@@ -568,7 +558,7 @@ func TestHTTPOAuth2(t *testing.T) {
 		strings.Contains(r.Detail, "wr0ng") || r.Samples[0].Name != "probe_http_status_code" || r.Samples[0].Value != 0 {
 		t.Errorf("a wrong secret: %+v", r)
 	}
-	gone := httpModule(HTTPModule{OAuth2: &OAuth2{ClientID: "monitor/1", ClientSecretFile: "client-secret", TokenURL: "https://" + closedAddr(t) + "/token"}})
+	gone := httpModule(HTTPModule{OAuth2: &OAuth2{ClientID: "monitor/1", ClientSecretFile: "client-secret", TokenURL: "https://" + ports.Refusing(t) + "/token"}})
 	if r := p.runT(gone, api.URL); r.Reason != ReasonOAuth2 {
 		t.Errorf("no token endpoint: %+v", r)
 	}

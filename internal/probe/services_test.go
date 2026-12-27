@@ -29,6 +29,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/mysqlwire"
 	"github.com/openlinkos/beacon/internal/scram/scramtest"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // The service probers against fake servers in the test: each succeeds, and fails with the reason it
@@ -80,18 +81,6 @@ func serveUDP(t *testing.T, handle func(req []byte) [][]byte) string {
 		}
 	}()
 	return pc.LocalAddr().String()
-}
-
-// closedUDP is a local UDP address nothing listens on.
-func closedUDP(t *testing.T) string {
-	t.Helper()
-	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := pc.LocalAddr().String()
-	_ = pc.Close()
-	return addr
 }
 
 // closedUDPReason is how a datagram to a closed port fails: the ICMP answer refuses it, except on
@@ -173,15 +162,7 @@ func (c bufferedConn) Read(b []byte) (int, error) { return c.r.Read(b) }
 
 // TestServicesCommonFailures: a closed port, a server that says nothing, and one that speaks HTTP.
 func TestServicesCommonFailures(t *testing.T) {
-	closed := func() string {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := ln.Addr().String()
-		_ = ln.Close()
-		return addr
-	}()
+	closed := ports.Refusing(t)
 	silent := serveFake(t, func(c net.Conn) { _, _ = io.Copy(io.Discard, c) })
 	httpish := serveFake(t, func(c net.Conn) {
 		_, _ = io.WriteString(c, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
