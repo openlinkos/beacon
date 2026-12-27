@@ -339,7 +339,7 @@ func TestBrowserTurns(t *testing.T) {
 	}
 	// A page has its check's timeout less a second for the screenshot: after this wait, one that counted
 	// against the timeout would have left it nothing.
-	const timeout, wait = 2 * time.Second, 1100 * time.Millisecond
+	const timeout, wait = 3 * time.Second, 2100 * time.Millisecond
 	next := run(timeout)
 	time.Sleep(wait)
 	if n := pages("Target.createBrowserContext"); n != BrowserChecksAtOnce {
