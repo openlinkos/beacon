@@ -64,6 +64,17 @@ func (e *env) captured() string {
 	return b.String()
 }
 
+// recordings are the files of the recordings, sealed or not.
+func (e *env) recordings() (paths []string) {
+	_ = filepath.WalkDir(e.dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	return paths
+}
+
 // within runs f and fails when it takes longer than d.
 func within(t *testing.T, what string, d time.Duration, f func()) {
 	t.Helper()
@@ -214,7 +225,6 @@ func TestStopFilesOpenSessions(t *testing.T) {
 func TestStopWaitsForRecords(t *testing.T) {
 	e := setup(t)
 	id := e.killed(t, Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}, "exec", "true", false, nil)
-	e.g.filing.end(id) // an earlier Beacon's
 	written := e.g.working()
 	stopped := make(chan struct{})
 	go func() {
@@ -286,6 +296,7 @@ func (e *env) killed(t *testing.T, who Actor, kind, command string, pty bool, us
 		use(s)
 	}
 	e.g.endLive(s.rec.ID)
+	e.g.filing.end(s.rec.ID) // an earlier Beacon's
 	return s.rec.ID
 }
 

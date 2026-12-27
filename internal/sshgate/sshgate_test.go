@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"net"
 	"os"
@@ -384,49 +383,24 @@ func setup(t *testing.T, scopes ...string) *env {
 	t.Cleanup(func() { _ = ln.Close() })
 	e.addr = ln.Addr().String()
 	go func() { _ = g.Serve(context.Background(), ln) }()
-	// Registered last, so it runs before the recordings' TempDir is removed: a session finishing as
-	// its connection closes during the test's own cleanup may still be writing its cast, and removing
-	// the directory under it fails ("directory not empty").
-	t.Cleanup(func() { e.quiesce(t) })
+	// Registered last, so it runs first: what the test left open ends here, as it does when Beacon stops,
+	// and is on record before the store closes and the recordings' directory is removed.
+	t.Cleanup(func() {
+		e.g.Stop()
+		if sessions, work := e.g.filing.left(); sessions+work > 0 {
+			t.Errorf("%d sessions and %d records are not filed after the stop", sessions, work)
+		}
+	})
 	return e
 }
 
-// quiesce waits until started sessions have closed their index, then checks the files stopped
-// changing. A private capture can sit unchanged while the session shuts down.
+// quiesce waits until every session that ended is filed: its recording sealed, its records written.
 func (e *env) quiesce(t *testing.T) {
 	t.Helper()
-	seen := ""
-	deadline := time.Now().Add(testWait)
-	for {
-		state := e.recordings()
-		open := e.st.Sessions(1, func(r store.SessionRecord) bool { return r.Ended.IsZero() })
-		if state == seen && len(open) == 0 {
-			return
-		}
-		seen = state
-		if time.Now().After(deadline) {
-			return // bounded: a stuck writer is the next cleanup's to name
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// recordings is a snapshot of the recordings tree: every file's path, size and mod time.
-func (e *env) recordings() string {
-	var b strings.Builder
-	_ = filepath.WalkDir(e.dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil //nolint:nilerr // a file vanishing under the walk only makes the snapshot quieter
-		}
-		if d.IsDir() {
-			return nil
-		}
-		if info, err := d.Info(); err == nil {
-			fmt.Fprintf(&b, "%s %d %d\n", path, info.Size(), info.ModTime().UnixNano())
-		}
-		return nil
+	waitFor(t, "the sessions to be filed", func() bool {
+		sessions, work := e.g.filing.left()
+		return sessions+work == 0
 	})
-	return b.String()
 }
 
 func (e *env) giveKey(t *testing.T, token string, k ssh.Signer) {

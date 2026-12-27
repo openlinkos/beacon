@@ -94,7 +94,7 @@ func TestMachineSSHCheckDirect(t *testing.T) {
 			}
 		})
 	}
-	if channels.Load() != 0 || len(e.st.Sessions(1, nil)) != 0 || e.recordings() != "" {
+	if channels.Load() != 0 || len(e.st.Sessions(1, nil)) != 0 || len(e.recordings()) != 0 {
 		t.Fatal("the check opened a remote channel or created session evidence")
 	}
 	e.g.echo.flush(t.Context(), true)
