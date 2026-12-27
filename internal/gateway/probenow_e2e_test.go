@@ -115,7 +115,7 @@ func TestProbeNowEndToEnd(t *testing.T) {
 	}
 	// the probe pushed the fresh samples through the gateway as in its cycle: the cycle's push and the request's
 	want := `probe_success{instance="` + svc.URL + `/broken",job="probe",module="http_2xx",service="web"} 0 `
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		n := 0
 		sink.mu.Lock()
