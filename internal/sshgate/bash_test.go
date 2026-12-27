@@ -29,7 +29,7 @@ var newBash = sync.OnceValue(func() string {
 func writeProgram(path, text string) error {
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
-	return os.WriteFile(path, []byte(text), 0o755) //nolint:gosec // a program is for running
+	return os.WriteFile(path, []byte(text), 0o755)
 }
 
 // needBash skips a test that reads Beacon's marks where the test machine has no bash that prints them.

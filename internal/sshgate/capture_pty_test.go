@@ -156,7 +156,8 @@ func atPrompt(x *ptyShell, line string) bool {
 		return false
 	}
 	out := x.out.String()
-	return strings.Contains(out[strings.LastIndexByte(out, '\n')+1:], x.ready) && x.holds() == x.shell && x.mode(unix.ICANON) == x.cooked
+	lines, _ := x.mode()
+	return strings.Contains(out[strings.LastIndexByte(out, '\n')+1:], x.ready) && x.holds() == x.shell && lines == x.cooked
 }
 
 // atInnerPrompt is a shell inside that one, at its prompt.
@@ -184,10 +185,16 @@ func atStarted(x *ptyShell, _ string) bool {
 }
 
 // atHidden is a program that waits for a line the terminal does not echo.
-func atHidden(x *ptyShell, _ string) bool { return x.mode(unix.ICANON) && !x.mode(unix.ECHO) }
+func atHidden(x *ptyShell, _ string) bool {
+	lines, echo := x.mode()
+	return lines && !echo
+}
 
 // atKeys is a program that reads each key as it is typed.
-func atKeys(x *ptyShell, _ string) bool { return x.holds() != x.shell && !x.mode(unix.ICANON) }
+func atKeys(x *ptyShell, _ string) bool {
+	lines, _ := x.mode()
+	return x.holds() != x.shell && !lines
+}
 
 // atScreen is GNU screen begun: at the prompt of the shell in it, or at the notice some versions show first,
 // which a space ends.
@@ -223,10 +230,10 @@ func (x *ptyShell) holds() int {
 	return n
 }
 
-// mode reports whether the terminal's local mode has flag.
-func (x *ptyShell) mode(flag uint64) bool {
+// mode is whether the terminal gathers what is typed into lines, and whether it shows it.
+func (x *ptyShell) mode() (lines, echo bool) {
 	m, err := unix.IoctlGetTermios(int(x.master.Fd()), getTermios)
-	return err == nil && uint64(m.Lflag)&flag != 0
+	return err == nil && m.Lflag&unix.ICANON != 0, err == nil && m.Lflag&unix.ECHO != 0
 }
 
 // wait waits until the program has printed want since the last key and the terminal is at what is said, and
