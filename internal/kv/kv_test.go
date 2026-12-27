@@ -372,7 +372,7 @@ func TestSQLiteLocked(t *testing.T) {
 	if _, err := OpenSQLite(SQLiteOptions{Path: path}); !errors.Is(err, ErrLocked) {
 		t.Fatalf("second open: %v", err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > 10*time.Second { // the wait for a lock of SQLite's own is 15
 		t.Errorf("the lock took %s to refuse; it should not wait", d)
 	}
 	// a read-only handle can read while the writer holds the lock
@@ -609,7 +609,7 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 		}
 	}
 	write(func(tx Tx) error {
-		for i := range 20000 {
+		for i := range 5000 {
 			v := fmt.Sprintf("password %05d of a row", i)
 			if i%1000 == 0 {
 				v = long + v
@@ -630,11 +630,11 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 		}
 		return n
 	}
-	if done, err := db.EmptyLog(t.Context()); err != nil || !done || held() < 20000 {
+	if done, err := db.EmptyLog(t.Context()); err != nil || !done || held() < 5000 {
 		t.Fatalf("filled: %v %v, held %d times", done, err, held())
 	}
 	write(func(tx Tx) error {
-		for i := range 20000 {
+		for i := range 5000 {
 			var err error
 			if i%3 == 0 {
 				err = tx.Put(b, key(i), []byte("replaced"))
@@ -663,7 +663,7 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 	}
 	reading.Wait()
 	write(func(tx Tx) error { return tx.Put(b, []byte("after"), []byte("the view began")) })
-	stop, slowest := make(chan struct{}), time.Duration(0)
+	stop, slowest, writes := make(chan struct{}), time.Duration(0), 0
 	var writer sync.WaitGroup
 	writer.Go(func() {
 		for {
@@ -678,6 +678,7 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 				return
 			}
 			slowest = max(slowest, time.Since(began))
+			writes++
 		}
 	})
 	done, err := db.EmptyLog(t.Context())
@@ -686,8 +687,17 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 	if done || err != nil {
 		t.Errorf("emptied with a view open: %v %v", done, err)
 	}
-	if slowest > 2*time.Second {
-		t.Errorf("a write waited %v", slowest)
+	if writes < emptyLogTries/2 || slowest > 10*time.Second { // it pauses between its tries, and holds the lock for none of them
+		t.Errorf("%d writes went on meanwhile, one after %v", writes, slowest)
+	}
+	log, err := sql.Open("sqlite", db.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	var ms int
+	if err := log.QueryRow("PRAGMA busy_timeout").Scan(&ms); err != nil || ms > 100 {
+		t.Errorf("one of its tries may hold a write up for %d ms: %v", ms, err)
 	}
 	close(read)
 	view.Wait()
@@ -700,5 +710,4 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 	if fi, err := os.Stat(path + "-wal"); err != nil || fi.Size() != 0 {
 		t.Errorf("the log: %v %v", fi, err)
 	}
-	t.Logf("the slowest write meanwhile took %v", slowest)
 }

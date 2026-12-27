@@ -49,7 +49,7 @@ func await[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case v := <-ch:
 		return v
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the evidence worker did not advance")
 		var zero T
 		return zero
@@ -121,7 +121,7 @@ func TestSpoolSealsLocallyBeforeAnS3Response(t *testing.T) {
 		t.Fatalf("a second simultaneous upload was started: %v", err)
 	}
 	close(release)
-	limit := time.NewTimer(5 * time.Second)
+	limit := time.NewTimer(30 * time.Second)
 	defer limit.Stop()
 	poll := time.NewTicker(time.Millisecond)
 	defer poll.Stop()

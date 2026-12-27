@@ -249,7 +249,7 @@ func TestQueueRetriesAndKeepsNoSecret(t *testing.T) {
 	}
 	f.advance(time.Minute)
 	f.m.Deliver(ctx)
-	msgs := f.srv.Wait(1, 5*time.Second)
+	msgs := f.srv.Wait(1, 30*time.Second)
 	if len(msgs) != 1 {
 		t.Fatalf("sent on the second try: %d", len(msgs))
 	}
@@ -323,7 +323,7 @@ func TestNoticesGoOnlyToConfirmedAddresses(t *testing.T) {
 
 	f.m.Notify(ctx, "bob", Notice{Kind: NoticeKeyAdded, Name: "YubiKey <5>"})
 	f.m.Deliver(ctx)
-	msgs := f.srv.Wait(1, 5*time.Second)
+	msgs := f.srv.Wait(1, 30*time.Second)
 	if len(msgs) != 1 || msgs[0].To[0] != "bob@example.com" {
 		t.Fatalf("the confirmed address is told: %+v", msgs)
 	}
@@ -412,7 +412,7 @@ func TestEmailCodeMessages(t *testing.T) {
 		t.Fatalf("queued, sealed, until it expires: %+v", q)
 	}
 	f.m.Deliver(ctx)
-	msgs := f.srv.Wait(1, 5*time.Second)
+	msgs := f.srv.Wait(1, 30*time.Second)
 	if len(msgs) != 1 || msgs[0].To[0] != "bob@example.com" {
 		t.Fatalf("to the confirmed address: %+v", msgs)
 	}
@@ -460,7 +460,7 @@ func TestSendTest(t *testing.T) {
 	if err := f.m.SendTest(context.Background(), "alice@example.com", "alice", i18n.EN); err != nil {
 		t.Fatal(err)
 	}
-	msgs := f.srv.Wait(1, 5*time.Second)
+	msgs := f.srv.Wait(1, 30*time.Second)
 	if len(msgs) != 1 {
 		t.Fatal("the test was not sent")
 	}

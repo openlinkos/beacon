@@ -91,7 +91,9 @@ func TestPollerComesBackAfterAFailure(t *testing.T) {
 	done := make(chan struct{})
 	go func() { p.Run(ctx); close(done) }()
 	q := <-pressed
-	time.Sleep(100 * time.Millisecond)
+	again := func() bool { mu.Lock(); defer mu.Unlock(); return len(offsets) > 1 }
+	for limit := time.Now().Add(30 * time.Second); !again() && time.Now().Before(limit); time.Sleep(time.Millisecond) {
+	}
 	cancel()
 	<-done
 	mu.Lock()

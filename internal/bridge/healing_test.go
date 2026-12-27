@@ -648,11 +648,10 @@ func TestRunOfAnEarlierIncident(t *testing.T) {
 		defer e.b.mu.Unlock()
 		return e.st.Groups()[0].Agents[0].Status == store.CallRunning
 	}
-	for i := 0; !running(); i++ {
-		if i > 2000 {
+	for limit := time.Now().Add(30 * time.Second); !running(); time.Sleep(time.Millisecond) {
+		if time.Now().After(limit) {
 			t.Fatal("it does not start")
 		}
-		time.Sleep(time.Millisecond)
 	}
 	e.now = e.now.Add(time.Minute)
 	e.fire(t, hook("resolved", "critical", "f0"))

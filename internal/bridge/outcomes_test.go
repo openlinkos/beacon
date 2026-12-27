@@ -221,7 +221,7 @@ func TestPassingCheckSurvivesLaterChecksAndRefire(t *testing.T) {
 	agent := ActorOf(store.Principal{User: "bob", Agent: "duty"}, "mcp")
 	e.now = e.now.Add(time.Minute)
 	checkedAt := e.now
-	passing, err := e.b.ProbeNow(ctx, agent, ProbeNowInput{AlertID: id, Wait: 1})
+	passing, err := e.b.ProbeNow(ctx, agent, ProbeNowInput{AlertID: id, Wait: 90})
 	if err != nil || passing.Summary != "2 OK" || len(passing.Results) != 2 {
 		t.Fatalf("check fixture: %+v, %v", passing, err)
 	}

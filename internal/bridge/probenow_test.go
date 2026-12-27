@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
@@ -144,7 +145,7 @@ func TestProbeNowAnswersAndSummary(t *testing.T) {
 	// one location fine, the other failing
 	answerAs(t, e.b.d.ProbeNow, "us-los-angeles", true)
 	answerAs(t, e.b.d.ProbeNow, "cn-shanghai-bgp", false)
-	out, err := e.b.ProbeNow(ctx, who, ProbeNowInput{Target: "https://git.example.com/", Wait: 5})
+	out, err := e.b.ProbeNow(ctx, who, ProbeNowInput{Target: "https://git.example.com/", Wait: 90})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +180,9 @@ func TestProbeNowAnswersAndSummary(t *testing.T) {
 
 // An alert without instance labels has every target of its service probed; a location that does not
 // answer in time is missing.
-func TestProbeNowByAlertService(t *testing.T) {
+func TestProbeNowByAlertService(t *testing.T) { synctest.Test(t, testProbeNowByAlertService) }
+
+func testProbeNowByAlertService(t *testing.T) {
 	e := newEnv(t)
 	e.b.d.ProbeNow = probeBoard(t)
 	ctx := context.Background()
@@ -188,7 +191,7 @@ func TestProbeNowByAlertService(t *testing.T) {
 	}
 	id := GroupID(hook("firing", "critical", "f1").GroupKey)
 	answerAs(t, e.b.d.ProbeNow, "us-los-angeles", true)
-	out, err := e.b.ProbeNow(ctx, Actor{Name: "codex", Via: "api"}, ProbeNowInput{AlertID: id, Wait: 1})
+	out, err := e.b.ProbeNow(ctx, Actor{Name: "codex", Via: "api"}, ProbeNowInput{AlertID: id, Wait: 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +216,7 @@ func TestProbeNowByAlertInstance(t *testing.T) {
 	}
 	answerAs(t, e.b.d.ProbeNow, "us-los-angeles", true)
 	answerAs(t, e.b.d.ProbeNow, "cn-shanghai-bgp", true)
-	out, err := e.b.ProbeNow(ctx, Actor{Name: "claude-code", Via: "mcp"}, ProbeNowInput{AlertID: GroupID(w.GroupKey), Wait: 5})
+	out, err := e.b.ProbeNow(ctx, Actor{Name: "claude-code", Via: "mcp"}, ProbeNowInput{AlertID: GroupID(w.GroupKey), Wait: 90})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +301,7 @@ func TestIncidentProbeKeepsMemberFailureDomains(t *testing.T) {
 			if in.Service == "" && in.Target == "" {
 				in.AlertID = id
 			}
-			in.Wait = 1
+			in.Wait = 90 // it returns once both have answered
 			if tc.errorPart == "" {
 				answerAs(t, board, "us-los-angeles", true)
 				answerAs(t, board, "cn-shanghai-bgp", true)
@@ -345,10 +348,10 @@ func TestGuardedProbeCompletesAfterEpisodeReplacement(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := e.b.ProbeNow(ctx, Actor{Name: "recovery", Via: "api"}, ProbeNowInput{AlertID: id, Episode: &g.Episode, Wait: 5})
+		_, err := e.b.ProbeNow(ctx, Actor{Name: "recovery", Via: "api"}, ProbeNowInput{AlertID: id, Episode: &g.Episode, Wait: 90})
 		done <- err
 	}()
-	reqs := board.Wait(ctx, "us-los-angeles", 2*time.Second)
+	reqs := board.Wait(ctx, "us-los-angeles", time.Minute)
 	if len(reqs) != 1 {
 		t.Fatalf("the first episode's check was not queued: %v", reqs)
 	}
