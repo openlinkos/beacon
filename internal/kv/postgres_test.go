@@ -12,7 +12,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPostgresNeedsDSN(t *testing.T) {
@@ -72,29 +71,23 @@ func TestPostgresViewIsASnapshot(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	started := make(chan struct{})
-	saw := make(chan []byte, 1)
-	go func() {
-		_ = db.View(func(tx Tx) error {
-			first := tx.Get([]byte("b"), []byte("k"))
-			close(started)
-			time.Sleep(200 * time.Millisecond)
-			saw <- append([]byte(nil), tx.Get([]byte("b"), []byte("k"))...)
-			if !bytes.Equal(first, []byte("v1")) {
-				t.Errorf("first Get: %q", first)
-			}
-			return nil
-		})
-	}()
-	<-started
-	if err := db.Update(func(tx Tx) error {
-		return tx.Put([]byte("b"), []byte("k"), []byte("v2"))
+	var first, wrote, second []byte
+	get := func(tx Tx) []byte { return bytes.Clone(tx.Get([]byte("b"), []byte("k"))) }
+	if err := db.View(func(tx Tx) error {
+		first = get(tx)
+		if err := db.Update(func(tx Tx) error { return tx.Put([]byte("b"), []byte("k"), []byte("v2")) }); err != nil {
+			return err
+		}
+		if err := db.View(func(tx Tx) error { wrote = get(tx); return nil }); err != nil {
+			return err
+		}
+		second = get(tx)
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got := <-saw
-	if !bytes.Equal(got, []byte("v1")) {
-		t.Fatalf("View saw the concurrent write: %q", got)
+	if string(first) != "v1" || string(wrote) != "v2" || string(second) != "v1" {
+		t.Fatalf("a view read %q, another %q once it was written over, and the first then %q", first, wrote, second)
 	}
 }
 

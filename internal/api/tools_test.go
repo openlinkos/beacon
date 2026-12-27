@@ -17,6 +17,7 @@ import (
 )
 
 func TestAgentReadRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	people(t, e)
 	cli := bridge.Actor{Name: "cli:root", Via: "cli"}
@@ -61,6 +62,7 @@ func TestAgentReadRoutes(t *testing.T) {
 }
 
 func TestOpenAPIAllOperationsTagged(t *testing.T) {
+	t.Parallel()
 	var doc struct {
 		Tags []struct {
 			Name string `yaml:"name"`
@@ -97,6 +99,7 @@ func TestOpenAPIAllOperationsTagged(t *testing.T) {
 // TestToolsInStep: the console's MCP and API pages list the tools of the registry, no more and no
 // fewer, each with the registry's REST route, and every route is one the API serves.
 func TestToolsInStep(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("../../frontend/src/areas/platform/connect.tsx")
 	if err != nil {
 		t.Fatal(err)

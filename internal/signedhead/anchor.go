@@ -29,6 +29,13 @@ var (
 	}
 )
 
+// SkipDisk has Record no longer wait until the epochs file is on the disk, for the tests of the packages
+// above, as kv.SkipDisk does; this package's own see that it does wait.
+func SkipDisk() {
+	fsyncFile = func(*os.File) error { return nil }
+	fsyncDir = fsyncFile
+}
+
 // epochsMu has one Record at a time write an epochs file, and nobody read one that is being replaced: whoever reads
 // a head that is ahead of the file brings the file up to it (Table.Load), beside the change that wrote the head.
 var epochsMu sync.RWMutex

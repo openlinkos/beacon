@@ -17,7 +17,10 @@ import (
 	"github.com/openlinkos/beacon/internal/probe"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 const modulesYAML = `# how probes check
 modules:
@@ -108,11 +111,7 @@ func (s *Service) warnings() []string {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	b := &bot{}
 	return &env{s: Open(Deps{Store: st, Bot: b, Lang: i18n.EN}), st: st, bot: b}
 }

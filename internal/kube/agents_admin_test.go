@@ -15,6 +15,7 @@ import (
 // not use one does not relabel or move it so that a rule of theirs covers it, an agent that administers
 // neither; what a rule does not name, they change.
 func TestLabelsStayWithinReach(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, critical := range []bool{false, true} {
 		e := setup(t)

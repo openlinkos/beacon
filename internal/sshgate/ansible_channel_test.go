@@ -79,6 +79,7 @@ func execAsOpenSSH(cl *ssh.Client, env map[string]string, pty bool, cmd, stdin s
 // even when the machine sends it a moment after, so that a client whose input has ended, and which closes
 // the channel as soon as the output ends (OpenSSH's, multiplexed by Ansible), still has it.
 func TestExitStatusBeforeTheEnd(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.tg.mu.Lock()
@@ -104,6 +105,7 @@ func TestExitStatusBeforeTheEnd(t *testing.T) {
 // file; every one answers with its exit status, and each is a session of the run named, each command a
 // record of it and the file a transfer.
 func TestAnsibleLikeConnection(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	server := sftpServer()

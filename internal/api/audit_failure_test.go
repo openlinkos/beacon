@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -11,18 +10,15 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestGrantsNeedTheirRecord checks that, while audit entries cannot be written, a change that gives
 // access (an agent, its token, a key, a renewal) is not made and is refused, every failure is reported,
 // and taking access away still works.
 func TestGrantsNeedTheirRecord(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audit.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	t.Parallel()
+	st, path := quick.Store(t)
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Store = st })
 	e.Store = st
 	c := serveTestAPI(t, e)

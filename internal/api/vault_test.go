@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
@@ -27,14 +27,11 @@ func vaultServer(t *testing.T) (*httptest.Server, map[string]store.Principal, st
 // vaultServerWith is vaultServer with the vault it serves.
 func vaultServerWith(t *testing.T) (*httptest.Server, map[string]store.Principal, string, *vault.Service) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db, _ := quick.Store(t)
 	people := map[string]store.Principal{}
 	join := func(name, role string) {
 		var code string
+		var err error
 		if role == "owner" {
 			code, _, err = db.CreateSetupLink()
 		} else {
@@ -108,6 +105,7 @@ func vaultDo(t *testing.T, srv *httptest.Server, who, method, path, body string)
 }
 
 func TestVaultREST(t *testing.T) {
+	t.Parallel()
 	srv, _, agent := vaultServer(t)
 	code, coll := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/collections", `{"name":"Ops","members":[{"kind":"person","name":"bob","permission":"view_without_secrets"}]}`)
 	if code != http.StatusCreated || coll["permission"] != "manage" {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -55,8 +56,8 @@ echo 'private command output'
 				}
 			}
 			fire(t, s, "d1", http.StatusAccepted)
-			fire(t, s, "d1", http.StatusAccepted)                           // accepted duplicates must not start a process or report again
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second) // Shutdown returns once the jobs end; a loaded machine may take a while
+			fire(t, s, "d1", http.StatusAccepted)                     // accepted duplicates must not start a process or report again
+			ctx, cancel := context.WithTimeout(t.Context(), patience) // Shutdown returns once the jobs end; a loaded machine may take a while
 			defer cancel()
 			if err := s.Shutdown(ctx); err != nil {
 				t.Fatal(err)
@@ -82,7 +83,7 @@ func TestBlockedRunningReportDoesNotDelayTimeoutOrTerminalReport(t *testing.T) {
 	const timeout = time.Second
 	started := make(chan struct{}, reportAttempts)
 	terminal := make(chan runReport, 1)
-	releaseRunning := make(chan struct{})
+	var givenUp atomic.Int32 // attempts at the running report
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var got runReport
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
@@ -92,14 +93,14 @@ func TestBlockedRunningReportDoesNotDelayTimeoutOrTerminalReport(t *testing.T) {
 		}
 		if got.Status == runRunning {
 			started <- struct{}{}
-			<-releaseRunning
+			<-r.Context().Done() // it is never answered
+			givenUp.Add(1)
 		} else {
 			terminal <- got
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer receiver.Close()
-	defer close(releaseRunning)
 	agent := script(t, dir, `sleep 300 &
 echo $$ > "`+dir+`/shell.pid"
 echo $! > "`+dir+`/child.pid"
@@ -111,7 +112,7 @@ wait
 	fire(t, s, "d1", http.StatusAccepted)
 	select {
 	case <-started:
-	case <-time.After(4 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("running report never arrived")
 	}
 	select {
@@ -119,11 +120,14 @@ wait
 		if got.Status != runTimedOut || got.ExitCode != nil {
 			t.Errorf("unexpected terminal report: %+v", got)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("timeout and final report waited on the blocked running report")
+		if givenUp.Load() == reportAttempts {
+			t.Error("the final report waited for the blocked running report")
+		}
+	case <-time.After(patience):
+		t.Fatal("no final report")
 	}
 	shell, child := pidFrom(t, filepath.Join(dir, "shell.pid")), pidFrom(t, filepath.Join(dir, "child.pid"))
-	waitFor(t, "expired process group to exit", 3*time.Second, func() bool { return !alive(shell) && !alive(child) })
+	waitFor(t, "expired process group to exit", func() bool { return !alive(shell) && !alive(child) })
 }
 
 func TestReportSkipsAnIntentionallyUnconfiguredRecovery(t *testing.T) {
@@ -168,7 +172,7 @@ func TestShutdownReportsAcceptedWorkItCouldNotStart(t *testing.T) {
 		if got != (received{"d1", runRunning}) {
 			t.Fatalf("first report = %+v", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("first run never started")
 	}
 	fire(t, s, "d2", http.StatusAccepted)

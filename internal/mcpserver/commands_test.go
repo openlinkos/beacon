@@ -18,6 +18,7 @@ import (
 // TestListCommands: list_sessions with commands lists the command records, as GET /api/v1/commands does,
 // with the scopes and the machine access that route takes.
 func TestListCommands(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: t.TempDir(), Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {

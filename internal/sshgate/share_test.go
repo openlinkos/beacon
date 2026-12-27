@@ -74,8 +74,8 @@ func (e *env) person(t *testing.T, name, role string) {
 // input follows, the command records name bob for his line, the session's record lists who joined, and
 // the audit log and the chat have it all.
 func TestShareSession(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()
@@ -375,8 +375,8 @@ func TestShareSession(t *testing.T) {
 // access ends, Recheck closes their place while the session goes on. A session without a terminal cannot
 // be shared.
 func TestShareSessionOverSSH(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()
@@ -466,6 +466,7 @@ func TestShareSessionOverSSH(t *testing.T) {
 // session through a share names them in the transcript and its record; the session's own user's
 // commands name nobody, whoever typed part of the line.
 func TestShellLogNamesWhoEntered(t *testing.T) {
+	t.Parallel()
 	l := newShellLog(nil, time.Now, 80, 24)
 	var ended []string
 	l.ended = func(c Command) {

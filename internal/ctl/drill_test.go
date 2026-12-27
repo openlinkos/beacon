@@ -4,20 +4,15 @@ import (
 	"context"
 	"net"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 func TestDrill(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, _ := quick.Store(t)
 	type rec struct {
 		until time.Time
 		by    string

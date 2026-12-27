@@ -13,8 +13,8 @@ import (
 )
 
 func TestPersonalSSHIdentity(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	code, _, err := e.st.CreateSetupLink()
 	if err != nil {
@@ -88,7 +88,7 @@ func (e *env) open(t *testing.T, key ssh.Signer) <-chan struct{} {
 // waitOpen waits until exactly n things are open on the channel.
 func (e *env) waitOpen(t *testing.T, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for {
 		e.g.mu.Lock()
 		got := len(e.g.open)
@@ -107,7 +107,7 @@ func ended(t *testing.T, done <-chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatalf("the session outlived %s", what)
 	}
 }
@@ -125,8 +125,8 @@ func alive(t *testing.T, done <-chan struct{}, what string) {
 // owner, revoking its OAuth grant or removing its key closes what it has open on the channel at once;
 // what may still reach its machine stays open.
 func TestRecheckClosesSessions(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 
 	// a legacy token's session ends when the token is revoked
@@ -235,7 +235,7 @@ func TestRecheckClosesSessions(t *testing.T) {
 	e.g.Recheck()
 	select {
 	case <-res:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("the tool call outlived its grant")
 	}
 

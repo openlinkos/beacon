@@ -11,6 +11,7 @@ import (
 // A browser monitor's page lists its screenshots, each with the route of its image; the route answers
 // the JPEG as an image alone, to a reader of monitors.
 func TestMonitorScreenshots(t *testing.T) {
+	t.Parallel()
 	e, c, _ := setupMonitors(t)
 	read := e.Token(t, "reader", "status:read")
 	write := e.Token(t, "claude-code", "status:read", "config:write")

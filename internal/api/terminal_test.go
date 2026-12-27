@@ -35,6 +35,7 @@ const (
 // TestMachineTerminal: the browser terminal opens only for a person's console session from Beacon's own
 // pages with its CSRF secret, and then runs a recorded shell on the machine.
 func TestMachineTerminal(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("interactive shell test uses POSIX sh")
 	}

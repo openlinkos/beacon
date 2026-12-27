@@ -14,6 +14,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/openlinkos/beacon/internal/tds"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // ---- sqlserver
@@ -286,15 +287,7 @@ func TestSQLServer(t *testing.T) {
 	wantReason(t, "a secret with a path", runService(t, p, path, notSup), ReasonConfig)
 
 	// what is not SQL Server, or not there
-	closed := func() string {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := ln.Addr().String()
-		_ = ln.Close()
-		return addr
-	}()
+	closed := ports.Refusing(t)
 	silent := serveFake(t, func(c net.Conn) { _, _ = io.Copy(io.Discard, c) })
 	httpish := serveFake(t, func(c net.Conn) {
 		_, _ = io.WriteString(c, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")

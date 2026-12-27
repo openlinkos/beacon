@@ -18,7 +18,10 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 func TestCheckDrillUsesCurrentPermissionsAndEnrolment(t *testing.T) {
 	const signingSecret = "fixture hook signing secret"

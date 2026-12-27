@@ -5,7 +5,6 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,22 +74,17 @@ func TestRefusalCodesHaveWords(t *testing.T) {
 func TestRefusalTextsAreTheServers(t *testing.T) {
 	type message struct {
 		text  string
-		re    *regexp.Regexp // what it can say
-		words int            // how much of it is words, not values
+		says  pattern // what it can say
+		words int     // how much of it is words, not values
 	}
 	var messages, wraps []message
 	var sentinels []string // the texts errors begin with, which fmt.Errorf("%w…") says more after
 	seen := map[string]bool{}
-	fset := token.NewFileSet()
-	err := filepath.WalkDir(filepath.Join(repoRoot, "internal"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || filepath.Base(filepath.Dir(path)) == "i18n" {
-			return err
+	for _, src := range sources(t, "internal") {
+		if src.dir == "internal/i18n" {
+			continue
 		}
-		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
+		ast.Inspect(src.file, func(n ast.Node) bool {
 			e, ok := n.(ast.Expr)
 			if !ok {
 				return true
@@ -120,10 +114,6 @@ func TestRefusalTextsAreTheServers(t *testing.T) {
 			_, joined := e.(*ast.BinaryExpr)
 			return !joined
 		})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, m := range refusalText.FindAllStringSubmatch(refusalsSource(t), -1) {
 		text := jsEscape.Replace(m[1])
@@ -131,39 +121,75 @@ func TestRefusalTextsAreTheServers(t *testing.T) {
 		for _, part := range placeholder.Split(text, -1) {
 			words += len(strings.TrimSpace(part))
 		}
-		re := covers(text) // one message of the server's, or several
-		if !slices.ContainsFunc(messages, func(g message) bool { return re.MatchString(g.text) || g.words*2 >= words && g.re.MatchString(text) }) &&
+		all := covers(text) // one message of the server's, or several
+		if !slices.ContainsFunc(messages, func(g message) bool { return all.match(g.text) || g.words*2 >= words && g.says.match(text) }) &&
 			!slices.ContainsFunc(sentinels, func(s string) bool {
 				more, ok := strings.CutPrefix(text, s)
-				return ok && slices.ContainsFunc(wraps, func(w message) bool { return w.re.MatchString(more) })
+				return ok && slices.ContainsFunc(wraps, func(w message) bool { return w.says.match(more) })
 			}) {
 			t.Errorf("no Go source writes %q any more: change it in frontend/src/lib/refusals.ts", text)
 		}
 	}
 }
 
-// covers matches what a text of refusals.ts stands for, its placeholders anything.
-func covers(text string) *regexp.Regexp {
-	var pattern strings.Builder
-	for i, part := range placeholder.Split(text, -1) {
-		if i > 0 {
-			pattern.WriteString(".+")
-		}
-		pattern.WriteString(regexp.QuoteMeta(part))
-	}
-	return regexp.MustCompile("^" + pattern.String() + "$")
-}
+// pattern is a text with values in it: what stands between them, one more than there are values.
+type pattern []string
 
-// says matches what a format string can say.
-func says(format string) *regexp.Regexp {
+// match reports whether s is the text with something, on one line, for each value.
+func (p pattern) match(s string) bool {
+	if len(p) == 1 {
+		return s == p[0]
+	}
+	rest, ok := strings.CutPrefix(s, p[0])
+	if !ok {
+		return false
+	}
+	for _, part := range p[1:] { // most texts end here, and few reach the expression
+		at := strings.Index(rest, part)
+		if at < 0 {
+			return false
+		}
+		rest = rest[at+len(part):]
+	}
 	var re strings.Builder
-	for i, part := range formatVerb.Split(format, -1) {
+	for i, part := range p {
 		if i > 0 {
 			re.WriteString(".+")
 		}
-		re.WriteString(regexp.QuoteMeta(strings.ReplaceAll(part, "%%", "%")))
+		re.WriteString(regexp.QuoteMeta(part))
 	}
-	return regexp.MustCompile("^" + re.String() + "$")
+	return regexp.MustCompile("^" + re.String() + "$").MatchString(s)
+}
+
+// covers is what a text of refusals.ts stands for, its placeholders anything.
+func covers(text string) pattern { return placeholder.Split(text, -1) }
+
+// says is what a format string can say.
+func says(format string) pattern {
+	p := pattern(formatVerb.Split(format, -1))
+	for i := range p {
+		p[i] = strings.ReplaceAll(p[i], "%%", "%")
+	}
+	return p
+}
+
+func TestPattern(t *testing.T) {
+	for _, tc := range []struct {
+		format, text string
+		want         bool
+	}{
+		{"no such alert", "no such alert", true}, {"no such alert", "no such alerts", false},
+		{"%s is at most %d%% of %s", "a load is at most 5% of b", true}, {"%s is at most %d%%", " is at most 5%", false},
+		{"%s is at most %d", "x is at most ", false}, {"a %s, or a %s", "a b, or a c, or a d", true}, {"%s (%s)", "a (b) (c)", true},
+		{"in %s", "in one\nand two", false}, {"%s.", "a (b", false},
+	} {
+		if says(tc.format).match(tc.text) != tc.want {
+			t.Errorf("%q says %q: not %v", tc.format, tc.text, tc.want)
+		}
+	}
+	if !covers("a {n} of {m} [x]").match("a 1 of 2 [x]") || covers("a {n} of {m}").match("a 1 of ") {
+		t.Error("a console text's placeholders")
+	}
 }
 
 // written is the text of a string literal, or of literals and other values joined with +, which stand as %s.
@@ -211,7 +237,7 @@ var notInConsole = []string{
 }
 
 func TestVaultRefusalsHaveWords(t *testing.T) {
-	var worded []*regexp.Regexp
+	var worded []pattern
 	for _, m := range refusalText.FindAllStringSubmatch(refusalsSource(t), -1) {
 		worded = append(worded, covers(jsEscape.Replace(m[1])))
 	}
@@ -236,7 +262,7 @@ func TestVaultRefusalsHaveWords(t *testing.T) {
 			}
 			met[text] = true
 			said := strings.ReplaceAll(text, "%s", "something")
-			if !slices.ContainsFunc(worded, func(re *regexp.Regexp) bool { return re.MatchString(said) }) && !slices.Contains(notInConsole, text) {
+			if !slices.ContainsFunc(worded, func(p pattern) bool { return p.match(said) }) && !slices.Contains(notInConsole, text) {
 				t.Errorf("%s: %q has no words in frontend/src/lib/refusals.ts; if the console never causes it, add it to notInConsole", fset.Position(c.Pos()), text)
 			}
 			return true

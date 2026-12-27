@@ -71,6 +71,7 @@ func (elsewhere) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0
 // changes a machine, the ones it names included; a credential with access to all machines changes those
 // that are not critical, and uses critical ones as any other.
 func TestMachineWritesNeedAllMachines(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.routes(map[string]route{"box.example.net:22": {to: e.tg.addr}})
 	ctx := context.Background()
@@ -182,6 +183,7 @@ func TestMachineWritesNeedAllMachines(t *testing.T) {
 // TestCriticalByLabel: a rule that selects a critical machine by its label lets its subjects use it as any
 // other machine: bob, an operator, runs a command there; and only an owner changes it, or its mark.
 func TestCriticalByLabel(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -225,6 +227,7 @@ func TestCriticalByLabel(t *testing.T) {
 // TestMachineAccountChanges: the account Beacon signs certificates for is changed by a person, an agent or
 // beacon on the host, never by a token of its own, and root only by beacon on the host.
 func TestMachineAccountChanges(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	wide := e.token(t, "wide", store.AllAccess())
@@ -257,6 +260,7 @@ func TestMachineAccountChanges(t *testing.T) {
 
 // TestConnectorKeyIsOneMachines: no two machines connect with the same key.
 func TestConnectorKeyIsOneMachines(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	key := testutil.Signer(t)
 	e.addConnector(t, "nat-1", key, "")
@@ -277,6 +281,7 @@ func TestConnectorKeyIsOneMachines(t *testing.T) {
 // TestConnectorBoundToKeyAndRegistration: a connector's connection carries its machine only while the
 // machine has the key it signed in with, in the registration it signed in to.
 func TestConnectorBoundToKeyAndRegistration(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	cli := Actor{Name: "cli:root", Via: "cli"}

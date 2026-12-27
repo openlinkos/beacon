@@ -53,6 +53,7 @@ func (e *env) connectOutTo(t *testing.T, machine string, key ssh.Signer, serve f
 }
 
 func TestConnectorKeepsFastExecReply(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ck := testutil.Signer(t)
 	e.addConnector(t, "nat-box", ck, authorized(e.nat.hostKey))
@@ -120,23 +121,24 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 		if time.Now().After(deadline) {
 			t.Fatalf("waited in vain for %s", what)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
-// closed reports whether the client's connection ends within a few seconds.
+// closed reports whether the client's connection ends.
 func closed(cl *ssh.Client) bool {
 	done := make(chan struct{})
 	go func() { _ = cl.Wait(); close(done) }()
 	select {
 	case <-done:
 		return true
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		return false
 	}
 }
 
 func TestConnectorLearnsHostKey(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.g.d.PublicAddress = "ssh.example.com:17002"
 	ck := testutil.Signer(t)
@@ -201,6 +203,7 @@ func TestConnectorLearnsHostKey(t *testing.T) {
 }
 
 func TestConnectorRefusals(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	root := Actor{Name: "root", Via: "cli"}
@@ -209,11 +212,12 @@ func TestConnectorRefusals(t *testing.T) {
 
 	// a connector connection carries no channels
 	cl := e.connectOut(t, "nat-box", ck)
-	if _, err := cl.NewSession(); err == nil {
-		t.Error("a connector opened a session")
+	var refused *ssh.OpenChannelError
+	if _, err := cl.NewSession(); !errors.As(err, &refused) || refused.Reason != ssh.Prohibited {
+		t.Errorf("a connector's session: %v", err)
 	}
-	if _, err := cl.Dial("tcp", "127.0.0.1:1"); err == nil {
-		t.Error("a connector opened a forwarded port")
+	if _, err := cl.Dial("tcp", listener(t)); !errors.As(err, &refused) || refused.Reason != ssh.Prohibited {
+		t.Errorf("a connector's forwarded port: %v", err)
 	}
 	// a token's key registers no forward
 	agent, err := e.client(t, "box", e.agentKey)
@@ -278,6 +282,7 @@ func TestConnectorRefusals(t *testing.T) {
 }
 
 func TestConnectorSessions(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.g.d.SourceAddresses = []string{"127.0.0.0/8"} // the test machines see every connection come from loopback

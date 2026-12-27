@@ -22,6 +22,7 @@ import (
 )
 
 func TestMCPVaultTools(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	code, _, err := e.Store.CreateSetupLink()
 	if err != nil {
@@ -154,6 +155,7 @@ func TestMCPVaultTools(t *testing.T) {
 // TestMCPSecretWrites: save_secret and delete_secret do what an agent's grant allows and its owner may do
 // themselves, and no answer, a refusal among them, has a secret.
 func TestMCPSecretWrites(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	ctx := context.Background()
 	code, _, err := e.Store.CreateSetupLink()
@@ -207,7 +209,8 @@ func TestMCPSecretWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	secrets := []string{"Hunter-22-x", "Tr0ub4dor-33", "8675309"}
+	// the last as a number, in digits and as %v writes it: so long that no time, count or id has it by chance
+	secrets := []string{"Hunter-22-x", "Tr0ub4dor-33", "86753090004417", "8.6753090004417e+13"}
 	// tool calls a tool, sees that it answers no secret, and that it is refused with code, or not ("").
 	tool := func(s *mcp.ClientSession, name string, args map[string]any, code string) vault.Item {
 		t.Helper()
@@ -264,7 +267,7 @@ func TestMCPSecretWrites(t *testing.T) {
 
 	// arguments of the wrong shape are refused by their names, never quoted
 	for field, args := range map[string]map[string]any{
-		"login.password": {"type": "login", "name": "DB", "login": map[string]any{"password": 8675309}},
+		"login.password": {"type": "login", "name": "DB", "login": map[string]any{"password": 86753090004417}},
 		"login":          {"type": "login", "name": "DB", "login": `{"password": "Hunter-22-x"}`},
 		"passwd":         {"type": "login", "name": "DB", "login": map[string]any{"passwd": secrets[0]}},
 	} {
@@ -323,6 +326,7 @@ func TestMCPSecretWrites(t *testing.T) {
 // TestAReflectedSecretIsResumedOverTheAPI: once a service said the secret back, every agent that may only use the item is
 // refused and hears who can resume it; one that may manage it does so with call_api, as the console's button does.
 func TestAReflectedSecretIsResumedOverTheAPI(t *testing.T) {
+	t.Parallel()
 	const secret = "fixture-credential-api"
 	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")

@@ -123,6 +123,7 @@ func codeIn(t *testing.T, text, page string) string {
 }
 
 func TestEmailSettingsAndTest(t *testing.T) {
+	t.Parallel()
 	env := newMailEnv(t)
 	c := env.c
 	admin := env.e.Token(t, "admin", "status:read", "accounts:write", "config:write")
@@ -222,6 +223,7 @@ func TestEmailSettingsAndTest(t *testing.T) {
 }
 
 func TestInvitationByEmail(t *testing.T) {
+	t.Parallel()
 	env := newMailEnv(t)
 	c := env.c
 	admin := env.e.Token(t, "admin", "status:read", "accounts:write", "config:write")
@@ -263,6 +265,7 @@ func TestInvitationByEmail(t *testing.T) {
 }
 
 func TestAddressesConfirmedBeforeNotices(t *testing.T) {
+	t.Parallel()
 	env := newMailEnv(t)
 	c := env.c
 	admin := env.e.Token(t, "admin", "status:read", "accounts:write", "config:write")
@@ -358,6 +361,7 @@ func TestAddressesConfirmedBeforeNotices(t *testing.T) {
 // TestSignInNotices: a sign-in from a kind of browser the account has not signed in from is told to
 // the person's confirmed address; the same browser, after an update, is not; nor is the very first.
 func TestSignInNotices(t *testing.T) {
+	t.Parallel()
 	env := newMailEnv(t)
 	admin := env.e.Token(t, "admin", "status:read", "accounts:write", "config:write")
 	env.setMailServer(t, admin)

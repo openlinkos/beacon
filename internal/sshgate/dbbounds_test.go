@@ -36,6 +36,7 @@ func nestedExplain(levels int) []byte {
 // the depth BSON is read to; the rest of it is said to be there, rather than read on the stack until the
 // whole process ends.
 func TestMongoExplainNested(t *testing.T) {
+	t.Parallel()
 	const cut = "[beacon: nested deeper than 100 levels]"
 	for _, levels := range []int{3, bson.MaxDepth, 2000} { // 2000: the stack holds it still, so that a fault fails this test alone
 		got := mongoRecord(nestedExplain(levels), nil)
@@ -67,6 +68,7 @@ func (h atRetry) Handle(ctx context.Context, r slog.Record) error {
 // A forward's statements that cannot be written are tried once more; when that fails too, the forward goes
 // on, those after are recorded, and its record says that some are missing.
 func TestForwardStatementsNotWritten(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name       string
 		again      bool // the second write works

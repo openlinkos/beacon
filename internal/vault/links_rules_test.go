@@ -341,7 +341,7 @@ func TestTheChatHearsOfAPlaceOnceItIsFree(t *testing.T) {
 	e := newLinkEnv(t)
 	var lines []string
 	e.v.UpdateSettings(nil, false, "en", hearsay(func(text string) {
-		ctx, cancel := context.WithTimeout(e.ctx, time.Second)
+		ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
 		defer cancel()
 		unlock, err := e.v.lockPlace(ctx, "shelf", orders)
 		if err != nil {
@@ -381,12 +381,12 @@ func TestASlowPlaceHoldsUpNobody(t *testing.T) {
 	e.shelf.before = func() { <-free } // looks at no context
 	began := time.Now()
 	e.rotate("Correct-Horse-10")
-	if took := time.Since(began); took > 5*time.Second {
+	if took := time.Since(began); took > placeTime/2 {
 		t.Fatalf("whoever changed the item waited %v", took)
 	}
 	eventually := func(what string, is func() bool) {
 		t.Helper()
-		for end := time.Now().Add(5 * time.Second); !is(); time.Sleep(5 * time.Millisecond) {
+		for end := time.Now().Add(30 * time.Second); !is(); time.Sleep(5 * time.Millisecond) {
 			if time.Now().After(end) {
 				t.Fatalf("%s: %+v", what, e.links())
 			}
@@ -397,7 +397,7 @@ func TestASlowPlaceHoldsUpNobody(t *testing.T) {
 	if err := e.v.SweepLinks(e.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(began); took > 5*time.Second {
+	if took := time.Since(began); took > placeTime/2 {
 		t.Fatalf("the sweep waited %v", took)
 	}
 	if err := e.v.EndLink(e.ctx, e.bob, "console", slow.ID); !errors.Is(err, ErrUpstream) {

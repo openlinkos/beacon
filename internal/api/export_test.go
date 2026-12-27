@@ -48,6 +48,7 @@ func readCSV(t *testing.T, resp *http.Response, body string) [][]string {
 // lists, up to a limit that the headers say cut the file; a cell a spreadsheet would run as a formula
 // starts with a quote.
 func TestExportAuditAndSignIns(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	read := e.Token(t, "reader", "status:read")
 	for _, a := range []store.AuditEntry{
@@ -106,6 +107,7 @@ func TestExportAuditAndSignIns(t *testing.T) {
 
 // TestExportPages: an export reads its rows a page at a time, as far as the limit or the end.
 func TestExportPages(t *testing.T) {
+	t.Parallel()
 	all := make([]int, 2500)
 	for i := range all {
 		all[i] = i
@@ -155,6 +157,7 @@ func equalInts(a, b []int) bool {
 
 // TestExportRecordsAndSessions: command records and sessions as CSV files, as the caller may see them.
 func TestExportRecordsAndSessions(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
 	if err := e.Store.RecordCommand(store.CommandRecord{Session: "20261203-101500-abcdef-1", Actor: "op", Via: "api", Kind: "exec",
@@ -186,6 +189,7 @@ func TestExportRecordsAndSessions(t *testing.T) {
 // and the next goes on from it, in JSON and in CSV, along with the other filters; a kind there is none
 // of leaves nothing out.
 func TestSessionsExclude(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
 	for i, s := range []struct{ kind, machine string }{{"shell", "web"}, {"exec", "web"}, {"sftp", "web"}, {"exec", "web"}, {"exec", "web"},
@@ -268,6 +272,7 @@ func manyNames(n int) []string {
 // pages and the CSV file agree, along with the other filters; an action there is none of leaves nothing
 // out. target selects one cluster's requests.
 func TestAuditExclude(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	read := e.Token(t, "reader", "status:read")
 	for _, a := range []store.AuditEntry{
@@ -324,6 +329,7 @@ func TestAuditExclude(t *testing.T) {
 // sql, filtered by kind, with their database, user and whether they were prepared, in JSON and in CSV;
 // a machine's database ports are set through PATCH and checked.
 func TestSQLStatementRecords(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
 	for _, r := range []store.CommandRecord{
@@ -369,6 +375,7 @@ func TestSQLStatementRecords(t *testing.T) {
 // command started, what each record says of its session, running beside the first page only, and a CSV file
 // with within as its last column and none that run.
 func TestCommandRecordsList(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh")
 	now := time.Now().UTC().Truncate(time.Second)
@@ -440,6 +447,7 @@ func TestCommandRecordsList(t *testing.T) {
 // TestSessionPages: the list of sessions says of each how many commands it had, from the command records,
 // from which address it came and whether there is a recording to play; a page by its offset has the total.
 func TestSessionPages(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op, status := e.Token(t, "op", "status:read", "machines:ssh"), e.Token(t, "status", "status:read")
 	now := time.Now().UTC().Truncate(time.Second)
@@ -519,6 +527,7 @@ func TestSessionPages(t *testing.T) {
 
 // TestJobPages: the run history narrowed by person, machine, time, result and text, a page at a time.
 func TestJobPages(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "machines:ssh")
 	now := time.Now().UTC().Truncate(time.Second)
@@ -580,6 +589,7 @@ func TestJobPages(t *testing.T) {
 // command, SQL statement or file transfer, in a list, a CSV file or the timeline; "no machine" is never taken
 // for "any machine".
 func TestRecordsOfNoMachine(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
 	none, _, err := e.Store.CreateToken("none", []string{"status:read", "sessions:read"}, time.Hour, "test") // no access rule names it

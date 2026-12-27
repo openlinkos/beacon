@@ -48,7 +48,7 @@ func TestMySQLSignIn(t *testing.T) {
 			tc.fake.logins = logins
 			s := server(MySQL, serve(t, tc.fake.serve))
 			s.TLS, s.CA = tc.tls, tc.ca
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), testWait)
 			defer cancel()
 			c, err := Connect(ctx, s, login, "shop", map[string]string{"ignored": "by MySQL"})
 			noPassword(t, tc.name, err, testPassword)

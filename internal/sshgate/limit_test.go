@@ -26,6 +26,7 @@ var toolActor = Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 // TestRecordingLimitClosesTheSession: input that would take the recording past its cap is neither
 // recorded nor passed on; the session is closed and says why.
 func TestRecordingLimitClosesTheSession(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	marker := filepath.Join(e.tg.home, "after-the-limit")
@@ -91,6 +92,7 @@ func TestRecordingLimitClosesTheSession(t *testing.T) {
 // TestRecordingLimitStopsATool: a tool call whose output would take its recording past the cap is stopped
 // and says so.
 func TestRecordingLimitStopsATool(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	_, err := e.g.Run(context.Background(), toolActor, "box", RunInput{Command: "head -c 20000000 /dev/zero | tr '\\000' a; echo finished >&2"})
@@ -108,6 +110,7 @@ func TestRecordingLimitStopsATool(t *testing.T) {
 
 // TestExecTranscriptKeepsStdin: a command's transcript keeps what it was sent, over ssh and through the tool.
 func TestExecTranscriptKeepsStdin(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
@@ -140,6 +143,7 @@ func TestExecTranscriptKeepsStdin(t *testing.T) {
 // TestRecordingKeepsShellMarks: the agent sees a shell's output without the shell-integration marks; the
 // recording keeps them as the machine sent them, and the transcript's commands are labelled a guide.
 func TestRecordingKeepsShellMarks(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	m, _ := e.st.Machine("box")
 	s := e.g.newSession(Actor{Name: "claude-code", Via: "ssh"}, m, newID(time.Now())+"-1")
@@ -198,6 +202,7 @@ func castData(t *testing.T, b []byte) int {
 // TestRecordingCountsDataAsItPassed: the cap counts an event's data as it passed, not as JSON escapes it,
 // so binary data takes as much of it as it did on the wire; the file stays within six times the cap.
 func TestRecordingCountsDataAsItPassed(t *testing.T) {
+	t.Parallel()
 	var file bytes.Buffer
 	r, err := newRecorder(nopCloser{&file}, 80, 24, "cat", "test", time.Now)
 	if err != nil {
@@ -235,6 +240,7 @@ func (nopCloser) Close() error { return nil }
 // TestRecordingTakesABinaryUpload: a binary upload of half the cap passes whole, although JSON escapes it
 // to more than the cap in the file.
 func TestRecordingTakesABinaryUpload(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	data := make([]byte, maxRecording/2)

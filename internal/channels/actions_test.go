@@ -22,8 +22,8 @@ import (
 	"github.com/openlinkos/beacon/internal/wsconn"
 )
 
-// quick shortens a service's listeners' timings for a test.
-func quick(s *Service) *Service {
+// hasten shortens a service's listeners' timings for a test.
+func hasten(s *Service) *Service {
 	s.act.telegram = telegram.Timings{Wait: time.Second, RetryFirst: 20 * time.Millisecond, RetryMax: 100 * time.Millisecond, WebhookRecheck: 50 * time.Millisecond}
 	s.act.slack = slack.Timings{RetryFirst: 20 * time.Millisecond, RetryMax: 100 * time.Millisecond, ReadIdle: 10 * time.Second, AgainPause: 10 * time.Millisecond}
 	return s
@@ -40,16 +40,24 @@ func lead(t *testing.T, s *Service) (stop func()) {
 	return stop
 }
 
-// eventually waits for cond, failing with what after a few seconds.
+// eventually waits for cond, failing with what after half a minute, which nothing takes on a machine however
+// busy.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("waited in vain for %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// listening is how many listeners s has, once it has looked for the first time whether it needs any.
+func listening(s *Service) (n int, looked bool) {
+	s.act.mu.Lock()
+	defer s.act.mu.Unlock()
+	return len(s.act.running), s.act.running != nil
 }
 
 // pressEnv is a bridge with an alert firing and Alice on call in Telegram (1001) and Slack (U0ALICE),
@@ -63,7 +71,7 @@ func pressEnv(t *testing.T) (*Service, *testutil.Env, store.Group) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	quick(s)
+	hasten(s)
 	g, ok := e.Store.Group(testutil.GroupID())
 	if !ok || g.Episode == "" {
 		t.Fatal("no alert firing")
@@ -209,8 +217,8 @@ func TestTelegramPressAcknowledgesForThePersonOnCall(t *testing.T) {
 		t.Fatalf("actions off: %v", sent)
 	}
 	stop := lead(t, s)
-	time.Sleep(100 * time.Millisecond)
-	if f.count("getWebhookInfo")+f.count("getUpdates") != 0 {
+	eventually(t, "a look at what to listen to", func() bool { _, looked := listening(s); return looked })
+	if n, _ := listening(s); n != 0 || f.count("getWebhookInfo")+f.count("getUpdates") != 0 {
 		t.Fatal("a channel whose actions are off is listened to")
 	}
 	stop()
@@ -364,7 +372,7 @@ func TestOnlyTheLeaderReceivesPresses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	quick(standby)
+	hasten(standby)
 	ctx := context.Background()
 	v, err := standby.Save(ctx, Actor{Name: "alice", Via: "api", Administers: true}, Input{Name: "Ops chat", Type: "telegram", Settings: map[string]string{"chat_id": "-100123", "api_url": srv.URL, "actions": "on"},
 		Secrets: map[string]string{"bot_token": "123:ABC"}}, false)
@@ -373,9 +381,8 @@ func TestOnlyTheLeaderReceivesPresses(t *testing.T) {
 	}
 	// an instance that does not lead (Run is the leader's alone) receives nothing
 	standby.Deliver(ctx)
-	time.Sleep(100 * time.Millisecond)
-	if n := f.count("getUpdates") + f.count("getWebhookInfo"); n != 0 {
-		t.Fatalf("polled while nobody leads: %d", n)
+	if n, looked := listening(standby); n != 0 || looked || f.count("getUpdates")+f.count("getWebhookInfo") != 0 {
+		t.Fatalf("polled while nobody leads: %d listeners", n)
 	}
 	if got, _ := standby.Get(v.ID); got.ActionsState != "" {
 		t.Errorf("a standby's state: %q", got.ActionsState)
@@ -387,14 +394,15 @@ func TestOnlyTheLeaderReceivesPresses(t *testing.T) {
 	if got, _ := leader.Get(v.ID); got.ActionsState != "" {
 		t.Errorf("a former leader's state: %q", got.ActionsState)
 	}
-	after := f.count("getUpdates")
-	time.Sleep(300 * time.Millisecond)
-	if f.count("getUpdates") != after {
+	// a poll that went on would hand it this press at once
+	f.press(999, "beacon:ack:"+testutil.GroupID()+":e", "hub.example.com is down")
+	time.Sleep(100 * time.Millisecond)
+	if n, _ := listening(leader); n != 0 || f.count("answerCallbackQuery") != 0 {
 		t.Fatal("polled after leading ended")
 	}
-	// the next leader takes over
+	// the next leader takes over, with what waits
 	lead(t, standby)
-	eventually(t, "the new leader's poll", func() bool { return f.count("getUpdates") > after })
+	eventually(t, "the new leader's answer", func() bool { return f.count("answerCallbackQuery") == 1 })
 }
 
 // ---- A fake Slack: the Web API and Socket Mode

@@ -9,7 +9,6 @@ import (
 	"net"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/openlinkos/beacon/internal/bson"
 	"github.com/openlinkos/beacon/internal/mongowire"
@@ -22,7 +21,7 @@ import (
 
 func connectTo(t *testing.T, s Server, l Login, database string) (*Conn, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testWait)
 	defer cancel()
 	return Connect(ctx, s, l, database, nil)
 }
@@ -362,7 +361,7 @@ func TestTDSAccept(t *testing.T) {
 			done <- errors.New("the LOGIN7 read: " + login.User + " " + login.Database + " " + login.App)
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), testWait)
 		defer cancel()
 		c, err := ConnectAs(ctx, server(SQLServer, srv.Addr), Login{User: "app", Password: password}, login.Database, login)
 		if err != nil {

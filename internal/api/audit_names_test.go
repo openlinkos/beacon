@@ -19,6 +19,7 @@ import (
 // where it is kept, and is found by that name; a person's entries are theirs and their agents'. What a
 // reader may not read in a detail, a search does not tell either.
 func TestAuditNames(t *testing.T) {
+	t.Parallel()
 	e, _, gate := bastionSetup(t)
 	people(t, e)
 	v, err := vault.Open(bytes.Repeat([]byte{7}, 32), vault.Deps{Store: e.Store, AnchorDir: t.TempDir()})

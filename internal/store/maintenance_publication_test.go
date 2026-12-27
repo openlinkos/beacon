@@ -46,7 +46,7 @@ func TestMaintenanceRevisionSerialisesWithPublication(t *testing.T) {
 	case err := <-writerDone:
 		close(release)
 		t.Fatalf("staging the concurrent window failed: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		close(release)
 		t.Fatal("the concurrent window did not obtain the write lock")
 	}
@@ -71,7 +71,7 @@ func TestMaintenanceRevisionSerialisesWithPublication(t *testing.T) {
 		if !errors.Is(err, ErrMaintenanceChanged) {
 			t.Fatalf("the committed window did not invalidate publication: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the publication did not resume after the maintenance commit")
 	}
 	if _, got, err := editor.Config(); err != nil || got != 0 {

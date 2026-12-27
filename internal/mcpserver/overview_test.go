@@ -16,6 +16,7 @@ import (
 
 // get_overview answers what GET /api/v1/overview does, to each caller as that route would.
 func TestOverviewTool(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, Dir: t.TempDir()})
 	if err != nil {

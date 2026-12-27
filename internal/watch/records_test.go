@@ -148,7 +148,7 @@ func TestOwnerRoleGiven(t *testing.T) {
 		t.Fatalf("taken back within the minute, it ends before anyone is told: %+v", e.out[n])
 	}
 	e.out = nil
-	e.run(time.Hour)
+	e.pass(time.Hour)
 	if n := slices.IndexFunc(e.out, func(a posted) bool { return a.Labels["name"] == "bob" && !a.EndsAt.After(e.now) }); n < 0 {
 		t.Fatalf("taken back, and it still stands: %+v", e.out)
 	}
@@ -235,7 +235,7 @@ func TestOwnerRoleGivenAndTakenBackAtOnce(t *testing.T) {
 		if w := e.words(); !strings.Contains(w, "was given the owner role | "+entry.Actor+" gave it.") {
 			t.Errorf("%s: %q", what, w)
 		}
-		e.run(2 * time.Hour)
+		e.pass(2 * time.Hour)
 		e.out = nil
 	}
 }
@@ -268,7 +268,7 @@ func TestRecordAlertEnded(t *testing.T) {
 	e.start()
 	e.run(20 * time.Minute)
 	e.want("the same burst goes on, over a restart")
-	e.run(time.Hour)
+	e.pass(time.Hour)
 	e.reads("alice / builder", "vault.item.read", items(10)...)
 	e.role("bob", "oncall")
 	e.role("bob", "owner")
@@ -310,7 +310,7 @@ func TestSignInFailures(t *testing.T) {
 		t.Fatalf("on one account: %q: %q", got, w)
 	}
 	e.out = nil
-	e.run(time.Hour)
+	e.pass(time.Hour)
 	e.out = nil
 	for i := range 10 { // one subscriber's network
 		e.signIns(1, "nobody", fmt.Sprintf("2001:db8:1:2::%d", i+1), store.SignInWrongPassword)
@@ -338,7 +338,7 @@ func TestDecoysHideNoAccount(t *testing.T) {
 		}
 	}
 	e.start()
-	e.run(time.Hour)
+	e.pass(time.Hour)
 	e.out = nil
 
 	for i := range maxAddresses + 10 {
@@ -381,7 +381,7 @@ func TestSecretReflected(t *testing.T) {
 	e.start()
 	e.run(30 * time.Minute)
 	e.want("over a restart", "+"+givenBack)
-	e.run(time.Hour)
+	e.pass(time.Hour)
 	e.want("it ends", "+"+givenBack, "-"+givenBack)
 	e.off = []string{AlertReflected}
 	reflect()

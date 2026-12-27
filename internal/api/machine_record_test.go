@@ -16,17 +16,14 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestMachineWriteNeedsItsRecord: while audit entries cannot be written, a machine's connector key is not
 // set, and the answer says so (audit.not_recorded, 503).
 func TestMachineWriteNeedsItsRecord(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audit.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	t.Parallel()
+	st, path := quick.Store(t)
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Store = st })
 	e.Store = st
 	gate, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),

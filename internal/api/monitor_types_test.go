@@ -12,6 +12,7 @@ import (
 // TestOpenAPIMonitorTypes keeps the types the description lists, and their settings, in step with the
 // monitor model.
 func TestOpenAPIMonitorTypes(t *testing.T) {
+	t.Parallel()
 	var doc struct {
 		Components struct {
 			Schemas map[string]struct {

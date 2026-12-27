@@ -13,7 +13,6 @@ import (
 // alone, at most as often as it allows and the first time within five minutes; it ends with its time,
 // when revoked, and with the account's sessions, and what it holds open lives while it does.
 func TestConnectTokens(t *testing.T) {
-	PasswordParams = Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	s, _ := open(t)
 	defer func() { _ = s.Close() }()
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)

@@ -19,6 +19,7 @@ import (
 // newest thousand, and its manifest names what is left out and why: outputs no transcript holds, a
 // recording that cannot be read, a diff that is gone.
 func TestBundleHoldsEveryCommand(t *testing.T) {
+	t.Parallel()
 	w := recordSetup(t)
 	const kept, lost = 2300, 3
 	started := time.Now().UTC().Add(-25 * time.Minute)
@@ -113,6 +114,7 @@ func firstSeq(t *testing.T, w recordWorld, session string) uint64 {
 // TestOutputsOfALongShell: a shell whose transcript is gone has each command's output from its recording,
 // from where it starts to where the next one does, however many commands follow; on its own and in a bundle.
 func TestOutputsOfALongShell(t *testing.T) {
+	t.Parallel()
 	w := recordSetup(t)
 	const n = 1500
 	started := time.Now().UTC().Add(-25 * time.Minute)
@@ -162,6 +164,7 @@ func TestOutputsOfALongShell(t *testing.T) {
 // TestWhatATransferSet: the owner, the size and the time a file was given are in the list of transfers, in
 // its CSV file and in the timeline.
 func TestWhatATransferSet(t *testing.T) {
+	t.Parallel()
 	w := recordSetup(t)
 	size := int64(0)
 	if err := w.e.Store.RecordTransfer(store.TransferRecord{Time: time.Now().Add(-10 * time.Minute), Session: w.web, Actor: "auditor", Via: "ssh", Machine: "web",

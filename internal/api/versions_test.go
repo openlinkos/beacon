@@ -93,6 +93,7 @@ func (r versioned) save(c client, token, fields string, version int64) (int, map
 // TestStaleSaveIsRefused: two people open the same record, one takes something away, and the other's
 // save, which still has it, is refused rather than giving it back.
 func TestStaleSaveIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, r := range versionedRecords {
 		t.Run(r.name, func(t *testing.T) {
 			e, c, token := versionsSetup(t)
@@ -133,6 +134,7 @@ func TestStaleSaveIsRefused(t *testing.T) {
 // TestSavesAtOnce: of saves made from the same reading at the same moment, one is kept and the others are
 // told.
 func TestSavesAtOnce(t *testing.T) {
+	t.Parallel()
 	for _, r := range versionedRecords {
 		t.Run(r.name, func(t *testing.T) {
 			_, c, token := versionsSetup(t)
@@ -167,6 +169,7 @@ func TestSavesAtOnce(t *testing.T) {
 // TestSaveInBetween: what somebody else saves after a save has looked at the version, and before it writes,
 // is not undone either.
 func TestSaveInBetween(t *testing.T) {
+	t.Parallel()
 	between := func() {} // what happens in the middle of the next save, once
 	once := func() { do := between; between = func() {}; do() }
 	e := testutil.NewWith(t, func(d *bridge.Deps) {

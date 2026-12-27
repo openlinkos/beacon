@@ -14,6 +14,7 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // fakeFeishu is the Feishu app a test sends with; it keeps the card and whom it went to.
@@ -125,7 +126,7 @@ func TestRuleChannels(t *testing.T) {
 	}
 
 	// a failure says why, without an address or a secret
-	srv.Close()
+	cfg.Secrets.BarkURL = "http://" + ports.Refusing(t) + "/device-1"
 	res, err := s.TestRule(ctx, who, cfg, RuleForm{Channel: "bark"})
 	if err != nil || res.OK || res.Error == "" || strings.Contains(res.Error, "device-1") || strings.Contains(res.Error, "127.0.0.1") {
 		t.Errorf("nobody there: %+v %v", res, err)

@@ -15,7 +15,10 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil/pgtest"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 type env struct {
 	t     *testing.T
@@ -74,10 +77,17 @@ func person(t *testing.T, db *store.Store, name, role string) store.Principal {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{t: t, dir: t.TempDir(), now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC), ctx: context.Background(),
+	e := &env{t: t, now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC), ctx: context.Background(),
 		key: bytes.Repeat([]byte{0x42}, 32)}
-	e.dsn = pgtest.Database(t)
-	e.openStore()
+	if e.dsn = pgtest.Database(t); e.dsn != "" {
+		e.dir = t.TempDir()
+		e.openStore()
+	} else {
+		var path string
+		e.db, path = quick.Store(t)
+		e.db.SetClock(e.clock)
+		e.dir = filepath.Dir(path)
+	}
 	t.Cleanup(func() { _ = e.db.Close() })
 	db := e.db
 	e.alice = person(t, db, "alice", "owner")

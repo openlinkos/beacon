@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/scram/scramtest"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // ---- kafka: a fake broker that speaks the wire protocol
@@ -407,12 +408,7 @@ func TestKafka(t *testing.T) {
 	}
 
 	// the target is the first broker tried; the first that answers decides
-	closed := func() string {
-		ln := listenKafka(t)
-		a := ln.Addr().String()
-		_ = ln.Close()
-		return a
-	}()
+	closed := ports.Refusing(t)
 	wantReason(t, "closed", runService(t, p, kafkaModule(KafkaModule{}), closed), ReasonConnect)
 	wantReason(t, "closed, then a broker", runService(t, p, kafkaModule(KafkaModule{Brokers: []string{addr}}), closed), "")
 	silent := serveFake(t, func(c net.Conn) { _, _ = io.Copy(io.Discard, c) })
@@ -420,7 +416,7 @@ func TestKafka(t *testing.T) {
 	m.Timeout = Duration(300 * time.Millisecond)
 	wantReason(t, "silent", runService(t, p, m, silent), ReasonTimeout)
 	m = kafkaModule(KafkaModule{Brokers: []string{addr}})
-	m.Timeout = Duration(2 * time.Second)
+	m.Timeout = Duration(4 * time.Second)
 	wantReason(t, "silent, then a broker", runService(t, p, m, silent), "")
 	wantReason(t, "an answering broker decides", runService(t, p, kafkaModule(KafkaModule{Topic: "missing", Brokers: []string{oldAddr}}), addr), ReasonTopic)
 	httpish := serveFake(t, func(c net.Conn) {

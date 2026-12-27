@@ -9,7 +9,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -17,29 +16,60 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/openlinkos/beacon/internal/testutil/pgtest"
 )
 
-func testPool(t *testing.T) *sql.DB {
+// testDSN opens a database of the test's own, so that no lease of another test, or of a goroutine it left, is there.
+func testDSN(t *testing.T) string {
 	t.Helper()
-	dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN")
+	dsn := pgtest.Database(t)
 	if dsn == "" {
 		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server the lease tests run on")
 	}
+	return dsn
+}
+
+func testPool(t *testing.T) *sql.DB {
+	t.Helper()
+	return pool(t, testDSN(t))
+}
+
+func pool(t *testing.T, dsn string) *sql.DB {
+	t.Helper()
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatalf("the test DSN is not valid")
 	}
-	return stdlib.OpenDB(*cfg)
+	db := stdlib.OpenDB(*cfg)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// runs has l renew its lease, and waits until it holds it. stop ends it, as the end of the test does, and returns
+// once the lease is released.
+func runs(t *testing.T, l *Lease) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	wait := l.GoRun(ctx)
+	stop = func() { cancel(); wait() }
+	t.Cleanup(stop)
+	waitForLease(t, l.Leader, l.o.ID+" to take the lease")
+	return stop
+}
+
+// held counts the rows of a lease that name holder.
+func held(t *testing.T, db *sql.DB, name, holder string) (n int) {
+	t.Helper()
+	if err := db.QueryRow(`SELECT COUNT(*) FROM leader WHERE name = $1 AND holder = $2`, name, holder).Scan(&n); err != nil {
+		t.Error(err)
+	}
+	return n
 }
 
 // TestLeaseTakeover checks contention, graceful release and acquisition after release.
 func TestLeaseTakeover(t *testing.T) {
 	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	// a fresh lease row each run, so the test never sees a leftover holder
-	if _, err := admin.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
 	// Keep the lease valid during the handover. Polling bounds only guard test liveness.
 	primary := Options{Name: "test", ID: "primary", Renew: 250 * time.Millisecond, Expire: 15 * time.Second}
 	standby := primary
@@ -71,11 +101,11 @@ func TestLeaseTakeover(t *testing.T) {
 	if two.epoch.Load() != 0 {
 		t.Fatal("the standby took leadership while the primary held the lease")
 	}
-	var held bool
+	var live bool
 	if err := admin.QueryRowContext(t.Context(),
 		`SELECT holder = $2 AND expires > clock_timestamp() FROM leader WHERE name = $1`,
-		primary.Name, primary.ID).Scan(&held); err != nil || !held {
-		t.Fatalf("expected a live primary lease before shutdown: held=%t, err=%v", held, err)
+		primary.Name, primary.ID).Scan(&live); err != nil || !live {
+		t.Fatalf("expected a live primary lease before shutdown: held=%t, err=%v", live, err)
 	}
 
 	stopOne()
@@ -105,7 +135,7 @@ func TestLeaseTakeover(t *testing.T) {
 
 func waitForLease(t *testing.T, ready func() bool, what string) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !ready() && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -161,7 +191,7 @@ func wait(t *testing.T, ch chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }
@@ -222,29 +252,13 @@ func TestLocalLeaseDeadlines(t *testing.T) {
 
 // TestLeaderExpiresLocally checks that a blocked PostgreSQL renewal leaves the local deadlines in force.
 func TestLeaderExpiresLocally(t *testing.T) {
-	if os.Getenv("BEACON_TEST_POSTGRES_DSN") == "" {
-		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server the lease tests run on")
-	}
 	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	if _, err := admin.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
 	o := Options{Name: "expire", ID: "primary", Renew: 80 * time.Millisecond, Expire: 400 * time.Millisecond}
 	one, err := Open(admin, o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	wait := one.GoRun(ctx)
-	defer func() { cancel(); wait() }()
-	deadline := time.Now().Add(3 * time.Second)
-	for !one.Leader() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !one.Leader() {
-		t.Fatal("the instance never took the lease")
-	}
+	runs(t, one)
 	// hold the row so the next take hangs (a network partition's stand-in)
 	tx, err := admin.Begin()
 	if err != nil {
@@ -283,60 +297,39 @@ func TestLeaderExpiresLocally(t *testing.T) {
 
 // TestWriteChecksTheLease: a write after another instance takes over is refused.
 func TestWriteChecksTheLease(t *testing.T) {
-	if os.Getenv("BEACON_TEST_POSTGRES_DSN") == "" {
-		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server the lease tests run on")
-	}
 	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	if _, err := admin.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
-	o := Options{Name: "guard", Renew: 80 * time.Millisecond, Expire: 400 * time.Millisecond}
-	one, err := Open(admin, Options{Name: o.Name, ID: "primary", Renew: o.Renew, Expire: o.Expire})
+	o := Options{Name: "guard", ID: "primary", Renew: 10 * time.Second, Expire: time.Minute}
+	one, err := Open(admin, o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	two, err := Open(admin, Options{Name: o.Name, ID: "standby", Renew: o.Renew, Expire: o.Expire})
+	o.ID = "standby"
+	two, err := Open(admin, o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	oneCtx, stopOne := context.WithCancel(context.Background())
-	defer stopOne()
-	go one.Run(oneCtx)
-	deadline := time.Now().Add(3 * time.Second)
-	for !one.Leader() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+	write := func(l *Lease) error {
+		tx, err := admin.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		return l.CheckWrite(context.Background(), tx)
 	}
-	if !one.Leader() {
-		t.Fatal("the first instance never took the lease")
-	}
-	tx, err := admin.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := one.CheckWrite(context.Background(), tx); err != nil {
+	stop := runs(t, one)
+	if err := write(one); err != nil {
 		t.Fatalf("the holder should write: %v", err)
 	}
-	_ = tx.Rollback()
-
-	stopOne()
-	go two.Run(ctx)
-	deadline = time.Now().Add(3 * time.Second)
-	for !two.Leader() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+	if err := write(two); !errors.Is(err, ErrNotLeader) {
+		t.Fatalf("the standby wrote: %v", err)
 	}
-	if !two.Leader() {
-		t.Fatal("the second instance never took over")
-	}
-	tx, err = admin.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := one.CheckWrite(context.Background(), tx); !errors.Is(err, ErrNotLeader) {
+	stop()
+	runs(t, two)
+	if err := write(one); !errors.Is(err, ErrNotLeader) {
 		t.Fatalf("the old holder still wrote: %v", err)
+	}
+	if err := write(two); err != nil {
+		t.Fatalf("the new holder should write: %v", err)
 	}
 }
 
@@ -344,14 +337,7 @@ func TestWriteChecksTheLease(t *testing.T) {
 // row (a paused or partitioned primary) is killed at the lease's expiry, so a standby can take
 // over instead of waiting on the lock until TCP keepalive gives up.
 func TestIdleWriteDoesNotBlockTakeover(t *testing.T) {
-	if os.Getenv("BEACON_TEST_POSTGRES_DSN") == "" {
-		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server the lease tests run on")
-	}
 	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	if _, err := admin.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
 	expire := time.Second
 	one, err := Open(admin, Options{Name: "idle", ID: "primary", Renew: 200 * time.Millisecond, Expire: expire})
 	if err != nil {
@@ -361,16 +347,7 @@ func TestIdleWriteDoesNotBlockTakeover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oneCtx, stopOne := context.WithCancel(context.Background())
-	defer stopOne()
-	go one.Run(oneCtx)
-	deadline := time.Now().Add(3 * time.Second)
-	for !one.Leader() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !one.Leader() {
-		t.Fatal("the first instance never took the lease")
-	}
+	stop := runs(t, one)
 	tx, err := admin.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -379,160 +356,49 @@ func TestIdleWriteDoesNotBlockTakeover(t *testing.T) {
 	if err := one.CheckWrite(context.Background(), tx); err != nil {
 		t.Fatalf("the holder should write: %v", err)
 	}
-	stopOne()
-	started := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	took := false
-	for !took && ctx.Err() == nil {
-		held, _, err := two.take(ctx)
-		if err != nil && ctx.Err() == nil {
-			t.Logf("take: %v", err)
-		}
-		if held {
-			took = true
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
+	var idle string
+	if err := tx.QueryRow(`SHOW idle_in_transaction_session_timeout`).Scan(&idle); err != nil || idle != "1s" {
+		t.Fatalf("a write that says nothing more may hold the row for %s, want the lease's expiry (%s): %v", idle, expire, err)
 	}
-	elapsed := time.Since(started)
-	if !took {
-		t.Fatalf("the standby never took the lease while a write held FOR SHARE; waited %s", elapsed)
-	}
-	if elapsed > 4*time.Second {
-		t.Fatalf("takeover took %s, want around the lease expiry (%s)", elapsed, expire)
-	}
-	t.Logf("takeover with an idle write holding FOR SHARE: %s", elapsed)
+	go stop() // which waits for the row too
+	waitForLease(t, func() bool {
+		held, _, err := two.take(context.Background())
+		return err == nil && held
+	}, "the standby to take the lease from a write that holds it FOR SHARE")
 }
 
-// TestRunReleasesAfterLeaderWork: the lease stays until Single's fn returns.
-func TestRunReleasesAfterLeaderWork(t *testing.T) {
-	if os.Getenv("BEACON_TEST_POSTGRES_DSN") == "" {
-		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server the lease tests run on")
-	}
+// TestLeaseOutlastsTheLeadersWork: Run releases the lease once what Single runs has returned, and no earlier; and
+// what waits for Run (GoRun, as main does before it says that Beacon stopped) returns after both.
+func TestLeaseOutlastsTheLeadersWork(t *testing.T) {
 	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	if _, err := admin.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
-	one, err := Open(admin, Options{Name: "wait", ID: "primary", Renew: 80 * time.Millisecond, Expire: 400 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	go one.Run(ctx)
-	deadline := time.Now().Add(3 * time.Second)
-	for !one.Leader() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !one.Leader() {
-		t.Fatal("the instance never took the lease")
-	}
-	started := make(chan struct{})
-	left := make(chan time.Time, 1)
-	Single(ctx, one, func(inner context.Context) {
-		close(started)
-		<-inner.Done()
-		time.Sleep(200 * time.Millisecond)
-		left <- time.Now()
-	})
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Single never started")
-	}
-	cancel()
-	var released time.Time
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		var n int
-		if err := admin.QueryRow(`SELECT COUNT(*) FROM leader WHERE name = $1 AND holder = $2`, "wait", "primary").Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n == 0 {
-			released = time.Now()
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if released.IsZero() {
-		t.Fatal("the lease was never released")
-	}
-	doneAt := <-left
-	if released.Before(doneAt.Add(-30 * time.Millisecond)) {
-		t.Errorf("released the lease at %s before the leader's work returned at %s", released.Format(time.RFC3339Nano), doneAt.Format(time.RFC3339Nano))
-	}
-}
-
-// TestGoRunWaitsForLeaderWork: GoRun's wait does not return until Single's fn has
-// returned, and the leader row is gone afterwards.
-//
-// Red-before: without GoRun, main started `go lease.Run(ctx)` and returned from
-// run() (and logged "beacon stopped") while Single was still in the 200ms sleep
-// after inner.Done(); Run's defer had already deleted the lease row. The old
-// `go lease.Run(ctx)` plus returning from run() did not wait.
-func TestGoRunWaitsForLeaderWork(t *testing.T) {
-	if os.Getenv("BEACON_TEST_POSTGRES_DSN") == "" {
-		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server the lease tests run on")
-	}
-	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	if _, err := admin.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
-	one, err := Open(admin, Options{Name: "wait-gorun", ID: "primary", Renew: 80 * time.Millisecond, Expire: 400 * time.Millisecond})
+	one, err := Open(admin, Options{Name: "wait", ID: "primary", Renew: 10 * time.Second, Expire: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	wait := one.GoRun(ctx)
-	deadline := time.Now().Add(3 * time.Second)
-	for !one.Leader() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !one.Leader() {
-		t.Fatal("the instance never took the lease")
-	}
-	started := make(chan struct{})
-	left := make(chan time.Time, 1)
+	waitRun := one.GoRun(ctx)
+	waitForLease(t, one.Leader, "the instance to take the lease")
+	started, left := make(chan struct{}, 1), make(chan struct{})
 	Single(ctx, one, func(inner context.Context) {
-		close(started)
+		started <- struct{}{}
 		<-inner.Done()
-		time.Sleep(200 * time.Millisecond)
-		left <- time.Now()
-	})
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Single never started")
-	}
-	cancel()
-	waited := make(chan time.Time, 1)
-	go func() {
-		wait()
-		waited <- time.Now()
-	}()
-	var waitAt time.Time
-	select {
-	case waitAt = <-waited:
-	case <-time.After(3 * time.Second):
-		t.Fatal("wait() never returned")
-	}
-	select {
-	case doneAt := <-left:
-		if waitAt.Before(doneAt.Add(-30 * time.Millisecond)) {
-			t.Errorf("wait() returned at %s before the leader's work returned at %s", waitAt.Format(time.RFC3339Nano), doneAt.Format(time.RFC3339Nano))
+		time.Sleep(200 * time.Millisecond) // a release that did not wait would come in this time
+		if held(t, admin, "wait", "primary") != 1 {
+			t.Error("the lease was released while the leader's work went on")
 		}
-	case <-time.After(time.Second):
-		t.Fatal("the leader's work never returned")
+		close(left)
+	})
+	wait(t, started, "Single to start")
+	cancel()
+	waitRun()
+	select {
+	case <-left:
+	default:
+		t.Error("whoever waits for Run went on before the leader's work returned")
 	}
-	var n int
-	if err := admin.QueryRow(`SELECT COUNT(*) FROM leader WHERE name = $1 AND holder = $2`, "wait-gorun", "primary").Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	if n != 0 {
-		t.Fatal("the leader row was still there after wait() returned")
+	if held(t, admin, "wait", "primary") != 0 {
+		t.Error("the lease was not released")
 	}
 }
 
@@ -540,77 +406,62 @@ func TestGoRunWaitsForLeaderWork(t *testing.T) {
 // A take that sees ctx.Done() returns leader=false; that must not skip release, or the
 // standby waits the full expiry for a holder that has already stopped.
 func TestRunReleasesWhenStopHitsATake(t *testing.T) {
-	if os.Getenv("BEACON_TEST_POSTGRES_DSN") == "" {
-		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server the lease tests run on")
-	}
 	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	if _, err := admin.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
-	one, err := Open(admin, Options{Name: "stop-take", ID: "primary", Renew: 80 * time.Millisecond, Expire: 400 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	go one.Run(ctx)
-	deadline := time.Now().Add(3 * time.Second)
-	for !one.Leader() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !one.Leader() {
-		t.Fatal("the instance never took the lease")
-	}
-	time.Sleep(40 * time.Millisecond) // land inside a take or the wait for the next one
-	cancel()
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		var n int
-		if err := admin.QueryRow(`SELECT COUNT(*) FROM leader WHERE name = $1 AND holder = $2`, "stop-take", "primary").Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n == 0 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("the lease was never released")
-}
-
-// TestStandbyOpensWhilePrimaryHoldsAWrite: a standby starting while the primary holds FOR SHARE
-// on the leader row must not wait on ACCESS EXCLUSIVE (CREATE TABLE IF NOT EXISTS / ALTER ADD
-// COLUMN). OpenPool's statement_timeout is 2s; Open must return well under that.
-func TestStandbyOpensWhilePrimaryHoldsAWrite(t *testing.T) {
-	dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server the lease tests run on")
-	}
-	expire := time.Second
-	primaryPool, err := OpenPool(dsn, expire)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = primaryPool.Close() }()
-	if _, err := primaryPool.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
-	one, err := Open(primaryPool, Options{Name: "open-while-write", ID: "primary", Renew: 200 * time.Millisecond, Expire: expire})
+	one, err := Open(admin, Options{Name: "stop-take", ID: "primary", Renew: 500 * time.Millisecond, Expire: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go one.Run(ctx)
-	deadline := time.Now().Add(3 * time.Second)
-	for !one.Leader() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+	waitRun := one.GoRun(ctx)
+	waitForLease(t, one.Leader, "the instance to take the lease")
+	tx, err := admin.Begin() // the next take waits for the row
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !one.Leader() {
-		t.Fatal("the first instance never took the lease")
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`SELECT * FROM leader WHERE name = 'stop-take' FOR UPDATE`); err != nil {
+		t.Fatal(err)
 	}
-	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	tx, err := admin.Begin()
+	takes := func(want bool) func() bool {
+		return func() bool {
+			var waits bool
+			err := admin.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO leader%')`).Scan(&waits)
+			return err == nil && waits == want
+		}
+	}
+	waitForLease(t, takes(true), "a renewal to be under way")
+	cancel()
+	waitForLease(t, takes(false), "the renewal to be given up")
+	_ = tx.Rollback()
+	waitRun()
+	if held(t, admin, "stop-take", "primary") != 0 {
+		t.Fatal("the lease was not released")
+	}
+}
+
+// TestStandbyOpensWhilePrimaryHoldsAWrite: a standby starting while the primary holds FOR SHARE
+// on the leader row must not wait on ACCESS EXCLUSIVE (CREATE TABLE IF NOT EXISTS / ALTER ADD
+// COLUMN): it opens while the row is still held.
+func TestStandbyOpensWhilePrimaryHoldsAWrite(t *testing.T) {
+	dsn := testDSN(t)
+	open := func(id string) *Lease {
+		t.Helper()
+		db, err := OpenPool(dsn, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		l, err := Open(db, Options{Name: "open-while-write", ID: id, Renew: 10 * time.Second, Expire: time.Minute})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		return l
+	}
+	one := open("primary")
+	runs(t, one)
+	tx, err := pool(t, dsn).Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,28 +469,15 @@ func TestStandbyOpensWhilePrimaryHoldsAWrite(t *testing.T) {
 	if err := one.CheckWrite(context.Background(), tx); err != nil {
 		t.Fatalf("the holder should write: %v", err)
 	}
-	standbyPool, err := OpenPool(dsn, expire)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = standbyPool.Close() }()
-	started := time.Now()
-	if _, err := Open(standbyPool, Options{Name: "open-while-write", ID: "standby", Renew: 200 * time.Millisecond, Expire: expire}); err != nil {
-		t.Fatalf("standby Open while the primary held a write: %v (elapsed %s)", err, time.Since(started))
-	}
-	elapsed := time.Since(started)
-	if elapsed > time.Second {
-		t.Fatalf("standby Open took %s; want well under the lease pool's 2s statement_timeout", elapsed)
+	open("standby")
+	if _, err := tx.Exec(`SELECT 1`); err != nil { // ended by the server once it was idle for the lease's expiry
+		t.Fatalf("the standby opened only after the write was over: %v", err)
 	}
 }
 
 // TestOpenAddsEpochToAnOldTable: a leader table created before epoch existed still gets the column.
 func TestOpenAddsEpochToAnOldTable(t *testing.T) {
 	admin := testPool(t)
-	defer func() { _ = admin.Close() }()
-	if _, err := admin.Exec(`DROP TABLE IF EXISTS leader`); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := admin.Exec(`CREATE TABLE leader (
 		name TEXT PRIMARY KEY,
 		holder TEXT NOT NULL,

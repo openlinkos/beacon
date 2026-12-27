@@ -43,8 +43,8 @@ type lendingSetup struct {
 	item       string
 	url        string
 	tokens     map[string]string // by agent
-	log        *syncBuffer
-	dirs       []string // where Beacon keeps things
+	log        *testutil.Heard   // the default log
+	dirs       []string          // where Beacon keeps things
 	asked      func() string
 	now        func(time.Duration) // moves the vault's clock on
 }
@@ -71,7 +71,7 @@ func newLendingSetup(t *testing.T) *lendingSetup {
 	if runtime.GOOS == "windows" {
 		t.Skip("the machine's side runs in sh")
 	}
-	s := &lendingSetup{e: testutil.New(t), tokens: map[string]string{}, log: &syncBuffer{}}
+	s := &lendingSetup{e: testutil.New(t), tokens: map[string]string{}, log: testutil.Listen(t)}
 	ctx := t.Context()
 	person := func(code, name string) store.Principal {
 		account, err := s.e.Store.Join(code, name, "", "correct horse battery")
@@ -102,10 +102,7 @@ func newLendingSetup(t *testing.T) *lendingSetup {
 	s.now = func(d time.Duration) { clock.Lock(); clock.on += d; clock.Unlock() }
 	anchors, records := t.TempDir(), t.TempDir()
 	s.dirs = []string{filepath.Dir(s.e.Path), anchors, records}
-	log := slog.New(slog.NewTextHandler(s.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	before := slog.Default()
-	slog.SetDefault(log)
-	t.Cleanup(func() { slog.SetDefault(before) })
+	log := slog.Default()
 	if s.v, err = vault.Open(bytes.Repeat([]byte{0x42}, 32), vault.Deps{Store: s.e.Store, AnchorDir: anchors, Log: log, Bot: s.e.Bot,
 		Now: func() time.Time { clock.Lock(); defer clock.Unlock(); return time.Now().Add(clock.on) }}); err != nil {
 		t.Fatal(err)
@@ -197,6 +194,7 @@ func nowhere(t *testing.T, where, text string) {
 // TestSecretOfAPersonalItemIsNamedToItsOwner: the record of a command and the timeline say which of its owner's own
 // items it was given, to the owner and to nobody else.
 func TestSecretOfAPersonalItemIsNamedToItsOwner(t *testing.T) {
+	t.Parallel()
 	s := newLendingSetup(t)
 	name, secret := "Own database", lentSecret
 	item, err := s.v.CreateItem(t.Context(), s.alice, "console", vault.ItemInput{Type: vault.TypeLogin, Name: &name, Content: vault.Content{Login: &vault.Login{Password: &secret}}})
@@ -238,6 +236,7 @@ func TestSecretOfAPersonalItemIsNamedToItsOwner(t *testing.T) {
 // and nothing Beacon answers, records, logs, says in the chat, sends as a command line or keeps on disk has
 // it. The records name the item, the machine, the session, the run and why.
 func TestSecretsNeverPassThrough(t *testing.T) {
+	t.Parallel()
 	s := newLendingSetup(t)
 	s.grant(t, s.alice, "alices-agent", vault.ModeUse)
 	token := s.tokens["alices-agent"]
@@ -397,6 +396,7 @@ func TestSecretsNeverPassThrough(t *testing.T) {
 // longer sees the item gets no secret into a command or a file, and is told no more than that there is no
 // such item. Nothing reaches the machine then.
 func TestSecretsNeedTheGrant(t *testing.T) {
+	t.Parallel()
 	s := newLendingSetup(t)
 	target := filepath.Join(t.TempDir(), "never")
 	refused := func(what, agent, code string) {
@@ -457,6 +457,7 @@ func TestSecretsNeedTheGrant(t *testing.T) {
 // TestJobTellsTheChatOnce: a job that uses a secret on several machines is one message in the chat, and an
 // entry of the audit log for each machine.
 func TestJobTellsTheChatOnce(t *testing.T) {
+	t.Parallel()
 	s := newLendingSetup(t)
 	s.grant(t, s.alice, "alices-agent", vault.ModeUse)
 	cs := connect(t, s.url+"/mcp", s.tokens["alices-agent"])
@@ -485,6 +486,7 @@ func TestJobTellsTheChatOnce(t *testing.T) {
 // TestSecretsWhereTheyCannotGo: a statement on a database and an item without the field asked are refused
 // with their codes.
 func TestSecretsWhereTheyCannotGo(t *testing.T) {
+	t.Parallel()
 	s := newLendingSetup(t)
 	s.grant(t, s.alice, "alices-agent", vault.ModeUse)
 	cs := connect(t, s.url+"/mcp", s.tokens["alices-agent"])

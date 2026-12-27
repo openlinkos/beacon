@@ -16,6 +16,11 @@ import (
 	"github.com/openlinkos/beacon/internal/testutil/pgtest"
 )
 
+func TestMain(m *testing.M) {
+	kv.SkipDisk()
+	m.Run()
+}
+
 type fixture struct {
 	db  kv.SQL
 	log *Log

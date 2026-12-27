@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -31,6 +32,7 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // clusterToken is the credential Beacon keeps for the fake cluster: it must never leave Beacon.
@@ -254,14 +256,33 @@ func (p *posted) Send(_ context.Context, text string) error {
 	return nil
 }
 
+// syncBuffer is a log that is read while others write it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
 type env struct {
 	st    *store.Store
 	g     *sshgate.Gate
 	svc   *Service
 	api   *fakeAPI
 	proxy *httptest.Server
-	logs  *bytes.Buffer
-	dir   string
+	logs  *syncBuffer
+	dir   string // of the recordings
+	data  string // of the database
 	agent string // claude's token
 	bot   *posted
 }
@@ -272,19 +293,16 @@ var host = sshgate.Actor{Name: "beacon", Via: "cli"}
 // claude, olivia's agent, which an access rule lets use prod.
 func setup(t *testing.T) *env {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	e := &env{st: st, api: newFakeAPI(t), logs: &bytes.Buffer{}, dir: t.TempDir(), bot: &posted{}}
+	st, path := quick.Store(t)
+	data := filepath.Dir(path)
+	e := &env{st: st, api: newFakeAPI(t), logs: &syncBuffer{}, dir: t.TempDir(), data: data, bot: &posted{}}
 	log := slog.New(slog.NewTextHandler(e.logs, nil))
 	g, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: e.dir, Keep: 24 * time.Hour, Lang: i18n.EN, Log: log, Bot: e.bot})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.g = g
+	t.Cleanup(g.Stop) // what it still records is on record before the store closes
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	e.svc, err = New(Deps{Store: st, Gate: g, Key: key, Auth: testAuth{}, Log: log, LocalClusters: true,
@@ -410,6 +428,7 @@ func (e *env) kubeEntries(t *testing.T, action string) []store.AuditEntry {
 // TestProxyAuthentication: the proxy takes a Beacon token with kubernetes:access whose owner a rule
 // lets use the cluster; anything else gets a Kubernetes Status that says why.
 func TestProxyAuthentication(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	path := "/k8s/prod/api/v1/namespaces/default/pods"
 
@@ -490,6 +509,7 @@ func TestProxyAuthentication(t *testing.T) {
 // TestProxyHeaders: the cluster gets Beacon's credential, never the caller's, and no Impersonate-*
 // header the caller sent; a cluster that impersonates names who acts.
 func TestProxyHeaders(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	path := "/k8s/prod/api/v1/namespaces/default/pods/web-1"
 	resp, b := e.do(t, "GET", path, e.agent, "", "Impersonate-User", "system:admin", "Impersonate-Group", "system:masters", "X-Remote-User", "root")
@@ -524,6 +544,7 @@ func TestProxyHeaders(t *testing.T) {
 // TestRequestRecord: every request is in the audit log with who, the cluster and what Kubernetes reads
 // in it; the agent run a request names is kept.
 func TestRequestRecord(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	resp, b := e.do(t, "GET", "/k8s/prod/run/grp-1/dlv-7/api/v1/namespaces/default/pods/web-1", e.agent, "")
 	if resp.StatusCode != http.StatusOK {
@@ -567,6 +588,7 @@ func TestRequestRecord(t *testing.T) {
 
 // TestWriteBodies: a write's body is kept, with every value a Secret holds taken out.
 func TestWriteBodies(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	deploy := `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web"},"spec":{"replicas":3}}`
 	if resp, b := e.do(t, "POST", "/k8s/prod/apis/apps/v1/namespaces/x/deployments", e.agent, deploy); resp.StatusCode != http.StatusCreated {
@@ -611,6 +633,7 @@ func TestWriteBodies(t *testing.T) {
 // TestWatchAndPause: a watch streams, is recorded as it starts and as it ends, and the pause switch
 // closes it and refuses what comes next.
 func TestWatchAndPause(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	req, _ := http.NewRequest("GET", e.proxy.URL+"/k8s/prod/api/v1/namespaces/default/pods?watch=true", nil)
 	req.Header.Set("Authorization", "Bearer "+e.agent)
@@ -631,7 +654,7 @@ func TestWatchAndPause(t *testing.T) {
 	}
 	select {
 	case <-e.api.watching:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("the pause switch left the watch open")
 	}
 	waitFor(t, func() bool { return len(e.kubeEntries(t, store.KubeRequestAction)) == 1 })
@@ -643,12 +666,12 @@ func TestWatchAndPause(t *testing.T) {
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatal("timed out")
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
@@ -689,7 +712,7 @@ func (c *wsClient) send(t *testing.T, ch byte, data string) {
 // read reads the next data message: its channel and data.
 func (c *wsClient) read() (byte, string, error) {
 	for {
-		_ = c.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = c.conn.SetReadDeadline(time.Now().Add(testWait))
 		f, err := readFrame(c.br)
 		if err != nil {
 			return 0, "", err
@@ -707,6 +730,7 @@ func (c *wsClient) read() (byte, string, error) {
 // bastion, with its stdin and stdout, its exit status and a command record; nothing of the cluster's
 // credential is in any of it.
 func TestExecRecorded(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	c, resp := e.dialExec(t, e.agent, "websocket")
 	if resp.StatusCode != http.StatusSwitchingProtocols || resp.Header.Get("Sec-WebSocket-Protocol") != "v5.channel.k8s.io" {
@@ -773,14 +797,31 @@ func (e *env) noCredential(t *testing.T) {
 	if strings.Contains(e.logs.String(), clusterToken) {
 		t.Fatal("the log holds the cluster's credential")
 	}
-	_ = filepath.Walk(e.dir, func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() {
-			if b, _ := os.ReadFile(p); strings.Contains(string(b), clusterToken) {
-				t.Fatalf("%s holds the cluster's credential", p)
+	for _, dir := range []string{e.dir, e.data} {
+		read := 0
+		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) || err == nil && (d.IsDir() || strings.HasSuffix(p, "-shm") || strings.HasSuffix(p, ".lock")) {
+				return nil // gone under the walk, or without content and locked, as Windows has it
 			}
+			if err != nil {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			read += len(b)
+			if bytes.Contains(b, []byte(clusterToken)) {
+				t.Errorf("%s holds the cluster's credential", p)
+			}
+			return nil
+		})
+		if err != nil || dir == e.data && read == 0 {
+			t.Fatalf("read %d bytes of %s: %v", read, dir, err)
 		}
-		return nil
-	})
+	}
 	p, _ := e.st.AccountPrincipal("olivia")
 	views, _ := json.Marshal(e.svc.Clusters(p))
 	if strings.Contains(string(views), clusterToken) || !strings.Contains(string(views), `"set":true`) {
@@ -796,6 +837,7 @@ func (e *env) noCredential(t *testing.T) {
 // TestRecheckAndTerminate: an exec closes when access to the cluster ends (Recheck), and when a person
 // ends it.
 func TestRecheckAndTerminate(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	c, resp := e.dialExec(t, e.agent, "websocket")
 	if resp.StatusCode != http.StatusSwitchingProtocols {
@@ -847,6 +889,7 @@ func TestRecheckAndTerminate(t *testing.T) {
 
 // TestSPDYExecRefused: an exec over SPDY is refused (Beacon would not record it), with what to do.
 func TestSPDYExecRefused(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	_, resp := e.dialExec(t, e.agent, "SPDY/3.1")
 	b, _ := io.ReadAll(resp.Body)
@@ -857,6 +900,7 @@ func TestSPDYExecRefused(t *testing.T) {
 
 // TestSessionVisibility: a session in a pod is seen by whoever may use the cluster, and by owners.
 func TestSessionVisibility(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	c, _ := e.dialExec(t, e.agent, "websocket")
 	c.send(t, chanStdin, "z\n")
@@ -894,6 +938,7 @@ func TestSessionVisibility(t *testing.T) {
 // TestKubeconfig: an agent's kubeconfig points at Beacon with a placeholder for its token; a person's
 // carries a credential of their own for that cluster alone, which kubectl uses through the proxy.
 func TestKubeconfig(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	claude := sshgate.Actor{Name: "olivia / claude", Via: "api", Key: "agent:claude"}
 	b, err := e.svc.Kubeconfig(claude, "prod", KubeconfigOptions{Base: "https://beacon.example.com", Namespace: "default"})
@@ -955,6 +1000,7 @@ func TestKubeconfig(t *testing.T) {
 // TestCheck: Check reports the cluster reachable, authenticated, its version and who it knows Beacon's
 // credential as; with a wrong credential, not authenticated.
 func TestCheck(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	res, err := e.svc.Check(context.Background(), host, "prod")
 	if err != nil || !res.Reachable || !res.Authenticated || res.Version != "v1.31.2" || res.User != "system:serviceaccount:kube-system:beacon" {
@@ -973,6 +1019,7 @@ func TestCheck(t *testing.T) {
 // TestManage: clusters are changed with machines:write and access to all machines; a critical one by an
 // owner; one on this host's own address by beacon on the host alone.
 func TestManage(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.person(t, "otto", "operator")
 	otto := sshgate.Actor{Name: "otto", Via: "api", Key: "user:otto"}
@@ -1034,6 +1081,7 @@ func TestManage(t *testing.T) {
 // TestImportKubeconfig: one context's cluster and user are taken; a plugin, a file or a password is
 // refused with what to do.
 func TestImportKubeconfig(t *testing.T) {
+	t.Parallel()
 	ca := base64.StdEncoding.EncodeToString([]byte("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"))
 	good := `apiVersion: v1
 kind: Config
@@ -1085,6 +1133,7 @@ contexts:
 
 // TestParseRequest reads requests as Kubernetes does.
 func TestParseRequest(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		method, path, query string
 		want                string
@@ -1114,6 +1163,7 @@ func TestParseRequest(t *testing.T) {
 // TestLocalAddressReached: a cluster whose name leads to this host's own address is refused when Beacon
 // reaches it, unless beacon on the host gave its server.
 func TestLocalAddressReached(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.svc.d.LocalClusters = false
 	addr := e.api.srv.Listener.Addr().String()

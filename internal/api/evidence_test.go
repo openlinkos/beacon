@@ -14,6 +14,7 @@ import (
 )
 
 func TestReportAgentRunIsScopedAndBoundToItsDelivery(t *testing.T) {
+	t.Parallel()
 	e := testutil.WithAgentRun(t)
 	c := serveTestAPI(t, e)
 	runner := e.Token(t, "runner", bridge.AgentRunScope)
@@ -51,6 +52,7 @@ func TestReportAgentRunIsScopedAndBoundToItsDelivery(t *testing.T) {
 }
 
 func TestEvidenceRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	read := e.Token(t, "reader", "status:read")
 	write := e.Token(t, "claude-code", "status:read", "alerts:write")
@@ -127,6 +129,7 @@ func TestEvidenceRoutes(t *testing.T) {
 }
 
 func TestEvidenceReturnsOnlyCurrentDesignatedMachineWithinScope(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	id := testutil.GroupID()
 	g, ok := e.Store.Group(id)
@@ -186,6 +189,7 @@ func evidenceGet(c client, path, token string) (int, map[string]any) {
 
 // The record of an alert's notifications: who was told, by which provider, and how it went, a page at a time.
 func TestAlertNotifications(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	c := serveTestAPI(t, e)
 	read, probe := e.Token(t, "reader", "status:read"), e.Token(t, "other", "metrics:read")

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
 	"github.com/openlinkos/beacon/internal/totp"
 )
 
@@ -52,8 +53,10 @@ func TestTwoFactor(t *testing.T) {
 	if a.TwoFactorEnabled() {
 		t.Fatal("enabled before it was confirmed")
 	}
-	if strings.Contains(string(a.TwoFactor.PendingSealed), setup.Secret) {
-		t.Fatal("the secret is stored in the clear")
+	for _, secret := range []string{setup.Secret, string(setup.Key.Secret)} {
+		if found := atrest.Database(t, s.db, secret); len(found) != 0 {
+			t.Fatalf("the secret is stored in the clear: %q", found)
+		}
 	}
 	if _, err := s.ConfirmTwoFactor("alice", "000000", nil); !errors.Is(err, ErrBadCode) {
 		t.Fatalf("a wrong code confirmed: %v", err)
@@ -74,8 +77,8 @@ func TestTwoFactor(t *testing.T) {
 		t.Fatalf("after confirming: %+v", a.TwoFactor)
 	}
 	for _, c := range codes {
-		if strings.Contains(strings.Join(a.TwoFactor.Recovery, ","), c) {
-			t.Fatal("a recovery code is stored in the clear")
+		if found := atrest.Database(t, s.db, c); len(found) != 0 {
+			t.Fatalf("a recovery code is stored in the clear: %q", found)
 		}
 	}
 
@@ -165,12 +168,23 @@ func TestSignInChallenge(t *testing.T) {
 	if _, err := s.Challenge(id); !errors.Is(err, ErrNoChallenge) {
 		t.Fatalf("after five wrong codes: %v", err)
 	}
-	id, _, _ = s.CreateSignInChallenge("alice", SignInConsole, false)
+	open := func(user, kind string) string {
+		t.Helper()
+		id, _, err := s.CreateSignInChallenge(user, kind, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Challenge(id); err != nil {
+			t.Fatalf("a new challenge: %v", err)
+		}
+		return id
+	}
+	id = open("alice", SignInConsole)
 	*now = now.Add(challengeTTL)
 	if _, err := s.Challenge(id); !errors.Is(err, ErrNoChallenge) {
 		t.Fatalf("expired: %v", err)
 	}
-	id, _, _ = s.CreateSignInChallenge("bob", SignInOAuth, false)
+	id = open("bob", SignInOAuth)
 	s.EndChallenge(id)
 	if _, err := s.Challenge(id); !errors.Is(err, ErrNoChallenge) {
 		t.Fatalf("ended: %v", err)

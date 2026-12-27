@@ -6,6 +6,7 @@ import (
 )
 
 func TestConfigIfVersion(t *testing.T) {
+	t.Parallel()
 	e, c := setupConfig(t)
 	write := e.Token(t, "claude-code", "config:write")
 	loc := `{"name": "United States - Los Angeles", "region": "overseas"}`

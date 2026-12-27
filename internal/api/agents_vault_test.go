@@ -69,6 +69,7 @@ func newPublicKey(t *testing.T) string {
 // not even an owner may, so nobody but that person gives it a token or an SSH key while the access lasts: not
 // an owner, nor an agent that administers, nor whoever claims a token.
 func TestNobodyElseEquipsAnAgentOfAPersonalVault(t *testing.T) {
+	t.Parallel()
 	e, c, as, _ := agentsAndVault(t)
 	alice, bob := as["alice"], as["bob"]
 	made := func(b *browser, path, body string) map[string]any {
@@ -146,6 +147,7 @@ func TestNobodyElseEquipsAnAgentOfAPersonalVault(t *testing.T) {
 // agent a token or an SSH key, the owner preset or a scope it did not have signed in recently, or enters their
 // password again. An agent's credential is its proof, and what gives an agent nothing new asks for nothing.
 func TestAnAgentsWayInTakesARecentSignIn(t *testing.T) {
+	t.Parallel()
 	e, c, as, later := agentsAndVault(t)
 	alice, bob := as["alice"], as["bob"]
 	made := func(b *browser, path, body string) map[string]any {

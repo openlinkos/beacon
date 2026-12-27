@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,11 +12,13 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
+// The tests run side by side, so what is the whole process's is set here, once, and by no test.
 func TestMain(m *testing.M) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	os.Exit(m.Run())
+	testutil.ShareLog()
+	quick.Main(m)
 }
 
 func pubKey(t *testing.T) string {
@@ -46,6 +47,7 @@ func people(t *testing.T, e *testutil.Env) (agentToken string) {
 }
 
 func TestPeopleRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	agent := people(t, e)
 	owner := e.Token(t, "owner-script", store.PeopleScopes...)
@@ -126,6 +128,7 @@ func TestPeopleRoutes(t *testing.T) {
 }
 
 func TestSSHKeyRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	agent := people(t, e)
 	key := pubKey(t)

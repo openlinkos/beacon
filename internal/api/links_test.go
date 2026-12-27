@@ -14,6 +14,7 @@ import (
 // the person in when used and is used up; one that does not work says why, and guessing codes counts
 // against the address.
 func TestOneTimeLinks(t *testing.T) {
+	t.Parallel()
 	e, c, pol, _ := signInEnv(t)
 	anon := &browser{c: c}
 	path := func(code string) string { return "/api/v1/links/" + url.PathEscape(code) }
@@ -118,6 +119,7 @@ func TestOneTimeLinks(t *testing.T) {
 // TestOneTimeLinkProblems: a link survives a failed attempt; an expired one says it expired even after a
 // newer one was made; one whose maker may no longer make it says it was withdrawn.
 func TestOneTimeLinkProblems(t *testing.T) {
+	t.Parallel()
 	e, c, _, _ := signInEnv(t)
 	anon := &browser{c: c}
 	path := func(code string) string { return "/api/v1/links/" + url.PathEscape(code) }

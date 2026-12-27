@@ -12,6 +12,7 @@ import (
 )
 
 func TestWhoami(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	apiSrv := &api.Server{Bridge: e.Bridge, Auth: &api.Auth{Store: e.Store}, Log: slog.Default()}
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") })))

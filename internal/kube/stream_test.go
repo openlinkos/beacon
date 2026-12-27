@@ -161,7 +161,7 @@ func (e *env) dialStream(t *testing.T, sub, protocols string) (*wsClient, *http.
 		"Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: %s\r\n\r\n",
 		sub, u.Host, e.agent, protocols)
 	br := bufio.NewReader(conn)
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(testWait))
 	resp, err := http.ReadResponse(br, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -220,6 +220,7 @@ func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) 
 // the recording holds, to the byte. A message passes when it can be read one way only; otherwise the
 // stream ends there, with nothing of it sent on.
 func TestExecInputRecorded(t *testing.T) {
+	t.Parallel()
 	const cmd = "rm -rf /srv/unseen\n"
 	for _, c := range []struct {
 		name     string
@@ -273,6 +274,7 @@ func TestExecInputRecorded(t *testing.T) {
 		{"nothing", v5, frames(piece(fin|2, "", true), piece(fin|2, "\x00", true)), "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			e := setup(t)
 			cl := &streamCluster{protocol: c.protocol}
 			e.api.setStream(cl.serve)
@@ -365,6 +367,7 @@ func FuzzExecInput(f *testing.F) {
 // TestExecSizes: the cluster gets the sizes the recording has, and no other: one it cannot read as a
 // size, or that names two, does not pass.
 func TestExecSizes(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	cl := &streamCluster{protocol: v5}
 	e.api.setStream(cl.serve)
@@ -385,6 +388,7 @@ func TestExecSizes(t *testing.T) {
 
 // TestExecOutputRecorded: what a client is shown of a container's output is what the recording holds.
 func TestExecOutputRecorded(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name     string
 		protocol string
@@ -402,6 +406,7 @@ func TestExecOutputRecorded(t *testing.T) {
 		{"not base64", v4b64, piece(fin|1, "1hidden\n", false), "", "not base64"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			e := setup(t)
 			cl := &streamCluster{protocol: c.protocol, output: c.send}
 			e.api.setStream(cl.serve)
@@ -411,7 +416,7 @@ func TestExecOutputRecorded(t *testing.T) {
 			}
 			shown := ""
 			if c.ends == "" {
-				_ = ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				_ = ws.conn.SetReadDeadline(time.Now().Add(testWait))
 				f, err := readFrame(ws.br)
 				if err != nil {
 					t.Fatal(err)
@@ -443,6 +448,7 @@ func TestExecOutputRecorded(t *testing.T) {
 // TestExecProtocolUnknown: an answer of the cluster's whose messages Beacon could not read opens no
 // stream: the client gets a refusal in place of the upgrade, and no session starts.
 func TestExecProtocolUnknown(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name     string
 		protocol string
@@ -455,6 +461,7 @@ func TestExecProtocolUnknown(t *testing.T) {
 		{"SPDY", v5, http.Header{"Upgrade": {"SPDY/3.1"}, "Sec-Websocket-Protocol": nil}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			e := setup(t)
 			cl := &streamCluster{protocol: c.protocol, answer: c.answer}
 			e.api.setStream(cl.serve)
@@ -472,6 +479,7 @@ func TestExecProtocolUnknown(t *testing.T) {
 // TestStreamPath: only the plain path of a pod's stream is upgraded. A path that something before the
 // cluster could read as another (a port-forward here, whose data is not recorded, an exec there) is not.
 func TestStreamPath(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	cl := &streamCluster{protocol: v5}
 	e.api.setStream(cl.serve)
@@ -496,6 +504,7 @@ func TestStreamPath(t *testing.T) {
 // request says. What is typed is left out of the recording only where the container has one, and so
 // echoes it: a pod that cannot be read counts as having none.
 func TestAttachTerminal(t *testing.T) {
+	t.Parallel()
 	pod := `{"kind":"Pod","spec":{"containers":[{"name":"app","stdin":true},{"name":"shell","stdin":true,"tty":true}],` +
 		`"initContainers":[{"name":"init","tty":true}],"ephemeralContainers":[{"name":"debug","stdin":true,"tty":true},{"name":"probe","stdin":true}]}}`
 	for _, c := range []struct {
@@ -517,6 +526,7 @@ func TestAttachTerminal(t *testing.T) {
 		{"an exec's own, refused", "exec?command=sh&stdin=true&stdout=true&tty=False&tty=true", "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			e := setup(t)
 			cl := &streamCluster{protocol: v5}
 			e.api.setStream(cl.serve)
@@ -559,7 +569,7 @@ func (e *emptyFrames) Read(p []byte) (int, error) {
 }
 
 // TestEmptyFrames: frames that carry nothing take no memory, however many come.
-func TestEmptyFrames(t *testing.T) {
+func TestEmptyFrames(t *testing.T) { // not beside others: it reads what memory the whole process has taken
 	var before runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
@@ -578,6 +588,7 @@ func TestEmptyFrames(t *testing.T) {
 // TestPortForwardTunnel: a port-forward in WebSocket passes as it comes, frame for frame, none held
 // back until its message ends.
 func TestPortForwardTunnel(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	cl := &streamCluster{protocol: "SPDY/3.1+portforward.k8s.io"}
 	e.api.setStream(cl.serve)

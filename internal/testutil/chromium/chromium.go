@@ -63,15 +63,20 @@ func Find() string {
 
 // Start starts a headless Chromium with DevTools on a free port of the loopback interface and returns
 // its http:// address; it is stopped when the test ends. The test is skipped with -short, without a
-// Chromium, and with one this machine cannot run.
+// Chromium, and with one this machine cannot run; where BEACON_TEST_CHROMIUM names one, as a CI job that is
+// there to run these tests does, it fails instead.
 func Start(t testing.TB) string {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("starts a browser")
 	}
+	without := t.Skipf
+	if os.Getenv("BEACON_TEST_CHROMIUM") != "" {
+		without = t.Fatalf
+	}
 	bin := Find()
 	if bin == "" {
-		t.Skip("no Chromium found (set BEACON_TEST_CHROMIUM)")
+		without("no Chromium found (set BEACON_TEST_CHROMIUM)")
 	}
 	dir := t.TempDir()
 	args := []string{"--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
@@ -86,7 +91,7 @@ func Start(t testing.TB) string {
 	cmd := exec.Command(bin, append(args, "about:blank")...)
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		t.Skipf("cannot start %s: %v", bin, err)
+		without("cannot start %s: %v", bin, err)
 	}
 	exited := make(chan struct{})
 	go func() {
@@ -101,7 +106,7 @@ func Start(t testing.TB) string {
 	for time.Now().Before(deadline) {
 		select {
 		case <-exited: // a browser this machine cannot run: not the test's fault
-			t.Skipf("%s exited before it opened DevTools:\n%s", bin, stderr.tail(2000))
+			without("%s exited before it opened DevTools:\n%s", bin, stderr.tail(2000))
 		default:
 		}
 		if b, err := os.ReadFile(filepath.Join(dir, "DevToolsActivePort")); err == nil {

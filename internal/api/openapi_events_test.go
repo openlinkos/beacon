@@ -15,6 +15,7 @@ import (
 // TestOpenAPIDescribesJobsOfAnAlert: a saved job's run for an alert is an event of the alert's timeline
 // (GET /alerts/{id}/timeline), and openapi.yaml has its kind, its fields and every way it may go.
 func TestOpenAPIDescribesJobsOfAnAlert(t *testing.T) {
+	t.Parallel()
 	type property struct {
 		Enum  []string `yaml:"enum"`
 		Items struct {

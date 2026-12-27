@@ -53,7 +53,7 @@ func TestConcurrentReadsDoNotStarveThePool(t *testing.T) {
 			done <- err
 		}()
 	}
-	deadline := time.After(20 * time.Second)
+	deadline := time.After(time.Minute)
 	for range cap(done) {
 		select {
 		case err := <-done:

@@ -19,6 +19,7 @@ import (
 )
 
 func TestProbeNowTool(t *testing.T) {
+	t.Parallel()
 	board := testutil.ProbeBoard(t)
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.ProbeNow = board })
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default()))
@@ -62,6 +63,7 @@ func TestProbeNowTool(t *testing.T) {
 }
 
 func TestProbeNowRejectsEarlierEpisodeAcrossRESTAndMCP(t *testing.T) {
+	t.Parallel()
 	board := testutil.ProbeBoard(t)
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.ProbeNow = board })
 	secret := e.Token(t, "recovery", "status:read", "alerts:write")

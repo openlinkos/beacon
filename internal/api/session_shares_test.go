@@ -170,13 +170,13 @@ func asString(v any) string {
 // he types reaches the machine; a link needs its code; alice sees who is in it, removes bob and ends the link;
 // the audit log has it all.
 func TestSessionShares(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the test machine runs commands with sh")
 	}
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh not found")
 	}
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := testutil.New(t)
 	ca, hostKey := testutil.Signer(t), testutil.Signer(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: ca, Dir: t.TempDir(), Keep: time.Hour, Lang: i18n.EN,

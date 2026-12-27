@@ -47,6 +47,7 @@ func kubeSetup(t *testing.T) (*testutil.Env, client) {
 // credential written and never answered; a rule with clusters gives one to a token, which then gets
 // a kubeconfig with a placeholder for its own token.
 func TestClusterRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := kubeSetup(t)
 	writer := e.Token(t, "writer", "status:read", "machines:write")
 	if _, err := e.Store.UpdateToken("writer", func(tk *store.Token) error { tk.MachineAccess = store.AllMachines(); return nil }); err != nil {
@@ -137,6 +138,7 @@ func TestClusterRoutes(t *testing.T) {
 // an agent that may read the item; the answers say where the credential comes from, to who sees the item, and never
 // what it is.
 func TestAClusterFromAVaultItem(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	const token = "sa-token-from-an-item"
 	item := x.must(201, x.alice, "POST", "vault/items", `{"type": "api", "name": "Cluster token", "collection_ids": ["`+x.ops+`"], "api": {"endpoint": "https://k8s.example.com", "secret": "`+token+`"}}`)

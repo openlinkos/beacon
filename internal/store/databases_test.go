@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
 )
 
 func withLoginKey(t *testing.T, s *Store) {
@@ -92,12 +92,9 @@ func TestDatabases(t *testing.T) {
 	if _, _, ok, _ := s.OpenDatabaseLogin("orders", "admin"); ok {
 		t.Fatal("an account without a login opens one")
 	}
-	_ = s.db.View(func(tx kv.Tx) error {
-		if raw := tx.Get(bucketDatabases, []byte("orders")); bytes.Contains(raw, []byte(password)) || bytes.Contains(raw, []byte(user)) {
-			t.Error("the login is stored in the clear")
-		}
-		return nil
-	})
+	if found := append(atrest.Database(t, s.db, password), atrest.Database(t, s.db, user)...); len(found) != 0 {
+		t.Errorf("the login is stored in the clear: %q", found)
+	}
 	entries, _, err := s.AuditQuery(AuditFilter{Target: DatabaseTarget("orders"), Limit: 10})
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("audit: %+v %v", entries, err)

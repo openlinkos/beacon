@@ -15,8 +15,8 @@ import (
 // a person runs their own, an agent its owner's with its own access; and it is refused, with nothing
 // run, once the job is gone, its owner may no longer run it or access is paused.
 func TestAlertJobs(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()
@@ -57,7 +57,7 @@ func TestAlertJobs(t *testing.T) {
 		if _, left, err := e.g.RunAlertJob(ctx, alice, other); err != nil || len(left) != 1 || left[0].Machine != "box" || !errors.Is(left[0].Err, ErrJobGoesOn) {
 			t.Errorf("while it runs: %v %v", left, err)
 		}
-		end, ok := e.g.AlertJobEnd(ctx, j.ID, 10*time.Second)
+		end, ok := e.g.AlertJobEnd(ctx, j.ID, testWait)
 		if !ok || end.State != store.JobDone || end.Results[0].State != "ok" || end.Results[0].Output != alert || strings.Contains(end.Command, "touch") {
 			t.Fatalf("the run: %+v", end)
 		}
@@ -107,7 +107,7 @@ func TestAlertJobs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("by hand: %v", err)
 	}
-	e.g.AlertJobEnd(ctx, j.ID, 10*time.Second)
+	e.g.AlertJobEnd(ctx, j.ID, testWait)
 
 	// what stops a rule, before the next alert finds out
 	jobs := func() int { l, _ := e.g.Jobs(p, JobFilter{}); return len(l) }

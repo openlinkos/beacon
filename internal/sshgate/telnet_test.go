@@ -7,10 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +15,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // telnetPassword is what the test devices take as a password, which no recording may hold.
@@ -386,7 +384,6 @@ func (tb *telnetTab) logIn(t *testing.T, secretPrompt, prompt string) {
 // telnetPeople is a test channel with consoleAlice, an owner, and consoleBob, an operator.
 func telnetPeople(t *testing.T) *env {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
@@ -397,20 +394,6 @@ func telnetPeople(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	return e
-}
-
-// noSecretIn fails the test when a file under dir holds the password.
-func noSecretIn(t *testing.T, dir string) {
-	t.Helper()
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil //nolint:nilerr // a file vanishing under the walk holds nothing
-		}
-		if b, err := os.ReadFile(path); err == nil && bytes.Contains(b, []byte(telnetPassword)) {
-			t.Errorf("%s holds the password", path)
-		}
-		return nil
-	})
 }
 
 var (
@@ -424,6 +407,7 @@ var (
 // device but neither the recording nor the transcript nor any record; the lines entered are the
 // transcript and the command records, as typed; the audit log and the chat hear of the session.
 func TestTelnetSession(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := newTelnetDevice(t, "router")
@@ -528,8 +512,7 @@ func TestTelnetSession(t *testing.T) {
 	if !slices.Equal(recorded, []string{"admin", "exit", "show clock", "show version"}) {
 		t.Errorf("the command records: %q", recorded)
 	}
-	noSecretIn(t, e.dir)
-	noSecretIn(t, filepath.Dir(e.dbPath))
+	e.noSecrets(t, telnetPassword)
 
 	var audited bool
 	for _, en := range e.st.AuditLog(100) {
@@ -553,6 +536,7 @@ func TestTelnetSession(t *testing.T) {
 // in the terminal and its recording; it takes the echo over to read a token at a prompt that names no
 // password, and Beacon hides that line as well.
 func TestTelnetLineMode(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	dev := newTelnetDevice(t, "line")
 	e.routes(map[string]route{"old-box.example.net:23": {to: dev.addr}})
@@ -579,12 +563,13 @@ func TestTelnetLineMode(t *testing.T) {
 	if len(full.Commands) != 3 || full.Commands[1].Command != "show version" {
 		t.Errorf("the transcript: %+v", full.Commands)
 	}
-	noSecretIn(t, e.dir)
+	e.noSecrets(t, telnetPassword)
 }
 
 // TestTelnetTerminateRecheck: a session on a Telnet device is ended by a person, and closed by Recheck
 // once its person's access is gone, as an SSH browser session is.
 func TestTelnetTerminateRecheck(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := newTelnetDevice(t, "router")
@@ -650,6 +635,7 @@ func TestTelnetTerminateRecheck(t *testing.T) {
 // for the gateway's hop; the session names the gateway; Check connection goes the same way. A Telnet
 // device is nobody's gateway.
 func TestTelnetThroughGateway(t *testing.T) {
+	t.Parallel()
 	n := newGatewayNet(t)
 	e := n.e
 	ctx := context.Background()
@@ -695,7 +681,7 @@ func TestTelnetThroughGateway(t *testing.T) {
 	if _, err := e.g.Add(ctx, n.ops, MachineInput{Name: "db-9", Address: "10.0.0.30", Gateway: "switch-0"}); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "Telnet device") {
 		t.Errorf("a machine through a Telnet device: %v", err)
 	}
-	noSecretIn(t, e.dir)
+	e.noSecrets(t, telnetPassword)
 }
 
 // TestTelnetRefused: a Telnet device has a shell and no files. The file tools, the file manager, sending
@@ -703,6 +689,7 @@ func TestTelnetThroughGateway(t *testing.T) {
 // says what works there; a file sent to a group passes it by. A device behind NAT, a machine through a
 // Telnet device and a name that turns out to be Beacon's own host are refused.
 func TestTelnetRefused(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	dev := newTelnetDevice(t, "router")
@@ -809,23 +796,17 @@ func mustPrincipal(t *testing.T, e *env, name string) store.Principal {
 // TestTelnetCheck: Check connection opens the connection and reads the device's first bytes: ready when
 // it answers, telnet_silent when it says nothing, telnet_closed when it closes at once, unreachable when
 // nothing listens.
-func TestTelnetCheck(t *testing.T) {
+func TestTelnetCheck(t *testing.T) { // not beside others: it changes a time all share
 	e := telnetPeople(t)
 	ctx := context.Background()
 	wait := telnetAnswerWait
 	telnetAnswerWait = 300 * time.Millisecond
 	t.Cleanup(func() { telnetAnswerWait = wait })
-	gone, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	goneAddr := gone.Addr().String()
-	_ = gone.Close()
 	for _, c := range []struct {
 		name, mode string
 		want       SSHCheckStatus
 	}{{"answers", "router", SSHCheckReady}, {"silent", "silent", SSHCheckTelnetSilent}, {"closes", "close", SSHCheckTelnetClosed}, {"gone", "", SSHCheckUnreachable}} {
-		addr := goneAddr
+		addr := ports.Refusing(t)
 		if c.mode != "" {
 			addr = newTelnetDevice(t, c.mode).addr
 		}
@@ -846,6 +827,7 @@ func TestTelnetCheck(t *testing.T) {
 // TestTelnetAnswerIsACheck: a device that sends anything in a session has passed a check, as Check
 // connection has it, for a person at its terminal and for an agent's command; one that says nothing has not.
 func TestTelnetAnswerIsACheck(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	for _, c := range []struct {
 		name, mode string
@@ -875,6 +857,7 @@ func TestTelnetAnswerIsACheck(t *testing.T) {
 // pasted together); or while a device in line mode hides it. A shell prompt is not a password prompt,
 // whatever its host is called, and a line too long for a password is not hidden past its limit.
 func TestTelnetSecrets(t *testing.T) {
+	t.Parallel()
 	hidden := func(prompt, typed string) bool {
 		s := &telnetSecrets{}
 		s.output([]byte(prompt), false)
@@ -938,6 +921,7 @@ func TestTelnetSecrets(t *testing.T) {
 // stays on (asking again would wait for an answer a device never gives, and Beacon would echo every
 // line a second time), and the window size it asked for is told on each resize.
 func TestTelnetOfferAfterTheDevice(t *testing.T) {
+	t.Parallel()
 	var c telnetCodec
 	c.cols, c.rows = 80, 24
 	_, answer := c.feed([]byte{tnIAC, tnWILL, optEcho, tnIAC, tnWILL, optSGA, tnIAC, tnDO, optNAWS}, nil, nil)
@@ -958,6 +942,7 @@ func TestTelnetOfferAfterTheDevice(t *testing.T) {
 // TestTelnetAsksAfterClose: a device that goes on asking for options as its session ends gets no
 // answer, and nothing else comes of it.
 func TestTelnetAsksAfterClose(t *testing.T) {
+	t.Parallel()
 	near, device := net.Pipe()
 	defer func() { _ = near.Close() }()
 	tc := newTelnetConn(near, 80, 24, func() {})
@@ -990,6 +975,7 @@ func TestTelnetAsksAfterClose(t *testing.T) {
 // terminal type and window size, refuses the rest once, never answers what changes nothing, and tells the
 // device each new window size once it agreed to NAWS, 255 doubled.
 func TestTelnetCodec(t *testing.T) {
+	t.Parallel()
 	var c telnetCodec
 	c.cols, c.rows = 80, 24
 	offer := c.offer()

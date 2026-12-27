@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // The grpc prober against a fake health service on net/http's HTTP/2, over TLS and in clear text
@@ -202,13 +204,7 @@ func TestGRPC(t *testing.T) {
 	h1plain := httptest.NewServer(web)
 	t.Cleanup(h1plain.Close)
 	wantReason(t, "HTTP/1 in clear text", runService(t, p, grpcModule(false, ""), h1plain.Listener.Addr().String()), ReasonProtocol)
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := ln.Addr().String()
-	_ = ln.Close()
-	wantReason(t, "a closed port", runService(t, p, grpcModule(false, ""), closed), ReasonConnect)
+	wantReason(t, "a closed port", runService(t, p, grpcModule(false, ""), ports.Refusing(t)), ReasonConnect)
 	wantReason(t, "no port", runService(t, p, grpcModule(false, ""), "127.0.0.1"), ReasonConfig)
 	silent := serveFake(t, func(c net.Conn) { _, _ = io.Copy(io.Discard, c) })
 	wantReason(t, "a server that says nothing", runService(t, p, slow, silent), ReasonTimeout)

@@ -13,6 +13,7 @@ import (
 // The launcher's bash startup file marks commands only where bash has PS0 (4.4 and later): an older
 // bash would mark prompts and never a command, and its commands would go unrecorded.
 func TestLauncherMarksOnlyWithPS0(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the machines are Unix")
 	}

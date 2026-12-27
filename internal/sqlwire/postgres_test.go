@@ -15,7 +15,7 @@ const testPassword = "s3cret-Pa55"
 
 func connectPG(t *testing.T, s Server, l Login) (*Conn, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), testWait)
 	defer cancel()
 	c, err := Connect(ctx, s, l, "shop", nil)
 	if c != nil {

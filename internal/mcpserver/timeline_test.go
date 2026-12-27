@@ -40,6 +40,7 @@ func (h headers) RoundTrip(r *http.Request) (*http.Response, error) {
 // for a window or a run, get_session for a command's output and a file's diff; and names its run on
 // the tools that act, as an argument or in a header.
 func TestReconstructThroughMCP(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	dir := filepath.Join(t.TempDir(), "rec")
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: dir, Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
@@ -140,6 +141,7 @@ func TestReconstructThroughMCP(t *testing.T) {
 // An alert on no machine brings no machine's records through MCP: get_timeline narrowed to it, and
 // get_alert's own timeline, hold none of the file transfers and statements in its window.
 func TestAlertTimelineWithoutMachinesThroughMCP(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: t.TempDir(), Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {

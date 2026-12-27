@@ -13,13 +13,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,16 +42,13 @@ type filledEnv struct {
 	c     client
 	alice *browser
 	root  string
-	ops   string // the collection's id
-	log   *lockedBuffer
+	ops   string          // the collection's id
+	log   *testutil.Heard // the default log
 }
 
 func newFilledEnv(t *testing.T) *filledEnv {
 	t.Helper()
-	x := &filledEnv{t: t, log: &lockedBuffer{}}
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(x.log, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(old) })
+	x := &filledEnv{t: t, log: testutil.Listen(t)}
 	x.e, x.s, x.c = wholeServer(t)
 	x.e.Store.SetInputKey(twoFactorKey(t))
 	x.e.Store.SetMachineLoginKey(twoFactorKey(t))
@@ -184,7 +182,7 @@ func (x *filledEnv) askCall(c secretCall, try string) string {
 }
 
 // everySecret is a filledEnv with something of every kind that keeps a secret, and a call for each field of each
-// operation that takes one.
+// operation that takes one, in the same order every time.
 type everySecret struct {
 	*filledEnv
 	calls []secretCall
@@ -274,8 +272,8 @@ func newEverySecret(t *testing.T) *everySecret {
 		{"PUT /vault/items/{id}/totp", "vault/items/" + items["login"] + "/totp", `{"totp": ` + v + `}`, "JBSWY3DPEHPK3PXPJBSWY3DP", "totp", keptInOps},
 	}
 	for _, how := range []string{"PATCH /settings/{section}", "PUT /settings"} {
-		for section, in := range SettingsSections {
-			for _, name := range in.secrets {
+		for _, section := range slices.Sorted(maps.Keys(SettingsSections)) {
+			for _, name := range SettingsSections[section].secrets {
 				path, field := map[string]string{"PATCH /settings/{section}": "settings/" + section, "PUT /settings": "settings"}[how], "secrets.*"
 				if name == "agent_secrets" {
 					calls = append(calls,
@@ -295,7 +293,8 @@ func newEverySecret(t *testing.T) *everySecret {
 			}
 		}
 	}
-	for typ, fields := range channels.Providers {
+	for _, typ := range slices.Sorted(maps.Keys(channels.Providers)) {
+		fields := channels.Providers[typ]
 		for _, f := range fields {
 			if !f.Secret {
 				continue
@@ -397,18 +396,85 @@ func newEverySecret(t *testing.T) *everySecret {
 	return x
 }
 
+// everyCall gives each the calls of everySecret by their number, in parts that run side by side, each with a server of
+// its own: they are a few hundred, and one after the other they were a quarter of what this package's tests took. It is
+// over when all of them are.
+func everyCall(t *testing.T, each func(t *testing.T, x *everySecret, calls map[int]secretCall)) {
+	t.Helper()
+	const parts = 4
+	var mu sync.Mutex
+	var all []string // what the calls are, which every part has in the same order
+	made := map[int]bool{}
+	t.Run("calls", func(t *testing.T) {
+		for part := range parts {
+			t.Run(fmt.Sprint(part), func(t *testing.T) {
+				t.Parallel()
+				x := newEverySecret(t)
+				calls, names := map[int]secretCall{}, make([]string, len(x.calls))
+				mu.Lock()
+				for i, c := range x.calls {
+					if names[i] = c.route + " " + c.field; c.route == "POST /notification-channels" {
+						names[i] += " " + c.good // which names the type
+					}
+					if i%parts == part {
+						calls[i], made[i] = c, true
+					}
+				}
+				if all == nil {
+					all = names
+				}
+				same := slices.Equal(all, names)
+				mu.Unlock()
+				if !same {
+					t.Fatal("the parts number the calls differently, so some may be left out")
+				}
+				each(t, x, calls)
+			})
+		}
+	})
+	if len(made) != len(all) || len(all) == 0 {
+		t.Errorf("%d of %d calls were made", len(made), len(all))
+	}
+}
+
 // TestFilledSecretIsNowhere: whatever field a secret is asked for, and whether the operation takes the value or
 // refuses it, neither the database in the open, nor a log, the chat, the outcome whoever asked reads, nor any answer
 // about the object has it afterwards. Each field openapi.yaml marks as taking one is tried (everySecret). Every value is
 // filled in first and all of them are looked for at the end, in all that was written meanwhile: the database is searched
 // once, not once a value.
 func TestFilledSecretIsNowhere(t *testing.T) {
-	x := newEverySecret(t)
+	t.Parallel()
+	var mu sync.Mutex
+	kept, took, seen := map[string]bool{}, map[string]bool{}, int32(0)
+	everyCall(t, func(t *testing.T, x *everySecret, calls map[int]secretCall) {
+		by := x.nowhere(t, calls)
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range calls {
+			kept[c.route+" "+c.field] = !strings.HasSuffix(c.route, "/setup")
+		}
+		maps.Copy(took, by)
+		seen += x.seen.Load()
+	})
+	for what, must := range kept { // nothing is proved by an operation that refuses what it should take
+		if must && !took[what] {
+			t.Errorf("%s took no value", what)
+		}
+	}
+	if seen == 0 {
+		t.Error("no test message was sent")
+	}
+}
+
+// nowhere fills in a value that is refused and one that is taken for each of the calls, and looks for all of them; what
+// took one, by route and field.
+func (x *everySecret) nowhere(t *testing.T, calls map[int]secretCall) (took map[string]bool) {
 	written := journal(t, x.e)
 	bad := func(n int) string { return fmt.Sprintf(`Grep-Me <&"'\ 77%04d`, n) } // no field's form, and written differently in JSON
 	all, secret := finder{}, finder{}
-	outcomes, took := map[string]string{}, map[string]bool{}
-	for i, c := range x.calls {
+	outcomes := map[string]string{}
+	took = map[string]bool{}
+	for i, c := range calls {
 		all.add(c.String()+", refused", bad(i))
 		all.add(c.String(), c.good)
 		secret.add(c.String()+", refused", bad(i))
@@ -445,14 +511,6 @@ func TestFilledSecretIsNowhere(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range x.calls { // nothing is proved by an operation that refuses what it should take
-		if kept := c.route + " " + c.field; !took[kept] && !strings.HasSuffix(c.route, "/setup") {
-			t.Errorf("%s took no value", kept)
-		}
-	}
-	if x.seen.Load() == 0 {
-		t.Error("no test message was sent")
-	}
 
 	look := func(f finder, where, text string) {
 		for _, found := range f.in(text) {
@@ -477,10 +535,12 @@ func TestFilledSecretIsNowhere(t *testing.T) {
 		}
 		look(secret, "GET "+path, text)
 	}
+	return took
 }
 
 // TestFinderFinds: what TestFilledSecretIsNowhere looks with finds a value wherever and however it is written.
 func TestFinderFinds(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	written := journal(t, e)
 	const quoted, lines = `a "quoted" value 7731`, "first\nthe longest line of them\nlast"
@@ -520,6 +580,7 @@ func TestFinderFinds(t *testing.T) {
 // TestSecretBlanksElsewhere: a secret is asked for only where the operation never answers what it is given, and the
 // refusal names those fields; a value that is no secret is asked for as one; nobody is asked for their own password.
 func TestSecretBlanksElsewhere(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	x.must(201, x.alice, "POST", "machines", `{"name": "switch-1", "address": "192.0.2.20", "protocol": "telnet"}`)
 	x.must(201, x.alice, "POST", "databases", `{"name": "orders", "engine": "postgres", "address": "db.example.com", "accounts": [{"name": "ro"}]}`)
@@ -556,6 +617,7 @@ func TestSecretBlanksElsewhere(t *testing.T) {
 // TestMachinesWordsAreThePersons: what a machine printed while it had the login says why the setup failed to the
 // person who filled it in, then and there; whoever asked reads the code, and nobody the words later on.
 func TestMachinesWordsAreThePersons(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	address, hostKey := quoting(t)
 	if err := x.e.Store.PutMachine(store.Machine{Name: "fresh", Address: address, User: "beacon", HostKey: hostKey}); err != nil {
@@ -579,6 +641,7 @@ func TestMachinesWordsAreThePersons(t *testing.T) {
 
 // TestVersionsOfFilledCalls: the operations a filled call is held to by a version refuse another one, from anybody.
 func TestVersionsOfFilledCalls(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	item := x.must(201, x.alice, "POST", "vault/items", `{"type": "login", "name": "Mail", "collection_ids": ["`+x.ops+`"], "login": {"username": "ci"}}`)["id"].(string)
 	x.must(200, x.alice, "PATCH", "vault/items/"+item, `{"revision": 1, "name": "Mail server"}`)

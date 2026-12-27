@@ -13,6 +13,7 @@ import (
 )
 
 func TestDirFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := DirFiles{Dir: dir}
 
@@ -67,6 +68,7 @@ func TestDirFiles(t *testing.T) {
 }
 
 func TestDirEvidenceBecomesReadableOnlyWhenSealed(t *testing.T) {
+	t.Parallel()
 	f := DirFiles{Dir: t.TempDir()}
 	const name = "2026/11/04/id-1.cast"
 	w, err := f.CreateStaged(name)

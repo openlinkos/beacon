@@ -12,6 +12,7 @@ import (
 )
 
 func TestInteractiveShellRecordsSessionAndHonoursPause(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the test machine runs commands with sh")
 	}
@@ -61,7 +62,7 @@ func TestInteractiveShellRecordsSessionAndHonoursPause(t *testing.T) {
 	var sid string
 	select {
 	case sid = <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("interactive shell did not start")
 	}
 
@@ -77,7 +78,7 @@ func TestInteractiveShellRecordsSessionAndHonoursPause(t *testing.T) {
 		if res.tr.ID != sid || res.tr.Kind != "shell" || res.tr.Via != "console" {
 			t.Fatalf("unexpected transcript metadata: %+v", res.tr)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("interactive shell did not finish")
 	}
 
@@ -115,7 +116,7 @@ func TestInteractiveShellRecordsSessionAndHonoursPause(t *testing.T) {
 	}()
 	select {
 	case <-started2:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("second interactive shell did not start")
 	}
 	if err := e.g.SetPaused(context.Background(), who, true); err != nil {
@@ -126,7 +127,7 @@ func TestInteractiveShellRecordsSessionAndHonoursPause(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected paused error on active shell")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("pause did not close active interactive shell")
 	}
 }

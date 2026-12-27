@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // fakeMinecraft answers the server list ping with status, after checking the handshake asks for it.
@@ -91,15 +93,7 @@ func TestGameMinecraft(t *testing.T) {
 	quick := mc
 	quick.Timeout = Duration(300 * time.Millisecond)
 	wantReason(t, "silent", runService(t, p, quick, silent), ReasonTimeout)
-	closed := func() string {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = ln.Close()
-		return ln.Addr().String()
-	}()
-	wantReason(t, "closed", runService(t, p, mc, closed), ReasonConnect)
+	wantReason(t, "closed", runService(t, p, mc, ports.Refusing(t)), ReasonConnect)
 
 	// VarInts as the protocol's own examples have them
 	for v, want := range map[int32][]byte{0: {0}, 1: {1}, 127: {0x7f}, 128: {0x80, 1}, 25565: {0xdd, 0xc7, 1}, -1: {0xff, 0xff, 0xff, 0xff, 0x0f}} {
@@ -135,7 +129,7 @@ func TestGameSource(t *testing.T) {
 	if n, _ := sampleValue(r, "probe_game_max_players"); n != 32 {
 		t.Errorf("max players: %v", r.Samples)
 	}
-	wantReason(t, "closed", runService(t, p, src, closedUDP(t)), closedUDPReason())
+	wantClosed(t, p, src)
 	quick := src
 	quick.Timeout = Duration(300 * time.Millisecond)
 	wantReason(t, "silent", runService(t, p, quick, serveUDP(t, func([]byte) [][]byte { return nil })), ReasonTimeout)

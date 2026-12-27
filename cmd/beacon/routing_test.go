@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,16 +10,13 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // A new install's rules let a critical alert mute the warning about the same thing, not another
 // machine's: rules of people's own often name no service, or one for all of their machines.
 func TestDefaultInhibitionIsOfOneMachine(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, _ := quick.Store(t)
 	cfg, err := routerConfig(config.Defaults().Routing)
 	if err != nil {
 		t.Fatal(err)

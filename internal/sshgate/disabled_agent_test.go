@@ -17,7 +17,6 @@ import (
 // supervised makes alice, an owner, and codex, her agent on call for every machine, with a key of its own.
 func (e *env) supervised(t *testing.T) (codex Actor, key ssh.Signer) {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
@@ -48,6 +47,7 @@ func (e *env) disable(t *testing.T, off bool) {
 // has open ends at once, and neither a saved job of its nor a healing rule with its rights runs. Enabled,
 // all of it works again.
 func TestDisabledAgentOnTheBastion(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -68,7 +68,7 @@ func TestDisabledAgentOnTheBastion(t *testing.T) {
 	ended(t, done, "disabling the agent")
 	select {
 	case <-running:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("a tool's command outlived disabling the agent")
 	}
 
@@ -108,13 +108,14 @@ func TestDisabledAgentOnTheBastion(t *testing.T) {
 	if j, _, err := e.g.RunAlertJob(ctx, healing, rule); err != nil || j.ID == "" {
 		t.Errorf("its healing rule once it is enabled: %v", err)
 	} else {
-		e.g.AlertJobEnd(ctx, j.ID, 10*time.Second)
+		e.g.AlertJobEnd(ctx, j.ID, testWait)
 	}
 }
 
 // TestEndedAgentOnTheBastion: from an agent's end on what it has open closes, its key and its tools are
 // refused, and its saved job does not run, as with a disabled one.
 func TestEndedAgentOnTheBastion(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -158,6 +159,7 @@ func reacherNames(rs []Reacher) string {
 // TestDisabledAgentOnADatabase: disabling an agent ends its open connection to a database at once, and it
 // opens no other, neither with its own client nor with a statement of a tool's.
 func TestDisabledAgentOnADatabase(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", password)
@@ -194,7 +196,7 @@ func TestDisabledAgentOnADatabase(t *testing.T) {
 	}()
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testWait):
 		t.Fatal("the database connection outlived disabling the agent")
 	}
 	if again, err := cl.Dial("tcp", "orders:5432"); err == nil {

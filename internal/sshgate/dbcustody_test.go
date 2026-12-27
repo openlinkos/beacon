@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -65,7 +67,7 @@ func serveCustody(t *testing.T, serve func(net.Conn)) string {
 				// the connection fail rather than the answer it was given.
 				if tc, ok := c.(*net.TCPConn); ok {
 					_ = tc.CloseWrite()
-					_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+					_ = c.SetReadDeadline(time.Now().Add(testWait))
 					_, _ = io.Copy(io.Discard, c)
 				}
 			}()
@@ -240,6 +242,7 @@ func pgUntilReady(t *testing.T, r *bufio.Reader) (string, [][]byte) {
 // name, signs in as its account without a password; Beacon signs in with the login it keeps and records
 // each statement with its rows or its error; the password is nowhere Beacon keeps things.
 func TestDatabaseForwardPostgres(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", password)
@@ -249,8 +252,9 @@ func TestDatabaseForwardPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = cl.Close() }()
-	if _, err := cl.Dial("tcp", "nowhere:5432"); err == nil {
-		t.Fatal("a forward to a name that is no database was taken")
+	var refused *ssh.OpenChannelError
+	if _, err := cl.Dial("tcp", "nowhere:5432"); !errors.As(err, &refused) || refused.Reason != ssh.Prohibited {
+		t.Fatalf("a forward to a name that is no database: %v", err)
 	}
 	conn, err := cl.Dial("tcp", "orders:5432")
 	if err != nil {
@@ -324,6 +328,7 @@ func TestDatabaseForwardPostgres(t *testing.T) {
 // TestDatabaseForwardRefusals: an account no rule gives, an account without a login and a login the
 // server refuses are each a client's sign-in refused, saying why.
 func TestDatabaseForwardRefusals(t *testing.T) {
+	t.Parallel()
 	f := pgCustodyServer(t, "orders_ro", "right")
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", "wrong")
 	cl, err := e.client(t, "claude-code", e.agentKey)
@@ -355,6 +360,7 @@ func TestDatabaseForwardRefusals(t *testing.T) {
 // TestRunSQL: one statement on a connection of its own, its result as data and as its output; the
 // pause switch stops it; an account without a login is said so.
 func TestRunSQL(t *testing.T) {
+	t.Parallel()
 	const password = "pg-s3cret-Pa55"
 	f := pgCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", password)
@@ -400,6 +406,7 @@ func TestRunSQL(t *testing.T) {
 
 // TestDatabaseCancel: a cancel request through the forward reaches the server with the key it carries.
 func TestDatabaseCancel(t *testing.T) {
+	t.Parallel()
 	f := pgCustodyServer(t, "orders_ro", "pw")
 	e := dbEnv(t, store.DatabasePostgres, f.addr, "orders_ro", "pw")
 	cl, err := e.client(t, "claude-code", e.agentKey)
@@ -498,6 +505,7 @@ func myCustodyServer(t *testing.T, user, password string) *custodyDB {
 // TestDatabaseForwardMySQL: as for PostgreSQL, with MySQL's client: Beacon greets it, takes its sign-in
 // without a password, signs in to the server with the login it keeps, and records each statement.
 func TestDatabaseForwardMySQL(t *testing.T) {
+	t.Parallel()
 	const password = "my-s3cret-Pa55"
 	f := myCustodyServer(t, "orders_ro", password)
 	e := dbEnv(t, store.DatabaseMySQL, f.addr, "orders_ro", password)

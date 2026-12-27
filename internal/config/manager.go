@@ -455,57 +455,87 @@ func (m *Manager) RulesToken() string {
 	return m.sec.RulesToken
 }
 
-// Reload re-reads settings and secrets from the database (used by PostgreSQL HA standbys).
+// Reload re-reads settings and secrets from the database (used by PostgreSQL HA standbys). Those of a change made
+// here meanwhile are never put back to what was read before it: they are read again.
 func (m *Manager) Reload() error {
-	stored, err := m.store.LoadSettings()
-	if err != nil || stored.Version == 0 {
-		return err
+	for {
+		r, err := m.read()
+		if err != nil || r == nil {
+			return err
+		}
+		if hooks, ok := m.apply(r); ok {
+			for _, fn := range hooks {
+				fn(r.cfg)
+			}
+			return nil
+		}
 	}
+}
+
+// reloaded is what the database holds, read while seen was the version in force.
+type reloaded struct {
+	seen, version int64
+	raw           Config
+	cfg           *Config
+	sec           Secrets
+	older         *Older
+}
+
+// read reads the stored settings; nil when they are those in force. The version in force is noted before: one
+// noted after may be of a newer change, beside which what was read looks like another instance's.
+func (m *Manager) read() (*reloaded, error) {
 	m.mu.RLock()
-	same := stored.Version == m.version && (!m.kept || m.store.Unsaved() != nil)
+	seen, kept := m.version, m.kept
 	sshPair := storedSSHKeys{HostKey: m.sec.SSHHostKey, CAKey: m.sec.SSHCAKey}
 	m.mu.RUnlock()
+	stored, err := m.store.LoadSettings()
+	if err != nil || stored.Version == 0 {
+		return nil, err
+	}
+	same := stored.Version == seen && (!kept || m.store.Unsaved() != nil)
 	if same {
-		return nil
+		return nil, nil
 	}
 	var rawCfg Config
 	if err := json.Unmarshal(stored.Config, &rawCfg); err != nil {
-		return err
+		return nil, err
 	}
 	var ssec storedSecrets
 	if len(stored.Secrets) > 0 {
 		plain, err := secrets.UnsealValue(m.aead, stored.Secrets, secretsAAD)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		err = json.Unmarshal(plain, &ssec)
 		clear(plain)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	older := takeOlder(&rawCfg, ssec)
 	sec := toSecrets(ssec, sshPair)
 	compiled, err := Compile(rawCfg, sec)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	savedCfg := stripRuntime(*compiled)
 	if rawCfg.Escalation == nil {
 		savedCfg.Escalation = nil
 	}
+	return &reloaded{seen: seen, version: stored.Version, raw: savedCfg, cfg: compiled, sec: sec, older: older}, nil
+}
+
+// apply puts r in force and answers who is to be told, unless the settings in force changed since r was read. That
+// the versions differ decides, not which is higher: settings kept in memory alone may be lost with the lead.
+func (m *Manager) apply(r *reloaded) ([]func(*Config), bool) {
 	m.mu.Lock()
-	m.version = stored.Version
-	m.raw = savedCfg
-	m.cfg = compiled
-	m.sec = sec
-	m.older, m.kept = older, false
-	hooks := slices.Clone(m.hooks)
-	m.mu.Unlock()
-	for _, fn := range hooks {
-		fn(compiled)
+	defer m.mu.Unlock()
+	if m.version != r.seen {
+		return nil, false
 	}
-	return nil
+	m.version, m.raw, m.cfg, m.sec = r.version, r.raw, r.cfg, r.sec
+	m.older, m.kept = r.older, false
+	return slices.Clone(m.hooks), true
 }
 
 // View returns a safe, secret-redacted representation of the current settings.

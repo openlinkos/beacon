@@ -208,6 +208,12 @@ func TestTheGatewaysLabelsMayRepeat(t *testing.T) {
 	code(t, e.do("POST", "/api/v1/import/prometheus", e.beat, heartbeatMetric+`{instance="a",instance="b"} 1793436000`), http.StatusBadRequest, "bad_input")
 }
 
+// So many labels are read in a fraction of a second, and compared each with each in far more than tooLong.
+const (
+	very    = 200_000
+	tooLong = 10 * time.Second
+)
+
 // TestLabelsPerSampleAreBounded: a sample has at most maxLabels labels besides its name; one with more is
 // dropped and counted, and checking it takes no longer than reading it.
 func TestLabelsPerSampleAreBounded(t *testing.T) {
@@ -232,11 +238,11 @@ func TestLabelsPerSampleAreBounded(t *testing.T) {
 		}
 		return kv
 	}
-	body := writeRequest(series(maxLabels), series(maxLabels+1), series(40_000))
+	body := writeRequest(series(maxLabels), series(maxLabels+1), series(very))
 	start := time.Now()
 	code(t, e.write(e.host, body), http.StatusNoContent, "")
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("a series of 40,000 labels took %v", took)
+	if took := time.Since(start); took > tooLong {
+		t.Errorf("a series of %d labels took %v", very, took)
 	}
 	if _, fwd := e.vm.last(); len(writtenSeries(t, fwd)) != 1 {
 		t.Fatalf("forwarded %d series", len(writtenSeries(t, fwd)))
@@ -250,15 +256,15 @@ func TestLabelsPerSampleAreBounded(t *testing.T) {
 
 func TestDuplicate(t *testing.T) {
 	many := textSample{}
-	for i := range 40_000 {
+	for i := range very {
 		many.labels = append(many.labels, [2]string{fmt.Sprintf("l%d", i), "v"})
 	}
 	start := time.Now()
 	if many.duplicate(nil) {
 		t.Fatal("distinct labels read as given twice")
 	}
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("40,000 labels took %v", took)
+	if took := time.Since(start); took > tooLong {
+		t.Errorf("%d labels took %v", very, took)
 	}
 	forced := []string{"host", "job"}
 	for _, s := range []textSample{many, {labels: [][2]string{{"a", "1"}}}} {

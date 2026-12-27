@@ -8,6 +8,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestFirstOwner: a new install that was not given its language and time zone offers the first owner both
@@ -17,12 +18,8 @@ func TestFirstOwner(t *testing.T) {
 	ctx := context.Background()
 	open := func(seed Seed) (*Manager, *store.Store) {
 		t.Helper()
-		dir := t.TempDir()
-		st, err := store.Open(filepath.Join(dir, "beacon.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = st.Close() })
+		st, path := quick.Store(t)
+		dir := filepath.Dir(path)
 		key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 		if err != nil {
 			t.Fatal(err)

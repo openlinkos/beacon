@@ -22,6 +22,7 @@ import (
 // whoever acknowledged it, save in Alerta, which opens an acknowledged alert again when its severity rises.
 type tools struct {
 	mu     sync.Mutex
+	kinds  []string
 	open   map[string]map[string]string // each tool's open incidents, with their severity
 	opened map[string][]string          // the keys, in the order they were opened
 	closed map[string][]string
@@ -82,7 +83,8 @@ func (f *tools) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func newTools(t *testing.T, s *Service) *tools {
+// newTools gives s a channel of each of the tools, or of those named alone.
+func newTools(t *testing.T, s *Service, only ...string) *tools {
 	t.Helper()
 	f := &tools{open: map[string]map[string]string{}, opened: map[string][]string{}, closed: map[string][]string{}, calls: map[string]int{}, faults: map[string]bool{}}
 	srv := httptest.NewServer(f)
@@ -100,6 +102,10 @@ func newTools(t *testing.T, s *Service) *tools {
 		"alerta":         {Settings: map[string]string{"api_url": srv.URL + "/alerta"}, Secrets: map[string]string{"api_key": "k"}},
 		"keep":           {Settings: map[string]string{"api_url": srv.URL + "/keep"}, Secrets: map[string]string{"api_key": "k"}},
 	} {
+		if len(only) > 0 && !slices.Contains(only, typ) {
+			continue
+		}
+		f.kinds = append(f.kinds, typ)
 		in.ID, in.Name, in.Type, in.Default = typ, typ, typ, true
 		if _, err := s.Save(context.Background(), Actor{Name: "alice", Via: "api"}, in, false); err != nil {
 			t.Fatalf("%s: %v", typ, err)
@@ -117,7 +123,7 @@ func (f *tools) check(t *testing.T, what string, calls int) {
 		t.Errorf("%s: %s", what, fault)
 	}
 	clear(f.faults)
-	for tool := range toolKeys {
+	for _, tool := range f.kinds {
 		if f.calls[tool] != calls {
 			t.Errorf("%s: %s called people %d times in all, want %d", what, tool, f.calls[tool], calls)
 		}
@@ -129,7 +135,7 @@ func (f *tools) allClosed(t *testing.T, incidents map[string]int) {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for tool := range toolKeys {
+	for _, tool := range f.kinds {
 		want := incidents[tool]
 		if want == 0 {
 			want = incidents[""]
@@ -286,7 +292,8 @@ func TestIncidentsBeforeTheUpgrade(t *testing.T) {
 // the tool does, and leaves room for an alert that begins to fire meanwhile.
 func TestManyIncidentsHoldNoAlertBack(t *testing.T) {
 	s, st, now := newService(t, nil)
-	f := newTools(t, s)
+	// each channel sends by itself, all of them as many a minute; opsgenie closes by another address than it opens
+	f := newTools(t, s, "pagerduty", "opsgenie")
 	ctx := context.Background()
 	tr := shopAlert()
 	const added = 120

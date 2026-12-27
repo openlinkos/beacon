@@ -14,6 +14,7 @@ import (
 // allow: rules, critical machines, kept logins, saved jobs, who reaches a machine. The same requests are
 // refused to an agent without the scope and to one whose owner has it not, and no answer shows a login.
 func TestAgentsAdministerTheBastion(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	people(t, e) // alice is an owner, bob on call
 	key, err := secrets.DeriveAEAD(bytes.Repeat([]byte{9}, 32), "beacon/machine-logins/v1")

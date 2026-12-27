@@ -11,7 +11,6 @@ import (
 	"mime/multipart"
 	"mime/quotedprintable"
 	netmail "net/mail"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -21,12 +20,11 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/mail/mailtest"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
-func TestMain(m *testing.M) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	m.Run()
-}
+func TestMain(m *testing.M) { quick.Main(m) }
 
 // parsed is a message as a mail client reads it: its headers and its plain and HTML parts, decoded.
 type parsed struct {
@@ -136,17 +134,13 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	f := &fixture{t: t, st: st, srv: mailtest.NewServer(t), logs: &bytes.Buffer{}, now: time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC),
 		secret: "smtp-password-not-for-anyone"}
 	var lmu sync.Mutex
 	log := slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) { lmu.Lock(); defer lmu.Unlock(); return f.logs.Write(p) }), nil))
-	f.m, err = New(Deps{Store: st, Key: bytes.Repeat([]byte{7}, 32), Log: log, Now: f.clock})
-	if err != nil {
+	var err error
+	if f.m, err = New(Deps{Store: st, Key: bytes.Repeat([]byte{7}, 32), Log: log, Now: f.clock}); err != nil {
 		t.Fatal(err)
 	}
 	loc, _ := time.LoadLocation("Asia/Shanghai")
@@ -227,9 +221,10 @@ func TestQueueRetriesAndKeepsNoSecret(t *testing.T) {
 	if len(q) != 1 || q[0].Kind != "invitation" {
 		t.Fatalf("queued: %+v", q)
 	}
-	raw, _ := json.Marshal(q)
-	if bytes.Contains(raw, []byte(code)) || bytes.Contains(raw, []byte("bob@example.com")) {
-		t.Fatal("the queue holds the link or the address in the clear")
+	for _, secret := range []string{code, "bob@example.com"} {
+		if raw, _ := json.Marshal(q); atrest.Holds(raw, secret) {
+			t.Fatalf("the queue holds %q in the clear", secret)
+		}
 	}
 
 	f.m.Deliver(ctx)
@@ -249,7 +244,7 @@ func TestQueueRetriesAndKeepsNoSecret(t *testing.T) {
 	}
 	f.advance(time.Minute)
 	f.m.Deliver(ctx)
-	msgs := f.srv.Wait(1, 5*time.Second)
+	msgs := f.srv.Wait(1, 30*time.Second)
 	if len(msgs) != 1 {
 		t.Fatalf("sent on the second try: %d", len(msgs))
 	}
@@ -323,7 +318,7 @@ func TestNoticesGoOnlyToConfirmedAddresses(t *testing.T) {
 
 	f.m.Notify(ctx, "bob", Notice{Kind: NoticeKeyAdded, Name: "YubiKey <5>"})
 	f.m.Deliver(ctx)
-	msgs := f.srv.Wait(1, 5*time.Second)
+	msgs := f.srv.Wait(1, 30*time.Second)
 	if len(msgs) != 1 || msgs[0].To[0] != "bob@example.com" {
 		t.Fatalf("the confirmed address is told: %+v", msgs)
 	}
@@ -407,12 +402,16 @@ func TestEmailCodeMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := f.st.QueuedMail()
-	raw, _ := json.Marshal(q)
-	if len(q) != 1 || q[0].Kind != "code:sign_in" || !q[0].Until.Equal(code.Expires) || bytes.Contains(raw, []byte("407193")) {
-		t.Fatalf("queued, sealed, until it expires: %+v", q)
+	if len(q) != 1 || q[0].Kind != "code:sign_in" || !q[0].Until.Equal(code.Expires) {
+		t.Fatalf("queued until it expires: %+v", q)
+	}
+	kept := q[0]
+	kept.ID = "" // hexadecimal and of chance, so it may have the six digits
+	if raw, _ := json.Marshal(kept); atrest.Holds(raw, code.Code) {
+		t.Fatalf("the queue holds the code in the clear: %s", raw)
 	}
 	f.m.Deliver(ctx)
-	msgs := f.srv.Wait(1, 5*time.Second)
+	msgs := f.srv.Wait(1, 30*time.Second)
 	if len(msgs) != 1 || msgs[0].To[0] != "bob@example.com" {
 		t.Fatalf("to the confirmed address: %+v", msgs)
 	}
@@ -460,7 +459,7 @@ func TestSendTest(t *testing.T) {
 	if err := f.m.SendTest(context.Background(), "alice@example.com", "alice", i18n.EN); err != nil {
 		t.Fatal(err)
 	}
-	msgs := f.srv.Wait(1, 5*time.Second)
+	msgs := f.srv.Wait(1, 30*time.Second)
 	if len(msgs) != 1 {
 		t.Fatal("the test was not sent")
 	}

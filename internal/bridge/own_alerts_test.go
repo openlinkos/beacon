@@ -90,10 +90,10 @@ func TestExpiryStaysRight(t *testing.T) {
 		t.Errorf("what to do: %q", v.Description)
 	}
 	g := e.st.Groups()[0]
-	if s := e.b.plainFiring(&g); !strings.Contains(s, "edge-2 expired 26 days ago") || strings.Contains(s, "-6d") {
+	if s := e.b.plainFiring(&g); !strings.Contains(s, "edge-2 expired 26 days ago") || strings.Contains(s, "-6d 0h") {
 		t.Errorf("the chat: %s", s)
 	}
-	if s := cardText(e.b.card(t.Context(), &g)); !strings.Contains(s, "edge-2 expired 26 days ago") || strings.Contains(s, "-6d") {
+	if s := cardText(e.b.card(t.Context(), &g)); !strings.Contains(s, "edge-2 expired 26 days ago") || strings.Contains(s, "-6d 0h") {
 		t.Errorf("the card: %s", s)
 	}
 	if tr := e.b.transitionOf(&g); tr.Title != "edge-2 expired 26 days ago" {

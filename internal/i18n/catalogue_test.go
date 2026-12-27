@@ -1,9 +1,9 @@
 package i18n
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 )
 
 // repoRoot is the module root, two levels above this package.
@@ -34,28 +36,12 @@ var wrappers = map[string]int{
 // place each one is used.
 func formats(t *testing.T) map[string][]string {
 	t.Helper()
-	fset := token.NewFileSet()
 	found := map[string][]string{}
-	err := filepath.WalkDir(repoRoot, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if name := d.Name(); name == ".git" || name == ".claude" || name == "node_modules" || name == "testdata" { // .claude: agents' worktrees
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
+	for _, src := range sources(t, "") {
+		f := src.file
 		pkg := f.Name.Name
 		if pkg == "i18n" {
-			return nil
+			continue
 		}
 		params := map[string]bool{}
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -100,10 +86,6 @@ func formats(t *testing.T) map[string][]string {
 			found[s] = append(found[s], where)
 			return true
 		})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	return found
 }
@@ -191,8 +173,23 @@ var (
 func frontendTexts(t *testing.T) map[string][]string {
 	t.Helper()
 	found := map[string][]string{}
-	src := filepath.Join(repoRoot, "frontend", "src")
-	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+	frontendCalls(t, frontendCall, func(m []string, place string) {
+		text := jsEscape.Replace(m[1] + m[2])
+		if m[3] != "" {
+			text = m[3]
+		}
+		if text != "" && !strings.Contains(text, "${") {
+			found[text] = append(found[text], place)
+		}
+	})
+	return found
+}
+
+// frontendCalls finds a call of t() or msg() in the console's source, with the place of each. Comment lines
+// are skipped: their examples are not text.
+func frontendCalls(t *testing.T, call *regexp.Regexp, found func(m []string, place string)) {
+	t.Helper()
+	err := filepath.WalkDir(filepath.Join(repoRoot, "frontend", "src"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".ts") && !strings.HasSuffix(path, ".tsx") {
 			return err
 		}
@@ -201,26 +198,21 @@ func frontendTexts(t *testing.T) map[string][]string {
 			return err
 		}
 		for i, line := range strings.Split(string(b), "\n") {
-			if l := strings.TrimSpace(line); strings.HasPrefix(l, "//") || strings.HasPrefix(l, "*") || strings.HasPrefix(l, "/*") {
-				continue // a comment: examples are not text
+			if !strings.Contains(line, "t(") && !strings.Contains(line, "msg(") {
+				continue // most lines: the expression is the slow part
 			}
-			for _, m := range frontendCall.FindAllStringSubmatch(line, -1) {
-				text := jsEscape.Replace(m[1] + m[2])
-				if m[3] != "" {
-					text = m[3]
-				}
-				if text == "" || strings.Contains(text, "${") {
-					continue
-				}
-				found[text] = append(found[text], fmt.Sprintf("%s:%d", filepath.ToSlash(path), i+1))
+			if l := strings.TrimSpace(line); strings.HasPrefix(l, "//") || strings.HasPrefix(l, "*") || strings.HasPrefix(l, "/*") {
+				continue
+			}
+			for _, m := range call.FindAllStringSubmatch(line, -1) {
+				found(m, fmt.Sprintf("%s:%d", filepath.ToSlash(path), i+1))
 			}
 		}
 		return nil
 	})
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil {
 		t.Fatal(err)
 	}
-	return found
 }
 
 func placeholders(s string) string {
@@ -299,7 +291,34 @@ var hanExempt = []string{
 	"contrib/browser-extension/dist/",
 }
 
-var han = regexp.MustCompile(`[\p{Han}\x{3000}-\x{303F}\x{FF00}-\x{FFEF}]`)
+// chinese reports whether a text has a Chinese character or mark.
+func chinese(b []byte) bool {
+	for i := 0; i < len(b); {
+		if b[i] < 0xE2 { // the first byte of every character before U+2000: these start at U+2E80
+			i++
+			continue
+		}
+		r, n := utf8.DecodeRune(b[i:])
+		if unicode.Is(unicode.Han, r) || r >= 0x3000 && r <= 0x303F || r >= 0xFF00 && r <= 0xFFEF {
+			return true
+		}
+		i += n
+	}
+	return false
+}
+
+func TestChinese(t *testing.T) {
+	for _, no := range []string{"", "plain English", "caf\u00e9 \u2026 \u2192 \u20ac \U0001f525", "\xe6\x97 cut short"} {
+		if chinese([]byte(no)) {
+			t.Errorf("%q", no)
+		}
+	}
+	for _, yes := range []string{"\u2e80", "a \u76d1 b", "a\u3002", "\uff0c\n", "\U00020000", "\u2026\u76d1"} {
+		if !chinese([]byte(yes)) {
+			t.Errorf("%q", yes)
+		}
+	}
+}
 
 func TestNoChinese(t *testing.T) {
 	root, err := filepath.Abs(repoRoot)
@@ -336,12 +355,15 @@ func TestNoChinese(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if slices.Contains(b, 0) {
+		if bytes.IndexByte(b, 0) >= 0 {
 			return nil // binary
 		}
-		for i, line := range strings.Split(string(b), "\n") {
-			if han.MatchString(line) {
-				t.Errorf("%s:%d: Chinese text outside the catalogues: %s", rel, i+1, strings.TrimSpace(line))
+		if !chinese(b) {
+			return nil
+		}
+		for i, line := range bytes.Split(b, []byte{'\n'}) {
+			if chinese(line) {
+				t.Errorf("%s:%d: Chinese text outside the catalogues: %s", rel, i+1, bytes.TrimSpace(line))
 			}
 		}
 		return nil

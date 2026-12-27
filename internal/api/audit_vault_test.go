@@ -22,6 +22,7 @@ import (
 // the timeline's export, for entries from before names were left out and since; the export's proof holds.
 // A collection's item has its name for who sees it.
 func TestAuditTellsNoPersonalName(t *testing.T) {
+	t.Parallel()
 	e, _, gate := bastionSetup(t)
 	people(t, e) // alice is an administrator, bob is on call
 	inv, err := e.Bridge.Invite(context.Background(), bridge.Actor{Name: "cli:root", Via: "cli"}, "viewer", "")

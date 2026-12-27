@@ -20,6 +20,7 @@ import (
 // TestOpenConnectionsFollowTheirMachine: a connection, and every channel it carries, stays bound to the
 // machine as it was when it opened. Another account, a removal or a new enrolment closes it.
 func TestOpenConnectionsFollowTheirMachine(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	cli := Actor{Name: "root", Via: "cli"}
 	for _, tc := range []struct {
@@ -70,6 +71,7 @@ func TestOpenConnectionsFollowTheirMachine(t *testing.T) {
 // TestChannelsRefuseAChangedMachine: a multiplexed connection opens no new channel on a machine that is no
 // longer the one it connected to, even before anything closes it.
 func TestChannelsRefuseAChangedMachine(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
@@ -113,6 +115,7 @@ func TestChannelsRefuseAChangedMachine(t *testing.T) {
 // TestServingEndsWithItsContext: when the instance stops serving the channel (it lost the HA lease),
 // the listener, the connections and the tool calls it has open all close.
 func TestServingEndsWithItsContext(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	var leader atomic.Bool
@@ -127,7 +130,7 @@ func TestServingEndsWithItsContext(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- e.g.Serve(ctx, ln) }()
 	cfg := &ssh.ClientConfig{User: "box", Auth: []ssh.AuthMethod{ssh.PublicKeys(e.agentKey)},
-		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: 5 * time.Second}
+		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: testWait}
 	cl, err := ssh.Dial("tcp", ln.Addr().String(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -168,15 +171,15 @@ func TestServingEndsWithItsContext(t *testing.T) {
 	case <-time.After(testWait):
 		t.Fatal("Serve did not return")
 	}
-	if c, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second); err == nil {
-		_ = c.Close()
-		t.Fatal("the listener outlived the lease")
+	if _, err := ln.Accept(); !errors.Is(err, net.ErrClosed) { // its port may be another's by now
+		t.Fatalf("the listener outlived the lease: %v", err)
 	}
 	e.waitOpen(t, 0)
 }
 
 // TestRecheckClosesWithoutTheLease: what is open closes at the next check once the instance is the standby.
 func TestRecheckClosesWithoutTheLease(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	var leader atomic.Bool
@@ -193,6 +196,7 @@ func TestRecheckClosesWithoutTheLease(t *testing.T) {
 // TestRecheckFollowsThePauseSwitch: the pause switch is part of every check, so a pause recorded by any
 // means closes what is open at the next check, and a tool call says it was paused, not that it timed out.
 func TestRecheckFollowsThePauseSwitch(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	done := e.open(t, e.agentKey)
@@ -221,6 +225,7 @@ func TestRecheckFollowsThePauseSwitch(t *testing.T) {
 
 // TestEditChecksAgainBeforeItWrites: a pause that comes while an edit reads the file stops its write.
 func TestEditChecksAgainBeforeItWrites(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	path := filepath.ToSlash(filepath.Join(t.TempDir(), "notes.txt"))

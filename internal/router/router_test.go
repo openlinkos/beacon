@@ -2,7 +2,6 @@ package router
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -11,7 +10,10 @@ import (
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 type sink struct {
 	mu       sync.Mutex
@@ -57,11 +59,7 @@ type env struct {
 
 func newEnv(t *testing.T, cfg Config) *env {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	e := &env{s: &sink{}, st: st, now: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
 	e.r = New(cfg, st, e.s, func() time.Time { return e.now }, nil)
 	return e

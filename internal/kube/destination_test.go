@@ -22,6 +22,7 @@ import (
 // then. Another server, or a weaker check of it, takes the token again; a name, a label or a stricter check
 // asks for nothing, and neither does a client certificate, whose key never leaves Beacon.
 func TestTokenStaysWithItsServer(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	var heard []string

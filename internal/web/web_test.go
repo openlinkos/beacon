@@ -30,6 +30,7 @@ import (
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/version"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
@@ -141,16 +142,13 @@ func newEnvWithDeps(t *testing.T, lang i18n.Lang, with func(*bridge.Deps)) *env 
 	cfg := &config.Config{Language: string(lang), Location: time.UTC, PublicURL: publicURL, AckTTL: config.Duration(4 * time.Hour),
 		Feishu: config.Feishu{MonthlyBudget: 1000}, OnCallByID: map[string]config.OnCaller{},
 		Escalation: map[string]config.Policy{"critical": {Channel: "webhook"}, "warning": {Channel: "webhook"}, "info": {Channel: "webhook"}}}
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	e.st = st
 	// the store's clock held still with the rest of the env, but ticked a nanosecond a call: what it
 	// stamps must never collide
 	tick := new(atomic.Uint64)
 	st.SetClock(func() time.Time { return e.now.Add(time.Duration(tick.Add(1))) })
+	var err error
 	e.signer, err = link.NewSigner(bytes.Repeat([]byte{1}, link.KeySize), time.Hour, func() time.Time { return e.now })
 	if err != nil {
 		t.Fatal(err)

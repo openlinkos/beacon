@@ -19,7 +19,7 @@ import (
 // whoever may read the job itself (GET /jobs/{id}, /job-schedules/{id}); everyone who reads the log sees
 // that it was done, by whom and when.
 func TestAuditTellsNoJobsCommand(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	t.Parallel()
 	e, _, gate := bastionSetup(t)
 	people(t, e) // alice is an owner, bob is on call
 	if _, err := e.Store.DeleteAccessRule(store.EveryoneRuleID, "alice", "test", nil); err != nil {

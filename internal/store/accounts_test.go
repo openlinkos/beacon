@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,13 +10,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/testutil/pgtest"
 )
 
 // TestMain makes password hashing cheap for the tests: the parameters are recorded in each hash, so the
-// code under test is the same.
+// code under test is the same. Nor does a commit wait for the disk, except in a benchmark, which measures it.
+// (testutil/quick does the same for the packages above.)
 func TestMain(m *testing.M) {
 	PasswordParams = Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	flag.Parse()
+	if flag.Lookup("test.bench").Value.String() == "" {
+		kv.SkipDisk()
+	}
 	guardReads()
 	os.Exit(m.Run())
 }

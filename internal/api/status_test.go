@@ -16,6 +16,7 @@ import (
 )
 
 func TestStatusRoutes(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
 	pages := status.New(status.Deps{Config: cfg, Bridge: e.Bridge, Store: e.Store, PublicURL: "https://beacon.example.com"})

@@ -191,7 +191,7 @@ func TestJobsBackReads(t *testing.T) {
 	go func() { done.Wait(); close(finished) }()
 	select {
 	case <-finished:
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the readers wait for each other")
 	}
 }

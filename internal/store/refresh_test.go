@@ -2,8 +2,7 @@ package store
 
 // The pair's shared database, on the token cache: one instance's cache is a snapshot of its open,
 // so what the other made arrives by RefreshTokens — the standby that takes over verifies the
-// primary's tokens at once. (PostgreSQL when the environment names one; a second open of one
-// SQLite file is the lock's to refuse, so there the test skips.)
+// primary's tokens at once.
 
 import (
 	"database/sql"
@@ -13,19 +12,29 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
-func TestRefreshTokens(t *testing.T) {
-	one, path := open(t)
-	var two *Store
-	var err error
+// beside is another instance on the database of s, with what it read there when it opened: a second process on
+// PostgreSQL. SQLite's file is one process's, so there it is a second store on the same connections.
+func beside(t *testing.T, s *Store) *Store {
+	t.Helper()
 	if currentDSN != "" {
-		two, err = OpenWith(Options{Driver: "postgres", DSN: currentDSN})
-	} else {
-		two, err = Open(path) // the file backend's single writer: refused while one holds it
+		two, err := OpenWith(Options{Driver: "postgres", DSN: currentDSN})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = two.Close() })
+		return two
 	}
-	if err != nil {
-		t.Skipf("the second open of the same database: %v", err)
+	two := &Store{db: s.db, now: s.now, tokens: map[string]Token{}, retired: map[string]time.Time{}, dialect: s.dialect,
+		audit: s.audit, uses: s.uses, cmds: s.cmds, moves: s.moves, signIns: s.signIns}
+	if err := two.load(s.db, Options{}); err != nil {
+		t.Fatal(err)
 	}
-	defer func() { _ = two.Close() }()
+	return two
+}
+
+func TestRefreshTokens(t *testing.T) {
+	one, _ := open(t)
+	two := beside(t, one)
 	secret, _, err := one.CreateToken("made-by-the-primary", []string{"status:read"}, 24*time.Hour, "test")
 	if err != nil {
 		t.Fatal(err)
@@ -77,18 +86,8 @@ func TestRefreshTokensKeepsTheTableWhenTheReadFails(t *testing.T) {
 // TestRenewTokenDoesNotResurrectARevokedToken: a standby that still has the token in cache
 // must not write it back after the primary revoked it.
 func TestRenewTokenDoesNotResurrectARevokedToken(t *testing.T) {
-	one, path := open(t)
-	var two *Store
-	var err error
-	if currentDSN != "" {
-		two, err = OpenWith(Options{Driver: "postgres", DSN: currentDSN})
-	} else {
-		two, err = Open(path)
-	}
-	if err != nil {
-		t.Skipf("the second open of the same database: %v", err)
-	}
-	defer func() { _ = two.Close() }()
+	one, _ := open(t)
+	two := beside(t, one)
 	secret, _, err := one.CreateToken("revoked-then-renewed", []string{"status:read"}, 24*time.Hour, "test")
 	if err != nil {
 		t.Fatal(err)

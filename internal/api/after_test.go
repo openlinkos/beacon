@@ -12,6 +12,7 @@ import (
 // TestAfterOnTheLogs: the operation log and the command records read with after give what was recorded since,
 // oldest first, and where to go on from; whoever polls so misses nothing, a command that ran long included.
 func TestAfterOnTheLogs(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	token := e.Token(t, "poller", "status:read", "sessions:read", "machines:ssh")
 	start := time.Now().Add(-time.Second).UTC().Format("2006-01-02T15:04:05Z")

@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -23,7 +21,11 @@ import (
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 type seen struct {
 	mu   sync.Mutex
@@ -82,7 +84,6 @@ func Handler(d Deps) http.Handler {
 
 func newEnv(t *testing.T, withAM bool) *env {
 	t.Helper()
-	d := t.TempDir()
 	c, err := catalog.Parse(map[string][]byte{"c.yaml": []byte(`
 locations:
   - {id: edge-a-us1, name: United States - Los Angeles CN2 GIA, region: overseas, network: CN2 GIA, probe: {timeout: 45s, retries: 1}}
@@ -108,11 +109,7 @@ heartbeats:
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(d, "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	e := &env{st: st, vm: &seen{}, m: metrics.New("test")}
 	vmURL, _ := url.Parse(e.vm.server(t).URL + "/prefix")
 	var alerts func(string, []router.Postable) error
@@ -199,12 +196,7 @@ func TestProbeWriteIsLabelledByTheGateway(t *testing.T) {
 // and Beacon's log says what failed, once a minute at most, whatever the machines keep sending.
 func TestWriteWithoutVictoriaMetrics(t *testing.T) {
 	e := newEnv(t, false)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	down, _ := url.Parse("http://" + ln.Addr().String())
-	_ = ln.Close() // nothing answers there now
+	down, _ := url.Parse("http://" + ports.Refusing(t))
 	var logged bytes.Buffer
 	e.deps.VM, e.deps.Log = down, slog.New(slog.NewTextHandler(&logged, nil))
 	e.h = Handler(e.deps)

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +14,9 @@ import (
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/probenow"
-	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // answerAs plays a probe location for the rest of the test: it polls as a probe does and answers every
@@ -53,6 +52,7 @@ func setupProbeNow(t *testing.T) (*testutil.Env, *probenow.Board, client) {
 }
 
 func TestProbeNowRoute(t *testing.T) {
+	t.Parallel()
 	e, board, c := setupProbeNow(t)
 	read := e.Token(t, "reader", "status:read")
 	write := e.Token(t, "claude-code", "status:read", "alerts:write")
@@ -109,6 +109,7 @@ func TestProbeNowRoute(t *testing.T) {
 }
 
 func TestProbeNowPerTokenLimit(t *testing.T) {
+	t.Parallel()
 	e, board, c := setupProbeNow(t)
 	write := e.Token(t, "claude-code", "alerts:write")
 	for _, tg := range []string{"https://docs.example.com/", "https://www.example.com/", "https://api.example.com/"} {
@@ -126,6 +127,7 @@ func TestProbeNowPerTokenLimit(t *testing.T) {
 }
 
 func TestProbeNowUnavailable(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	write := e.Token(t, "claude-code", "alerts:write")
 	if code, out := c.do("POST", "/api/v1/probe-now", write, `{"target":"https://hub.example.com/"}`); code != 503 || out["code"] != "probe.unavailable" {
@@ -134,17 +136,14 @@ func TestProbeNowUnavailable(t *testing.T) {
 }
 
 func TestIncidentProbeRequiresDurableEvidence(t *testing.T) {
+	t.Parallel()
 	for _, fault := range []struct{ name, trigger string }{
 		{"group", "BEFORE INSERT ON kv WHEN NEW.bucket = 'groups'"},
 		{"audit", "BEFORE INSERT ON audit_events"},
 	} {
 		t.Run(fault.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "evidence.db")
-			st, err := store.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = st.Close() })
+			t.Parallel()
+			st, path := quick.Store(t)
 			board := testutil.ProbeBoard(t)
 			e := testutil.NewWith(t, func(d *bridge.Deps) { d.ProbeNow, d.Store = board, st })
 			e.Store = st

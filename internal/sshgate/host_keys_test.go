@@ -19,6 +19,7 @@ import (
 // pins. No second record is made for it with another of its keys, whether Beacon dials it or reaches it
 // through a connector, and a machine registered now keeps all its keys on record for later comparison.
 func TestMachineKnownByEveryHostKey(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	ca := e.g.d.CA.PublicKey()
@@ -153,6 +154,7 @@ func (c reachedAt) RemoteAddr() net.Addr { return &net.TCPAddr{IP: c.at, Port: 2
 // TestHostKeysFromOnePlace: a name that leads to another address while Beacon asks for its host keys is
 // refused, so that every key comes from the machine registered.
 func TestHostKeysFromOnePlace(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	var n atomic.Int32
 	var d net.Dialer
@@ -180,6 +182,7 @@ func TestHostKeysFromOnePlace(t *testing.T) {
 // registered again, no connector key is set and no host key is pinned through a connector; once they can,
 // each is made with its entry.
 func TestMachineWritesNeedTheirRecord(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	edge := newTarget(t, e.g.d.CA.PublicKey())
 	e.routes(map[string]route{"edge.example.net:22": {to: edge.addr}})

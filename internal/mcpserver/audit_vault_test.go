@@ -18,6 +18,7 @@ import (
 // TestTimelineTellsNoPersonalName: get_timeline does not tell an agent what the items in someone's own
 // vault are called, its owner's among them; what the agent did itself it reads.
 func TestTimelineTellsNoPersonalName(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	code, _, err := e.Store.CreateSetupLink()
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // gatewayNet is a private network for the tests: a gateway machine Beacon reaches at gw.example.net
@@ -87,6 +88,7 @@ func (tg *target) route(addr, to string) {
 // SFTP, port forwards and Check SSH. The gateway hop is Beacon's own certificate for the gateway's
 // account, for forwarding alone; the session's record and recording name the gateway.
 func TestGatewayAddAndReach(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
@@ -237,6 +239,7 @@ func TestGatewayAddAndReach(t *testing.T) {
 // TestGatewayThroughConnector: a machine behind NAT, reached through its own connector, is the gateway
 // of a machine in its network.
 func TestGatewayThroughConnector(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ca := e.g.d.CA.PublicKey()
@@ -259,6 +262,7 @@ func TestGatewayThroughConnector(t *testing.T) {
 // answer at the address), or the machine (another host key, the certificate refused); Check SSH names
 // each.
 func TestGatewayHops(t *testing.T) {
+	t.Parallel()
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
 	n.addDB(t, n.ops)
@@ -292,12 +296,10 @@ func TestGatewayHops(t *testing.T) {
 		t.Errorf("a gateway that forwards nothing: %v", err)
 	}
 	check(SSHCheckGatewayForwardFailed)
+	// nothing answers at the address in the gateway's network
+	nothing := ports.Refusing(t)
 	n.gw.mu.Lock()
 	n.gw.prohibit = false
-	// nothing answers at the address in the gateway's network
-	closed, _ := net.Listen("tcp", "127.0.0.1:0")
-	nothing := closed.Addr().String()
-	_ = closed.Close()
 	n.gw.network = map[string]string{"10.0.0.12:22": nothing}
 	n.gw.mu.Unlock()
 	if err := dial(); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "the gateway edge-gw could not reach 10.0.0.12:22") {
@@ -375,6 +377,7 @@ func TestGatewayHops(t *testing.T) {
 // through it drops it; a gateway is named only where it may be; and what applies to an address applies
 // through a gateway: the one-record rule, Beacon's own host, critical machines.
 func TestGatewayRules(t *testing.T) {
+	t.Parallel()
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
 	n.addDB(t, n.ops)
@@ -490,6 +493,7 @@ func TestGatewayRules(t *testing.T) {
 // chat and kept in its versions, restoring a version restores the route, and what was open on the old
 // route closes.
 func TestGatewayRoute(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
@@ -543,6 +547,7 @@ func TestGatewayRoute(t *testing.T) {
 // only; the gateway hop is Beacon's certificate, never the person's or agent's, and grants nothing on the
 // gateway.
 func TestGatewayAccessIsTheMachines(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	n := newGatewayNet(t)
 	e := n.e
@@ -580,8 +585,8 @@ func TestGatewayAccessIsTheMachines(t *testing.T) {
 // TestGatewaySetup: Set it up for me reaches a machine behind a gateway through it, with the login
 // given for the machine alone; the gateway hop is Beacon's own certificate.
 func TestGatewaySetup(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	n := newGatewayNet(t)
 	e, ctx := n.e, context.Background()
 	e.g.testSetupScript = func(m store.Machine) string { return "echo setting up " + m.Name + "\n" }
@@ -602,7 +607,7 @@ func TestGatewaySetup(t *testing.T) {
 	if err != nil || !strings.Contains(res.Output, "setting up fresh") || res.Check.Status != SSHCheckReady || res.Check.Route != "gateway" {
 		t.Fatalf("setting up a machine behind a gateway: %+v %v", res, err)
 	}
-	e.routes(map[string]route{"gw.example.net:22": {to: "127.0.0.1:1"}})
+	e.routes(map[string]route{"gw.example.net:22": {to: ports.Refusing(t)}})
 	if _, err := e.g.SetupMachine(ctx, alice, "fresh", SetupInput{Username: "root", Password: "hunter2"}); !errors.Is(err, ErrUnreachable) ||
 		!strings.Contains(err.Error(), "the gateway edge-gw is unreachable") || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("setting up through an unreachable gateway: %v", err)

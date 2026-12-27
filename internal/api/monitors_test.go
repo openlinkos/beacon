@@ -36,6 +36,7 @@ func setupMonitors(t *testing.T) (*testutil.Env, client, *monitor.Evaluator) {
 }
 
 func TestMonitorRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, ev := setupMonitors(t)
 	read := e.Token(t, "reader", "status:read")
 	write := e.Token(t, "claude-code", "status:read", "config:write")
@@ -203,6 +204,7 @@ func TestMonitorRoutes(t *testing.T) {
 
 // A healing rule's services are chosen from the monitors, by name, and what alerts name besides.
 func TestRuleServices(t *testing.T) {
+	t.Parallel()
 	e, c, _ := setupMonitors(t)
 	admin := e.Token(t, "admin", "status:read", "accounts:write", "config:write")
 	if code, out := c.do("POST", "/api/v1/monitors", admin, `{"id": "pay", "name": "Payments", "type": "http", "target": "https://example.com/"}`); code != 201 {

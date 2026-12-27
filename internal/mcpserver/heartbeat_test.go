@@ -34,6 +34,7 @@ func (v lastSuccessVM) QueryRange(context.Context, string, time.Time, time.Time,
 // get_evidence and get_timeline answer for a heartbeat's alert in their output schemas: the heartbeat,
 // the sessions before the alert with their phase and a shell's commands, and the timeline's new events.
 func TestHeartbeatEvidenceTools(t *testing.T) {
+	t.Parallel()
 	start := time.Now().Add(-5 * time.Minute).UTC().Truncate(time.Second)
 	zero := 0
 	e := testutil.NewWith(t, func(d *bridge.Deps) {

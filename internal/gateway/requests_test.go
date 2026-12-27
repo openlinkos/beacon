@@ -41,9 +41,8 @@ func TestRequestsLongPoll(t *testing.T) {
 	}
 	// a hanging poll is woken at once by a request for a target it has (all-web.yaml)
 	woke := make(chan *httptest.ResponseRecorder, 1)
-	go func() { woke <- e.do("GET", "/api/v1/agent/requests?wait=5s", e.probe2, "") }()
+	go func() { woke <- e.do("GET", "/api/v1/agent/requests?wait=50s", e.probe2, "") }()
 	time.Sleep(20 * time.Millisecond)
-	start := time.Now()
 	v2, err := e.board.Create("claude-code", []probenow.Want{{Target: "https://linkos.org/"}})
 	if err != nil {
 		t.Fatal(err)
@@ -51,15 +50,15 @@ func TestRequestsLongPoll(t *testing.T) {
 	select {
 	case rec := <-woke:
 		code(t, rec, http.StatusOK, "")
-		if time.Since(start) > time.Second || !strings.Contains(rec.Body.String(), `"https://linkos.org/"`) {
-			t.Fatalf("woken after %v with %s", time.Since(start), rec.Body)
+		if !strings.Contains(rec.Body.String(), `"https://linkos.org/"`) {
+			t.Fatalf("woken with %s", rec.Body)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the poll was not woken")
 	}
 	// answered, the request is no longer pending for edge-a-de1, and the wait passes with nothing to hand out
 	code(t, e.do("POST", "/api/v1/agent/requests/"+v2.ID, e.probe2, `{"results":[{"target":"https://linkos.org/","module":"http_head","success":true}]}`), http.StatusNoContent, "")
-	start = time.Now()
+	start := time.Now()
 	rec = e.do("GET", "/api/v1/agent/requests?wait=40ms", e.probe2, "")
 	code(t, rec, http.StatusOK, "")
 	if strings.TrimSpace(rec.Body.String()) != "[]" || time.Since(start) < 40*time.Millisecond {

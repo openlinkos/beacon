@@ -11,6 +11,7 @@ import (
 // An agent refused a read is told what its grant allows and what a read would take; one asking for an
 // item no grant gives it is told how to get one, in the same words whether the item exists or not.
 func TestVaultAgentRefusals(t *testing.T) {
+	t.Parallel()
 	srv, _, agent := vaultServer(t)
 	_, coll := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/collections", `{"name":"Ops"}`)
 	_, item := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/items", `{"type":"login","name":"DB","collection_ids":["`+coll["id"].(string)+`"],
@@ -41,6 +42,7 @@ func TestVaultAgentRefusals(t *testing.T) {
 // An agent whose grant allows it changes the vault over the API as a person does; what its grant does not
 // allow, and what stays a person's own, is refused with a code of its own.
 func TestVaultAgentWrites(t *testing.T) {
+	t.Parallel()
 	srv, _, agent := vaultServer(t)
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	_, coll := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/collections", `{"name":"Ops"}`)

@@ -12,6 +12,7 @@ import (
 // TestEndedAgentOnACluster: kubectl with the token of an agent past its end is refused, whatever the token's
 // own end.
 func TestEndedAgentOnACluster(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	const path = "/k8s/prod/api/v1/namespaces/default/pods"
 	end := time.Now().Add(time.Hour)
@@ -29,6 +30,7 @@ func TestEndedAgentOnACluster(t *testing.T) {
 
 // TestDisabledAgentOnACluster: kubectl with a disabled agent's token is refused, and says why.
 func TestDisabledAgentOnACluster(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	path := "/k8s/prod/api/v1/namespaces/default/pods"
 	if resp, b := e.do(t, "GET", path, e.agent, ""); resp.StatusCode != http.StatusOK {

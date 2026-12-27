@@ -82,6 +82,7 @@ func (tg *target) commands() string {
 // standard input, to the byte; and what the machine was asked to run, its list of processes, the answer and
 // all that Beacon keeps have none of them, also when the command prints them.
 func TestSecretsReachACommandAlone(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	var log bytes.Buffer
@@ -160,6 +161,7 @@ env | grep -c '^_beacon' ; exit 3`}
 // TestSecretsUnderEachShell: what gives a command its secrets runs with whatever sh the machine has, and the
 // command with its account's own shell.
 func TestSecretsUnderEachShell(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	for _, name := range []string{"bash", "dash", "ksh", "mksh", "zsh", "busybox", "yash"} {
 		path, err := exec.LookPath(name)
@@ -172,7 +174,7 @@ func TestSecretsUnderEachShell(t *testing.T) {
 			if name == "busybox" {
 				sh = "#!/bin/sh\nexec " + quote(path) + " sh \"$@\"\n"
 			}
-			if err := os.WriteFile(filepath.Join(bin, "sh"), []byte(sh), 0o755); err != nil {
+			if err := writeProgram(filepath.Join(bin, "sh"), sh); err != nil {
 				t.Fatal(err)
 			}
 			values := []SecretValue{{Value: testPassword}, {Value: testKey}, {Value: "/nowhere"}, {Value: "a\n\n b\\ \r\n"}}
@@ -205,6 +207,7 @@ func TestSecretsUnderEachShell(t *testing.T) {
 // TestSecretFilesGoWhenACommandIsCutShort: the file of a command that ran past its time is removed all the
 // same, and so is that of one whose access ended.
 func TestSecretFilesGoWhenACommandIsCutShort(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	v := &testVault{items: map[string]string{"db": testPassword}}
@@ -249,6 +252,7 @@ func TestSecretFilesGoWhenACommandIsCutShort(t *testing.T) {
 
 // TestSecretsRefused: a command that may not have its secrets does not run, and there is no session of it.
 func TestSecretsRefused(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	v := &testVault{items: map[string]string{"db": testPassword}}
@@ -294,6 +298,7 @@ func TestSecretsRefused(t *testing.T) {
 // TestJobsWithSecrets: each machine of a job has the secret for its own session, and a job's output is
 // masked as it comes.
 func TestJobsWithSecrets(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.second(t)
@@ -328,6 +333,7 @@ func TestJobsWithSecrets(t *testing.T) {
 }
 
 func TestWriteFileWithSecrets(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -427,6 +433,7 @@ func TestWriteFileWithSecrets(t *testing.T) {
 // TestWhatACallerSendsIsOnRecordAsWritten: a caller who may not read a secret and tries values in what they send, the
 // command, its standard input or a file, reads no answer in the records of it. What the machine sends is without it.
 func TestWhatACallerSendsIsOnRecordAsWritten(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -504,7 +511,7 @@ func TestWhatACallerSendsIsOnRecordAsWritten(t *testing.T) {
 
 // TestSecretsKeepTheRecordUp: a command whose output is held back until a secret could be told from it ends
 // with all of it on record.
-func TestSecretsKeepTheRecordUp(t *testing.T) {
+func TestSecretsKeepTheRecordUp(t *testing.T) { // not beside others: it compares how long work takes
 	needShell(t)
 	e := setup(t)
 	v := &testVault{items: map[string]string{"token": testToken}}
@@ -569,6 +576,7 @@ func (e *env) castEvents(t *testing.T) (out []castEv) {
 // TestSecretsStayOutHoweverProgramsPrintThem: ordinary programs print a value they were given, whole and
 // unchanged, in ways of their own.
 func TestSecretsStayOutHoweverProgramsPrintThem(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	const value = `wJalr/XUtn$FEMI"K7&MDENG!bPxRfiCYEXAMPLEKEY+0123456789abcdefghij`
 	for what, c := range map[string]struct{ command, holds string }{
@@ -596,6 +604,7 @@ func TestSecretsStayOutHoweverProgramsPrintThem(t *testing.T) {
 // TestRecordingsHaveNoValueInParts: a value with a terminal's control in it, or half on each of a command's outputs,
 // which a replay shows as one, is kept out of the recording as out of the transcript; the controls stay.
 func TestRecordingsHaveNoValueInParts(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	const value = "tok_0123456789abcdef"
 	halves := func(between string) string {
@@ -631,6 +640,7 @@ func TestRecordingsHaveNoValueInParts(t *testing.T) {
 
 // TestRecordingsKeepTheirTimes: what is held back until a secret could be told from it is recorded as it came.
 func TestRecordingsKeepTheirTimes(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	v := &testVault{items: map[string]string{"db": "tok_0123456789abcdef"}}
@@ -649,6 +659,7 @@ func TestRecordingsKeepTheirTimes(t *testing.T) {
 // TestSecretFilesGoWhenTheConnectionBreaks: the machine removes the file of a command whose connection breaks, which goes on
 // without it, and whoever asked for it is told where it was.
 func TestSecretFilesGoWhenTheConnectionBreaks(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

@@ -9,6 +9,7 @@ import (
 // Manual and recurring maintenance make no silences; the list says whether each is active and when it
 // next runs.
 func TestMaintenanceStrategies(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	write := e.Token(t, "operator", "status:read", "maintenance:write")
 	madeBefore := len(e.AM.Created)

@@ -2,11 +2,14 @@ package probe
 
 import (
 	"encoding/binary"
+	"io"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // fakeDNS answers every query on UDP with the answers make builds for its question, copying the id and
@@ -31,44 +34,17 @@ func fakeDNS(t *testing.T, rcode byte, answers func(q []byte) []byte, truncated 
 		out = append(out, q[12:end]...)
 		return append(out, body...)
 	}
-	// a truncated answer sends the client to TCP on the same port: take a port free for both, as another
-	// test may hold the TCP port of the number UDP was given
 	var pc net.PacketConn
 	var ln net.Listener
-	for i := range 100 {
+	if truncated { // a truncated answer sends the client to TCP on the same port
+		pc, ln = ports.Pair(t)
+	} else {
 		var err error
-		if !truncated {
-			if pc, err = net.ListenPacket("udp", "127.0.0.1:0"); err != nil {
-				t.Fatal(err)
-			}
-			break
-		}
-		// in turn the number UDP was given and the one TCP was given: a Windows runner may reserve for TCP
-		// the whole range it hands out for UDP
-		if i%2 == 0 {
-			if pc, err = net.ListenPacket("udp", "127.0.0.1:0"); err != nil {
-				t.Fatal(err)
-			}
-			if ln, err = net.Listen("tcp", pc.LocalAddr().String()); err == nil {
-				break
-			}
-			_ = pc.Close()
-			pc = nil
-			continue
-		}
-		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+		if pc, err = net.ListenPacket("udp4", "127.0.0.1:0"); err != nil {
 			t.Fatal(err)
 		}
-		if pc, err = net.ListenPacket("udp", ln.Addr().String()); err == nil {
-			break
-		}
-		_ = ln.Close()
-		ln, pc = nil, nil
+		t.Cleanup(func() { _ = pc.Close() })
 	}
-	if pc == nil {
-		t.Fatal("no port free for both UDP and TCP")
-	}
-	t.Cleanup(func() { _ = pc.Close() })
 	go func() {
 		buf := make([]byte, 512)
 		for {
@@ -85,7 +61,6 @@ func fakeDNS(t *testing.T, rcode byte, answers func(q []byte) []byte, truncated 
 		}
 	}()
 	if truncated {
-		t.Cleanup(func() { _ = ln.Close() })
 		go func() {
 			for {
 				c, err := ln.Accept()
@@ -93,11 +68,12 @@ func fakeDNS(t *testing.T, rcode byte, answers func(q []byte) []byte, truncated 
 					return
 				}
 				var l [2]byte
-				_, _ = c.Read(l[:])
+				_, _ = io.ReadFull(c, l[:])
 				q := make([]byte, binary.BigEndian.Uint16(l[:]))
-				_, _ = c.Read(q)
-				a := answer(q)
-				_, _ = c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(a))), a...))
+				if _, err := io.ReadFull(c, q); err == nil {
+					a := answer(q)
+					_, _ = c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(a))), a...))
+				}
 				_ = c.Close()
 			}
 		}()

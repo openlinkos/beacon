@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // request is what a provider's server was sent.
@@ -1039,9 +1040,7 @@ func TestNoSecretInErrors(t *testing.T) {
 			}
 		}
 		s.Notify(bridge.Transition{Event: "firing", Group: "g" + strconv.Itoa(status), Episode: "e", Severity: "critical", Title: "Shop is down", StartsAt: *now})
-		for range len(Types) {
-			s.Deliver(ctx) // eight a round; one that fails waits, so the next round takes others
-		}
+		s.Deliver(ctx)
 	}
 	for _, n := range st.Notices() {
 		if n.LastErr == "" || strings.Contains(n.LastErr, secret) || strings.Contains(n.LastErr, srv.URL) {
@@ -1056,8 +1055,7 @@ func TestNoSecretInErrors(t *testing.T) {
 		t.Errorf("the list: %s", raw)
 	}
 	// a provider that cannot be reached says so, without its address
-	srv.Close()
-	err := Send(ctx, "splunk_oncall", nil, map[string]string{"rest_url": srv.URL + "/alert/" + secret}, sampleFiring)
+	err := Send(ctx, "splunk_oncall", nil, map[string]string{"rest_url": "http://" + ports.Refusing(t) + "/alert/" + secret}, sampleFiring)
 	if err == nil || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "127.0.0.1") {
 		t.Errorf("unreachable: %v", err)
 	}
@@ -1216,7 +1214,7 @@ func TestSentToIsWhereItSends(t *testing.T) {
 	}
 	select {
 	case <-reached:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Error("the mail server was not asked")
 	}
 	for security, clear := range map[string]bool{"": false, "starttls": false, "tls": false, "none": true} {

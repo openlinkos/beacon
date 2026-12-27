@@ -17,6 +17,7 @@ import (
 // through each; the gateway is changed with PATCH, kept in the history and restored with it; a gateway
 // in use is not removed (machine.gateway_in_use), and a gateway that cannot be one is bad input.
 func TestMachineGatewayRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, _ := lockSetup(t)
 	hk := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testutil.Signer(t).PublicKey())))
 	if err := e.Store.PutMachine(store.Machine{Name: "db-1", Address: "10.0.0.12:22", Gateway: "edge-1", User: "beacon", HostKey: hk, Added: time.Now()}); err != nil {

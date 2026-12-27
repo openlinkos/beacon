@@ -4,7 +4,6 @@ package testutil
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -17,6 +16,7 @@ import (
 	"github.com/openlinkos/beacon/internal/probenow"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // AM is a fake silencer, standing in for the router.
@@ -104,19 +104,17 @@ func WithAgentRun(t *testing.T) *Env {
 // NewWith is New with a last word on the bridge's dependencies, for tests that add a collaborator.
 func NewWith(t *testing.T, tweak func(*bridge.Deps)) *Env {
 	t.Helper()
-	loc, _ := time.LoadLocation("Asia/Shanghai")
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := &config.Config{
 		Language: "en", Location: loc, AckTTL: config.Duration(4 * time.Hour),
 		Feishu:     config.Feishu{MonthlyBudget: 1000},
 		OnCallByID: map[string]config.OnCaller{},
 		Escalation: map[string]config.Policy{"critical": {Channel: "webhook"}, "warning": {Channel: "webhook"}, "info": {Channel: "webhook"}},
 	}
-	path := filepath.Join(t.TempDir(), "s.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
 	e := &Env{Store: st, Path: path, AM: &AM{}, Bot: &Bot{}, Location: loc}
 	deps := bridge.Deps{Config: cfg, Store: st, AM: e.AM, Bot: e.Bot}
 	if tweak != nil {

@@ -23,6 +23,7 @@ import (
 // grouped by machine groups as nested as they are and by labels, with what Ansible needs to reach them
 // through the channel; Ansible reads it as YAML.
 func TestAnsibleInventory(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
 	if _, err := e.g.AnsibleInventory(nil, ""); !errors.Is(err, ErrNoPublicAddress) {
@@ -124,6 +125,7 @@ func TestAnsibleInventory(t *testing.T) {
 // ControlMaster connection and named by BEACON_RUN. Every task succeeds, and the run's sessions,
 // commands and files are on record.
 func TestAnsiblePlaybook(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	playbook, err := exec.LookPath("ansible-playbook")
 	if err != nil {

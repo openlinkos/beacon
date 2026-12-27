@@ -5,20 +5,16 @@ import (
 	"errors"
 	"net"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 func TestHandler(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, _ := quick.Store(t)
 	srv := httptest.NewServer(Handler(st, nil, nil))
 	defer srv.Close()
 	c := newClient(func(ctx context.Context) (net.Conn, error) {
@@ -67,11 +63,7 @@ func TestParseTTL(t *testing.T) {
 }
 
 func TestEnroll(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, _ := quick.Store(t)
 	active := func(loc string) error {
 		if loc != "edge-a-us1" {
 			return errors.New("location " + loc + " is not active")

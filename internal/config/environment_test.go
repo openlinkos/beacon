@@ -8,17 +8,13 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // restarts is a Beacon started again and again on one database, each time with an environment.
 func restarts(t *testing.T) (start func(Seed) (*Manager, []string)) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	key := make([]byte, 32)
 	return func(s Seed) (*Manager, []string) {
 		t.Helper()

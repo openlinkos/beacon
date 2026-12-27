@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"image/jpeg"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/testutil/chromium"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // The browser check against a real headless Chromium, when one is found (chromium.Find); skipped without
@@ -48,9 +48,6 @@ func TestBrowserWithChromium(t *testing.T) {
 		}
 	}))
 	defer site.Close()
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
-	closed := ln.Addr().String()
-	_ = ln.Close()
 
 	p := &Prober{Browser: browser}
 	ctx := WithScreenshots(context.Background(), Screenshots{Failure: true, Success: true})
@@ -70,7 +67,7 @@ func TestBrowserWithChromium(t *testing.T) {
 		{name: "503", path: "/down", reason: ReasonHTTPStatus, status: 503},
 		{name: "502 without a body", path: "/empty-error", reason: ReasonHTTPStatus, status: 502},
 		{name: "never finishes", path: "/slow", timeout: 5 * time.Second, reason: ReasonTimeout, status: 200},
-		{name: "refused", path: "http://" + closed + "/", reason: ReasonConnect},
+		{name: "refused", path: "http://" + ports.Refusing(t) + "/", reason: ReasonConnect},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := tc.path

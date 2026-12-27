@@ -14,6 +14,7 @@ import (
 // directory; system users are those under the first UID given to people (root aside), nobody, and those
 // whose shell signs nobody in. A name listed twice counts once, and comments and NIS lines are not users.
 func TestParseUsers(t *testing.T) {
+	t.Parallel()
 	linux := `root:x:0:0:root:/root:/bin/bash
 daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
 sshd:x:110:65534::/run/sshd:/usr/sbin/nologin
@@ -118,6 +119,7 @@ shell: /bin/sh
 // users are the machine's accounts already. A Telnet device has none to read, and a caller without
 // access to the machine reads nothing.
 func TestMachineUsers(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()

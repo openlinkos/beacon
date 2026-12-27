@@ -82,6 +82,7 @@ func lockAudited(st *store.Store, action, target string, parts ...string) bool {
 }
 
 func TestLockAPIMachineUpdate(t *testing.T) {
+	t.Parallel()
 	e, c, agent := lockSetup(t)
 	before, _ := e.Store.Machine("edge-1")
 	op := e.Token(t, "op-script", "status:read", "machines:write")
@@ -141,6 +142,7 @@ func TestLockAPIMachineUpdate(t *testing.T) {
 }
 
 func TestLockAPIAgentCustomScopes(t *testing.T) {
+	t.Parallel()
 	e, c, agent := lockSetup(t)
 	ctx := context.Background()
 	owner := e.Token(t, "owner-script", store.PeopleScopes...)
@@ -189,6 +191,7 @@ func lockSorted(v []string) []string {
 }
 
 func TestLockAPIAgentCustomScopesCeiling(t *testing.T) {
+	t.Parallel()
 	e, c, agent := lockSetup(t)
 	ctx := context.Background()
 	cli := bridge.Actor{Name: "cli:root", Via: "cli"}
@@ -286,6 +289,7 @@ func TestLockAPIAgentCustomScopesCeiling(t *testing.T) {
 }
 
 func TestLockAPIRoutesListed(t *testing.T) {
+	t.Parallel()
 	for _, r := range []string{"PATCH /api/v1/machines/{name}", "POST /api/v1/agents", "PATCH /api/v1/agents/{name}"} {
 		if !slices.Contains(Routes, r) {
 			t.Errorf("%s is not in Routes (and so not checked against openapi.yaml)", r)

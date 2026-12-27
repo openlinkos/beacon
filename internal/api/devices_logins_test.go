@@ -14,6 +14,7 @@ import (
 // The device credential's allow-list is exactly this: anything added to it must be added here, on
 // purpose, with a test of what it lets an extension do.
 func TestDeviceRoutesAreFew(t *testing.T) {
+	t.Parallel()
 	want := []string{
 		"GET /api/v1/vault",
 		"POST /api/v1/vault/verify",
@@ -36,6 +37,7 @@ func TestDeviceRoutesAreFew(t *testing.T) {
 }
 
 func TestDeviceSavesAndUpdatesLogins(t *testing.T) {
+	t.Parallel()
 	d := newDeviceEnv(t)
 	alice := &browser{c: d.c, agent: "Firefox/140"}
 	token := d.connect(t, alice)
@@ -134,6 +136,7 @@ func TestDeviceSavesAndUpdatesLogins(t *testing.T) {
 // A TOTP secret the extension read from a QR code on the page goes into a login the person may edit:
 // only the TOTP, never a reprompt login, recorded with via extension.
 func TestDeviceKeepsTOTP(t *testing.T) {
+	t.Parallel()
 	d := newDeviceEnv(t)
 	alice := &browser{c: d.c, agent: "Firefox/140"}
 	token := d.connect(t, alice)

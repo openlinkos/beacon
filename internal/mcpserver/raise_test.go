@@ -16,6 +16,7 @@ import (
 // TestRaiseAlertTool: with alerts:raise alone a supervisor raises an alert, adds a note and ends its alert,
 // and acknowledges and silences nothing; reading alone raises none.
 func TestRaiseAlertTool(t *testing.T) {
+	t.Parallel()
 	var sent []router.Postable
 	e := testutil.NewWith(t, func(d *bridge.Deps) {
 		d.Raise = func(_ string, a router.Postable) (string, error) { sent = append(sent, a); return "group", nil }

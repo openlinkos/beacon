@@ -36,6 +36,7 @@ func steps(t *testing.T, do func() (int, map[string]any)) (ids, done []string, a
 // TestSetup: a person and an agent read one list of what Beacon needs, each step done once Beacon holds what
 // it asks for, and each reader only the steps they may take.
 func TestSetup(t *testing.T) {
+	t.Parallel()
 	e, s, c := wholeServer(t)
 	receiver := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(receiver.Close)
@@ -196,6 +197,7 @@ func TestSetup(t *testing.T) {
 // TestSetupIsNew: Beacon is being set up until it has something to look after and its first account is a week
 // old; an older one that lacks things does without them by choice.
 func TestSetupIsNew(t *testing.T) {
+	t.Parallel()
 	e, s, _ := wholeServer(t)
 	later := func(d time.Duration) bool { return s.stillNew(time.Now().Add(d)) }
 	if !later(0) || !later(30*24*time.Hour) {
@@ -210,6 +212,7 @@ func TestSetupIsNew(t *testing.T) {
 }
 
 func TestReachable(t *testing.T) {
+	t.Parallel()
 	for address, want := range map[string]bool{"https://beacon.example.com": true, "https://192.0.2.4:8443": true, "http://10.0.0.4": true, "": false, "beacon": false, "http://localhost:17001": false,
 		"http://LOCALHOST.": false, "http://beacon.localhost": false, "http://127.0.0.1:17001": false, "http://127.8.9.1": false, "http://[::1]:17001": false, "http://[::ffff:127.0.0.1]": false, "http://0.0.0.0": false} {
 		if got := reachable(address); got != want {
@@ -221,6 +224,7 @@ func TestReachable(t *testing.T) {
 // TestSetupTellsNothingOfOthersVaults: the step about the vault is done for whoever sees an item there. What is
 // in somebody's personal vault, or in a collection the reader is not in, is told to nobody else.
 func TestSetupTellsNothingOfOthersVaults(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	done := func(c *browser) bool {
 		t.Helper()

@@ -221,6 +221,7 @@ func passed(parts ...any) []string {
 }
 
 func TestCaptureRecorded(t *testing.T) {
+	t.Parallel()
 	const me, root = "me@web-01:~$ ", "\x1b[?2004h\x1b]0;root@web-01: ~\aroot@web-01:~# "
 	const taken = "\r\n\x1b[?2004l\r"
 	mysql := "\r\nWelcome to the MySQL monitor.  Commands end with ; or \\g.\r\nYour MySQL connection id is 12\r\n\r\nmysql> "
@@ -342,6 +343,7 @@ func played(parts ...any) []moment {
 // it, even where nothing says surely what read it. And what may be a password is never kept, in a command, a
 // line entered inside one or an output, even where that costs a line.
 func TestCaptureTypedAhead(t *testing.T) {
+	t.Parallel()
 	const me, box, taken = "me@web-01:~$ ", "root@box:# ", "\r\n\x1b[?2004l\r"
 	const mark = "\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m                                                                               \r \r" // zsh's, before its prompt
 	const zsh = "\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b[32m\u279c\x1b[39m  work \x1b[K\x1b[62C\x1b[34m[9:37:04]\x1b[39m\x1b[71D\x1b[?2004h"
@@ -492,6 +494,7 @@ func TestCaptureTypedAhead(t *testing.T) {
 // TestCaptureFault: a fault in reading one terminal ends the reading of that terminal alone. What ran is
 // kept, and what the machine sends passes on.
 func TestCaptureFault(t *testing.T) {
+	t.Parallel()
 	l := newShellLog(nil, time.Now, 80, 24)
 	faults := 0
 	l.fault = func(any, []byte) { faults++ }
@@ -531,6 +534,7 @@ func (s *session) feed(t *testing.T, cast []string) {
 // is read while the session goes on, and each has its record, in the order they were entered, with the
 // command it was entered inside.
 func TestTerminalCommands(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	m, _ := e.st.Machine("box")
 	s := e.g.newSession(Actor{Name: "claude-code", Key: "token:claude-code"}, m, "20261130-120000-abcdef-1")
@@ -594,6 +598,7 @@ func TestTerminalCommands(t *testing.T) {
 // TestPodTerminalCommands: the lines entered in a pod's terminal are records of their own: at the pod's
 // own prompt in a shell, inside the command in any other program. The transcript keeps no keys.
 func TestPodTerminalCommands(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	for _, c := range []struct {
 		kind, command string

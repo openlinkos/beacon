@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 	"github.com/openlinkos/beacon/internal/wsconn"
 )
 
@@ -23,7 +23,8 @@ type fakeBrowser struct {
 	errorText string
 	text      string
 	noLoad    bool
-	shots     [][]byte // what each Page.captureScreenshot answers, in turn; the last again
+	shots     [][]byte      // what each Page.captureScreenshot answers, in turn; the last again
+	hold      chan struct{} // when set, no page answers before it is closed
 
 	mu     sync.Mutex
 	calls  []string
@@ -114,6 +115,9 @@ func (f *fakeBrowser) drive(c *wsconn.Conn) {
 			_ = c.WriteJSON(map[string]any{"method": "Target.attachedToTarget", "params": map[string]any{"sessionId": "S-1"}})
 			answer(map[string]any{"sessionId": "S-1"})
 		case "Page.navigate":
+			if f.hold != nil {
+				<-f.hold
+			}
 			// a subresource's answer first, which is not the document's
 			event("Network.responseReceived", map[string]any{"loaderId": "L-1", "frameId": "T-1", "type": "Script",
 				"response": map[string]any{"url": "https://cdn.example.com/a.js", "status": 404}})
@@ -258,9 +262,7 @@ func TestBrowserSettingsAndEndpoint(t *testing.T) {
 	}
 
 	// no browser, one that is not there, and one that is not a browser: browser, never the site's fault
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
-	closed := ln.Addr().String()
-	_ = ln.Close()
+	closed := ports.Refusing(t)
 	for _, addr := range []string{"", "http://" + closed, "ws://" + closed + "/devtools/browser/x", srv.URL + "/elsewhere"} {
 		r := (&Prober{Browser: addr}).Run(context.Background(), m, "https://shop.example.com/")
 		if r.Success || r.Reason != ReasonBrowser {
@@ -308,31 +310,47 @@ func TestBrowserScreenshotSize(t *testing.T) {
 // At most BrowserChecksAtOnce pages load at once, and the wait for a turn is not counted in a check's
 // time or against its timeout.
 func TestBrowserTurns(t *testing.T) {
-	f := fakeBrowser{status: 200, noLoad: true}
-	srv := f.serve(t)
-	p := &Prober{Browser: srv.URL}
-	m := browserModule(t, BrowserModule{})
-	m.Timeout = Duration(1500 * time.Millisecond)
-	start := time.Now()
-	p.Run(context.Background(), m, "https://shop.example.com/")
-	one := time.Since(start)
-	var wg sync.WaitGroup
-	results := make([]Result, BrowserChecksAtOnce+1)
-	start = time.Now()
-	for i := range results {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			results[i] = p.Run(context.Background(), m, "https://shop.example.com/")
-		}()
+	f := fakeBrowser{status: 200, hold: make(chan struct{})}
+	p := &Prober{Browser: f.serve(t).URL}
+	run := func(timeout time.Duration) <-chan Result {
+		m := browserModule(t, BrowserModule{})
+		m.Timeout = Duration(timeout)
+		done := make(chan Result, 1)
+		go func() { done <- p.Run(context.Background(), m, "https://shop.example.com/") }()
+		return done
 	}
-	wg.Wait()
-	if took := time.Since(start); took < 2*one-100*time.Millisecond {
-		t.Errorf("%d checks of %v each took %v: more than %d at once", len(results), one, took, BrowserChecksAtOnce)
+	pages := func(method string) int {
+		n := 0
+		for _, c := range f.called() {
+			if c == method {
+				n++
+			}
+		}
+		return n
 	}
-	for _, r := range results {
-		if r.Reason != ReasonTimeout || r.Duration > time.Duration(m.Timeout) {
-			t.Errorf("%s after %v", r.Reason, r.Duration)
+	var first []<-chan Result
+	for range BrowserChecksAtOnce {
+		first = append(first, run(time.Minute))
+	}
+	for deadline := time.Now().Add(30 * time.Second); pages("Page.navigate") < BrowserChecksAtOnce; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d pages were opened: %v", BrowserChecksAtOnce, f.called())
+		}
+	}
+	// A page has its check's timeout less a second for the screenshot: after this wait, one that counted
+	// against the timeout would have left it nothing.
+	const timeout, wait = 3 * time.Second, 2100 * time.Millisecond
+	next := run(timeout)
+	time.Sleep(wait)
+	if n := pages("Target.createBrowserContext"); n != BrowserChecksAtOnce {
+		t.Errorf("%d pages at once", n)
+	}
+	close(f.hold)
+	for _, done := range append(first, next) {
+		if r := <-done; !r.Success {
+			t.Errorf("%s (%s) after %v", r.Reason, r.Detail, r.Duration)
+		} else if done == next && r.Duration >= wait {
+			t.Errorf("the wait for a turn is in its time: %v", r.Duration)
 		}
 	}
 }

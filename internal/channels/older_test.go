@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -26,6 +25,8 @@ import (
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 const (
@@ -84,11 +85,7 @@ type install struct {
 
 func olderInstall(t *testing.T, escalation string, sec map[string]string) *install {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "beacon.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st, path := quick.Store(t)
 	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	i := &install{t: t, path: path, st: st, key: bytes.Repeat([]byte{0x5a}, 32), now: &now}
 	t.Cleanup(func() { _ = i.st.Close() })
@@ -265,7 +262,7 @@ func TestOlderDestinationsBecomeChannels(t *testing.T) {
 			log, _ := json.Marshal(i.st.AuditLog(50))
 			stored, _ := json.Marshal(i.st.Channels())
 			views, _ := json.Marshal(svc.List())
-			if all := string(log) + string(stored) + string(views); strings.Contains(all, "marker") {
+			if all := string(log) + string(stored) + string(views); atrest.Holds([]byte(all), "marker") {
 				t.Errorf("a secret is readable: %s", all)
 			}
 			if n := strings.Count(string(log), `"channel_add"`); n != len(tc.channels) {
@@ -632,10 +629,22 @@ func TestNewAlertBeforeRetries(t *testing.T) {
 			}
 			for n := range 90 {
 				s.Notify(alertOf(*i.now, "refused-"+strconv.Itoa(n), "critical", ""))
-				s.Deliver(ctx)
-				*i.now = i.now.Add(10 * time.Minute)
 			}
-			for range 24 { // two minutes of the leader's loop: the retries go on as they are due
+			for range 8 { // until each has been tried so often that it waits as long as it ever does
+				for range 5 { // as many a minute as the channel sends, retries half of that
+					s.Deliver(ctx)
+					*i.now = i.now.Add(time.Minute)
+				}
+				*i.now = i.now.Add(time.Hour)
+			}
+			for _, n := range i.st.Notices() {
+				if n.Attempts < 7 {
+					t.Fatalf("a notice was tried %d times", n.Attempts)
+				}
+			}
+			// every retry is due. One that took over is told of the new alert once half of a minute's messages have
+			// gone to retries, the others still to come; somebody's own when they are over, two minutes later
+			for range map[bool]int{true: 1, false: 24}[older] {
 				s.Deliver(ctx)
 				*i.now = i.now.Add(5 * time.Second)
 			}

@@ -10,6 +10,7 @@ import (
 // TestHideFirstSteps: a person hides the overview's first steps for good, on their account, and may
 // show them again; GET /me says which; an agent has no such preference.
 func TestHideFirstSteps(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	agent := people(t, e)
 	p, _ := e.Store.AccountPrincipal("alice")

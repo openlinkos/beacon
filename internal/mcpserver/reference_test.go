@@ -28,6 +28,7 @@ var update = flag.Bool("update", false, "write the tools the documentation shows
 //
 //	go test ./internal/mcpserver -run TestToolReference -update
 func TestToolReference(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	v, err := vault.Open(bytes.Repeat([]byte{0x42}, 32), vault.Deps{Store: e.Store, AnchorDir: t.TempDir()})
 	if err != nil {

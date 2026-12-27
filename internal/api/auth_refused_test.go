@@ -17,6 +17,7 @@ import (
 // its own (not machine.unreachable, and no 502 that a proxy in front would take for its own), and the
 // browser terminal says what to check, in the person's language.
 func TestAuthRefusedHasItsCode(t *testing.T) {
+	t.Parallel()
 	refused := fmt.Errorf("%w: web-1 did not accept it for deploy", sshgate.ErrAuthRefused)
 	w := httptest.NewRecorder()
 	(&Server{}).gateError(w, refused)
@@ -42,6 +43,7 @@ func TestAuthRefusedHasItsCode(t *testing.T) {
 // TestTerminatedSaysWho: a browser terminal whose session a person ended says who ended it and why, as
 // the session's record has them, in the person's language; without a name on record, that a person did.
 func TestTerminatedSaysWho(t *testing.T) {
+	t.Parallel()
 	rec := store.SessionRecord{StoppedBy: "alice", StopReason: "maintenance window"}
 	if got := terminatedMessage(i18n.EN, rec); got != "alice ended this session: maintenance window" {
 		t.Errorf("English: %q", got)

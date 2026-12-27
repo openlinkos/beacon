@@ -13,6 +13,7 @@ import (
 // TestRoleOrPreset: an agent's role is sent as role or as preset, its earlier name, and answered as both; two that
 // differ are refused.
 func TestRoleOrPreset(t *testing.T) {
+	t.Parallel()
 	e, _, c := wholeServer(t)
 	token := agentOf(t, e, "root", "alice", store.PresetOwner)
 	for i, x := range []struct {
@@ -42,6 +43,7 @@ func TestRoleOrPreset(t *testing.T) {
 
 // TestMeInOneLine: whoami's summary says the caller's role, whom it acts for, what it may use and until when.
 func TestMeInOneLine(t *testing.T) {
+	t.Parallel()
 	e, s, _ := wholeServer(t)
 	for _, name := range []string{"web-1", "web-2", "web-3", "web-4", "web-5", "web-6"} {
 		if err := e.Store.PutMachine(store.Machine{Name: name, Address: "192.0.2.7:22", User: "ops"}); err != nil {

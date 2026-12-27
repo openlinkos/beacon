@@ -48,6 +48,7 @@ func (x *linkedEnv) grant(name, item, mode string) string {
 // she does. Of no kind of place does the item's value go there, by the place's own route or by the vault's, and a
 // request that does not say what she saw is refused.
 func TestAPlaceIsLinkedWhereItWasSeen(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	x.places()
 	x.machine("edge", "192.0.2.66:22")
@@ -113,6 +114,7 @@ func TestAPlaceIsLinkedWhereItWasSeen(t *testing.T) {
 // TestASecretGoesOnlyIntoASecret: a password that is named for the user name of a place would be shown to whoever
 // reads the place, and is refused, for each kind that has one. A field of the item that turns hidden stops there too.
 func TestASecretGoesOnlyIntoASecret(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	x.places()
 	crossed := func(item, kind, place, secret, clear, from string) (own, vaults string) {
@@ -168,6 +170,7 @@ func TestASecretGoesOnlyIntoASecret(t *testing.T) {
 // channel takes from it. The alerts go where they went, the link says why, and who may change the channel links it
 // again to what is there now.
 func TestAnItemsEditorTakesNoAlerts(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	hits := make(chan string, 10)
 	receiver := func(who string) *httptest.Server {
@@ -225,6 +228,7 @@ func TestAnItemsEditorTakesNoAlerts(t *testing.T) {
 // TestARuleIsOfWhoeverGaveItsSecret: a healing rule runs as whoever saved it, and giving it a secret is saving it, by
 // the settings' route and by the vault's. What the vault brings later says nothing of whose it is.
 func TestARuleIsOfWhoeverGaveItsSecret(t *testing.T) {
+	t.Parallel()
 	const place = "agent_secrets/runner"
 	rule := `{"settings": {"agents": [{"name": "runner", "kind": "webhook", "url": "https://runner.example.com/hook", "severities": ["critical"]}]}, "secrets": {"agent_secrets": {"runner": {"secret": "typed-signing-secret-of-24-characters"}}}}`
 	for route, link := range map[string]func(x *linkedEnv, item string) (int, map[string]any){
@@ -261,6 +265,7 @@ func TestARuleIsOfWhoeverGaveItsSecret(t *testing.T) {
 // some item and whether the place has it. Nothing they read differs by what the item is called, what changes in it
 // beside the value or what it asks for.
 func TestALinkTellsNothingOfAnUnseenItem(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	x.places()
 	items := map[string]string{}
@@ -339,6 +344,7 @@ func TestALinkTellsNothingOfAnUnseenItem(t *testing.T) {
 // TestWhoeverEditsAnItemUnlinksIt: a link keeps the item out of the trash, and who may edit the item is told where it
 // is used and ends the link, which takes nothing from the place.
 func TestWhoeverEditsAnItemUnlinksIt(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	in := newInbox(t)
 	token := x.item("Gotify", apiSecret("the-gotify-token"))

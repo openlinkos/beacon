@@ -7,6 +7,7 @@ import (
 )
 
 func TestMachineHistoryRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, _ := lockSetup(t)
 	before, _ := e.Store.Machine("edge-1")
 	writer := e.Token(t, "writer", "status:read", "machines:write")

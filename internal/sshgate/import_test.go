@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // TestImportMachines: a preview checks every row as adding the machine would and reaches no machine;
@@ -15,6 +16,7 @@ import (
 // what remains on each; rows with problems are left out, a machine that cannot be reached fails alone,
 // and whoever may not add machines may not import them.
 func TestImportMachines(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	root := Actor{Name: "root", Via: "cli"}
@@ -34,7 +36,7 @@ func TestImportMachines(t *testing.T) {
 		"box,192.0.2.3,,,,\n" +
 		"twin," + e.tg.addr + ",,,,\n" +
 		"lost,127.0.0.1:1,,nothing,env,\n" +
-		"gone,127.0.0.1:2,,,,\n" +
+		"gone," + ports.Refusing(t) + ",,,,\n" +
 		"\n"
 	if _, err := e.g.ImportMachines(ctx, Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}, []byte(file), false); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a token without machines:write: %v", err)

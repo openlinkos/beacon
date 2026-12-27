@@ -180,10 +180,28 @@ func TestWebAuthnChallenges(t *testing.T) {
 
 func TestPasskeyChallengesAreBounded(t *testing.T) {
 	s, now := openTest(t)
-	for range maxPasskeyChallenges {
-		if _, _, err := s.CreateWebAuthnChallenge(WebAuthnChallenge{Kind: CeremonyPasskey}); err != nil {
-			t.Fatal(err)
+	_, first, err := s.CreateWebAuthnChallenge(WebAuthnChallenge{Kind: CeremonyPasskey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// as many more as there may be but one, each kept as the first is
+	if err := s.db.Update(func(tx kv.Tx) error {
+		kept := tx.Get(bucketPasskeyChallenges, []byte(first.Hash))
+		if kept == nil {
+			return errors.New("the first is not kept")
 		}
+		for i := range maxPasskeyChallenges - 2 {
+			hash := HashWebAuthnChallenge([]byte{byte(i >> 8), byte(i)})
+			if err := tx.Put(bucketPasskeyChallenges, []byte(hash), bytes.ReplaceAll(kept, []byte(first.Hash), []byte(hash))); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CreateWebAuthnChallenge(WebAuthnChallenge{Kind: CeremonyPasskey}); err != nil {
+		t.Fatalf("the last there is room for: %v", err)
 	}
 	if _, _, err := s.CreateWebAuthnChallenge(WebAuthnChallenge{Kind: CeremonyPasskey}); !errors.Is(err, ErrWebAuthnBusy) {
 		t.Fatalf("one more: %v", err)

@@ -13,7 +13,10 @@ import (
 	"github.com/openlinkos/beacon/internal/exercise"
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
+
+func TestMain(m *testing.M) { quick.Main(m) }
 
 func TestRoutes(t *testing.T) {
 	e := testutil.New(t)

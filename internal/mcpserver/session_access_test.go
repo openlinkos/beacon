@@ -21,6 +21,7 @@ import (
 )
 
 func TestSessionAccessKeepsCredentialMachineCeilings(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	now := time.Now().UTC()
 	dir := t.TempDir()

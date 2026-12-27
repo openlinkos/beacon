@@ -99,8 +99,8 @@ func TestInputNeedsItsRecord(t *testing.T) {
 	}
 	r := askedBy(t, s, token, "olivia")
 	person, _ := s.AccountPrincipal("olivia")
-	if _, err := s.db.Handle().Exec("DROP TABLE audit_events"); err != nil {
-		t.Skip("the read pool cannot: ", err)
+	if _, err := s.db.WriteHandle().Exec("DROP TABLE audit_events"); err != nil {
+		t.Fatal(err)
 	}
 	record := func(InputRequest) []AuditEntry { return []AuditEntry{{Actor: "x", Action: "input_fill"}} }
 	if _, _, _, err := s.FillInput(r.ID, person, record); !errors.Is(err, ErrUnrecorded) {

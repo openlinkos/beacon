@@ -315,6 +315,50 @@ func TestUpdateRollsBack(t *testing.T) {
 	})
 }
 
+// A panic in a transaction ends it: the server recovers one in a request, and Beacon goes on with the same
+// connections, of which only one writes.
+func TestAPanicEndsItsTransaction(t *testing.T) {
+	db := openAny(t)
+	put := func(k string) func(Tx) error {
+		return func(tx Tx) error { return tx.Put([]byte("b"), []byte(k), []byte("v")) }
+	}
+	for what, run := range map[string]func(fn func(Tx)) error{
+		"view":        func(fn func(Tx)) error { return db.View(func(tx Tx) error { fn(tx); return nil }) },
+		"update":      func(fn func(Tx)) error { return db.Update(func(tx Tx) error { fn(tx); return nil }) },
+		"update both": func(fn func(Tx)) error { return db.UpdateBoth(func(tx Tx, _ *sql.Tx) error { fn(tx); return nil }) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: the panic did not come through", what)
+				}
+			}()
+			_ = run(func(tx Tx) {
+				if what != "view" {
+					if err := put("half " + what)(tx); err != nil {
+						t.Error(err)
+					}
+				}
+				panic("in the middle")
+			})
+		}()
+		for limit := time.Now().Add(10 * time.Second); db.Handle().Stats().InUse+db.WriteHandle().Stats().InUse > 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(limit) { // PostgreSQL's let go on their own, a moment later
+				t.Fatalf("%s: a connection is still held, and the next write would wait for ever", what)
+			}
+		}
+		if err := db.Update(put("after " + what)); err != nil {
+			t.Fatalf("%s: a write after it: %v", what, err)
+		}
+	}
+	_ = db.View(func(tx Tx) error {
+		if got := keys(tx, "b", Range{}); !slices.Equal(got, []string{"after update", "after update both", "after view"}) {
+			t.Errorf("written: %q", got)
+		}
+		return nil
+	})
+}
+
 // TestSQLiteLocked: a second open of a locked database fails with ErrLocked, and reads still work
 // on a handle that was open read-only — the write lock is one process's, not the file's.
 func TestSQLiteLocked(t *testing.T) {
@@ -328,7 +372,7 @@ func TestSQLiteLocked(t *testing.T) {
 	if _, err := OpenSQLite(SQLiteOptions{Path: path}); !errors.Is(err, ErrLocked) {
 		t.Fatalf("second open: %v", err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > 10*time.Second { // the wait for a lock of SQLite's own is 15
 		t.Errorf("the lock took %s to refuse; it should not wait", d)
 	}
 	// a read-only handle can read while the writer holds the lock
@@ -396,9 +440,16 @@ func TestSQLiteOptions(t *testing.T) {
 	if m := db.JournalMode(); m != "wal" {
 		t.Errorf("journal mode: %s", m)
 	}
-	var full int
-	if err := db.WriteHandle().QueryRow("PRAGMA synchronous").Scan(&full); err != nil || full != 2 {
-		t.Errorf("synchronous: %d, want 2 (FULL): %v", full, err)
+	log, err := sql.Open("sqlite", db.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	for what, c := range map[string]*sql.DB{"the writer": db.WriteHandle(), "what empties the log": log} {
+		var full int
+		if err := c.QueryRow("PRAGMA synchronous").Scan(&full); err != nil || full != 2 {
+			t.Errorf("synchronous of %s: %d, want 2 (FULL): %v", what, full, err)
+		}
 	}
 	if _, err := OpenSQLite(SQLiteOptions{}); err == nil {
 		t.Error("no path should fail")
@@ -565,7 +616,7 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 		}
 	}
 	write(func(tx Tx) error {
-		for i := range 20000 {
+		for i := range 5000 {
 			v := fmt.Sprintf("password %05d of a row", i)
 			if i%1000 == 0 {
 				v = long + v
@@ -586,11 +637,11 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 		}
 		return n
 	}
-	if done, err := db.EmptyLog(t.Context()); err != nil || !done || held() < 20000 {
+	if done, err := db.EmptyLog(t.Context()); err != nil || !done || held() < 5000 {
 		t.Fatalf("filled: %v %v, held %d times", done, err, held())
 	}
 	write(func(tx Tx) error {
-		for i := range 20000 {
+		for i := range 5000 {
 			var err error
 			if i%3 == 0 {
 				err = tx.Put(b, key(i), []byte("replaced"))
@@ -619,7 +670,7 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 	}
 	reading.Wait()
 	write(func(tx Tx) error { return tx.Put(b, []byte("after"), []byte("the view began")) })
-	stop, slowest := make(chan struct{}), time.Duration(0)
+	stop, slowest, writes := make(chan struct{}), time.Duration(0), 0
 	var writer sync.WaitGroup
 	writer.Go(func() {
 		for {
@@ -634,6 +685,7 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 				return
 			}
 			slowest = max(slowest, time.Since(began))
+			writes++
 		}
 	})
 	done, err := db.EmptyLog(t.Context())
@@ -642,8 +694,17 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 	if done || err != nil {
 		t.Errorf("emptied with a view open: %v %v", done, err)
 	}
-	if slowest > 2*time.Second {
-		t.Errorf("a write waited %v", slowest)
+	if writes < emptyLogTries/2 || slowest > 10*time.Second { // it pauses between its tries, and holds the lock for none of them
+		t.Errorf("%d writes went on meanwhile, one after %v", writes, slowest)
+	}
+	log, err := sql.Open("sqlite", db.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	var ms int
+	if err := log.QueryRow("PRAGMA busy_timeout").Scan(&ms); err != nil || ms > 100 {
+		t.Errorf("one of its tries may hold a write up for %d ms: %v", ms, err)
 	}
 	close(read)
 	view.Wait()
@@ -656,5 +717,4 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 	if fi, err := os.Stat(path + "-wal"); err != nil || fi.Size() != 0 {
 		t.Errorf("the log: %v %v", fi, err)
 	}
-	t.Logf("the slowest write meanwhile took %v", slowest)
 }

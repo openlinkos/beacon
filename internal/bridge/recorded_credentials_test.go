@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestCredentialsAreRecordedOrRefused: while audit entries cannot be written, nobody joins with an
@@ -18,12 +18,7 @@ import (
 // agent's) is made; each is refused as unrecorded and leaves nothing behind. Once the log can be written
 // again, the same invitation and the old token secret still work.
 func TestCredentialsAreRecordedOrRefused(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audit.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Store = st })
 	e.Store = st
 	ctx := context.Background()

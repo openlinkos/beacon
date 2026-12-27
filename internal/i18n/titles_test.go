@@ -2,9 +2,6 @@ package i18n
 
 import (
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,31 +23,11 @@ var (
 func consoleNames(t *testing.T) map[string][]string {
 	t.Helper()
 	found := map[string][]string{}
-	src := filepath.Join(repoRoot, "frontend", "src")
-	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".tsx") && !strings.HasSuffix(path, ".ts") {
-			return err
+	frontendCalls(t, nameCall, func(m []string, place string) {
+		if text := jsEscape.Replace(m[1]); text != "" {
+			found[text] = append(found[text], place)
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		for i, line := range strings.Split(string(b), "\n") {
-			if l := strings.TrimSpace(line); strings.HasPrefix(l, "//") || strings.HasPrefix(l, "*") {
-				continue
-			}
-			for _, m := range nameCall.FindAllStringSubmatch(line, -1) {
-				text := jsEscape.Replace(m[1])
-				if text != "" {
-					found[text] = append(found[text], fmt.Sprintf("%s:%d", filepath.ToSlash(path), i+1))
-				}
-			}
-		}
-		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return found
 }
 

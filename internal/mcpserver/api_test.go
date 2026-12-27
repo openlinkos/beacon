@@ -59,7 +59,6 @@ func wholeMCP(t *testing.T) (*testutil.Env, *api.Server, string, *logged) {
 // wholeMCPWith is wholeMCP with what the vault is told of the services it asks.
 func wholeMCPWith(t *testing.T, deps vault.Deps) (*testutil.Env, *api.Server, string, *logged) {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	lines := &logged{}
 	log := slog.New(slog.NewTextHandler(lines, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	fatal := func(err error) {
@@ -121,6 +120,7 @@ func callAPIWith(t *testing.T, s *mcp.ClientSession, in args) (called, bool, str
 // TestCallAPI: an agent administers Beacon through call_api as far as its role goes, as the REST API
 // decides it, and the record names it, the way it came, its run and why.
 func TestCallAPI(t *testing.T) {
+	t.Parallel()
 	e, _, url, lines := wholeMCP(t)
 	rootSecret, readerSecret := newAgent(t, e, "root", store.PresetOwner), newAgent(t, e, "reader", "readonly")
 	root, reader := connect(t, url+"/mcp", rootSecret), connect(t, url+"/mcp", readerSecret)
@@ -199,6 +199,7 @@ func TestCallAPI(t *testing.T) {
 
 // TestCallAPICarriesTheRequest: the run and the reason of the record are those the MCP request came with; a console session's cookie beside the agent's token gives nothing.
 func TestCallAPICarriesTheRequest(t *testing.T) {
+	t.Parallel()
 	e, _, url, _ := wholeMCP(t)
 	res, err := http.Post(url+"/api/v1/sign-in", "application/json", strings.NewReader(`{"username": "alice", "password": "correct horse battery"}`))
 	if err != nil {
@@ -234,6 +235,7 @@ func TestCallAPICarriesTheRequest(t *testing.T) {
 
 // TestCallAPIFollowsTheRole: a role that is taken away is gone at the next call of a session that is open.
 func TestCallAPIFollowsTheRole(t *testing.T) {
+	t.Parallel()
 	e, _, url, _ := wholeMCP(t)
 	root := connect(t, url+"/mcp", newAgent(t, e, "root", store.PresetOwner))
 	if out, failed, _ := callAPIWith(t, root, args{"method": "GET", "path": "/api/v1/users"}); failed || out.Status != 200 {
@@ -251,6 +253,7 @@ func TestCallAPIFollowsTheRole(t *testing.T) {
 // TestCallAPILeavesFilesOut: a file and a WebSocket are not carried: the answer is where to send the
 // request, nothing is sent, and the credential is not in it.
 func TestCallAPILeavesFilesOut(t *testing.T) {
+	t.Parallel()
 	e, _, url, _ := wholeMCP(t)
 	secret := newAgent(t, e, "root", store.PresetOwner)
 	root := connect(t, url+"/mcp", secret)
@@ -287,6 +290,7 @@ func TestCallAPILeavesFilesOut(t *testing.T) {
 // TestCallAPIInParts: a long answer comes in parts that make up the whole, and a write is never sent again
 // for the rest of its answer.
 func TestCallAPIInParts(t *testing.T) {
+	t.Parallel()
 	e, _, url, _ := wholeMCP(t)
 	root := connect(t, url+"/mcp", newAgent(t, e, "root", store.PresetOwner))
 	for range 300 {
@@ -340,6 +344,7 @@ func found(t *testing.T, s *mcp.ClientSession, query string) apiSearchOut {
 // TestSearchAPI: an agent finds the operation for what it is asked to do among the first ones, in words
 // that are not the description's, and reads all of one it names.
 func TestSearchAPI(t *testing.T) {
+	t.Parallel()
 	e, _, url, _ := wholeMCP(t)
 	s := connect(t, url+"/mcp", newAgent(t, e, "reader", "readonly"))
 	for query, want := range map[string]string{
@@ -439,6 +444,7 @@ func TestSearchAPI(t *testing.T) {
 
 // TestSetupTool: get_setup answers what GET /api/v1/setup does, to whoever asks.
 func TestSetupTool(t *testing.T) {
+	t.Parallel()
 	e, _, url, _ := wholeMCP(t)
 	for _, preset := range []string{store.PresetOwner, "operator", "readonly"} {
 		s := connect(t, url+"/mcp", newAgent(t, e, "a-"+preset, preset))

@@ -10,6 +10,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestJobRules: a healing rule that runs a job runs with the rights of the person whose job it is, who saves
@@ -17,12 +18,8 @@ import (
 // settings switches it off, keeps it while they change something else, and removes it.
 func TestJobRules(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
 		t.Fatal(err)
@@ -102,13 +99,8 @@ func TestJobRules(t *testing.T) {
 // whoever its key names.
 func agentRulesEnv(t *testing.T) (m *Manager, st *store.Store, agent func(name string), job func(creator string) string) {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
 		t.Fatal(err)
@@ -341,12 +333,8 @@ func TestRuleChangesInTheAuditLog(t *testing.T) {
 // sent, stays.
 func TestRuleSecretsStayWithTheirAddress(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
 		t.Fatal(err)
@@ -410,12 +398,8 @@ func TestRuleSecretsStayWithTheirAddress(t *testing.T) {
 // the name changes. One saved without an ID, as before there were two, has its name for one when it can.
 func TestRuleNames(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
 		t.Fatal(err)

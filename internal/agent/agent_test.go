@@ -246,7 +246,7 @@ func TestRetriesOnlyWithoutAnAnswer(t *testing.T) {
 		mu.Unlock()
 		switch {
 		case r.URL.Path == "/flaky" && n == 1:
-			time.Sleep(1500 * time.Millisecond) // past the module's 1s: a timeout, retried
+			<-r.Context().Done() // no answer within the module's 1s: a timeout, retried
 		case r.URL.Path == "/wrong":
 			w.WriteHeader(http.StatusBadGateway) // an answer: never retried
 		}

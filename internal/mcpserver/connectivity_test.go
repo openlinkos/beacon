@@ -16,6 +16,7 @@ import (
 )
 
 func TestMachineSSHCheckRESTAndMCP(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, Dir: t.TempDir()})
 	if err != nil {

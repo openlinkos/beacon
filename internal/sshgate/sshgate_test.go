@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"net"
 	"os"
@@ -26,6 +25,7 @@ import (
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // target is a machine for the tests: an SSH server that trusts only the CA and runs what it is asked with
@@ -330,6 +330,13 @@ func (c *storeClock) add(d time.Duration) {
 	c.shift += d
 }
 
+// later waits until the clock has gone on from at: some systems' stands still for milliseconds.
+func later(at time.Time) {
+	for !time.Now().Add(-time.Microsecond).After(at) {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func needShell(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -342,12 +349,7 @@ func needShell(t *testing.T) {
 
 func setup(t *testing.T, scopes ...string) *env {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "s.db")
-	st, err := store.Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, dbPath := quick.Store(t)
 	clock := &storeClock{}
 	st.SetClock(clock.now)
 	loginKey, err := secrets.DeriveAEAD(bytes.Repeat([]byte{7}, 32), "beacon/machine-logins/v1")
@@ -384,49 +386,24 @@ func setup(t *testing.T, scopes ...string) *env {
 	t.Cleanup(func() { _ = ln.Close() })
 	e.addr = ln.Addr().String()
 	go func() { _ = g.Serve(context.Background(), ln) }()
-	// Registered last, so it runs before the recordings' TempDir is removed: a session finishing as
-	// its connection closes during the test's own cleanup may still be writing its cast, and removing
-	// the directory under it fails ("directory not empty").
-	t.Cleanup(func() { e.quiesce(t) })
+	// Registered last, so it runs first: what the test left open ends here, as it does when Beacon stops,
+	// and is on record before the store closes and the recordings' directory is removed.
+	t.Cleanup(func() {
+		e.g.Stop()
+		if sessions, work := e.g.filing.left(); sessions+work > 0 {
+			t.Errorf("%d sessions and %d records are not filed after the stop", sessions, work)
+		}
+	})
 	return e
 }
 
-// quiesce waits until started sessions have closed their index, then checks the files stopped
-// changing. A private capture can sit unchanged while the session shuts down.
+// quiesce waits until every session that ended is filed: its recording sealed, its records written.
 func (e *env) quiesce(t *testing.T) {
 	t.Helper()
-	seen := ""
-	deadline := time.Now().Add(testWait)
-	for {
-		state := e.recordings()
-		open := e.st.Sessions(1, func(r store.SessionRecord) bool { return r.Ended.IsZero() })
-		if state == seen && len(open) == 0 {
-			return
-		}
-		seen = state
-		if time.Now().After(deadline) {
-			return // bounded: a stuck writer is the next cleanup's to name
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// recordings is a snapshot of the recordings tree: every file's path, size and mod time.
-func (e *env) recordings() string {
-	var b strings.Builder
-	_ = filepath.WalkDir(e.dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil //nolint:nilerr // a file vanishing under the walk only makes the snapshot quieter
-		}
-		if d.IsDir() {
-			return nil
-		}
-		if info, err := d.Info(); err == nil {
-			fmt.Fprintf(&b, "%s %d %d\n", path, info.Size(), info.ModTime().UnixNano())
-		}
-		return nil
+	waitFor(t, "the sessions to be filed", func() bool {
+		sessions, work := e.g.filing.left()
+		return sessions+work == 0
 	})
-	return b.String()
 }
 
 func (e *env) giveKey(t *testing.T, token string, k ssh.Signer) {
@@ -442,7 +419,7 @@ func (e *env) giveKey(t *testing.T, token string, k ssh.Signer) {
 func (e *env) client(t *testing.T, machine string, key ssh.Signer) (*ssh.Client, error) {
 	t.Helper()
 	return ssh.Dial("tcp", e.addr, &ssh.ClientConfig{User: machine, Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
-		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: 5 * time.Second})
+		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: testWait})
 }
 
 // run runs a command through the channel as an agent's ssh would and returns stdout, stderr and the exit status.
@@ -472,17 +449,21 @@ func (e *env) run(t *testing.T, machine, cmd string) (string, string, int) {
 
 func waitSessions(t *testing.T, st *store.Store, n int) []store.SessionRecord {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for {
 		all := st.Sessions(100, func(r store.SessionRecord) bool { return !r.Ended.IsZero() })
-		if len(all) >= n || time.Now().After(deadline) {
+		if len(all) >= n {
 			return all
 		}
-		time.Sleep(20 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sessions ended, want %d: %+v", len(all), n, all)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
 func TestExec(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	out, errOut, code := e.run(t, "box", "echo hello; echo oops >&2; exit 3")
@@ -550,10 +531,8 @@ func TestExec(t *testing.T) {
 }
 
 func TestShell(t *testing.T) {
-	needShell(t)
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	t.Parallel()
+	needBash(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
 	if err != nil {
@@ -573,8 +552,13 @@ func TestShell(t *testing.T) {
 	if err := s.Shell(); err != nil {
 		t.Fatal(err)
 	}
+	seen := 0
 	for _, line := range []string{"cd / && pwd", "false", "printf 'a\\nb\\n'", "exit"} {
-		time.Sleep(300 * time.Millisecond)
+		waitFor(t, "the shell's prompt", func() bool {
+			said := out.String()[seen:]
+			return strings.HasSuffix(said, "$ ") || strings.HasSuffix(said, "# ")
+		})
+		seen = len(out.String())
 		_, _ = in.Write([]byte(line + "\n"))
 	}
 	_ = s.Wait()
@@ -607,10 +591,8 @@ func TestShell(t *testing.T) {
 // TestShellTypeAhead types every line before the first prompt, as ssh -tt fed from a pipe does: the
 // shell still names each command.
 func TestShellTypeAhead(t *testing.T) {
-	needShell(t)
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	t.Parallel()
+	needBash(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
 	if err != nil {
@@ -655,6 +637,7 @@ func (s *syncBuffer) Write(p []byte) (int, error) {
 func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 func TestRefusals(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	_, errOut, code := e.run(t, "nowhere", "true")
@@ -692,6 +675,7 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestToolsRefuseOnStandby(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.g.SetLeader(func() bool { return false })
 	_, err := e.g.Run(context.Background(), Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}, "box", RunInput{Command: "true"})
@@ -701,6 +685,7 @@ func TestToolsRefuseOnStandby(t *testing.T) {
 }
 
 func TestNoScope(t *testing.T) {
+	t.Parallel()
 	e := setup(t, "status:read")
 	if _, err := e.client(t, "box", e.agentKey); err == nil {
 		t.Error("a token without machines:ssh signed in")
@@ -708,6 +693,7 @@ func TestNoScope(t *testing.T) {
 }
 
 func TestTools(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -760,6 +746,7 @@ func TestTools(t *testing.T) {
 }
 
 func TestAdd(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -794,6 +781,7 @@ func TestAdd(t *testing.T) {
 func (l *shellLog) typed(s string) { l.inputBy([]byte(s), nil) }
 
 func TestShellLog(t *testing.T) {
+	t.Parallel()
 	l := newShellLog(nil, time.Now, 80, 24)
 	feed := func(s string) string {
 		var out []byte
@@ -823,6 +811,7 @@ func TestShellLog(t *testing.T) {
 }
 
 func TestClean(t *testing.T) {
+	t.Parallel()
 	in := "\x1b[?2004h\x1b]0;title\a\x1b[01;32mgreen\x1b[00m\r\nprogress 10%\rprogress 100%\r\nab\bc\n"
 	if got := clean(in); got != "green\nprogress 100%\nac\n" {
 		t.Errorf("clean: %q", got)
@@ -830,12 +819,13 @@ func TestClean(t *testing.T) {
 }
 
 func TestPrune(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.run(t, "box", "true")
 	recs := waitSessions(t, e.st, 1)
 	e.g.d.Keep = time.Nanosecond
-	time.Sleep(time.Millisecond)
+	later(time.Now())
 	e.g.prune()
 	if len(e.st.Sessions(10, nil)) != 0 {
 		t.Error("the session was kept")
@@ -846,6 +836,7 @@ func TestPrune(t *testing.T) {
 }
 
 func TestUpdateMachine(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who := Actor{Name: "cli:op", Via: "cli"}
 	before, ok := e.st.Machine("box")

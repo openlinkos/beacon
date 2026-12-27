@@ -56,6 +56,7 @@ func (e *env) role(t *testing.T, username, role string) {
 // its own, it is refused and nothing is recorded. What only an owner decides takes an owner's agent with the
 // owner preset.
 func TestAgentsAdministerByPermission(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	e.person(t, "carol", "operator")
@@ -246,6 +247,7 @@ func TestAgentsAdministerByPermission(t *testing.T) {
 // keeps what it gave, is not held to it. An owner gives everything; their agent, which administers, only what
 // its own rules reach.
 func TestRulesGiveNoMoreThanHeld(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	e.person(t, "dave", "oncall")
@@ -399,6 +401,7 @@ func wideAgain(r, was store.AccessRule) store.AccessRule {
 // rule for some machines, or for none, and does not resume it: an operator's agent that was stopped cannot
 // start itself again. Whoever administers Beacon resumes it, without a machine too.
 func TestPauseNeedsNoMachines(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	if _, err := e.st.DeleteAccessRule(store.EveryoneRuleID, "alice", "test", nil); err != nil {
@@ -447,6 +450,7 @@ func TestPauseNeedsNoMachines(t *testing.T) {
 // TestLimitedAgentKeepsToItsMachines: an agent limited to some machines sees and switches off only the saved
 // jobs on its machines, and ends no session on another.
 func TestLimitedAgentKeepsToItsMachines(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -503,6 +507,7 @@ func (e *env) shellOf(t *testing.T, who Actor, machine string) (string, <-chan e
 // person does, under its own name; one without it, or whose owner lost it, does not; and no agent joins one,
 // though a share names a person.
 func TestAgentsShareAndEndSessions(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := telnetPeople(t)
 	ctx := context.Background()
@@ -559,6 +564,7 @@ func TestAgentsShareAndEndSessions(t *testing.T) {
 // TestLabelsAndGroupsStayWithinReach: rules select by label and by group, so nobody, a person or an agent,
 // relabels a machine or a database, or moves it or its group, so that a rule gives more than they may give.
 func TestLabelsAndGroupsStayWithinReach(t *testing.T) {
+	t.Parallel()
 	e := telnetPeople(t)
 	ctx := context.Background()
 	host := Actor{Name: "cli:root", Via: "cli"}

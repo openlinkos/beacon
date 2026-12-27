@@ -172,6 +172,7 @@ func (x *linkedEnv) test(id string) {
 // new one, as a change of the channel; a login gives the user name with the password; and several secrets of one
 // channel come from several items beside a typed one.
 func TestChannelTakesItsSecretFromTheVault(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	in := newInbox(t)
 	token := x.item("Gotify", apiSecret("first-gotify-token"))
@@ -225,6 +226,7 @@ func TestChannelTakesItsSecretFromTheVault(t *testing.T) {
 
 // TestSettingTakesItsSecretFromTheVault: the same for the settings, where the new value is in force at once.
 func TestSettingTakesItsSecretFromTheVault(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	var mu sync.Mutex
 	var told []config.Secrets
@@ -278,6 +280,7 @@ func TestSettingTakesItsSecretFromTheVault(t *testing.T) {
 // TestLinkedChannelDeliversWithTheVaultClosed: the one that matters most. The vault cannot be verified, the database
 // takes no writes, and a critical alert goes out all the same with the copy the channel has.
 func TestLinkedChannelDeliversWithTheVaultClosed(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	in := newInbox(t)
 	token := x.item("Gotify", apiSecret("the-gotify-token"))
@@ -311,6 +314,7 @@ func TestLinkedChannelDeliversWithTheVaultClosed(t *testing.T) {
 // TestMovedPlaceGetsNothing: whoever may change a channel or the settings, and not read the item, sends the secret to
 // a server of their own, and the item is changed. Nothing of it arrives there.
 func TestMovedPlaceGetsNothing(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	ours, theirs := newInbox(t), newInbox(t)
 	token := x.item("Gotify", apiSecret("first-gotify-token"))
@@ -394,6 +398,7 @@ func TestMovedPlaceGetsNothing(t *testing.T) {
 // TestLinkGoesWithItsMaker: whoever made the link has no account, no right to change the place, or their name is
 // another's now. The place keeps the secret it had, which works, and the link says why.
 func TestLinkGoesWithItsMaker(t *testing.T) {
+	t.Parallel()
 	for what, c := range map[string]struct {
 		lose   func(x *linkedEnv) error
 		reason string
@@ -448,6 +453,7 @@ func TestLinkGoesWithItsMaker(t *testing.T) {
 
 // TestLinkedSecretIsRefused: what a link is not made for, and that nothing is saved then.
 func TestLinkedSecretIsRefused(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	token := x.item("Gotify", apiSecret("a-gotify-token"))
 	own := x.must(201, x.alice, "POST", "vault/items", `{"name": "Mine", `+apiSecret("a-token-of-mine")+`}`)["id"].(string)
@@ -504,6 +510,7 @@ func (x *linkedEnv) principal(name string) store.Principal {
 // TestUseIsNotEnoughToLink: whoever says where a value goes receives it, so an agent that may only use the item, and
 // may change every channel and setting, links nothing.
 func TestUseIsNotEnoughToLink(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	token := x.item("Gotify", apiSecret("a-gotify-token"))
 	made, err := x.e.Bridge.CreateAgent(t.Context(), bridge.Actor{Name: "cli:root", Via: "cli"}, bridge.AgentInput{Name: "helper", Owner: "alice", Preset: store.PresetCustom,
@@ -542,6 +549,7 @@ func TestUseIsNotEnoughToLink(t *testing.T) {
 // TestRehearsalLinksNothing: the check of a request for a person's value runs the route with the item's value, so that
 // it says what is wrong, and leaves neither a link nor a record.
 func TestRehearsalLinksNothing(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	token := x.item("Gotify", apiSecret("a-gotify-token"))
 	p, _ := x.e.Store.Authenticate(x.root)
@@ -571,6 +579,7 @@ func TestRehearsalLinksNothing(t *testing.T) {
 // TestLinkedValueIsNowhereElse: through links, pushes that arrive and pushes that are refused, the value is in no
 // answer, no record, no log line and no message.
 func TestLinkedValueIsNowhereElse(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	written := journal(t, x.e)
 	const first, second, broken = "https://api.day.app/First-Device-Key", "https://api.day.app/Second-Device-Key", "gopher-Third-Device-Key"
@@ -622,6 +631,7 @@ func TestLinkedValueIsNowhereElse(t *testing.T) {
 
 // TestEndedLinkLeavesTheSecret: a link that is ended, or whose secret is typed, takes nothing out of service.
 func TestEndedLinkLeavesTheSecret(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	in := newInbox(t)
 	token, key := x.item("Gotify", apiSecret("first-gotify-token")), x.item("Breaches", apiSecret("first-breach-key"))
@@ -658,6 +668,7 @@ func TestEndedLinkLeavesTheSecret(t *testing.T) {
 // TestLinkFromTheItem: a link made at the item, which has the vault ask the place who may change it, for one whose
 // secret was typed; and who may, as the routes of the channels and of the settings have it.
 func TestLinkFromTheItem(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	in := newInbox(t)
 	token := x.item("Gotify", apiSecret("the-gotify-token"))

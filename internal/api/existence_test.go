@@ -9,6 +9,7 @@ import (
 // TestAgentNamesNeedTheRight checks that a credential that manages no agents gets the same answer for
 // an agent that exists as for one that does not.
 func TestAgentNamesNeedTheRight(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	people(t, e) // bob's agent codex
 	probe, _, err := e.Store.CreateSubjectToken("probe-edge-1", "edge-1", []string{"probe:write"}, time.Hour, "test")
@@ -33,6 +34,7 @@ func TestAgentNamesNeedTheRight(t *testing.T) {
 // TestKeyConflictNamesNoHolder checks that registering a key someone else holds says only that it is
 // registered.
 func TestKeyConflictNamesNoHolder(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	agent := people(t, e)
 	key := pubKey(t)
@@ -49,6 +51,7 @@ func TestKeyConflictNamesNoHolder(t *testing.T) {
 // TestTokenRefusalsAlike checks that revoking a token that does not exist, and one the caller may not
 // revoke here, get the same answer.
 func TestTokenRefusalsAlike(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	writer := e.Token(t, "machines-admin", "status:read", "machines:write")
 	if _, _, err := e.Store.CreateSubjectToken("probe-edge-1", "edge-1", []string{"probe:write"}, time.Hour, "test"); err != nil {

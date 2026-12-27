@@ -2,8 +2,6 @@ package i18n
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,21 +73,12 @@ func TestEntryWordingsAreTheServers(t *testing.T) {
 // end and with {} for the ones between.
 func packageTexts(t *testing.T, name string) map[string]bool {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(repoRoot, "internal", name, "*.go"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no package internal/%s: %v", name, err)
-	}
 	out := map[string]bool{}
-	fset := token.NewFileSet()
-	for _, path := range files {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
+	for _, src := range sources(t, "internal/"+name) {
+		if src.dir != "internal/"+name {
+			continue // a package below it
 		}
-		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
+		ast.Inspect(src.file, func(n ast.Node) bool {
 			e, ok := n.(ast.Expr)
 			if !ok {
 				return true

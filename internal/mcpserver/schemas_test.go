@@ -56,6 +56,7 @@ const maxToolList = 60_000
 // TestToolSchemas: tools/list stays small, no tool puts the schema of its answer in it, against which a client would
 // refuse a field added later, and every tool refuses an argument it does not know.
 func TestToolSchemas(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	v, err := vault.Open(bytes.Repeat([]byte{0x42}, 32), vault.Deps{Store: e.Store, AnchorDir: t.TempDir()})
 	if err != nil {

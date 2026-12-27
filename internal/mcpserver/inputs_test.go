@@ -29,6 +29,7 @@ func (ownerConsole) SetLanguage(http.ResponseWriter, i18n.Lang) {}
 // request_input asks as POST /api/v1/inputs does and reads the outcome as GET /api/v1/inputs/{id} does, for
 // the caller's own requests, and gives no tool to fill one in.
 func TestRequestInputTool(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	code, _, err := e.Store.CreateSetupLink()
 	if err != nil {

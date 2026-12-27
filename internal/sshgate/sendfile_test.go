@@ -13,7 +13,7 @@ import (
 // waitJob waits until the job id has ended, and returns it as filed.
 func (e *env) waitJob(t *testing.T, id string) store.Job {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testWait)
 	for time.Now().Before(deadline) {
 		if e.g.jobs.get(id) == nil {
 			if j, ok := e.st.Job(id); ok {
@@ -31,8 +31,8 @@ func (e *env) waitJob(t *testing.T, id string) store.Job {
 // that machine alone) and is a session of its own; the job and the audit log say what was sent, its size
 // and its SHA-256; the path must be absolute and the file not too large.
 func TestSendFile(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	agent := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}

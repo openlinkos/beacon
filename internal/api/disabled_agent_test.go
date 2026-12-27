@@ -14,6 +14,7 @@ import (
 // disabled agent is refused with agent.disabled, never counted as a guess, and an agent that is disabled
 // cannot enable itself, nor one that does not manage it.
 func TestDisableAgent(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	codex := people(t, e)
 	owner := e.Token(t, "owner-script", store.PeopleScopes...)
@@ -83,6 +84,7 @@ func TestDisableAgent(t *testing.T) {
 // TestEnablingAsksARecentSignIn: enabling an agent gives its tokens back, so a person's old session no more does
 // it than it makes a token; disabling, which takes away, is done from any.
 func TestEnablingAsksARecentSignIn(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	root := x.agent("root", "alice", store.PresetOwner)
 	x.wait(time.Hour)

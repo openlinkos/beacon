@@ -100,6 +100,7 @@ func selfSigned(t *testing.T) *tls.Config {
 // TestDatabaseForwardRedis: redis-cli's AUTH names the account and is passed on with the kept login;
 // each command is recorded, its written values and its secrets out, with its reply's type.
 func TestDatabaseForwardRedis(t *testing.T) {
+	t.Parallel()
 	const password = "r3dis-s3cret-Pa55"
 	srv := wiretest.Redis(t, "orders_ro", password, nil)
 	e := engineEnv(t, store.DatabaseRedis, srv.Addr, "orders_ro", password, "1")
@@ -182,6 +183,7 @@ func TestDatabaseForwardRedis(t *testing.T) {
 
 // TestDatabaseForwardRedisRefusals: an account no rule gives is refused with a reply that says why.
 func TestDatabaseForwardRedisRefusals(t *testing.T) {
+	t.Parallel()
 	srv := wiretest.Redis(t, "orders_ro", "pw-for-redis", nil)
 	e := engineEnv(t, store.DatabaseRedis, srv.Addr, "orders_ro", "pw-for-redis", "")
 	conn := e.forward(t, "6379")
@@ -254,6 +256,7 @@ func mongoAnswer(t *testing.T, r io.Reader) bson.Doc {
 // compress; PLAIN names the account and is answered by Beacon; SCRAM is refused saying what to do;
 // each command is recorded with its collection and filter, secrets out, and its documents or error.
 func TestDatabaseForwardMongo(t *testing.T) {
+	t.Parallel()
 	const password = "m0ngo-s3cret-Pa55"
 	srv := wiretest.Mongo(t, "orders_ro", password, nil)
 	e := engineEnv(t, store.DatabaseMongoDB, srv.Addr, "orders_ro", password, "shop")
@@ -335,7 +338,7 @@ func TestDatabaseForwardMongo(t *testing.T) {
 // it, past the handshake's time, and an awaited hello it lets the server stream is streamed (MongoDB 4.4's
 // streaming protocol, which Node's driver and mongosh speak): an answer that ended the stream would be,
 // to the driver, a failure of the server, and it would drop its connections and start over.
-func TestDatabaseForwardMongoWatching(t *testing.T) {
+func TestDatabaseForwardMongoWatching(t *testing.T) { // not beside others: it changes a time all share
 	defer func(was time.Duration) { dbHandshakeWait = was }(dbHandshakeWait)
 	dbHandshakeWait = 300 * time.Millisecond
 	srv := wiretest.Mongo(t, "orders_ro", "m0ngo-s3cret-Pa55", nil)
@@ -379,6 +382,7 @@ func TestDatabaseForwardMongoWatching(t *testing.T) {
 // names the account and its password is passed over; Beacon signs in (LOGIN7 alone inside TLS here),
 // and each batch and sp_executesql is recorded with its rows or error, a password set out.
 func TestDatabaseForwardSQLServer(t *testing.T) {
+	t.Parallel()
 	const password = "mssql-s3cret-Pa55"
 	cfg := selfSigned(t)
 	srv := wiretest.SQLServer(t, "orders_ro", password, tds.EncryptOff, cfg)
@@ -485,6 +489,7 @@ func TestDatabaseForwardSQLServer(t *testing.T) {
 // go on each in a TLS record of its own, as SQL Server reads them, however the client's bytes come: a
 // batch of several packets in one write, here.
 func TestDatabaseForwardSQLServerEncrypted(t *testing.T) {
+	t.Parallel()
 	const password = "mssql-s3cret-Pa55"
 	srv := wiretest.SQLServer(t, "orders_ro", password, tds.EncryptReq, selfSigned(t))
 	e := engineEnv(t, store.DatabaseSQLServer, srv.Addr, "orders_ro", password, "orders")
@@ -535,6 +540,7 @@ func TestDatabaseForwardSQLServerEncrypted(t *testing.T) {
 
 // TestRunCommandEngines: one command on each engine, its result as data, recorded, its output kept.
 func TestRunCommandEngines(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 	p := func(e *env) store.Principal { pr, _ := e.st.Principal("token:claude-code"); return pr }
@@ -652,6 +658,7 @@ func TestRunCommandEngines(t *testing.T) {
 
 // TestCheckDatabaseEngines: the check signs in to each engine and says its version, or why not.
 func TestCheckDatabaseEngines(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	agent := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
 	for _, c := range []struct {

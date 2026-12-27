@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
@@ -149,16 +149,13 @@ func newEnv(t *testing.T) *env {
 	}
 	cfg.Links.Runbook = "https://ops.example/runbooks/{alertname}.md"
 	cfg.Links.GrafanaService = "https://grafana.example/d/svc?var-service={service}"
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := quick.Store(t)
 	e := &env{fs: &fakeFeishu{}, am: &fakeAM{}, push: &fakePush{}, bot: &fakeBot{}, st: st, now: time.Date(2026, 10, 30, 2, 0, 0, 0, time.UTC)}
 	cat := &catalog.Catalog{Locations: []catalog.Location{{ID: "us-los-angeles", Name: "United States - Los Angeles", Region: "overseas"}}}
 	e.b = New(Deps{Config: cfg, Store: st, AM: e.am, Feishu: e.fs, Pushover: e.push, Bot: e.bot, VM: fakeVM{},
 		Catalog: func() *catalog.Catalog { return cat }, Now: func() time.Time { return e.now }})
 	e.fs.count = e.b.CountFeishuCall
+	t.Cleanup(func() { e.b.WaitCalls() })
 	return e
 }
 

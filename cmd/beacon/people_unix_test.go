@@ -3,84 +3,24 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"os/signal"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 )
 
 func TestPeopleCommands(t *testing.T) {
-	hold := make(chan os.Signal, 16)
-	signal.Notify(hold, syscall.SIGTERM)
-	defer signal.Stop(hold)
-
-	d := t.TempDir()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	data := filepath.Join(d, "data")
-	t.Setenv("BEACON_DATA_DIR", data)
-	t.Setenv("BEACON_LANGUAGE", "en")
+	h := newHost(t)
 	t.Setenv("BEACON_PUBLIC_URL", "https://status.example.com")
-	t.Setenv("BEACON_VM_URL", "http://127.0.0.1:1")
+	h.start("-ssh-listen", "127.0.0.1:0")
+	cli := h.cli
 
-	var logs syncBuffer
-	done := make(chan int, 1)
-	go func() {
-		done <- run([]string{
-			"serve",
-			"-data-dir", data,
-			"-listen", addr,
-			"-gateway-listen", "off",
-			"-ssh-listen", "127.0.0.1:0",
-		}, &logs, &logs)
-	}()
-	cli := func(args ...string) (int, string, string) {
-		var out, errb bytes.Buffer
-		code := run(args, &out, &errb)
-		return code, out.String(), errb.String()
-	}
-	// The admin socket may answer before the HTTP listener opens: wait for both.
-	listening := func() bool {
-		c, err := net.DialTimeout("tcp", addr, time.Second)
-		if err == nil {
-			_ = c.Close()
-		}
-		return err == nil
-	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if code, _, _ := cli("user", "list"); code == 0 && listening() {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the service did not answer on its socket:\n%s", logs.String())
-		}
-	}
-	defer func() {
-		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
-		select {
-		case <-done:
-		case <-time.After(15 * time.Second):
-			t.Error("serve did not stop on SIGTERM")
-		}
-	}()
-
-	if !strings.Contains(logs.String(), "https://status.example.com/workspace/setup?code=") {
-		t.Fatalf("no setup link in the log:\n%s", logs.String())
+	if !strings.Contains(h.logs.String(), "https://status.example.com/workspace/setup?code=") {
+		t.Fatalf("no setup link in the log:\n%s", h.logs.String())
 	}
 	code, out, errOut := cli("setup")
 	if code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/setup?code=") || strings.Count(out, "\n") != 1 {
@@ -91,10 +31,10 @@ func TestPeopleCommands(t *testing.T) {
 	}
 	link, _ := url.Parse(strings.TrimSpace(out))
 
-	if page, _ := fetch(t, "http://"+addr+"/api/v1/links/"+url.PathEscape(link.Query().Get("code")), ""); !strings.Contains(page, `"kind": "setup"`) {
+	if page, _ := fetch(t, h.url()+"/api/v1/links/"+url.PathEscape(link.Query().Get("code")), ""); !strings.Contains(page, `"kind": "setup"`) {
 		t.Fatalf("the setup link: %s", page)
 	}
-	if _, set := fetch(t, "http://"+addr+"/api/v1/links/"+url.PathEscape(link.Query().Get("code")),
+	if _, set := fetch(t, h.url()+"/api/v1/links/"+url.PathEscape(link.Query().Get("code")),
 		`{"username": "alice", "password": "correct horse battery"}`); !strings.Contains(set, "__Host-beacon-console=") {
 		t.Fatalf("setup did not sign alice in: %q", set)
 	}
@@ -130,7 +70,7 @@ func TestPeopleCommands(t *testing.T) {
 		!strings.Contains(errOut, "codex mcp add beacon --url https://status.example.com/mcp --bearer-token-env-var BEACON_TOKEN") {
 		t.Fatalf("agent add: %d %q %s", code, out, errOut)
 	}
-	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/token", nil)
+	req, _ := http.NewRequest(http.MethodGet, h.url()+"/api/v1/token", nil)
 	req.Header.Set("Authorization", "Bearer "+secret)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -145,7 +85,7 @@ func TestPeopleCommands(t *testing.T) {
 	// that reaches no machine has no machines:ssh.
 	sameScopes := func(secret, errOut string) {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/token", nil)
+		req, _ := http.NewRequest(http.MethodGet, h.url()+"/api/v1/token", nil)
 		req.Header.Set("Authorization", "Bearer "+secret)
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {

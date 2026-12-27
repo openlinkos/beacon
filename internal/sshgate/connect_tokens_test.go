@@ -29,7 +29,7 @@ func (e *env) tokenClient(t *testing.T, user, secret string, kbd bool) (*ssh.Cli
 		})
 	}
 	return ssh.Dial("tcp", e.addr, &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{auth},
-		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: 5 * time.Second})
+		HostKeyCallback: ssh.FixedHostKey(e.g.d.HostKey.PublicKey()), Timeout: testWait})
 }
 
 // runOn runs cmd on a client's connection and returns its stdout, its stderr and its exit status.
@@ -70,10 +70,13 @@ func openOn(t *testing.T, cl *ssh.Client) <-chan struct{} {
 // signInLog waits for n entries of the SSH sign-in log and returns them, the newest first.
 func signInLog(t *testing.T, st *store.Store, n int) []store.SignIn {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(testWait); ; time.Sleep(10 * time.Millisecond) {
 		got, total, _ := st.SignIns(store.SignInFilter{Kind: store.SignInSSH})
-		if total >= n || time.Now().After(deadline) {
+		if total >= n {
 			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d entries in the SSH sign-in log, want %d: %+v", total, n, got)
 		}
 	}
 }
@@ -84,8 +87,8 @@ func signInLog(t *testing.T, st *store.Store, n int) []store.SignIn {
 // name, get the same refusal a wrong key does; the sign-in log, the audit log and the chat have it all.
 // Agents and tokens get none.
 func TestConnectToken(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	alice, _ := e.people(t)
 	e.accounts(t) // box: beacon (the default) and deploy
@@ -230,8 +233,8 @@ func TestConnectToken(t *testing.T) {
 // TestConnectTokenEnds: a token signs in as many times as it allows, the first within five minutes; what
 // it opened closes when it ends, or when its person revokes it, and it signs in no more.
 func TestConnectTokenEnds(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	alice, _ := e.people(t)
 	ctx := context.Background()
@@ -331,8 +334,8 @@ func TestConnectTokenEnds(t *testing.T) {
 // TestConnectTokenAccessRules: a connection with a token is its person's, checked against the access
 // rules at sign-in and while it is open, as with a key.
 func TestConnectTokenAccessRules(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	_, bob := e.people(t) // an operator, whom the rule for everyone gives every machine
 	ctx := context.Background()
@@ -389,7 +392,7 @@ func (c fakeConn) LocalAddr() net.Addr   { return &net.TCPAddr{IP: net.IPv4(127,
 // TestConnectTokenLockout: each wrong token counts against its address as a failed handshake does; a
 // locked address has even a right token refused unread, so it makes no sign-in.
 func TestConnectTokenLockout(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	t.Parallel()
 	e := setup(t)
 	alice, _ := e.people(t)
 	issued, err := e.g.CreateConnectToken(context.Background(), alice, ConnectTokenInput{Machine: "box"}, "", store.SessionInfo{})

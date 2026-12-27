@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // The docker prober against a fake Engine API on a Unix socket in a temporary directory, and on TCP.
@@ -135,8 +137,7 @@ func TestDockerTCP(t *testing.T) {
 	m := Module{Prober: "docker"}
 	wantReason(t, "a proxy on TCP", runService(t, &Prober{DockerHost: "tcp://" + addr}, m, "api"), "")
 	wantReason(t, "http://", runService(t, &Prober{DockerHost: "http://" + addr}, m, "sick"), ReasonUnhealthy)
-	srv.Close()
-	wantReason(t, "nothing listening", runService(t, &Prober{DockerHost: "tcp://" + addr}, m, "api"), ReasonConnect)
+	wantReason(t, "nothing listening", runService(t, &Prober{DockerHost: "tcp://" + ports.Refusing(t)}, m, "api"), ReasonConnect)
 	if m.check() != nil || m.Protocol() != 4 {
 		t.Errorf("a docker module is of protocol 4: %d", m.Protocol())
 	}
@@ -232,7 +233,7 @@ func TestDockerHost(t *testing.T) {
 		}
 	}
 	wantReason(t, "plain HTTP to an Engine behind TLS", try(DockerModule{Host: host}, "web"), ReasonHTTPStatus)
-	gone := closedAddr(t)
+	gone := ports.Refusing(t)
 	r = try(DockerModule{Host: "tcp://" + gone}, "web")
 	if r.Reason != ReasonConnect || !strings.Contains(r.Detail, "no Docker Engine at tcp://"+gone) {
 		t.Errorf("nothing listening: %+v", r)

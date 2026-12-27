@@ -18,8 +18,8 @@ import (
 // longer run jobs is refused and on record; only the maker changes what it runs, and a person with
 // machines:write may switch it off; agents and tokens schedule nothing.
 func TestScheduledJobs(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()
@@ -129,8 +129,8 @@ func TestScheduledJobs(t *testing.T) {
 // TestSavedJobByHand: a saved job without a schedule is never started by the clock; its maker runs it, the
 // run a job of its own through what they asked with, in its history with how it went; no one else runs it.
 func TestSavedJobByHand(t *testing.T) {
+	t.Parallel()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	ctx := context.Background()
 	code, _, _ := e.st.CreateSetupLink()
@@ -162,7 +162,7 @@ func TestSavedJobByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := e.st.AccountPrincipal("bob")
-	j, err := e.g.WaitJob(ctx, p, started.ID, 10*time.Second)
+	j, err := e.g.WaitJob(ctx, p, started.ID, testWait)
 	if err != nil || j.State != store.JobDone || j.Schedule != v.ID || j.Actor != "bob" || j.Via != "console" || !strings.Contains(j.Results[0].Output, "by-hand") {
 		t.Fatalf("its run: %+v %v", j, err)
 	}
@@ -186,7 +186,6 @@ func TestSavedJobByHand(t *testing.T) {
 func savedJobEnv(t *testing.T) (*env, Actor, ScheduleView) {
 	t.Helper()
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	code, _, _ := e.st.CreateSetupLink()
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
@@ -224,6 +223,7 @@ func runsEnd(t *testing.T, saved string, gates ...*Gate) {
 // TestSavedJobOneRunAtATime: while a run of a saved job goes on, neither its schedule nor its maker starts
 // another, whatever ran in between: here an alert's run on another machine.
 func TestSavedJobOneRunAtATime(t *testing.T) {
+	t.Parallel()
 	e, alice, v := savedJobEnv(t)
 	ctx := context.Background()
 	other, _ := e.st.Machine("box")
@@ -240,7 +240,7 @@ func TestSavedJobOneRunAtATime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if j, ok := e.g.AlertJobEnd(ctx, j.ID, 5*time.Second); !ok || j.State != store.JobDone {
+	if j, ok := e.g.AlertJobEnd(ctx, j.ID, testWait); !ok || j.State != store.JobDone {
 		t.Fatalf("the alert's run: %+v", j)
 	}
 	if n := e.g.runDue(ctx, s.Next); n != 0 {
@@ -262,7 +262,7 @@ func TestSavedJobOneRunAtATime(t *testing.T) {
 		t.Errorf("%d runs", n)
 	}
 	p, _ := e.st.AccountPrincipal("alice")
-	if _, err := e.g.WaitJob(ctx, p, first, 10*time.Second); err != nil {
+	if _, err := e.g.WaitJob(ctx, p, first, testWait); err != nil {
 		t.Fatal(err)
 	}
 	if view, _ := e.g.Schedule(alice, v.ID); view.Running {
@@ -272,6 +272,7 @@ func TestSavedJobOneRunAtATime(t *testing.T) {
 
 // TestRunNowTwice: a saved job asked for several times at once runs once.
 func TestRunNowTwice(t *testing.T) {
+	t.Parallel()
 	e, alice, v := savedJobEnv(t)
 	var wg sync.WaitGroup
 	var ran atomic.Int32
@@ -293,6 +294,7 @@ func TestRunNowTwice(t *testing.T) {
 // TestMissedRuns: a run that Beacon was stopped for is not made up; one a restart or a change of the
 // leader held up for a moment is not lost.
 func TestMissedRuns(t *testing.T) {
+	t.Parallel()
 	e, _, v := savedJobEnv(t)
 	ctx := context.Background()
 	for _, late := range []time.Duration{72 * time.Hour, 3 * time.Minute} {
@@ -317,6 +319,7 @@ func TestMissedRuns(t *testing.T) {
 // does not lead starts nothing; the one that takes over starts the next run, though the run before never
 // came to its end.
 func TestSavedJobOnTwoInstances(t *testing.T) {
+	t.Parallel()
 	e, alice, v := savedJobEnv(t)
 	ctx := context.Background()
 	g2, err := New(e.g.d)

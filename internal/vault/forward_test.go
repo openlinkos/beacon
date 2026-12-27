@@ -1,7 +1,6 @@
 package vault
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
+	"github.com/openlinkos/beacon/internal/testutil/ports"
 )
 
 // fakeForwarders stands in for the five services, each under its own path, checking what Beacon sends.
@@ -141,7 +142,7 @@ func TestForwardedEmailAliases(t *testing.T) {
 		t.Fatal("another person's tokens")
 	}
 	_ = e.db.Storage().View(func(tx kv.Tx) error {
-		if row := tx.Get(bucket, []byte(prefsKey+"bob")); row == nil || bytes.Contains(row, []byte(forwardToken)) {
+		if row := tx.Get(bucket, []byte(prefsKey+"bob")); row == nil || atrest.Holds(row, forwardToken) {
 			t.Fatalf("the stored row: %s", row)
 		}
 		return nil
@@ -184,7 +185,7 @@ func TestForwardedEmailAliases(t *testing.T) {
 	if _, err := alias(ForwardFastmail); err == nil || err.Error() != "Fastmail refused to make a masked address: rateLimit: too many" {
 		t.Errorf("Fastmail's refusal: %v", err)
 	}
-	srv.Close()
+	e.v.d.ForwarderBase[ForwardEmail] = "http://" + ports.Refusing(t) + "/fe"
 	if _, err := alias(ForwardEmail); err == nil || err.Error() != "Forward Email could not be reached" {
 		t.Errorf("unreachable: %v", err)
 	}

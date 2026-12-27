@@ -21,9 +21,8 @@ import (
 // one. A wrong login, a wrong sudo password or a machine that does not show its pinned host key sets
 // nothing up; an agent may not; and no password reaches the audit, the chat or the answer. (The machine
 // here runs a harmless script in place of the setup lines, and a stand-in for sudo.)
-func TestSetupMachine(t *testing.T) {
+func TestSetupMachine(t *testing.T) { // not beside others: it sets the environment
 	needShell(t)
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := setup(t)
 	e.g.testSetupScript = func(m store.Machine) string { return "echo setting up " + m.Name + "\necho done\n" }
 	code, _, _ := e.st.CreateSetupLink()
@@ -48,7 +47,7 @@ func TestSetupMachine(t *testing.T) {
 	sudo := "#!/bin/sh\nn= s=\nwhile [ $# -gt 0 ]; do case \"$1\" in -n) n=1; shift;; -S) s=1; shift;; -p) shift 2;; *) break;; esac; done\n" +
 		"if [ -n \"$n\" ]; then echo 'sudo: a password is required' >&2; exit 1; fi\n" +
 		"if [ -n \"$s\" ]; then IFS= read -r pw; [ \"$pw\" = sudo-pw ] || { echo 'Sorry, try again.' >&2; exit 1; }; fi\nexec \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(fake, "sudo"), []byte(sudo), 0o755); err != nil {
+	if err := writeProgram(filepath.Join(fake, "sudo"), sudo); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", fake+string(os.PathListSeparator)+os.Getenv("PATH"))

@@ -6,15 +6,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/openlinkos/beacon/internal/store"
 )
 
 // TestSavedJobs: a person saves a command with its machines, with a schedule or none (it is then run by
 // hand and has no next run), changes one into the other and runs it; a job with both kinds of schedule, or
 // a token's, is refused.
 func TestSavedJobs(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	t.Parallel()
 	e, _, gate := bastionSetup(t)
 	mux := http.NewServeMux()
 	api := &Server{Bridge: e.Bridge, SSH: gate, Auth: &Auth{Store: e.Store}, Log: slog.Default()}

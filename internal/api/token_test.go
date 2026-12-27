@@ -10,6 +10,7 @@ import (
 )
 
 func TestTokenRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	secret := e.Token(t, "claude-code", "status:read", "alerts:write")
 	code, out := c.do("GET", "/api/v1/token", secret, "")

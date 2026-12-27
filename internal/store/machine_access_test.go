@@ -184,7 +184,7 @@ func TestNamedMachineEnds(t *testing.T) {
 	}
 	audited := 0
 	for _, e := range s.AuditLog(100) {
-		if e.Action == "machine_access_end" && strings.Contains(e.Detail, "ca") {
+		if e.Action == "machine_access_end" && strings.HasPrefix(e.Detail, "access ended to ca") {
 			audited++
 		}
 	}

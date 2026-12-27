@@ -26,6 +26,7 @@ func limited(t *testing.T, st *store.Store, name string, access store.MachineAcc
 // TestTokenDeletionStaysWithinTheCaller: a token is deleted only by a caller with access to all machines
 // holding everything the token holds; an agent's token by the agent itself or a person.
 func TestTokenDeletionStaysWithinTheCaller(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	people(t, e) // bob / codex, an on-call agent with its token
 	admin := limited(t, e.Store, "admin", store.AllAccess(), "status:read", "accounts:write", "machines:ssh", "machines:write")
@@ -84,6 +85,7 @@ func TestTokenDeletionStaysWithinTheCaller(t *testing.T) {
 // TestMachineWritesRefusedThroughTheAPI: the API answers machine.forbidden to a credential that names its
 // machines, for the machine it names as for the others.
 func TestMachineWritesRefusedThroughTheAPI(t *testing.T) {
+	t.Parallel()
 	e, c, _ := lockSetup(t)
 	boxed := limited(t, e.Store, "boxed", store.NamedAccess("edge-1"), "status:read", "machines:ssh", "machines:write")
 	before, _ := e.Store.Machine("edge-1")
@@ -110,6 +112,7 @@ func TestMachineWritesRefusedThroughTheAPI(t *testing.T) {
 // TestMachineAccessIsShown: whoami and the agents say which machines a credential
 // reaches, never an empty value that could be read as all.
 func TestMachineAccessIsShown(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	people(t, e)
 	if err := e.Store.PutMachine(store.Machine{Name: "ca", Address: "ca.example.com:22", User: "beacon", Critical: true}); err != nil {

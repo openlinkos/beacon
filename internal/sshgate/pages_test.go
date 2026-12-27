@@ -13,6 +13,7 @@ import (
 
 // TestReplayLinks checks that chat echoes direct readers to the session through their own sign-in.
 func TestReplayLinks(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	zero := 0
 	rec := store.SessionRecord{ID: "20261102-100000-abcdef-1", Agent: "claude-code", Via: "ssh", Machine: "box", Kind: "exec", Command: "uptime",

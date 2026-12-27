@@ -17,6 +17,7 @@ import (
 // working directory nor standard input there; its protocol is no setting to patch, and a protocol of
 // neither kind is bad input.
 func TestTelnetMachineRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, _ := lockSetup(t)
 	writer := e.Token(t, "writer", "status:read", "machines:write")
 	runner := e.Token(t, "runner", "machines:ssh")
@@ -63,6 +64,7 @@ func TestTelnetMachineRoutes(t *testing.T) {
 // token may not give it, nor anyone for an SSH machine; a prompt that does not compile is bad input;
 // DELETE forgets it. The audit log never holds the password.
 func TestTelnetLoginRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, gate := bastionSetup(t)
 	people(t, e)
 	key, err := secrets.DeriveAEAD(bytes.Repeat([]byte{9}, 32), "beacon/machine-logins/v1")

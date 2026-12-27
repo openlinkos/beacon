@@ -20,6 +20,14 @@ import (
 // Beacon, or a checkpoint).
 const busyTimeout = 15 * time.Second
 
+// synchronous is how a commit waits for the disk: FULL, it is there before the commit answers.
+var synchronous = "FULL"
+
+// SkipDisk has the databases opened from now on leave it to the operating system when a commit reaches the
+// disk. It is for the tests alone, none of which cuts the power: they wait for the disk more than for
+// anything else, and check the same (testutil/quick). TestOnlyTestsSkipTheDisk finds a caller in the product.
+func SkipDisk() { synchronous = "OFF" }
+
 // SQLiteOptions is how a SQLite database is opened. Every database is opened the same way: WAL
 // (readers never wait for the writer), synchronous FULL (every commit is on the disk before it
 // answers), BEGIN IMMEDIATE for writes (the lock is taken before the first statement, never upgraded
@@ -95,13 +103,13 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 		return nil, err
 	}
 	s.log = dsn([2]string{"_pragma", "busy_timeout(" + busyMS(emptyLogWait) + ")"},
-		[2]string{"_pragma", "synchronous(FULL)"})
+		[2]string{"_pragma", "synchronous(" + synchronous + ")"})
 	// the writer: one connection, BEGIN IMMEDIATE, WAL and synchronous FULL
 	if s.write, err = sql.Open("sqlite", dsn(
 		[2]string{"_txlock", "immediate"},
 		[2]string{"_pragma", "busy_timeout(" + busyMS(busyTimeout) + ")"},
 		[2]string{"_pragma", "journal_mode(WAL)"},
-		[2]string{"_pragma", "synchronous(FULL)"},
+		[2]string{"_pragma", "synchronous(" + synchronous + ")"},
 		[2]string{"_pragma", "secure_delete(ON)"},
 	)); err != nil {
 		_ = s.Close()
@@ -209,6 +217,7 @@ func (s *SQLite) View(fn func(Tx) error) error {
 	if err != nil {
 		return readFailed(err)
 	}
+	defer ended(tx)
 	st := &sqliteTx{sqlTx{tx: tx}}
 	err = fn(st)
 	if st.err != nil {
@@ -222,6 +231,10 @@ func (s *SQLite) View(fn func(Tx) error) error {
 	return tx.Rollback() // nothing to commit; releases the snapshot
 }
 
+// ended rolls tx back if fn panicked in it: the server goes on after a panic in a request, and the only
+// connection that writes would stay locked. After a commit or a rollback it does nothing.
+func ended(tx *sql.Tx) { _ = tx.Rollback() }
+
 // Update runs fn in a read-write transaction that began by taking the write lock.
 func (s *SQLite) Update(fn func(Tx) error) error {
 	if s.write == nil {
@@ -231,6 +244,7 @@ func (s *SQLite) Update(fn func(Tx) error) error {
 	if err != nil {
 		return lockError(err)
 	}
+	defer ended(tx)
 	st := &sqliteTx{sqlTx{tx: tx, write: true}}
 	err = fn(st)
 	if st.err != nil {
@@ -255,6 +269,7 @@ func (s *SQLite) UpdateBoth(fn func(tx Tx, raw *sql.Tx) error) error {
 	if err != nil {
 		return lockError(err)
 	}
+	defer ended(tx)
 	st := &sqliteTx{sqlTx{tx: tx, write: true}}
 	err = fn(st, tx)
 	if st.err != nil {

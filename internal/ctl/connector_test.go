@@ -5,13 +5,13 @@ import (
 	"errors"
 	"net"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // fakeMachines is the SSH channel as far as the socket's connector route needs it.
@@ -46,11 +46,7 @@ func (f *fakeMachines) SetConnector(_ context.Context, who sshgate.Actor, name, 
 }
 
 func TestSetMachineConnector(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, _ := quick.Store(t)
 	fm := &fakeMachines{}
 	srv := httptest.NewServer(Handler(st, nil, fm))
 	defer srv.Close()

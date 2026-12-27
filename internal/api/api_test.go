@@ -58,6 +58,7 @@ func serveTestAPI(t *testing.T, e *testutil.Env) client {
 }
 
 func TestAuth(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	read := e.Token(t, "reader", "status:read")
 	if code, _ := c.do("GET", "/api/v1/openapi.yaml", "", ""); code != 200 {
@@ -91,6 +92,7 @@ func TestAuth(t *testing.T) {
 // TestLockoutNamesTheWait checks that a locked address is told it is locked and how long to wait,
 // on the dedicated code, and that a good token does not get past the lockout.
 func TestLockoutNamesTheWait(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	good := e.Token(t, "reader", "status:read")
 	if code, out := c.do("GET", "/api/v1/alerts", "lbt_wrong", ""); code != http.StatusUnauthorized || out["code"] != "auth.invalid" {
@@ -122,6 +124,7 @@ func TestLockoutNamesTheWait(t *testing.T) {
 }
 
 func TestOperations(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	read := e.Token(t, "reader", "status:read")
 	write := e.Token(t, "claude-code", "status:read", "alerts:write")
@@ -189,6 +192,7 @@ func TestOperations(t *testing.T) {
 
 // TestOpenAPIInStep keeps the description and the routes together.
 func TestOpenAPIInStep(t *testing.T) {
+	t.Parallel()
 	var doc struct {
 		Paths map[string]map[string]any `yaml:"paths"`
 	}

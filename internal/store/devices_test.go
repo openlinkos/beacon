@@ -71,6 +71,9 @@ func TestDeviceCredential(t *testing.T) {
 
 	// a new password ends it, with the console sessions
 	secret, _, _ = s.CreateDeviceSession(alice, "Chrome", SessionInfo{}, "")
+	if _, _, ok := s.AuthenticateDevice(secret); !ok {
+		t.Fatal("a new device credential does not work")
+	}
 	if err := s.SetPassword("alice", "another long password", ""); err != nil {
 		t.Fatal(err)
 	}

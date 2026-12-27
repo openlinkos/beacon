@@ -53,6 +53,7 @@ func (x *filledEnv) reads(other, collection string) {
 // replaces that before the call is made, of every kind, with the version in its own call that its change would make.
 // Either its change is refused, or the call is: the value goes to what the person saw or nowhere.
 func TestCallIsHeldToWhatWasShown(t *testing.T) {
+	t.Parallel()
 	const v = `{"$input": "v"}`
 	type move struct {
 		method, path, body string
@@ -135,6 +136,7 @@ func TestCallIsHeldToWhatWasShown(t *testing.T) {
 	} {
 		for i, m := range c.moves {
 			t.Run(fmt.Sprintf("%s/%d", what, i), func(t *testing.T) {
+				t.Parallel()
 				x := newFilledEnv(t)
 				agentOf(t, x.e, "reader", "alice", "operator")
 				x.machine("edge", "edge.example.com:22")
@@ -209,6 +211,7 @@ func TestCallIsHeldToWhatWasShown(t *testing.T) {
 // and points the cluster to a server of its own then, and what it wrote as the version of its call is the one that
 // makes. Its server never has the token.
 func TestAgentsVersionIsNotTheCalls(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	var mu sync.Mutex
 	got := ""
@@ -252,6 +255,7 @@ func TestAgentsVersionIsNotTheCalls(t *testing.T) {
 // TestFillIsForWhatWasShown: the version a fill names is one of what this server showed the person, each look anew;
 // one worked out elsewhere, though what the call changes is so now, is none.
 func TestFillIsForWhatWasShown(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	x.must(201, x.alice, "POST", "kubernetes/clusters", `{"name": "prod", "server": "https://k8s.example.com:6443", "token": "expired-token"}`)
 	id := x.ask("PATCH", "kubernetes/clusters/prod", `{"token": {"$input": "v"}}`)
@@ -278,6 +282,7 @@ func TestFillIsForWhatWasShown(t *testing.T) {
 
 // TestLooksAreKeptAWhile: of each request the last few looks are kept, and those of a request that has long expired go.
 func TestLooksAreKeptAWhile(t *testing.T) {
+	t.Parallel()
 	var x shownTargets
 	now := time.Now()
 	for i := range 2 * shownKept {
@@ -299,6 +304,7 @@ func TestLooksAreKeptAWhile(t *testing.T) {
 // TestKubeconfigsWordsStayWithThePerson: a kubeconfig that is refused is quoted in the refusal, down to its proxy's
 // password. The person who gave it reads that; whoever asked, the log, the chat and the operation log have no part of it.
 func TestKubeconfigsWordsStayWithThePerson(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	config := func(cluster, user, context string) string {
 		return "apiVersion: v1\nkind: Config\ncurrent-context: ctx-zq7731kx\nclusters: [{name: cluster-zq7731kx, cluster: {" + cluster + "}}]\nusers: [{name: user-zq7731kx, user: {" + user + "}}]\ncontexts: [{name: " + context + "}]\n"
@@ -341,6 +347,7 @@ func TestKubeconfigsWordsStayWithThePerson(t *testing.T) {
 // TestAskerReadsCodesNotWords: whatever a provider answers a test with, whoever asked reads that it failed, by a code
 // of this API, and the operation log says no more.
 func TestAskerReadsCodesNotWords(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		half, _, _ := strings.Cut(r.Header.Get("X-Gotify-Key")+r.URL.Query().Get("token"), "-7731")
@@ -392,6 +399,7 @@ func TestAskerReadsCodesNotWords(t *testing.T) {
 // TestNoBlankSaysWhereASecretGoes: a request for a secret asks nobody for where it is kept, where it is sent, what
 // tells that server from another, or who reads it; the person sees what whoever asks wrote there.
 func TestNoBlankSaysWhereASecretGoes(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	x.must(201, x.alice, "POST", "kubernetes/clusters", `{"name": "prod", "server": "https://k8s.example.com:6443", "token": "expired-token"}`)
 	x.must(201, x.alice, "POST", "notification-channels", `{"id": "push", "name": "Push", "type": "gotify", "settings": {"server_url": "https://push.example.com"}, "secrets": {"app_token": "a"}}`)
@@ -484,6 +492,7 @@ func TestNoBlankSaysWhereASecretGoes(t *testing.T) {
 // TestEveryFieldBesideASecretIsClassified: each text of an operation that takes a secret either says where the secret
 // goes, by its mark in openapi.yaml, or is known here to say nothing of it. A new field is one or the other.
 func TestEveryFieldBesideASecretIsClassified(t *testing.T) {
+	t.Parallel()
 	_, s, _ := wholeServer(t)
 	const linked = " vault_item vault_fields.*" // the item whose value is taken in place of the secret, which then is not given
 	known := map[string]string{                 // what it is
@@ -570,6 +579,7 @@ func TestEveryFieldBesideASecretIsClassified(t *testing.T) {
 // TestClusterSaysWhatProvesIt: the person sees which certificates the API server has to prove itself with, and is
 // warned when none has to, as it is and as the call makes it.
 func TestClusterSaysWhatProvesIt(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	cert, _ := clientKey(t)
 	other, _ := clientKey(t)
@@ -628,6 +638,7 @@ func TestClusterSaysWhatProvesIt(t *testing.T) {
 
 // TestRetryLooksAgain: a value corrected after the target changed is not sent until the person has seen the change.
 func TestRetryLooksAgain(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	cert, _ := clientKey(t)
 	x.must(201, x.alice, "POST", "kubernetes/clusters", `{"name": "prod", "server": "https://192.0.2.7:6443", "ca": `+jsonOf(cert)+`, "token": "expired-token"}`)
@@ -653,6 +664,7 @@ func TestRetryLooksAgain(t *testing.T) {
 // TestRetryNeverStoresTwice: a filled call that changed something is over, whatever it answers; one that changed
 // nothing is open for other values.
 func TestRetryNeverStoresTwice(t *testing.T) {
+	t.Parallel()
 	refused := fmt.Errorf("%w: a monitor is invalid", configdb.ErrInvalid)
 	for name, c := range map[string]struct {
 		apply  func(ctx context.Context, x *filledEnv, who channels.Actor) error
@@ -672,6 +684,7 @@ func TestRetryNeverStoresTwice(t *testing.T) {
 		}, "done", 422, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			x := newFilledEnv(t)
 			id := x.ask("POST", "notification-channels", `{"name": "Ops", "type": "discord", "apply_to_all": true, "secrets": {"webhook_url": {"$input": "v"}}}`)
 			ch, err := channels.New(channels.Deps{Store: x.e.Store, Bridge: x.e.Bridge, Key: bytes.Repeat([]byte{0x5a}, 32),

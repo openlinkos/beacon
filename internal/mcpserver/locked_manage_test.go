@@ -31,7 +31,6 @@ import (
 
 func lockMCP(t *testing.T) (*testutil.Env, string) {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
@@ -58,6 +57,7 @@ func lockMCP(t *testing.T) (*testutil.Env, string) {
 }
 
 func TestLockMCPUpdateMachine(t *testing.T) {
+	t.Parallel()
 	e, u := lockMCP(t)
 	before, _ := e.Store.Machine("edge-1")
 	reader := connect(t, u, e.Token(t, "reader", "status:read", "machines:ssh"))

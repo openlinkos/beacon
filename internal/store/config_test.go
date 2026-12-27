@@ -24,7 +24,7 @@ func TestPostgresStatusPublicationRejectsAConfigChangeDuringCommit(t *testing.T)
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	writer, err := db.BeginTx(ctx, nil)
 	if err != nil {

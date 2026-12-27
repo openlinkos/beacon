@@ -173,6 +173,7 @@ func kinds(evs []bridge.Event) string {
 }
 
 func TestTimelineRoutes(t *testing.T) {
+	t.Parallel()
 	w := recordSetup(t)
 	page := timelineOf(t, w, w.auditor, "")
 	if got := kinds(page.Events); !strings.Contains(got, "command file command config kube") {
@@ -221,6 +222,7 @@ func TestTimelineRoutes(t *testing.T) {
 // alert on no machine none of the file transfers and statements in its window; an alert on db its
 // statement on db, but nothing of web, and nothing at all to a reader limited to web.
 func TestAlertTimelineRecords(t *testing.T) {
+	t.Parallel()
 	w := recordSetup(t)
 	at := time.Now().UTC().Add(-5 * time.Minute)
 	if err := w.e.Store.RecordCommands([]store.CommandRecord{{Time: at, Session: w.db, Actor: "auditor", Via: "ssh", Kind: store.KindSQL,
@@ -261,6 +263,7 @@ func TestAlertTimelineRecords(t *testing.T) {
 }
 
 func TestCommandOutputAndDiffRoutes(t *testing.T) {
+	t.Parallel()
 	w := recordSetup(t)
 	code, b, _ := w.raw(t, "GET", "/api/v1/commands/"+strconv.FormatUint(w.webCmd, 10)+"/output", w.auditor, "")
 	var out sshgate.CommandOutput
@@ -290,6 +293,7 @@ func TestCommandOutputAndDiffRoutes(t *testing.T) {
 }
 
 func TestRunHeaders(t *testing.T) {
+	t.Parallel()
 	w := recordSetup(t)
 	writer := w.e.Token(t, "writer", "status:read", "alerts:write")
 	id := testutil.GroupID()
@@ -344,6 +348,7 @@ func unzip(t *testing.T, b []byte) map[string][]byte {
 }
 
 func TestTimelineBundle(t *testing.T) {
+	t.Parallel()
 	w := recordSetup(t)
 	code, b, h := w.raw(t, "POST", "/api/v1/timeline/export", w.auditor, `{"kinds":["session","command","file","config","kube"]}`)
 	if code != 200 || h.Get("Content-Type") != "application/zip" || !strings.Contains(h.Get("Content-Disposition"), "beacon-timeline-") {

@@ -7,6 +7,7 @@ import (
 )
 
 func TestVaultBulkREST(t *testing.T) {
+	t.Parallel()
 	srv, _, agent := vaultServer(t)
 	_, coll := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/collections", `{"name":"Ops","members":[{"kind":"person","name":"bob","permission":"view_without_secrets"}]}`)
 	cid := coll["id"].(string)

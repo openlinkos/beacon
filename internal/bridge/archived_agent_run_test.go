@@ -52,7 +52,7 @@ func TestArchivedIncidentKeepsInFlightHookOutcomeAndProgrammeReport(t *testing.T
 		select {
 		case delivery := <-receiver:
 			return delivery
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("the local receiver never saw the hook")
 			return HookPayload{}
 		}

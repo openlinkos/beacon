@@ -6,6 +6,7 @@ import (
 )
 
 func TestFileAttrs(t *testing.T) {
+	t.Parallel()
 	b := binary.BigEndian.AppendUint32(nil, 0x1|0x4|0x8)
 	b = binary.BigEndian.AppendUint64(b, 1234)
 	b = binary.BigEndian.AppendUint32(b, 0o040755)

@@ -9,19 +9,15 @@ import (
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/secrets"
-	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
 // TestBuiltinProbe: a new install checks from itself; settings from before Beacon's own probe location
 // keep it off. Its public name and region are checked, and a check of another part of Beacon can refuse
 // a change of it.
 func TestBuiltinProbe(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st, path := quick.Store(t)
+	dir := filepath.Dir(path)
 	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
 	if err != nil {
 		t.Fatal(err)

@@ -46,6 +46,7 @@ func (e *env) accounts(t *testing.T) {
 // decide which accounts: here deploy, as which the rule lets the token use the machine in every way
 // Beacon offers (commands, a shell, files, a forwarded port), and no other account.
 func TestAccountsAndUse(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.accounts(t)
@@ -100,6 +101,7 @@ func TestAccountsAndUse(t *testing.T) {
 // TestCommandRecords: every command run through ssh and run_command has a record, with its exit status
 // and its session, whatever it is: Beacon records commands rather than blocking or flagging them.
 func TestCommandRecords(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -139,6 +141,7 @@ func TestCommandRecords(t *testing.T) {
 // the machine, or closed before the command was sent. One that did not run says so, without an exit
 // status. A copy with scp is a file transfer instead, refused or not.
 func TestCommandSessionsHaveRecords(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -269,6 +272,7 @@ func TestCommandSessionsHaveRecords(t *testing.T) {
 // what the screen showed, its edits applied and one from the history written out; a line that was not
 // shown is none.
 func TestLineRecords(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	m, _ := e.st.Machine("box")
 	s := e.g.newSession(Actor{Name: "claude-code", Key: "token:claude-code"}, m, "20261130-120000-abcdef-1")
@@ -308,6 +312,7 @@ func TestLineRecords(t *testing.T) {
 }
 
 func TestClassifyTransfer(t *testing.T) {
+	t.Parallel()
 	for cmd, want := range map[string]transferCommand{
 		"scp -t /tmp/x":        {op: store.TransferUpload, path: "/tmp/x", protocol: "scp"},
 		"scp -r -d -t -- /srv": {op: store.TransferUpload, path: "/srv", protocol: "scp"},
@@ -347,6 +352,7 @@ func packet(typ byte, id uint32, parts ...any) []byte {
 // TestSFTPFilter: SFTP operations are checked one by one, so that one after access ended is answered
 // with permission denied, and the files moved, and refused, are on record with their sizes.
 func TestSFTPFilter(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	e.ruled(t, store.AccessRule{Name: "box", Machines: store.MachineSelector{Names: []string{"box"}}})
 	who := Actor{Name: "claude-code", Via: "ssh", Key: "token:claude-code"}
@@ -436,6 +442,7 @@ func TestSFTPFilter(t *testing.T) {
 // TestTerminateAndWatch: a person sees a session live, its output as it comes, and ends it with a reason;
 // the tool call says who ended it.
 func TestTerminateAndWatch(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -514,6 +521,7 @@ func TestTerminateAndWatch(t *testing.T) {
 
 // TestJobs: a job runs on several machines, each a session; a background job is stopped.
 func TestJobs(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	ctx := context.Background()
@@ -571,6 +579,7 @@ func TestJobs(t *testing.T) {
 // TestMenuResizedAfterItsInput: a terminal that changes its size as its input ends closes the menu, and
 // nothing more.
 func TestMenuResizedAfterItsInput(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	for range 30 {
 		cl, err := e.client(t, "claude-code", e.agentKey)
@@ -600,6 +609,7 @@ func TestMenuResizedAfterItsInput(t *testing.T) {
 
 // TestMenuList: signing in with one's own name opens the menu; without a terminal it lists the machines.
 func TestMenuList(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	e.accounts(t)
@@ -619,6 +629,7 @@ func TestMenuList(t *testing.T) {
 // TestSSHSignIns: the sign-in log has every attempt on the SSH channel: a known key's, to a machine or
 // the menu, accepted or refused for the machine, and a key nobody holds, refused.
 func TestSSHSignIns(t *testing.T) {
+	t.Parallel()
 	needShell(t)
 	e := setup(t)
 	if _, _, code := e.run(t, "box", "true"); code != 0 {
@@ -635,7 +646,7 @@ func TestSSHSignIns(t *testing.T) {
 		t.Fatal("a key nobody holds signed in")
 	}
 	var got []store.SignIn
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(testWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if got, _, _ = e.st.SignIns(store.SignInFilter{Kind: store.SignInSSH}); len(got) >= 4 {
 			break
 		}

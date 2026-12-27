@@ -8,6 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// getTermios is the request that reads a terminal's mode.
+const getTermios = unix.TIOCGETA
+
 // openPTY makes a pseudo-terminal: what a terminal has, and what the program in it has.
 func openPTY() (master, slave *os.File, err error) {
 	master, err = os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)

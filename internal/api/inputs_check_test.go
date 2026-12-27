@@ -47,6 +47,7 @@ func kept(t *testing.T, e *testutil.Env) string {
 // TestInputCheckedWhenAsked: a call that no value could make succeed is refused as the agent asks for the value,
 // with what is wrong with it, and nobody is asked to fill it in.
 func TestInputCheckedWhenAsked(t *testing.T) {
+	t.Parallel()
 	e, s, c := wholeServer(t)
 	e.Store.SetInputKey(twoFactorKey(t))
 	root, helper := agentOf(t, e, "root", "alice", store.PresetOwner), agentOf(t, e, "helper", "alice", "operator")
@@ -118,6 +119,7 @@ func TestInputCheckedWhenAsked(t *testing.T) {
 // TestInputOfEveryChannel: whatever a channel's secrets have to look like, a person is asked for them, and never
 // refused before they answered.
 func TestInputOfEveryChannel(t *testing.T) {
+	t.Parallel()
 	e, _, c := wholeServer(t)
 	e.Store.SetInputKey(twoFactorKey(t))
 	for i, typ := range channels.Types {
@@ -167,6 +169,7 @@ func TestInputOfEveryChannel(t *testing.T) {
 // TestRehearsalsChangeNothing: a rehearsal of each rehearsed route is answered as the call is and changes nothing;
 // the call itself then does.
 func TestRehearsalsChangeNothing(t *testing.T) {
+	t.Parallel()
 	e, s, c := wholeServer(t)
 	token := agentOf(t, e, "root", "alice", store.PresetOwner)
 	p, _ := e.Store.Authenticate(token)
@@ -204,6 +207,7 @@ func TestRehearsalsChangeNothing(t *testing.T) {
 
 // TestOpenAPIChannelTypes keeps the types of notification channel the description lists in step with those there are.
 func TestOpenAPIChannelTypes(t *testing.T) {
+	t.Parallel()
 	_, s, _ := wholeServer(t)
 	op, err := s.Operation("POST", "/api/v1/notification-channels")
 	if err != nil {

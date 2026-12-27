@@ -9,31 +9,18 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/testutil/atrest"
 )
 
 // named lists the records of the database, as bucket/key, that name any of words.
 func named(t *testing.T, s *Store, words ...string) []string {
 	t.Helper()
-	rows, err := s.db.Handle().Query("SELECT bucket, k, v FROM kv ORDER BY bucket, k")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
 	var out []string
-	for rows.Next() {
-		var bucket string
-		var k, v []byte
-		if err := rows.Scan(&bucket, &k, &v); err != nil {
-			t.Fatal(err)
-		}
-		if slices.ContainsFunc(words, func(w string) bool { return strings.Contains(string(k), w) || strings.Contains(string(v), w) }) {
-			out = append(out, bucket+"/"+strings.ReplaceAll(string(k), "\x00", "|"))
-		}
+	for _, w := range words {
+		out = append(out, atrest.Database(t, s.db, w)...)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func putRecord(t *testing.T, s *Store, bucket []byte, key string, v any) {

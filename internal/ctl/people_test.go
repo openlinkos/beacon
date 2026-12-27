@@ -6,19 +6,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/testutil/quick"
 )
 
-func TestMain(m *testing.M) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { quick.Main(m) }
 
 // TestPeopleOverTheSocket: beacon setup, user and agent commands and token claim, as the command line
 // sends them over the admin socket.
@@ -132,11 +129,7 @@ func TestPeopleOverTheSocket(t *testing.T) {
 
 // TestRevokeClosesSessions: revoking a token on the command line rechecks what is open on the channel.
 func TestRevokeClosesSessions(t *testing.T) {
-	st, err := store.Open(t.TempDir() + "/s.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st, _ := quick.Store(t)
 	fm := &fakeMachines{}
 	srv := httptest.NewServer(Handler(st, nil, fm))
 	defer srv.Close()
