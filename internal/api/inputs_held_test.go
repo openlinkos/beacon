@@ -304,6 +304,7 @@ func TestLooksAreKeptAWhile(t *testing.T) {
 // TestKubeconfigsWordsStayWithThePerson: a kubeconfig that is refused is quoted in the refusal, down to its proxy's
 // password. The person who gave it reads that; whoever asked, the log, the chat and the operation log have no part of it.
 func TestKubeconfigsWordsStayWithThePerson(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	config := func(cluster, user, context string) string {
 		return "apiVersion: v1\nkind: Config\ncurrent-context: ctx-zq7731kx\nclusters: [{name: cluster-zq7731kx, cluster: {" + cluster + "}}]\nusers: [{name: user-zq7731kx, user: {" + user + "}}]\ncontexts: [{name: " + context + "}]\n"
