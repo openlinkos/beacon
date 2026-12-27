@@ -524,10 +524,7 @@ func TestExec(t *testing.T) {
 }
 
 func TestShell(t *testing.T) {
-	needShell(t)
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	needBash(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
 	if err != nil {
@@ -547,8 +544,13 @@ func TestShell(t *testing.T) {
 	if err := s.Shell(); err != nil {
 		t.Fatal(err)
 	}
+	seen := 0
 	for _, line := range []string{"cd / && pwd", "false", "printf 'a\\nb\\n'", "exit"} {
-		time.Sleep(300 * time.Millisecond)
+		waitFor(t, "the shell's prompt", func() bool {
+			said := out.String()[seen:]
+			return strings.HasSuffix(said, "$ ") || strings.HasSuffix(said, "# ")
+		})
+		seen = len(out.String())
 		_, _ = in.Write([]byte(line + "\n"))
 	}
 	_ = s.Wait()
@@ -581,10 +583,7 @@ func TestShell(t *testing.T) {
 // TestShellTypeAhead types every line before the first prompt, as ssh -tt fed from a pipe does: the
 // shell still names each command.
 func TestShellTypeAhead(t *testing.T) {
-	needShell(t)
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	needBash(t)
 	e := setup(t)
 	cl, err := e.client(t, "box", e.agentKey)
 	if err != nil {
