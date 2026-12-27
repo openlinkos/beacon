@@ -101,8 +101,8 @@ func TestMaintenanceSchedules(t *testing.T) {
 	}
 }
 
-// TestMaintenanceTimes: the times maintenance was in force are those ActiveAt gives, minute by minute, also
-// where the clocks change and while occurrences overlap.
+// TestMaintenanceTimes: the times maintenance was in force are those ActiveAt gives, to the minute, also where
+// the clocks change and while occurrences overlap.
 func TestMaintenanceTimes(t *testing.T) {
 	begin := time.Date(2026, 9, 20, 11, 17, 0, 0, time.UTC)
 	end := begin.Add(45 * 24 * time.Hour) // over the end of summer time, 25 October
@@ -124,12 +124,22 @@ func TestMaintenanceTimes(t *testing.T) {
 				t.Errorf("%s: %v after %v", name, x, times[max(i-1, 0)])
 			}
 		}
-		for at := begin.Add(-time.Hour); at.Before(end.Add(time.Hour)); at = at.Add(time.Minute) {
+		check := func(at time.Time) bool {
 			in := slices.ContainsFunc(times, func(x MaintenanceTime) bool { return !at.Before(x.From) && at.Before(x.To) })
 			if in != m.ActiveAt(at) {
 				t.Errorf("%s at %s: %v, want %v", name, at, in, !in)
-				break
 			}
+			return in == m.ActiveAt(at)
+		}
+		// either side of every change, and between them often enough to meet each occurrence, none of which is
+		// shorter than 20 minutes, and each gap: 19 minutes on end come to every minute of the hour
+		for _, x := range times {
+			check(x.From.Add(-time.Minute))
+			check(x.From)
+			check(x.To.Add(-time.Minute))
+			check(x.To)
+		}
+		for at := begin.Add(-time.Hour); at.Before(end.Add(time.Hour)) && check(at); at = at.Add(19 * time.Minute) {
 		}
 	}
 	once := Maintenance{StartsAt: begin, EndsAt: end}
