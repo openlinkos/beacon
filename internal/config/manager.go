@@ -163,6 +163,18 @@ type SettingsInput struct {
 	gone []string
 }
 
+// SavedBy says who saves the settings, for the healing rules, which are whoever's saved them: p's key when it is a
+// person or an agent, or no one; the credential p came with, since an OAuth sign-in may allow less than the agent has;
+// whether p is an agent, and may run jobs, as a rule that runs one does with its rights; whether p may change who the
+// recipients are, which only who administers does; and the run and the reason who came with, for the record.
+func (in *SettingsInput) SavedBy(p store.Principal, why store.Cause) {
+	in.Cause = why
+	in.ByAgent, in.NoJobs, in.SamePeople = p.Agent != "", !p.Has("machines:ssh"), !p.Administers()
+	if p.ActsForPerson() {
+		in.By, in.ByCred = p.Key(), p.Cred()
+	}
+}
+
 // Manager coordinates reading, encrypting, validating and hot-reloading Beacon's database settings.
 type Manager struct {
 	store   *store.Store
@@ -606,6 +618,9 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 	compiled, err := Compile(nextCfg, nextSec)
 	if err == nil {
 		err = carriedSettings(m.cfg, compiled, m.sec, in.Secrets)
+	}
+	if err == nil {
+		err = m.staysPut(compiled, &nextSec, in.Linked)
 	}
 	if err == nil {
 		err = m.knownChats(nextCfg.Feishu.OnCall, nextSec)

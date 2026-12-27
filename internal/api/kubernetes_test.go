@@ -141,8 +141,9 @@ func TestAClusterFromAVaultItem(t *testing.T) {
 	const token = "sa-token-from-an-item"
 	item := x.must(201, x.alice, "POST", "vault/items", `{"type": "api", "name": "Cluster token", "collection_ids": ["`+x.ops+`"], "api": {"endpoint": "https://k8s.example.com", "secret": "`+token+`"}}`)
 	id := item["id"].(string)
-	from := `"vault_item": "` + id + `"`
-	c := x.must(201, x.alice, "POST", "kubernetes/clusters", `{"name": "prod", "server": "https://192.0.2.7:6443", `+from+`}`)
+	named := `"vault_item": "` + id + `"`
+	from := named + `, "destination": "https://192.0.2.7:6443"`
+	c := x.must(201, x.alice, "POST", "kubernetes/clusters", `{"name": "prod", "server": "https://192.0.2.7:6443", `+named+`}`)
 	link, _ := c["link"].(map[string]any)
 	if link["item_id"] != id || link["item_name"] != "Cluster token" || link["state"] != "current" || link["pushed_at"] == nil || link["destination"] != "https://192.0.2.7:6443" {
 		t.Errorf("the new cluster's link: %v", link)
@@ -152,7 +153,7 @@ func TestAClusterFromAVaultItem(t *testing.T) {
 			t.Errorf("%s: %d %v", body, code, out)
 		}
 	}
-	x.must(400, x.alice, "POST", "kubernetes/clusters", `{"name": "other", "kubeconfig": "apiVersion: v1", `+from+`}`)
+	x.must(400, x.alice, "POST", "kubernetes/clusters", `{"name": "other", "kubeconfig": "apiVersion: v1", `+named+`}`)
 
 	// the agent root edits the collection; helper may only use the item, and learns nothing of it from the cluster
 	if code, out := x.c.do("PATCH", "/api/v1/kubernetes/clusters/prod", x.root, `{`+from+`}`); code != 200 || out["link"].(map[string]any)["created_by"] != "alice / root" {
@@ -170,13 +171,13 @@ func TestAClusterFromAVaultItem(t *testing.T) {
 	if code, out := x.c.do("PATCH", "/api/v1/kubernetes/clusters/prod", helper, `{`+from+`}`); code != 403 || out["code"] != "vault.use_only" {
 		t.Errorf("helper, who may use the item: %d %v", code, out)
 	}
-	if code, out := x.c.do("POST", "/api/v1/kubernetes/clusters", helper, `{"name": "mine", "server": "https://evil.example.com", `+from+`}`); code != 403 || out["code"] != "vault.use_only" {
+	if code, out := x.c.do("POST", "/api/v1/kubernetes/clusters", helper, `{"name": "mine", "server": "https://evil.example.com", `+named+`}`); code != 403 || out["code"] != "vault.use_only" {
 		t.Errorf("helper adds a cluster of its own with it: %d %v", code, out)
 	}
 	if out := x.must(200, x.alice, "PATCH", "kubernetes/clusters/prod", `{"token": "typed"}`); out["link"] != nil {
 		t.Errorf("a typed token leaves the link: %v", out["link"])
 	}
-	x.must(201, x.alice, "POST", "vault/links", `{"item_id": "`+id+`", "kind": "cluster", "place": "prod"}`)
+	x.must(201, x.alice, "POST", "vault/links", `{"item_id": "`+id+`", "kind": "cluster", "place": "prod", "destination": "https://192.0.2.7:6443"}`)
 	if out := x.must(200, x.alice, "GET", "kubernetes/clusters/prod", ""); out["link"] == nil {
 		t.Error("linked from the item, and its page does not say so")
 	}

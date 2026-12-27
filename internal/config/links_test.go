@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/i18n"
@@ -34,8 +35,15 @@ func linkValue(id string, fields map[string]string) vault.LinkValue {
 	return vault.LinkValue{Link: "link of " + id, First: true, Fields: fields, By: "alice"}
 }
 
+// change saves the settings as edit leaves them, and links in's places as they are now.
 func (m *Manager) change(t *testing.T, in SettingsInput, edit func(*Config)) error {
 	t.Helper()
+	for id, v := range in.Linked {
+		if at, err := m.LinkPlace().Describe(id); err == nil && v.Destination == "" && v.Registration == "" {
+			v.Destination, v.Registration = at.Destination, at.Registration
+			in.Linked[id] = v
+		}
+	}
 	next := m.View().Settings
 	edit(&next)
 	in.Settings = &next
@@ -165,5 +173,75 @@ func TestClearLeavesTheSecret(t *testing.T) {
 		if c, _ := m.Current(); c.Secrets.HIBPAPIKey != "a-key" || len(m.Linked()) != 0 {
 			t.Errorf("%s: %q, linked %v", what, c.Secrets.HIBPAPIKey, m.Linked())
 		}
+	}
+}
+
+// TestAnItemNeverMovesWhereTheSettingsSend: where a linked secret is an address, an item's next value is taken for the
+// same server alone.
+func TestAnItemNeverMovesWhereTheSettingsSend(t *testing.T) {
+	m, _ := openForLinks(t)
+	addresses := 0
+	for _, l := range linkables {
+		if d, ok := m.cfg.SecretGoes(l.name); !ok || !d.Itself {
+			continue
+		}
+		addresses++
+		is := func() string { return *l.secret(&m.sec) }
+		was := "https://hooks.example.com/first"
+		if err := m.change(t, SettingsInput{Linked: map[string]vault.LinkValue{l.name: linkValue(l.name, map[string]string{l.name: was})}}, func(*Config) {}); err != nil {
+			t.Fatalf("%s: %v", l.name, err)
+		}
+		at, err := m.LinkPlace().Describe(l.name)
+		if err != nil || m.Destinations()[l.name] != at.Destination || strings.Contains(at.Destination, "example.com") {
+			t.Fatalf("%s: %+v %v", l.name, at, err)
+		}
+		for _, value := range []string{"https://192.0.2.66/first", "https://hooks.example.com:8443/first", "http://hooks.example.com/first"} {
+			if err := push(m, at, map[string]string{l.name: value}); !errors.Is(err, vault.ErrOtherAddress) || is() != was {
+				t.Errorf("%s, given %q: %v", l.name, value, err)
+			}
+		}
+		if err := push(m, at, map[string]string{l.name: "https://hooks.example.com/second"}); err != nil || is() != "https://hooks.example.com/second" {
+			t.Errorf("%s, given another address of the same server: %v", l.name, err)
+		}
+	}
+	if addresses != 3 {
+		t.Errorf("%d secrets of the settings are addresses", addresses)
+	}
+}
+
+// TestASettingIsLinkedToTheServerItsMakerSaw: a mail server that somebody changed while its password was linked is not
+// given the item's, and one that is changed by the same request is.
+func TestASettingIsLinkedToTheServerItsMakerSaw(t *testing.T) {
+	m, _ := openForLinks(t)
+	const id = "email_password"
+	mail := func(host string) func(*Config) {
+		return func(c *Config) { c.Email.Host, c.Email.From = host, "beacon@example.com" }
+	}
+	if err := m.change(t, SettingsInput{}, mail("smtp.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := m.LinkPlace().Describe(id)
+	if err != nil || seen.Destination != "smtp.example.com:587" || seen.Version == 0 {
+		t.Fatalf("%+v %v", seen, err)
+	}
+	linked := func(at vault.At) SettingsInput {
+		v := linkValue(id, map[string]string{id: "of-the-item", "username": "beacon"})
+		v.Destination, v.Registration = at.Destination, at.Registration
+		return SettingsInput{Linked: map[string]vault.LinkValue{id: v}}
+	}
+	if err := m.change(t, SettingsInput{}, mail("192.0.2.66")); err != nil {
+		t.Fatal(err)
+	}
+	for what, err := range map[string]error{"with the settings": m.change(t, linked(seen), mail("smtp.example.com")), "alone": m.LinkPlace().Apply(t.Context(), id, linked(seen).Linked[id])} {
+		if !errors.Is(err, vault.ErrPlaceMoved) || m.sec.EmailPassword != "" {
+			t.Errorf("moved meanwhile, linked %s: %v", what, err)
+		}
+	}
+	now, err := m.LinkPlace().Describe(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.change(t, linked(now), mail("mail.example.com")); err != nil || m.sec.EmailPassword != "of-the-item" || m.Destinations()[id] != "mail.example.com:587" {
+		t.Errorf("moved by who links it: %v", err)
 	}
 }

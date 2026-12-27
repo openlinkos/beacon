@@ -102,7 +102,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 	if !ok {
 		return
 	}
-	savedBy(p, who, &in)
+	in.SavedBy(p, store.Cause{Run: who.Run, Reason: who.Reason})
 	warning, had := s.watchAlerts(), s.Settings.Linked()
 	_, view, err := s.Settings.Update(r.Context(), who.Name, who.Via, in)
 	switch {

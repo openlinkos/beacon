@@ -363,24 +363,33 @@ func putDatabase(tx kv.Tx, d Database) error {
 
 // Databases lists the databases by name.
 func (s *Store) Databases() []Database {
+	out, _ := s.FindDatabases()
+	return out
+}
+
+// FindDatabases is Databases for whoever has to tell that there are none from that they could not be read.
+func (s *Store) FindDatabases() ([]Database, error) {
 	var out []Database
-	_ = s.db.View(func(tx kv.Tx) error {
+	err := s.db.View(func(tx kv.Tx) error {
 		out = databases(tx)
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
+	return out, err
 }
 
 // Database returns the database called name.
 func (s *Store) Database(name string) (Database, bool) {
+	d, err := s.FindDatabase(name)
+	return d, err == nil
+}
+
+// FindDatabase is Database for whoever has to tell a database that is not there (ErrNotFound) from one that could not
+// be read.
+func (s *Store) FindDatabase(name string) (Database, error) {
 	var d Database
-	ok := false
-	_ = s.db.View(func(tx kv.Tx) error {
-		d, ok = getDatabase(tx, name)
-		return nil
-	})
-	return d, ok
+	err := s.db.View(func(tx kv.Tx) error { return findKey(tx, bucketDatabases, []byte(name), &d) })
+	return d, err
 }
 
 // DatabaseCheck decides, in the same transaction, whether a database may change from before (nil: a new

@@ -46,7 +46,7 @@ smoke_vault_grant() {
 # so what the login has become is read from the database's account and the item's links. The channel signs for the
 # private alert receiver, which takes no other secret than its own: only the changed item lets the test through.
 smoke_vault_links() {
-  local value body collection item channel_item channel revision
+  local value body collection item goes channel_item channel revision
   value=$(openssl rand -hex 32)
   printf '::add-mask::%s\n' "$value"
   collection=$(owner_api POST /vault/collections --data '{"name": "Reference links"}' | jq -er '.id | select(length > 0)')
@@ -55,7 +55,8 @@ smoke_vault_links() {
   item=$(owner_api POST /vault/items --data "$body" | jq -er '.id | select(length > 0)')
   revision=$(owner_api GET "/vault/items/$item" | jq -er '.revision')
   owner_api POST /databases --data '{"name": "reference", "engine": "postgres", "address": "192.0.2.1", "accounts": [{"name": "app"}]}' >/dev/null
-  owner_api PUT /databases/reference/accounts/app/login --data "$(jq -nc --arg item "$item" '{vault_item: $item}')" |
+  goes=$(owner_api GET /databases/reference | jq -er '.destination | select(length > 0)')
+  owner_api PUT /databases/reference/accounts/app/login --data "$(jq -nc --arg item "$item" --arg goes "$goes" '{vault_item: $item, destination: $goes}')" |
     jq -e --arg item "$item" '.accounts[0] | .login_set and .link.item_id == $item and .link.state == "current"' >/dev/null
   body=$(jq -nc --arg value "$value" --argjson revision "$revision" '{revision: $revision, login: {password: $value}}')
   revision=$(owner_api PATCH "/vault/items/$item" --data "$body" |

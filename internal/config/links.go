@@ -161,13 +161,17 @@ func placeIDs(rules []Agent) []string {
 	return out
 }
 
-// boundTo is where the secret of the place id goes, and a digest of all that makes it the same place.
+// boundTo is where the secret of the place id goes, as people read it, and a digest of all that makes it the same place:
+// the server too when that is a secret itself.
 func (m *Manager) boundTo(id string, c *Config, sec *Secrets) (destination, registration string) {
 	d, _ := c.SecretGoes(id)
 	kind := ""
 	if a, ok := ruleOf(id, c.Agents); ok {
 		d, _ = c.RuleSecretGoes(a.Key(), false)
 		kind = a.Kind
+	}
+	if d.Itself {
+		d.Address, _ = valueAt(id, c, sec)
 	}
 	server := secrets.ServerOf(d.Address)
 	switch id {
@@ -197,7 +201,7 @@ func (m *Manager) placeAt(id string) (vault.At, error) {
 	if !ok {
 		return vault.At{}, vault.ErrNoPlace
 	}
-	at := vault.At{ID: id, Name: placeWords(i18n.EN, id, m.cfg.Agents)}
+	at := vault.At{ID: id, Name: placeWords(i18n.EN, id, m.cfg.Agents), Version: m.version}
 	at.Destination, at.Registration = m.boundTo(id, m.cfg, &m.sec)
 	if v != "" {
 		src := m.sec.Sources[id]
@@ -277,9 +281,22 @@ func (m *Manager) LinkInputs(in *SettingsInput, from map[string]vault.FromItem) 
 				asked[l.with] = ""
 			}
 		}
-		out[id] = vault.LinkInput{Item: f.Item, Kind: LinkKind, Place: id, Fields: asked, Name: placeWords(i18n.EN, id, next.Agents)}
+		f.Fields = asked
+		out[id] = f.Input(LinkKind, id, placeWords(i18n.EN, id, next.Agents))
 	}
 	return out, nil
+}
+
+// Destinations are where the secrets in force go that a link may give, by the place's id, whether they are set or not:
+// what who links one to a vault item says they saw. A section has those that are its own (SecretSection).
+func (m *Manager) Destinations() map[string]string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := map[string]string{}
+	for _, id := range placeIDs(m.cfg.Agents) {
+		out[id], _ = m.boundTo(id, m.cfg, &m.sec)
+	}
+	return out
 }
 
 // gives reports whether u sets or clears the secret of the place id.
@@ -330,7 +347,7 @@ func (m *Manager) takeLinked(next *Config, in *SettingsInput, actor string) (map
 		if err != nil && !errors.Is(err, vault.ErrNoPlace) { // a new rule's is not there yet
 			return nil, err
 		}
-		if err := v.Fits(at); err != nil {
+		if err := v.Fits(at); err != nil { // as it is before anything of this change
 			return nil, err
 		}
 		src := store.SecretSource{Link: v.Link, By: v.By, At: now}
@@ -363,6 +380,19 @@ func (m *Manager) takeLinked(next *Config, in *SettingsInput, actor string) (map
 	}
 	in.Secrets = &up
 	return given, nil
+}
+
+// staysPut refuses a value that the vault brings by itself when the secret would go elsewhere with it, once c and sec
+// are in force: whoever changes an item says nothing of where the settings send. It is called with m.mu held.
+func (m *Manager) staysPut(c *Config, sec *Secrets, linked map[string]vault.LinkValue) error {
+	for id, v := range linked {
+		at := vault.At{}
+		at.Destination, at.Registration = m.boundTo(id, c, sec)
+		if err := v.Stays(at); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // agentSecretField is what a link calls the secret of a healing rule.
@@ -458,19 +488,21 @@ func (p LinkPlace) Takes(id, _ string, asked map[string]string) ([]vault.LinkFie
 		}
 		l.name = agentSecretField
 	}
-	want := []vault.LinkField{{To: l.name}}
+	want := []vault.LinkField{{To: l.name, Sealed: true}}
 	if l.with != "" {
 		if from, given := asked[l.with]; given && strings.TrimSpace(from) == "" {
 			asked = maps.Clone(asked)
 			delete(asked, l.with)
 		} else {
-			want = append(want, vault.LinkField{To: l.with, From: "username", Optional: true})
+			want = append(want, vault.LinkField{To: l.with, From: "username", Optional: true, Sealed: l.also != nil})
 		}
 	}
 	return vault.LinkFields(asked, want...)
 }
 
-// Apply is vault.LinkPlace's: a change of the settings as Update makes it.
+// Apply is vault.LinkPlace's: a change of the settings as Update makes it. Whoever links a secret gives it, as when they
+// name the item to the settings' own route, and a rule it is of is theirs then (SavedBy). What the vault brings by
+// itself says nothing of whose the rules are.
 func (p LinkPlace) Apply(ctx context.Context, id string, v vault.LinkValue) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -478,7 +510,11 @@ func (p LinkPlace) Apply(ctx context.Context, id string, v vault.LinkValue) erro
 	if _, err := p.Describe(id); err != nil {
 		return err
 	}
-	_, _, err := p.m.Update(ctx, v.By, "vault", SettingsInput{Linked: map[string]vault.LinkValue{id: v}, pushed: true, Note: "from the vault"})
+	in := SettingsInput{Linked: map[string]vault.LinkValue{id: v}, pushed: !v.First, Note: "from the vault"}
+	if v.First {
+		in.SavedBy(v.As, vault.CauseOf(ctx))
+	}
+	_, _, err := p.m.Update(ctx, v.By, "vault", in)
 	return err
 }
 

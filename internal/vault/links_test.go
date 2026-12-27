@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -22,14 +23,24 @@ type shelf struct {
 	keeps   bool            // a place written wrongly: it keeps the mark when its address changes
 	fails   error           // what Apply answers
 	down    error           // what Describe answers
+	unread  error           // what MayChange answers
 	before  func()          // called as Apply begins
 	applied int
 }
 
 type shelfRecord struct {
 	address, registration string
+	version               int64
 	values                map[string]string
 	link, by              string
+}
+
+// registered is what makes r the same place: with the server its value leads to, when that is an address itself.
+func (r shelfRecord) registered() string {
+	if r.address == "webhook" {
+		return r.registration + secrets.ServerOf(r.values["password"])
+	}
+	return r.registration
 }
 
 func newShelf() *shelf {
@@ -45,7 +56,7 @@ func (f *shelf) at(id string) (At, error) {
 	if !ok {
 		return At{}, ErrNoPlace
 	}
-	return At{ID: id, Name: strings.ReplaceAll(id, "/", " / "), Destination: r.address, Registration: r.registration, Link: r.link, SetBy: r.by}, nil
+	return At{ID: id, Name: strings.ReplaceAll(id, "/", " / "), Destination: r.address, Registration: r.registered(), Version: r.version, Link: r.link, SetBy: r.by}, nil
 }
 
 func (f *shelf) Describe(id string) (At, error) {
@@ -69,12 +80,15 @@ func (f *shelf) List() ([]At, error) {
 }
 
 func (f *shelf) Takes(_, _ string, asked map[string]string) ([]LinkField, error) {
-	return LinkFields(asked, LinkField{To: "username", From: "username", Optional: true}, LinkField{To: "password"})
+	return LinkFields(asked, LinkField{To: "username", From: "username", Optional: true}, LinkField{To: "password", Sealed: true})
 }
 
 func (f *shelf) MayChange(p store.Principal, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.unread != nil {
+		return fmt.Errorf("%w: %w", ErrPlaceUnread, f.unread)
+	}
 	if _, ok := f.records[id]; !ok || !f.may[p.Name()] {
 		return ErrNoPlace
 	}
@@ -100,6 +114,9 @@ func (f *shelf) Apply(ctx context.Context, id string, v LinkValue) error {
 	}
 	r := f.records[id]
 	r.values, r.link, r.by = maps.Clone(v.Fields), v.Link, v.By
+	if err := v.Stays(At{Destination: r.address, Registration: r.registered()}); err != nil {
+		return err
+	}
 	f.records[id] = r
 	return ctx.Err()
 }
@@ -163,7 +180,10 @@ func newLinkEnv(t *testing.T) *linkEnv {
 	return e
 }
 
-func (e *linkEnv) input() LinkInput { return LinkInput{Item: e.item.ID, Kind: "shelf", Place: orders} }
+// input links the item to the place where whoever asks has just seen it.
+func (e *linkEnv) input() LinkInput {
+	return LinkInput{Item: e.item.ID, Kind: "shelf", Place: orders, Destination: e.shelf.get(orders).address}
+}
 
 func (e *linkEnv) link(p store.Principal) LinkView {
 	e.t.Helper()
@@ -509,9 +529,8 @@ func TestALinkedItemStaysOutOfTheTrash(t *testing.T) {
 	want(t, e.v.EndLink(e.ctx, e.carol, "console", l.ID), ErrDenied, "carol unlinks")
 	want(t, e.v.EndLink(e.ctx, e.agent, "mcp", strings.Repeat("0", 32)), ErrNotFound, "no such link")
 	e.shelf.may = map[string]bool{}
-	want(t, e.v.EndLink(e.ctx, e.bob, "console", l.ID), ErrDenied, "bob, who only edits the item, unlinks")
-	if err := e.v.EndLink(e.ctx, e.alice, "console", l.ID); err != nil {
-		t.Fatal(err)
+	if err := e.v.EndLink(e.ctx, e.bob, "console", l.ID); err != nil {
+		t.Fatalf("bob, who edits the item and may not change the place, unlinks: %v", err)
 	}
 	if got := e.shelf.get(orders); got.link != "" || got.values["password"] != "Correct-Horse-9" {
 		t.Fatalf("the place keeps its value, as a typed one: %+v", got)

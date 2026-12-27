@@ -3,7 +3,7 @@
 // sends the typed ones as ever, and the others by the same names in vault_secrets:
 //
 //	const from = useSecretSources()
-//	<LinkedSecret name="bot_token" link={channel.links?.bot_token} onChange={from.take} …><input id=… /></LinkedSecret>
+//	<LinkedSecret name="bot_token" link={channel.links?.bot_token} goes={channel.destinations?.bot_token} onChange={from.take} …><input id=… /></LinkedSecret>
 //	disabled={!from.ready}
 //	const body = { secrets: from.typed(secrets), vault_secrets: from.body() }
 import { useCallback, useEffect, useState } from 'react'
@@ -51,8 +51,9 @@ export function useSecretSources(): SecretSources {
 export const brings = (link: VaultLink | undefined, field: string): boolean => !!link?.fields.some(f => f.to === field)
 
 // LinkedSecret is a secret's field: the input it is given for typing one, or the item its value comes from and when that
-// last came. stale: the form sends it elsewhere than it was linked to go, so that it is typed or chosen again.
-export function LinkedSecret({ id, name, label, typedLabel, help, types, link, stale = false, error, disabled, onChange, children }: {
+// last came. goes: where it is sent, as the place answered it (its destinations), none for a place that is new.
+// stale: the form sends it elsewhere than it was linked to go, so that it is typed or chosen again.
+export function LinkedSecret({ id, name, label, typedLabel, help, types, link, goes, stale = false, error, disabled, onChange, children }: {
   id: string
   name: string
   label: string
@@ -60,6 +61,7 @@ export function LinkedSecret({ id, name, label, typedLabel, help, types, link, s
   help?: ReactNode // of the typed one
   types: ItemType[]
   link?: VaultLink
+  goes?: string
   stale?: boolean
   error?: string
   disabled?: boolean
@@ -67,11 +69,11 @@ export function LinkedSecret({ id, name, label, typedLabel, help, types, link, s
   children: ReactNode
 }) {
   const { t, format } = useI18n()
-  const from = useVaultSource(link)
+  const from = useVaultSource(link, undefined, goes)
   const { typed, linked } = from
   const { item } = from.choice
   const ready = from.ready && !(linked && stale)
-  useEffect(() => onChange(name, { typed, ready, item, body: from.body }), [name, typed, ready, item, onChange]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onChange(name, { typed, ready, item, body: from.body }), [name, typed, ready, item, goes, onChange]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onChange(name, null), [name, onChange])
   const moved = linked && stale ? t('The destination changed. Give its secrets again.') : undefined
   const updated = linked && link?.pushed_at ? t('Updated {when}', { when: format.dateTime(link.pushed_at) }) : undefined

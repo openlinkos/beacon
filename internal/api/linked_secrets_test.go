@@ -114,6 +114,47 @@ func fromItem(name, id string) string {
 	return `, "vault_secrets": {"` + name + `": {"vault_item": "` + id + `"}}`
 }
 
+// fromItemTo is fromItem for a place there is, which the maker of the link saw send to destination.
+func fromItemTo(name, id, destination string) string {
+	return `, "vault_secrets": {"` + name + `": {"vault_item": "` + id + `", "destination": "` + destination + `"}}`
+}
+
+// goes is where the place sends its credential, as its own GET answers alice.
+func (x *linkedEnv) goes(kind, place string) string {
+	x.t.Helper()
+	of, field, _ := strings.Cut(place, "/")
+	out := map[string]any{}
+	switch kind {
+	case "channel":
+		out, _ = x.must(200, x.alice, "GET", "notification-channels/"+of, "")["destinations"].(map[string]any)
+	case "cluster":
+		out, field = x.must(200, x.alice, "GET", "kubernetes/clusters/"+of, ""), "server"
+	case "database":
+		out, field = x.must(200, x.alice, "GET", "databases/"+of, ""), "destination"
+	case "telnet":
+		out, _ = x.must(200, x.alice, "GET", "machines/"+of, "")["machine"].(map[string]any)
+		field = "destination"
+	case "setting":
+		for name, sec := range SettingsSections {
+			if slices.Contains(sec.secrets, config.SecretSection(place)) {
+				out, _ = x.must(200, x.alice, "GET", "settings/"+name, "")["destinations"].(map[string]any)
+			}
+		}
+		field = place
+	}
+	to, ok := out[field].(string)
+	if !ok {
+		x.t.Fatalf("the %s %s does not say where it sends: %v", kind, place, out)
+	}
+	return to
+}
+
+// linkBody links the place to the item from the vault, as alice sees the place now.
+func (x *linkedEnv) linkBody(item, kind, place string) string {
+	x.t.Helper()
+	return fmt.Sprintf(`{"item_id": "%s", "kind": "%s", "place": "%s", "destination": "%s"}`, item, kind, place, x.goes(kind, place))
+}
+
 func linkOf(out map[string]any, name string) map[string]any {
 	links, _ := out["links"].(map[string]any)
 	l, _ := links[name].(map[string]any)
@@ -167,7 +208,7 @@ func TestChannelTakesItsSecretFromTheVault(t *testing.T) {
 		t.Errorf("the user name did not come along: %v", out)
 	}
 	// one the form gives is typed, and stays
-	x.must(200, x.alice, "PUT", "notification-channels/mail", `{"name": "Mail", "settings": {"host": "smtp.example.com", "from": "beacon@example.com", "to": "ops@example.com", "username": "own@example.com"}`+fromItem("password", mail)+`}`)
+	x.must(200, x.alice, "PUT", "notification-channels/mail", `{"name": "Mail", "settings": {"host": "smtp.example.com", "from": "beacon@example.com", "to": "ops@example.com", "username": "own@example.com"}`+fromItemTo("password", mail, "smtp.example.com:587")+`}`)
 	x.change(mail, login("other@example.com", "Mail-Pass-3"))
 	out := x.must(200, x.alice, "GET", "notification-channels/mail", "")
 	if out["settings"].(map[string]any)["username"] != "own@example.com" || linkOf(out, "password")["state"] != "current" {
@@ -302,7 +343,7 @@ func TestMovedPlaceGetsNothing(t *testing.T) {
 	}
 
 	// a push that was on its way as the place moved: its mark, its server and its registration are looked at in the save
-	x.must(200, x.alice, "PUT", "notification-channels/phones", gotify(ours.URL, fromItem("app_token", token)))
+	x.must(200, x.alice, "PUT", "notification-channels/phones", gotify(ours.URL, fromItemTo("app_token", token, ours.URL)))
 	place := x.s.Channels.LinkPlace()
 	at, err := place.Describe("phones/app_token")
 	if err != nil || at.Link == "" {
@@ -326,7 +367,7 @@ func TestMovedPlaceGetsNothing(t *testing.T) {
 	// and the settings, as a whole and by their section
 	for _, how := range []string{"section", "whole"} {
 		mail := x.item("Mail "+how, login("beacon@example.com", "Mail-Pass-1"))
-		x.must(200, x.alice, "PATCH", "settings/email", `{"settings": {"email": {"host": "smtp.example.com", "username": "", "from": "beacon@example.com"}}`+fromItem("email_password", mail)+`}`)
+		x.must(200, x.alice, "PATCH", "settings/email", `{"settings": {"email": {"host": "smtp.example.com", "username": "", "from": "beacon@example.com"}}`+fromItemTo("email_password", mail, x.goes("setting", "email_password"))+`}`)
 		var code int
 		var out map[string]any
 		if how == "section" {
@@ -435,7 +476,7 @@ func TestLinkedSecretIsRefused(t *testing.T) {
 		"who acts on alerts":          {"PATCH", "settings/alerting", `{` + fromItem("feishu_encrypt_key", token)[2:] + `}`, "bad_input"},
 		"half a key":                  {"PATCH", "settings/ssh", `{` + fromItem("s3_access_key_id", token)[2:] + `}`, "bad_input"},
 		"a rule there is not":         {"PATCH", "settings/alerting", `{` + fromItem("agent_secrets/none", token)[2:] + `}`, "bad_input"},
-		"a value the settings refuse": {"PATCH", "settings/alerting", `{` + fromItem("bark_url", token)[2:] + `}`, "settings.invalid"},
+		"a value the settings refuse": {"PATCH", "settings/alerting", `{` + fromItemTo("bark_url", token, "Bark")[2:] + `}`, "settings.invalid"},
 	} {
 		if status, out := x.alice.do(r.method, "/api/v1/"+r.path, r.body); status < 400 || out["code"] != r.code || strings.Contains(fmt.Sprint(out), "a-gotify-token") {
 			t.Errorf("%s: %d %v", what, status, out)
@@ -482,7 +523,7 @@ func TestUseIsNotEnoughToLink(t *testing.T) {
 	if code, out := add(); code != 403 || out["code"] != "vault.use_only" {
 		t.Errorf("a channel: %d %v", code, out)
 	}
-	if code, out := x.c.do("PATCH", "/api/v1/settings/alerting", helper, `{`+fromItem("pushover_token", token)[2:]+`}`); code != 403 || out["code"] != "vault.use_only" {
+	if code, out := x.c.do("PATCH", "/api/v1/settings/alerting", helper, `{`+fromItemTo("pushover_token", token, "https://api.pushover.net")[2:]+`}`); code != 403 || out["code"] != "vault.use_only" {
 		t.Errorf("a setting: %d %v", code, out)
 	}
 	if c, _ := x.s.Settings.Current(); len(x.s.Channels.List()) != 0 || c.Secrets.PushoverToken != "" {
@@ -509,8 +550,8 @@ func TestRehearsalLinksNothing(t *testing.T) {
 		want               int
 	}{
 		{"POST", "notification-channels", gotify("https://push.example.com", fromItem("app_token", token)), 201},
-		{"PATCH", "settings/vault", `{` + fromItem("hibp_api_key", token)[2:] + `}`, 200},
-		{"PATCH", "settings/alerting", `{` + fromItem("bark_url", token)[2:] + `}`, 422},
+		{"PATCH", "settings/vault", `{` + fromItemTo("hibp_api_key", token, "https://haveibeenpwned.com")[2:] + `}`, 200},
+		{"PATCH", "settings/alerting", `{` + fromItemTo("bark_url", token, "Bark")[2:] + `}`, 422},
 		{"POST", "notification-channels", gotify("https://push.example.com", fromItem("app_token", "none")), 404},
 	} {
 		before := kept(t, x.e)
@@ -537,11 +578,11 @@ func TestLinkedValueIsNowhereElse(t *testing.T) {
 	var answers []string
 	say := func(out map[string]any) { b, _ := json.Marshal(out); answers = append(answers, string(b)) }
 	say(x.must(201, x.alice, "POST", "notification-channels", `{"name": "Phone", "type": "bark"`+fromItem("device_url", bark)+`}`))
-	say(x.must(200, x.alice, "PATCH", "settings/alerting", `{`+fromItem("bark_url", bark)[2:]+`}`))
+	say(x.must(200, x.alice, "PATCH", "settings/alerting", `{`+fromItemTo("bark_url", bark, "Bark")[2:]+`}`))
 	x.change(bark, apiSecret(second))
 	links := x.change(bark, apiSecret(broken)) // no address: neither place takes it
 	for _, place := range []string{"phone/device_url", "bark_url"} {
-		if l := links[place]; l["state"] != "behind" || l["reason"] != vault.LinkRefused {
+		if l := links[place]; l["state"] != "behind" || l["reason"] != vault.LinkAddress && l["reason"] != vault.LinkRefused {
 			t.Errorf("%s took what is no address: %v", place, l)
 		}
 		say(links[place])
@@ -585,7 +626,7 @@ func TestEndedLinkLeavesTheSecret(t *testing.T) {
 	in := newInbox(t)
 	token, key := x.item("Gotify", apiSecret("first-gotify-token")), x.item("Breaches", apiSecret("first-breach-key"))
 	made := x.must(201, x.alice, "POST", "notification-channels", gotify(in.URL, fromItem("app_token", token)))
-	out := x.must(200, x.alice, "PATCH", "settings/vault", `{`+fromItem("hibp_api_key", key)[2:]+`}`)
+	out := x.must(200, x.alice, "PATCH", "settings/vault", `{`+fromItemTo("hibp_api_key", key, "https://haveibeenpwned.com")[2:]+`}`)
 	for _, l := range []map[string]any{linkOf(made, "app_token"), linkOf(out, "hibp_api_key")} {
 		if err := x.s.Vault.EndLink(context.Background(), x.principal("alice"), "console", l["id"].(string)); err != nil {
 			t.Fatal(err)
@@ -601,11 +642,11 @@ func TestEndedLinkLeavesTheSecret(t *testing.T) {
 		t.Errorf("after the end of the link: %q", in.got())
 	}
 
-	x.must(200, x.alice, "PATCH", "settings/vault", `{`+fromItem("hibp_api_key", key)[2:]+`}`)
+	x.must(200, x.alice, "PATCH", "settings/vault", `{`+fromItemTo("hibp_api_key", key, "https://haveibeenpwned.com")[2:]+`}`)
 	if out := x.must(200, x.alice, "PATCH", "settings/vault", `{"secrets": {"hibp_api_key": "a-typed-key"}}`); out["links"] != nil {
 		t.Errorf("typed over a link: %v", out)
 	}
-	x.must(200, x.alice, "PUT", "notification-channels/phones", gotify(in.URL, fromItem("app_token", token)))
+	x.must(200, x.alice, "PUT", "notification-channels/phones", gotify(in.URL, fromItemTo("app_token", token, in.URL)))
 	if code, out := x.alice.do("DELETE", "/api/v1/notification-channels/phones", ""); code >= 300 {
 		t.Fatalf("removing it: %d %v", code, out)
 	}
@@ -623,7 +664,7 @@ func TestLinkFromTheItem(t *testing.T) {
 	x.must(201, x.alice, "POST", "notification-channels", gotify(in.URL, `, "secrets": {"app_token": "a-typed-token"}`))
 	x.must(200, x.alice, "PATCH", "settings/general", `{"secrets": {"healthchecks_bridge_url": "https://hc-ping.example.com/a"}}`)
 	ping := x.item("Ping", apiSecret("https://hc-ping.example.com/b"))
-	for _, l := range []vault.LinkInput{{Item: token, Kind: "channel", Place: "phones/app_token"}, {Item: ping, Kind: "setting", Place: "healthchecks_bridge_url"}} {
+	for _, l := range []vault.LinkInput{{Item: token, Kind: "channel", Place: "phones/app_token", Destination: in.URL}, {Item: ping, Kind: "setting", Place: "healthchecks_bridge_url", Destination: "healthchecks.io"}} {
 		if v, err := x.s.Vault.Link(t.Context(), x.principal("alice"), "console", l, nil); err != nil || v.State != "current" {
 			t.Fatalf("%+v: %+v %v", l, v, err)
 		}

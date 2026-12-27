@@ -2,7 +2,7 @@
 // vault item it comes from (POST /api/v1/vault/links, and vault_item in the place's own route). A form that takes a
 // typed secret puts its fields inside VaultSource, which offers an item in their place:
 //
-//	const from = useVaultSource(account.link)
+//	const from = useVaultSource(account.link, undefined, database.destination) // where the page says the value goes
 //	<VaultSource from={from} id="db-login" types={['login']}>…the typed fields…</VaultSource>
 //	<VaultSource from={from} id="hibp" label={t('API key')} types={['api']}><input id="hibp" …/></VaultSource> // a single one
 //	disabled={!from.ready}
@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, errorText, useResource } from '../../lib/api'
+import { ApiError, api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Link, href } from '../../lib/router'
 import { useMe } from '../../lib/session'
@@ -28,11 +28,14 @@ const linkReasons: Record<string, string> = {
   maker_item: msg('whoever linked it may not read the item any more'),
   maker_place: msg('whoever linked it may not change this place any more'),
   moved: msg('its address is not the one that was linked'),
+  address: msg('the address in the item is another one now'),
   item_reprompt: msg('the item asks for a password each time'),
   item_field: msg('the item has no such field any more'),
+  item_hidden: msg('the item keeps this field hidden now'),
   item_gone: msg('the item is not available'),
   refused: msg('the value was not accepted there'),
   unavailable: msg('it could not be reached'),
+  relink: msg('it has to be linked again'),
 }
 
 // LinkState says that a place does not have its item's value, and why; nothing while it has.
@@ -83,9 +86,9 @@ export function placePage(kind: string, place: string): string {
   return href('/settings/general')
 }
 
-// UsedBy lists the places that take their credential from an item, with a button to unlink one for whoever manages
+// UsedBy lists the places that take their credential from an item, with a button to unlink one for whoever may edit
 // the item.
-export function UsedBy({ links, manage, onChanged }: { links: VaultLink[]; manage: boolean; onChanged: () => void }) {
+export function UsedBy({ links, edit, onChanged }: { links: VaultLink[]; edit: boolean; onChanged: () => void }) {
   const { t } = useI18n()
   const words = useWords()
   const [confirm, confirmDialog] = useConfirm()
@@ -111,7 +114,7 @@ export function UsedBy({ links, manage, onChanged }: { links: VaultLink[]; manag
               <small>{[t(placeKinds[l.kind] ?? l.kind), l.destination && placeAddress(l.destination, words)].filter(Boolean).join(' · ')}</small>
             </span>
             <LinkState link={l} />
-            {manage && <button type="button" className="icon-button" onClick={() => unlink(l)} title={t('Unlink')} aria-label={t('Unlink {name}', { name: nameOf(l) })}><Icon name="x" size="xs" /></button>}
+            {edit && <button type="button" className="icon-button" onClick={() => unlink(l)} title={t('Unlink')} aria-label={t('Unlink {name}', { name: nameOf(l) })}><Icon name="x" size="xs" /></button>}
           </li>
         ))}
       </ul>
@@ -127,16 +130,25 @@ export type VaultChoice = {
   typed: boolean // the value is typed in the form's own fields
   linked: boolean // the link the place has stays as it is
   ready: boolean // nothing is left to choose
-  body: { vault_item?: string; vault_fields?: Record<string, string> } // what the place's route takes for the item chosen; {} otherwise
+  body: { vault_item?: string; vault_fields?: Record<string, string>; destination?: string } // what the place's route takes for the item chosen; {} otherwise
   set: (v: Partial<Choice>) => void
   choice: Choice
   link?: VaultLink
 }
 type Choice = { mode: 'typed' | 'linked' | 'item'; item?: Item; fields: Record<string, string> }
 
+// linkError is what a refused login says: when an item was chosen, the place that changed since the form opened may
+// be another one now, and a second try sends the same.
+export function linkError(err: unknown, from: VaultChoice): string {
+  const changed = !!from.body.vault_item && err instanceof ApiError && ['database.changed', 'machine.changed'].includes(err.code)
+  return errorText(changed ? new ApiError(err.status, 'vault.place_moved', '') : err)
+}
+
 // useVaultSource keeps where a form's value comes from: typed, the link the place has, or an item chosen now. wants
-// are the fields asked for one by one, as a certificate and its key in two fields of an item.
-export function useVaultSource(link?: VaultLink, wants?: WantedField[]): VaultChoice {
+// are the fields asked for one by one, as a certificate and its key in two fields of an item. goes is where the form
+// says the value is sent, as the place answered it, and none for a place that is new: Beacon refuses to send it
+// anywhere else.
+export function useVaultSource(link?: VaultLink, wants?: WantedField[], goes?: string): VaultChoice {
   const [choice, setChoice] = useState<Choice>({ mode: link ? 'linked' : 'typed', fields: {} })
   useEffect(() => { setChoice({ mode: link ? 'linked' : 'typed', fields: {} }) }, [link?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const { mode, item } = choice
@@ -144,7 +156,7 @@ export function useVaultSource(link?: VaultLink, wants?: WantedField[]): VaultCh
   return {
     typed: mode === 'typed', linked: mode === 'linked', choice, link,
     ready: mode !== 'item' || !!item && Object.values(fields).every(Boolean),
-    body: mode === 'item' && item ? { vault_item: item.id, ...(wants?.length && { vault_fields: fields }) } : {},
+    body: mode === 'item' && item ? { vault_item: item.id, ...(wants?.length && { vault_fields: fields }), destination: goes } : {},
     set: v => setChoice(c => ({ ...c, ...v })),
   }
 }

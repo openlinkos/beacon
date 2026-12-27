@@ -15,20 +15,20 @@ type everyKind struct {
 	kind, place, name string
 	method, path      string
 	typed             string // the body with a typed value
-	from              string // and with an item's, %s for its ID
+	from              string // and with an item's: %s for its ID, and for where alice sees that the place sends
 	content           func(version string) string
 }
 
 var everyPlace = []everyKind{
 	{"channel", "phones/app_token", "Phones", "PUT", "notification-channels/phones", gotify("https://push.example.com", `, "secrets": {"app_token": "typed-token"}`),
-		gotify("https://push.example.com", fromItem("app_token", "%s")), func(v string) string { return apiSecret("push-token-" + v) }},
-	{"cluster", "prod", "prod", "PATCH", "kubernetes/clusters/prod", `{"token": "typed-token"}`, `{"vault_item": "%s"}`, func(v string) string { return apiSecret("sa-token-" + v) }},
-	{"database", "orders/app", "orders / app", "PUT", "databases/orders/accounts/app/login", `{"user": "app", "password": "typed-password"}`, `{"vault_item": "%s"}`,
+		gotify("https://push.example.com", fromItemTo("app_token", "%s", "%s")), func(v string) string { return apiSecret("push-token-" + v) }},
+	{"cluster", "prod", "prod", "PATCH", "kubernetes/clusters/prod", `{"token": "typed-token"}`, `{"vault_item": "%s", "destination": "%s"}`, func(v string) string { return apiSecret("sa-token-" + v) }},
+	{"database", "orders/app", "orders / app", "PUT", "databases/orders/accounts/app/login", `{"user": "app", "password": "typed-password"}`, `{"vault_item": "%s", "destination": "%s"}`,
 		func(v string) string { return login("app", "db-password-"+v) }},
 	{"setting", "email_password", "Mail server password", "PATCH", "settings/email",
 		`{"settings": {"email": {"host": "smtp.example.com", "username": "beacon", "from": "beacon@example.com"}}, "secrets": {"email_password": "typed-password"}}`,
-		`{"vault_secrets": {"email_password": {"vault_item": "%s"}}}`, func(v string) string { return login("beacon", "mail-password-"+v) }},
-	{"telnet", "switch-1/admin", "switch-1 / admin", "PUT", "machines/switch-1/accounts/admin/login", `{"username": "admin", "password": "typed-password"}`, `{"vault_item": "%s"}`,
+		`{"vault_secrets": {"email_password": {"vault_item": "%s", "destination": "%s"}}}`, func(v string) string { return login("beacon", "mail-password-"+v) }},
+	{"telnet", "switch-1/admin", "switch-1 / admin", "PUT", "machines/switch-1/accounts/admin/login", `{"username": "admin", "password": "typed-password"}`, `{"vault_item": "%s", "destination": "%s"}`,
 		func(v string) string { return login("admin", "device-password-"+v) }},
 }
 
@@ -77,9 +77,9 @@ func TestEveryKindOfPlace(t *testing.T) {
 	for i, k := range everyPlace {
 		items[k.kind] = x.item("For "+k.kind, k.content("1"))
 		if i%2 == 0 { // from the vault's own route, and from the place's
-			x.must(201, x.carol, "POST", "vault/links", fmt.Sprintf(`{"item_id": "%s", "kind": "%s", "place": "%s"}`, items[k.kind], k.kind, k.place))
+			x.must(201, x.carol, "POST", "vault/links", x.linkBody(items[k.kind], k.kind, k.place))
 		} else {
-			x.must(200, x.carol, k.method, k.path, fmt.Sprintf(k.from, items[k.kind]))
+			x.must(200, x.carol, k.method, k.path, fmt.Sprintf(k.from, items[k.kind], x.goes(k.kind, k.place)))
 		}
 	}
 	linked := func(when, state, reason string) {
@@ -207,7 +207,7 @@ func TestAnAgentLinksALogin(t *testing.T) {
 		t.Fatalf("the agent finds %d items", len(items))
 	}
 	item := items[0].(map[string]any)["id"].(string)
-	out := do(200, "PUT", "databases/shop/accounts/app/login", `{"vault_item": "`+item+`"}`)
+	out := do(200, "PUT", "databases/shop/accounts/app/login", `{"vault_item": "`+item+`", "destination": "db.example.com:5432"}`)
 	if a := out["accounts"].([]any)[0].(map[string]any); a["login_set"] != true || a["link"].(map[string]any)["item_id"] != item {
 		t.Errorf("the database: %v", a)
 	}

@@ -6,13 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -20,7 +20,7 @@ import (
 // it, and by the sweep for what did not arrive.
 
 const (
-	placeTime   = 20 * time.Second // the longest a place may take to store a value
+	placeTime   = 20 * time.Second // the longest anybody waits for a place (Service.placeTime)
 	pendingTime = 10 * time.Minute // a link still being made after this was interrupted
 	sweepLinks  = time.Minute
 	maxLinkWait = 6 * time.Hour // the longest until a place that did not take a value is asked again
@@ -32,13 +32,71 @@ func (s *Service) pushContext(ctx context.Context) context.Context {
 	return context.WithValue(context.WithoutCancel(ctx), keptKey{}, nil)
 }
 
-// lockPlace has one push, link or unlink at a time touch a place, and returns what lets go of it. It is taken
-// before s.mu, never while holding it.
-func (s *Service) lockPlace(kind, id string) (unlock func()) {
-	m, _ := s.placeLocks.LoadOrStore(kind+"\x00"+id, &sync.Mutex{})
-	mu := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+// lockPlace has one push, link or unlink at a time touch a place, and returns what lets go of it, or an error when
+// another holds it for longer than placeTime or ctx ends. It is taken before s.mu, never while holding it.
+func (s *Service) lockPlace(ctx context.Context, kind, id string) (unlock func(), err error) {
+	m, _ := s.placeLocks.LoadOrStore(kind+"\x00"+id, make(chan struct{}, 1))
+	held := m.(chan struct{})
+	ctx, cancel := context.WithTimeout(ctx, s.placeTime)
+	defer cancel()
+	select {
+	case held <- struct{}{}:
+		return func() { <-held }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// heldTells are lines for the chat about a place that is locked. They are sent once it is not: the chat may be slow,
+// and the next change of the place does not wait for it.
+type heldTells struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+type heldTellsKey struct{}
+
+// holdTells has the writes made with the context it returns keep their lines for the chat until send. Within another
+// holdTells the outer one sends them.
+func (s *Service) holdTells(ctx context.Context) (_ context.Context, send func()) {
+	if ctx.Value(heldTellsKey{}) != nil {
+		return ctx, func() {}
+	}
+	h := &heldTells{}
+	return context.WithValue(ctx, heldTellsKey{}, h), func() {
+		h.mu.Lock()
+		lines := h.lines
+		h.lines = nil
+		h.mu.Unlock()
+		s.say(ctx, lines)
+	}
+}
+
+// tellChat sends lines to the chat, or keeps them for who holds them back.
+func (s *Service) tellChat(ctx context.Context, lines []string) {
+	h, ok := ctx.Value(heldTellsKey{}).(*heldTells)
+	if !ok {
+		s.say(ctx, lines)
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lines = append(h.lines, lines...)
+}
+
+func (s *Service) say(ctx context.Context, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	_, bot, _ := s.settings()
+	if bot == nil {
+		return
+	}
+	for _, t := range lines {
+		if err := bot.Send(ctx, t); err != nil {
+			s.d.Log.WarnContext(ctx, "could not echo the vault action")
+		}
+	}
 }
 
 // peek runs fn on the vault as it is, for Beacon itself, and changes nothing.
@@ -52,7 +110,13 @@ func (s *Service) peek(fn func(*state) error) error {
 	})
 }
 
-// linkValues are the values of an item's fields by the place's names, and those among them that are secret.
+// hiddenField refuses an item's secret for a field that a place shows (LinkField.Sealed).
+type hiddenField struct{ error }
+
+func (e hiddenField) Unwrap() error { return e.error }
+
+// linkValues are the values of an item's fields by the place's names, and those among them that are secret. What the
+// item keeps secret goes only to a field the place never shows.
 func (s *Service) linkValues(it *itemRow, fields []LinkField) (map[string]string, []string, error) {
 	c, err := s.unseal(it)
 	if err != nil {
@@ -64,6 +128,9 @@ func (s *Service) linkValues(it *itemRow, fields []LinkField) (map[string]string
 		v, err := fieldOf(it.Type, &c, f.From, func() (string, error) {
 			return "", inputErr("a TOTP code changes every half minute, so it cannot be linked")
 		})
+		if err == nil && v.secret && !f.Sealed {
+			err = hiddenField{inputErr(quoteName(f.To) + " is shown to whoever sees this place, so it takes no field the item keeps secret, as it does " + quoteName(v.name))}
+		}
 		if err != nil {
 			if f.Optional {
 				continue
@@ -90,9 +157,21 @@ func (s *Service) linkDigest(link string, values map[string]string) []byte {
 	return m.Sum(nil)
 }
 
-// withoutValue is a place's error for whoever asked: err itself, or one that says no more when it holds a value.
+// withoutValue is a place's error for whoever asked: err itself, or one that says no more when it holds a value, as
+// the item has it, trimmed, or escaped or encoded in one of the ways programs write one (mask).
 func withoutValue(err error, secret []string) error {
-	if slices.ContainsFunc(secret, func(v string) bool { return v != "" && strings.Contains(err.Error(), v) }) {
+	text := err.Error()
+	var forms []mask.Secret
+	holds := false
+	for _, v := range secret {
+		tidy := strings.TrimSpace(v)
+		holds = holds || tidy != "" && strings.Contains(text, tidy) // also what is too short for a mask
+		forms = append(forms, mask.Secret{Value: v}, mask.Secret{Value: tidy})
+	}
+	if !holds {
+		_, holds = mask.New(forms...).Answer([]byte(text), true)
+	}
+	if holds {
 		return inputErr("the item's value was not accepted there")
 	}
 	return err
@@ -136,7 +215,9 @@ func (st *state) checkLink(l *linkRow) linkCheck {
 	c.item = *it
 	values, _, err := st.s.linkValues(it, l.Fields)
 	if err != nil {
-		c.reason = LinkNoField
+		if c.reason = LinkNoField; errors.As(err, new(hiddenField)) {
+			c.reason = LinkHidden
+		}
 		return c
 	}
 	c.digest = st.s.linkDigest(l.ID, values)
@@ -158,11 +239,40 @@ func (st *state) checkLink(l *linkRow) linkCheck {
 // errLinkOver is a link that ended while its value was on the way.
 var errLinkOver = errors.New("the link has ended")
 
-// pushAll pushes the links whose items a change saved, one after another, so that whoever made it sees what became
-// of each.
+// pushAll pushes the links whose items a change saved, one after another, so that whoever made it sees what became of
+// each. They wait placeTime for all of them: the rest goes on without them, and what does not arrive the sweep brings.
 func (s *Service) pushAll(ctx context.Context, links []string, by doer) {
-	for _, id := range links {
-		s.push(ctx, id, by, false)
+	if len(links) == 0 {
+		return
+	}
+	s.within(func() {
+		for _, id := range links {
+			s.pushWithin(ctx, id, by, false)
+		}
+	})
+}
+
+// pushWithin is push, left to itself when the place takes longer than placeTime: the next one does not wait for it.
+func (s *Service) pushWithin(ctx context.Context, id string, by doer, sweep bool) {
+	if !s.within(func() { s.push(ctx, id, by, sweep) }) {
+		s.d.Log.WarnContext(ctx, "a place takes long to store the value of the item it is linked to; the others go on without it", "link", id)
+	}
+}
+
+// within runs fn and waits placeTime for it at most. It reports whether fn is done, which goes on by itself when not.
+func (s *Service) within(fn func()) bool {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	t := time.NewTimer(s.placeTime)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+		return false
 	}
 }
 
@@ -183,7 +293,14 @@ func (s *Service) push(ctx context.Context, id string, by doer, sweep bool) {
 	if err != nil || place == nil {
 		return
 	}
-	defer s.lockPlace(kind, at)()
+	ctx, tell := s.holdTells(ctx)
+	defer tell() // once the lock is let go of
+	unlock, err := s.lockPlace(ctx, kind, at)
+	if err != nil {
+		s.d.Log.WarnContext(ctx, "a place is still taking an earlier value; it is brought up to date later", "kind", kind, "place", at)
+		return
+	}
+	defer unlock()
 	if err := s.pushTo(ctx, place, id, by, sweep); err != nil && !errors.Is(err, errLinkOver) {
 		s.d.Log.WarnContext(ctx, "could not bring a place's credential up to date with the vault; it is tried again", "kind", kind, "place", at, "err", err)
 	}
@@ -227,10 +344,16 @@ func (s *Service) pushTo(ctx context.Context, place LinkPlace, id string, by doe
 		return s.outcome(ctx, c, by, "")
 	case c.reason != "":
 		return s.outcome(ctx, c, by, c.reason)
-	case place.MayChange(c.maker, c.link.Place) != nil:
-		return s.outcome(ctx, c, by, LinkMakerPlace)
+	case c.link.Reason == LinkAddress && c.link.Tried == c.item.Version: // no less of another address since
+		return nil
 	case sweep && c.link.Reason == LinkRefused && c.link.Tried == c.item.Version && s.d.Now().Before(c.link.Next):
 		return nil
+	}
+	switch refused := place.MayChange(c.maker, c.link.Place); {
+	case errors.Is(refused, ErrPlaceUnread):
+		return s.outcome(ctx, c, by, LinkUnavailable)
+	case refused != nil:
+		return s.outcome(ctx, c, by, LinkMakerPlace)
 	}
 	err = s.write(ctx, nil, func(st *state, _ who) error {
 		l := st.links[id]
@@ -256,7 +379,7 @@ func (s *Service) pushTo(ctx context.Context, place LinkPlace, id string, by doe
 		return err
 	}
 	c.digest = s.linkDigest(id, values)
-	bounded, cancel := context.WithTimeout(ctx, placeTime)
+	bounded, cancel := context.WithTimeout(ctx, s.placeTime)
 	defer cancel()
 	err = place.Apply(bounded, c.link.Place, LinkValue{Link: id, Destination: c.link.Destination, Registration: c.link.Registration,
 		Fields: values, By: c.item.UpdatedBy})
@@ -266,6 +389,8 @@ func (s *Service) pushTo(ctx context.Context, place LinkPlace, id string, by doe
 		return s.outcome(ctx, c, by, "")
 	case errors.Is(err, ErrPlaceMoved):
 		return s.outcome(ctx, c, by, LinkMoved)
+	case errors.Is(err, ErrOtherAddress): // whoever may change the place says whether its credential may go there
+		return s.outcome(ctx, c, by, LinkAddress)
 	case errors.Is(err, ErrPlaceTaken):
 		return s.over(ctx, id, by, "its value or its address was changed there")
 	case errors.Is(err, ErrNoPlace):
@@ -354,7 +479,11 @@ func (s *Service) LinkEnded(ctx context.Context, p store.Principal, via, kind, i
 	if err != nil || len(ids) == 0 {
 		return
 	}
-	defer s.lockPlace(kind, id)()
+	unlock, err := s.lockPlace(ctx, kind, id)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	if ids, err = linked(); err != nil {
 		return
 	}
@@ -404,7 +533,7 @@ func (s *Service) SweepLinks(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		s.push(ctx, l.ID, beaconItself, true)
+		s.pushWithin(ctx, l.ID, beaconItself, true)
 	}
 	return nil
 }
@@ -412,7 +541,11 @@ func (s *Service) SweepLinks(ctx context.Context) error {
 // takeBack forgets a link nobody was told was made. Its place may have the value, which stays there as a typed one.
 func (s *Service) takeBack(ctx context.Context, l linkRow) {
 	if place := s.placeOf(l.Kind); l.Place != "" && place != nil {
-		defer s.lockPlace(l.Kind, l.Place)()
+		unlock, err := s.lockPlace(ctx, l.Kind, l.Place)
+		if err != nil {
+			return
+		}
+		defer unlock()
 		pending := false
 		if err := s.peek(func(st *state) error { now := st.links[l.ID]; pending = now != nil && now.Pending; return nil }); err != nil || !pending {
 			return // it was made after all

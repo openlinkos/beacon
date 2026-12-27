@@ -21,6 +21,7 @@ export type Section = {
   settings: Record<string, unknown>
   configured_secrets?: Record<string, boolean>
   links?: Record<string, VaultLink> // the vault items its secrets come from, by the secret's key
+  destinations?: Record<string, string> // where those that may come from one are sent
 }
 
 // Read is a setting as text, by its path.
@@ -212,7 +213,7 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
               )
               if (!f.items) return <Field key={fid} label={f.label} help={help} htmlFor={fid} error={error}>{input}</Field>
               return (
-                <LinkedSecret key={fid + round} id={fid} name={f.secret!} label={f.label} help={help} types={f.items} link={link} stale={moved(f)} error={error} disabled={!canSave} onChange={from.take}>
+                <LinkedSecret key={fid + round} id={fid} name={f.secret!} label={f.label} help={help} types={f.items} link={link} goes={data.destinations?.[f.secret!]} stale={moved(f)} error={error} disabled={!canSave} onChange={from.take}>
                   {input}
                 </LinkedSecret>
               )

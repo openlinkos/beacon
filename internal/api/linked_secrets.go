@@ -64,7 +64,7 @@ func (s *Server) savesLinked(ctx context.Context, p store.Principal, via string,
 		return err
 	}
 	err := link(ctx, 0)
-	if refused != nil && errors.Is(err, refused) {
+	if refused != nil && errors.Is(err, refused) && !errors.Is(err, vault.ErrPlaceMoved) {
 		return err, nil
 	}
 	return nil, err // the save's too, when it held a value of an item: the vault says no more then
@@ -101,6 +101,13 @@ func (s *Server) channelLinks(p store.Principal, views ...*channels.View) {
 func (s *Server) settingLinks(p store.Principal, sec settingsSection) map[string]vault.LinkView {
 	out := s.Vault.PlaceLinks(p, config.LinkKind)
 	maps.DeleteFunc(out, func(id string, _ vault.LinkView) bool { return !slices.Contains(sec.secrets, config.SecretSection(id)) })
+	return out
+}
+
+// destinations are where the secrets of a section go that an item may give.
+func (s *Server) destinations(sec settingsSection) map[string]string {
+	out := s.Settings.Destinations()
+	maps.DeleteFunc(out, func(id, _ string) bool { return !slices.Contains(sec.secrets, config.SecretSection(id)) })
 	return out
 }
 

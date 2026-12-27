@@ -324,7 +324,8 @@ type Service struct {
 	since     time.Time           // from when the rows of removed people are told apart (names.go)
 
 	places     map[string]LinkPlace // what items may be linked to, by its kind (links.go), under smu
-	placeLocks sync.Map             // kind and id of a place -> *sync.Mutex (lockPlace)
+	placeLocks sync.Map             // kind and id of a place -> chan struct{}, full while it is locked (lockPlace)
+	placeTime  time.Duration        // the longest anybody waits for a place
 	linkMAC    []byte               // of the links' digests
 }
 
@@ -380,7 +381,7 @@ func Open(key []byte, d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{linkMAC: linkMAC, d: d, aead: a, allowed: allowed, web: httpClient(d.RootCAs), limits: newLimiter(d.Now)}
+	s := &Service{linkMAC: linkMAC, placeTime: placeTime, d: d, aead: a, allowed: allowed, web: httpClient(d.RootCAs), limits: newLimiter(d.Now)}
 	s.http = s.useClient(d.RootCAs)
 	s.breaches = &passwords.Breaches{Base: d.HIBP, Client: s.web, Keep: time.Hour, Now: d.Now}
 	s.head = signedhead.Table{
@@ -972,13 +973,7 @@ func (s *Service) finish(ctx context.Context, d done) error {
 		}
 	}
 	s.mu.Unlock()
-	if _, bot, _ := s.settings(); bot != nil {
-		for _, t := range d.tells {
-			if err := bot.Send(ctx, t); err != nil {
-				s.d.Log.WarnContext(ctx, "could not echo the vault action")
-			}
-		}
-	}
+	s.tellChat(ctx, d.tells)
 	return nil
 }
 

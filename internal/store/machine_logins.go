@@ -229,23 +229,44 @@ func (s *Store) UnlinkMachineLogin(machine, account, link string) (bool, error) 
 // MachineLogin is the login kept for machine's account, its secret still sealed; false when none is
 // kept for the machine as it is registered now.
 func (s *Store) MachineLogin(machine, account string) (MachineLogin, bool) {
+	l, err := s.FindMachineLogin(machine, account)
+	return l, err == nil
+}
+
+// FindMachineLogin is MachineLogin for whoever has to tell that no login is kept (ErrNotFound) from one that could not
+// be read.
+func (s *Store) FindMachineLogin(machine, account string) (MachineLogin, error) {
 	var l MachineLogin
-	var ok bool
-	_ = s.db.View(func(tx kv.Tx) error {
+	err := s.db.View(func(tx kv.Tx) error {
 		m, err := machineIn(tx, machine)
-		if err == nil {
-			l, ok = machineLoginIn(tx, m, account)
+		if err != nil {
+			return err
+		}
+		if err := findKey(tx, bucketMachineLogins, machineLoginKeyOf(m.Name, account), &l); err != nil {
+			return err
+		}
+		if !l.current(m) {
+			return ErrNotFound
 		}
 		return nil
 	})
-	return l, ok
+	return l, err
 }
 
 // MachineLogins are the logins kept for machine's accounts, their secrets sealed, by account.
 func (s *Store) MachineLogins(machine string) map[string]MachineLogin {
+	out, _ := s.FindMachineLogins(machine)
+	return out
+}
+
+// FindMachineLogins is MachineLogins for whoever has to tell that none are kept from that they could not be read.
+func (s *Store) FindMachineLogins(machine string) (map[string]MachineLogin, error) {
 	out := map[string]MachineLogin{}
-	_ = s.db.View(func(tx kv.Tx) error {
+	err := s.db.View(func(tx kv.Tx) error {
 		m, err := machineIn(tx, machine)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
 		if err == nil { // no machine, no logins
 			tx.Range(bucketMachineLogins, kv.Range{Prefix: append([]byte(machine), 0)}, func(_, v []byte) bool {
 				var l MachineLogin
@@ -257,7 +278,7 @@ func (s *Store) MachineLogins(machine string) map[string]MachineLogin {
 		}
 		return nil
 	})
-	return out
+	return out, err
 }
 
 // OpenMachineLogin is the login kept for machine's account, with its user name and password, for

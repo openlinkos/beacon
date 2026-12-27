@@ -165,6 +165,8 @@ type View struct {
 	// Links are the secrets that come from items of the vault, by the field's name (links.go). The API adds them, for
 	// whoever reads.
 	Links map[string]vault.LinkView `json:"links,omitempty"`
+	// Destinations are where its secrets go, by the field's name, for whoever links one to an item.
+	Destinations map[string]string `json:"destinations"`
 }
 
 // Input is a channel to add or change. Secrets holds the secret fields to set; one left out keeps its
@@ -198,7 +200,7 @@ type Input struct {
 func (s *Service) view(c store.NotificationChannel, n standing) View {
 	v := View{ID: c.ID, Name: c.Name, Type: c.Type, Settings: c.Settings, SecretFields: c.SecretFields, Default: c.Default, Every: c.Every,
 		Disabled: c.Disabled, TitleTemplate: c.TitleTemplate, BodyTemplate: c.BodyTemplate,
-		Created: c.Created, Updated: c.Updated, By: c.By, Severities: c.Severities, Hours: c.Hours, Version: c.Version}
+		Created: c.Created, Updated: c.Updated, By: c.By, Severities: c.Severities, Hours: c.Hours, Version: c.Version, Destinations: Destinations(c.Type, c.Settings)}
 	if v.Settings == nil {
 		v.Settings = map[string]string{}
 	}
@@ -704,6 +706,13 @@ func (s *Service) save(ctx context.Context, who Actor, in Input, existing bool) 
 	given, err := in.takeLinked(now)
 	if err != nil {
 		return View{}, err
+	}
+	if existing { // what is stored is the channel as it was read, or not at all
+		for name, v := range in.Linked {
+			if err := v.Fits(s.placeAt(c, name, current)); err != nil {
+				return View{}, err
+			}
+		}
 	}
 	for name, v := range in.Secrets {
 		if _, linked := given[name]; !linked && strings.TrimSpace(v) != "" {

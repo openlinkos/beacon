@@ -16,7 +16,8 @@ import { useCan, useMe } from '../../lib/session'
 import { Card, copyText, DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, ObjectPage, PageHeader, SkeletonRows, Tag, toast, useConfirm, useDraft, useOpen, Who } from '../../ui'
 import type { Column, Labels, MenuItem } from '../../ui'
 import { typeMarks } from '../monitoring/shared'
-import { VaultSource, useVaultSource } from '../vault/link'
+import { placeAddress } from '../platform/entries'
+import { VaultSource, linkError, useVaultSource } from '../vault/link'
 import { AuthorisedNames, AuthorisedUsers, useAuthorised } from './authorised'
 import type { Authorised } from './authorised'
 import { useLoginChecks } from './last-check'
@@ -755,7 +756,8 @@ function LoginForm({ database, account, onClose, onSaved }: { database: Database
   // Redis's own user for a server with requirepass alone is default; an ACL user is named instead
   const [user, setUser] = useState(kept ? '' : database.engine === 'redis' ? 'default' : account.name)
   const [password, setPassword] = useState('')
-  const from = useVaultSource(account.link)
+  const [seen] = useState(database) // what the form says of it, though it changes meanwhile
+  const from = useVaultSource(account.link, undefined, seen.destination)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function save(e: FormEvent) {
@@ -766,18 +768,18 @@ function LoginForm({ database, account, onClose, onSaved }: { database: Database
       const typed: { user?: string; password?: string } = {}
       if (!kept || user.trim()) typed.user = user.trim()
       if (!kept || password) typed.password = password
-      await api.put<Database>('/databases/' + enc(database.name) + '/accounts/' + enc(account.name) + '/login', from.typed ? typed : from.body)
+      await api.put<Database>('/databases/' + enc(database.name) + '/accounts/' + enc(account.name) + '/login', from.typed ? typed : from.linked ? {} : { ...from.body, if_version: seen.version })
       setPassword('')
       toast(t('Beacon keeps the login for {account}', { account: account.name }))
       await onSaved()
     } catch (err) {
-      setError(errorText(err))
+      setError(linkError(err, from))
     } finally {
       setBusy(false)
     }
   }
   return (
-    <Dialog title={t('Login for {account} on {name}', { account: account.name, name: database.name })} onClose={onClose}
+    <Dialog title={t('Login for {account} on {name}', { account: account.name, name: database.name })} subtitle={placeAddress(seen.destination, { t })} onClose={onClose}
       footer={<>
         <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>
         <button type="submit" form="db-login" className="button primary" disabled={busy || !from.ready || from.typed && !user.trim() && (!kept || !password)}>{t('Save')}</button>

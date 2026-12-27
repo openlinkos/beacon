@@ -39,7 +39,7 @@ func (l *loginPlaces) List() ([]vault.At, error) {
 }
 
 func (l *loginPlaces) Takes(_, _ string, asked map[string]string) ([]vault.LinkField, error) {
-	return vault.LinkFields(asked, vault.LinkField{To: "user", From: "username", Optional: true}, vault.LinkField{To: "password"})
+	return vault.LinkFields(asked, vault.LinkField{To: "user", From: "username", Optional: true}, vault.LinkField{To: "password", Sealed: true})
 }
 
 func (l *loginPlaces) MayChange(p store.Principal, id string) error {
@@ -97,7 +97,7 @@ func TestVaultLinksREST(t *testing.T) {
 	ops := do("alice", "POST", "collections", `{"name":"Ops"}`, http.StatusCreated, "")["id"].(string)
 	item := do("alice", "POST", "items", `{"type":"login","name":"Orders","collection_ids":["`+ops+`"],"login":{"username":"app","password":"Hunter-22-x"}}`, http.StatusCreated, "")["id"].(string)
 	link := func(place string) string {
-		return `{"item_id":"` + item + `","kind":"database","place":"` + place + `"}`
+		return `{"item_id":"` + item + `","kind":"database","place":"` + place + `","destination":"` + places.at[place].Destination + `"}`
 	}
 
 	// an agent that may use the item does not say where its value goes
@@ -171,7 +171,7 @@ func TestAValueFilledInShowsWhereItGoesOn(t *testing.T) {
 	if _, said := facts["Used by"]; said {
 		t.Errorf("an item without links: %v", facts)
 	}
-	if code, out := x.c.do("POST", "/api/v1/vault/links", x.root, `{"item_id": "`+item+`", "kind": "database", "place": "orders/app"}`); code != 201 {
+	if code, out := x.c.do("POST", "/api/v1/vault/links", x.root, `{"item_id": "`+item+`", "kind": "database", "place": "orders/app", "destination": "db.example.com:5432"}`); code != 201 {
 		t.Fatalf("the agent links it: %d %v", code, out)
 	}
 	if code, out := x.alice.fillFor(id, before["version"].(string), "v", "Hunter-23-x"); code != 409 || out["code"] != "input.changed" || places.values["orders/app"] != "Hunter-22-x" {

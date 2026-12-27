@@ -84,6 +84,8 @@ type SectionView struct {
 	Hooks      map[string]config.AgentSecretStatus `json:"configured_agent_secrets,omitempty"`
 	// Links are the secrets that come from items of the vault, as vault_secrets names them.
 	Links map[string]vault.LinkView `json:"links,omitempty"`
+	// Destinations are where the secrets go that an item may give, named so too, for whoever links one.
+	Destinations map[string]string `json:"destinations,omitempty"`
 	// Mail, for the email section, is how the mailer stands: how many messages wait, when one last
 	// went, and the last failure.
 	Mail *mail.Status `json:"mail,omitempty"`
@@ -278,12 +280,13 @@ func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p st
 		return
 	}
 	s.mailStatus(&out)
-	out.Links = s.settingLinks(p, sec)
+	out.Links, out.Destinations = s.settingLinks(p, sec), s.destinations(sec)
 	writeJSON(w, http.StatusOK, out)
 }
 
 // patchSettingsSection changes one section: {if_version, settings: {key: merge patch}, secrets: {key:
-// value, "" clears; agent_secrets: {hook: {secret, headers}}}, vault_secrets: {key: {vault_item, vault_fields}},
+// value, "" clears; agent_secrets: {hook: {secret, headers}}}, vault_secrets: {key: {vault_item, vault_fields,
+// destination}},
 // note}. Keys outside the section are
 // refused, and so is a hook's secret for a hook the patched agents do not list.
 func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -339,7 +342,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	if !ok {
 		return
 	}
-	savedBy(p, who, &upd)
+	upd.SavedBy(p, store.Cause{Run: who.Run, Reason: who.Reason})
 	if len(in.Secrets) > 0 {
 		su, err := secretUpdates(in.Secrets)
 		if err != nil {
@@ -382,7 +385,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		}
 		out, _ := sectionView(name, sec, after)
 		s.mailStatus(&out)
-		out.Warning, out.Links = warning(), s.settingLinks(p, sec)
+		out.Warning, out.Links, out.Destinations = warning(), s.settingLinks(p, sec), s.destinations(sec)
 		writeJSON(w, http.StatusOK, out)
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())

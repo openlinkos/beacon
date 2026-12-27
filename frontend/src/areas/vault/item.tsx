@@ -10,7 +10,8 @@ import { msg, useI18n } from '../../lib/i18n'
 import { leave } from '../../lib/panels'
 import { useMe } from '../../lib/session'
 import { Dialog, Fold, Menu, SkeletonRows, Who, copyText, hueOf, toast, useConfirm } from '../../ui'
-import { useEntryWords } from '../platform/entry-words'
+import { placeName } from '../platform/entries'
+import { useEntryWords, useWords } from '../platform/entry-words'
 import { AttachmentsSection, useAttachmentUploads } from './attachments'
 import { CollectionsDialog, FolderDialog, useBulk } from './bulk'
 import { CloneForm } from './clone'
@@ -85,6 +86,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
   const [test, setTest] = useState('')
   const changed = () => { void detail.reload(); onChanged() }
   const [bulk, bulkProblems] = useBulk(changed)
+  const words = useWords()
   const root = useFirstClick((id ?? 'new') + mode)
   const item = detail.data
   const attachable = !!item && !borrowed && !item.deleted_at && canEdit(item.permission)
@@ -204,7 +206,10 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
   }
 
   const trash = () => {
-    if (item.links?.length) return toast(t('This item is linked. Unlink it first.'), 'danger')
+    if (item.links?.length) {
+      const names = item.links.map(l => placeName(l.kind, l.name, words))
+      return toast(t('Used by {places}. Unlink it first.', { places: names.slice(0, 3).join(t(', ')) + (names.length > 3 ? ' …' : '') }), 'danger')
+    }
     confirm({
       title: t('Move {name} to the trash?', { name: item.name }),
       consequence: t('Agents that cannot edit it lose it at once. It is deleted for good after 30 days.'),
@@ -424,7 +429,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
         )}
         {item.notes && <section className="vault-part"><header><h3>{t('Notes')}</h3></header><p className="vault-note">{item.notes}</p></section>}
 
-        {(item.links ?? []).length > 0 && <UsedBy links={item.links!} manage={manageable && !borrowed} onChanged={changed} />}
+        {(item.links ?? []).length > 0 && <UsedBy links={item.links!} edit={mayEdit} onChanged={changed} />}
 
         <AttachmentsSection item={item} canUpload={attachable} canDownload={secrets} canDelete={attachable} uploads={files.uploads}
           onAdd={list => void files.add(list)} onDismiss={files.dismiss} onChanged={changed} unlock={unlock} />

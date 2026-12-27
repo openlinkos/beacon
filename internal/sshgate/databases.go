@@ -68,6 +68,7 @@ type DatabaseView struct {
 	Engine        string                `json:"engine"`
 	Address       string                `json:"address"`
 	Via           string                `json:"via,omitempty"`
+	Destination   string                `json:"destination"` // where its accounts' logins are sent, for who links one to a vault item
 	TLS           string                `json:"tls"`
 	CA            string                `json:"ca,omitempty"`
 	TLSServerName string                `json:"tls_server_name,omitempty"`
@@ -134,14 +135,17 @@ func (g *Gate) forwardCommand(who Actor, d store.Database) string {
 }
 
 func (g *Gate) databaseView(who Actor, p store.Principal, known bool, d store.Database, links linkViews) DatabaseView {
-	v := DatabaseView{Name: d.Name, Engine: d.Engine, Address: d.Address, Via: d.Via, TLS: d.TLS, CA: d.CA, TLSServerName: d.TLSServerName,
+	v := DatabaseView{Name: d.Name, Engine: d.Engine, Address: d.Address, Via: d.Via, Destination: loginGoes(d.Address, d.Via), TLS: d.TLS, CA: d.CA, TLSServerName: d.TLSServerName,
 		Default: d.Default, AuthSource: d.AuthSource, Accounts: []DatabaseAccountView{}, Labels: d.Labels, Groups: d.Groups, Critical: d.Critical, Note: d.Note,
 		Version: d.Version, Added: d.Added, AddedBy: d.AddedBy, Updated: d.Updated, UpdatedBy: d.UpdatedBy}
 	for _, a := range d.Accounts {
 		use := known && p.UsesDatabase(d, a.Name)
 		v.Use = v.Use || use
-		v.Accounts = append(v.Accounts, DatabaseAccountView{Name: a.Name, Note: a.Note, LoginSet: len(a.Sealed) > 0, SetAt: a.Set, SetBy: a.SetBy, Use: use,
-			Link: links(placeID(d.Name, a.Name), a.Link)})
+		of := DatabaseAccountView{Name: a.Name, Note: a.Note, LoginSet: len(a.Sealed) > 0, SetAt: a.Set, SetBy: a.SetBy, Use: use, Link: links(placeID(d.Name, a.Name), a.Link)}
+		if !cli(who) && !vault.ShowsWho(p, a.Link, of.Link) {
+			of.SetAt, of.SetBy = time.Time{}, ""
+		}
+		v.Accounts = append(v.Accounts, of)
 	}
 	if v.Use {
 		v.Forward = g.forwardCommand(who, d)
@@ -450,6 +454,8 @@ type DatabaseLoginInput struct {
 	User     *string `json:"user,omitempty"`
 	Password *string `json:"password,omitempty"`
 	vault.FromItem
+	// IfVersion is the version the database was read at, if it matters: it says how the server is checked too.
+	IfVersion int64 `json:"if_version,omitempty"`
 }
 
 // mayKeepDatabaseLogin reports whether who may give Beacon a database's login: a person or an agent who may
@@ -484,11 +490,11 @@ func (g *Gate) SetDatabaseLogin(ctx context.Context, who Actor, name, account st
 	}
 	var d store.Database
 	var err error
-	if in.Item != "" || len(in.Fields) > 0 {
+	if in.Set() {
 		d, err = g.linkDatabaseLogin(ctx, who, name, account, in)
 	} else {
 		after := g.endLinks(ctx, who)
-		d, err = g.keepDatabaseLogin(ctx, who, name, account, store.DatabaseLoginChange{User: in.User, Password: in.Password, By: who.Name}, nil)
+		d, err = g.keepDatabaseLogin(ctx, who, name, account, store.DatabaseLoginChange{User: in.User, Password: in.Password, By: who.Name}, in.IfVersion, nil)
 		after()
 		if err == nil && !store.Rehearsing(ctx) { // the vault tells the chat of a link
 			g.post(ctx, i18n.T(g.lang(), "%s set the login Beacon keeps for account %s of database %s", who.Name, account, name))
@@ -502,8 +508,8 @@ func (g *Gate) SetDatabaseLogin(ctx context.Context, who Actor, name, account st
 	return g.databaseView(who, p, ok, d, g.linksFor(who, PlaceDatabase)), nil
 }
 
-// loginOf is database name, when who may give Beacon its account's login.
-func (g *Gate) loginOf(who Actor, name, account string) (store.Database, error) {
+// loginOf is database name, when who may give Beacon its account's login and it is at version (0: any).
+func (g *Gate) loginOf(who Actor, name, account string, version int64) (store.Database, error) {
 	d, ok := g.d.Store.Database(name)
 	if !ok {
 		return d, fmt.Errorf("%w called %q", ErrNoDatabase, name)
@@ -514,7 +520,15 @@ func (g *Gate) loginOf(who Actor, name, account string) (store.Database, error) 
 	if !d.HasAccount(account) {
 		return d, fmt.Errorf("%w: %s has no account %q", ErrBadInput, name, account)
 	}
-	return d, nil
+	return d, atVersion(d, version)
+}
+
+// atVersion refuses a change for who read d at another version than it has.
+func atVersion(d store.Database, version int64) error {
+	if version != 0 && version != d.Version {
+		return ErrDatabaseChanged
+	}
+	return nil
 }
 
 // linkDatabaseLogin has the login of database name's account come from the vault item in names.
@@ -522,33 +536,34 @@ func (g *Gate) linkDatabaseLogin(ctx context.Context, who Actor, name, account s
 	if err := checkFrom(who, in.FromItem, in.User, in.Password); err != nil {
 		return store.Database{}, err
 	}
-	d, err := g.loginOf(who, name, account) // before the vault is asked for anything
+	d, err := g.loginOf(who, name, account, in.IfVersion) // before the vault is asked for anything
 	if err != nil {
 		return d, err
 	}
 	at := func(d store.Database) vault.At { a, _ := d.Account(account); return databaseAt(d, a) }
-	asked := at(d)
 	err = g.linkFrom(ctx, who, PlaceDatabase, name, account, in.FromItem, func(ctx context.Context, v vault.LinkValue) (vault.At, error) {
-		v.Destination, v.Registration = asked.Destination, asked.Registration // not where somebody moved it meanwhile
 		var err error
-		d, err = g.keepDatabaseLogin(ctx, who, name, account, databaseChange(v), func(now store.Database) error { return v.Fits(at(now)) })
+		d, err = g.keepDatabaseLogin(ctx, who, name, account, databaseChange(v), in.IfVersion, func(now store.Database) error { return v.Fits(at(now)) })
 		return at(d), err
 	})
 	return d, err
 }
 
-// keepDatabaseLogin stores c as the login of database name's account, for who, with its audit entry. fits, when
-// given, is asked in the transaction and may refuse it.
-func (g *Gate) keepDatabaseLogin(ctx context.Context, who Actor, name, account string, c store.DatabaseLoginChange, fits func(store.Database) error) (store.Database, error) {
+// keepDatabaseLogin stores c as the login of database name's account, for who, while it is at version (0: any), with
+// its audit entry. fits, when given, is asked in the transaction and may refuse it.
+func (g *Gate) keepDatabaseLogin(ctx context.Context, who Actor, name, account string, c store.DatabaseLoginChange, version int64, fits func(store.Database) error) (store.Database, error) {
 	if err := checkDatabaseLogin(c.User, c.Password); err != nil {
 		return store.Database{}, err
 	}
 	if store.Rehearsing(ctx) {
-		return g.loginOf(who, name, account)
+		return g.loginOf(who, name, account, version)
 	}
 	d, err := g.d.Store.PutDatabaseLogin(name, account, c,
 		func(d store.Database) error {
-			if err := g.mayKeepDatabaseLogin(who, d); err != nil || fits == nil {
+			if err := g.mayKeepDatabaseLogin(who, d); err != nil {
+				return err
+			}
+			if err := atVersion(d, version); err != nil || fits == nil {
 				return err
 			}
 			return fits(d)

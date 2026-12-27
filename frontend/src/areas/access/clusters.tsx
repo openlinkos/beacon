@@ -420,8 +420,8 @@ function ClusterForm({ cluster, onClose, onSaved }: { cluster?: Cluster; onClose
   const [cert, setCert] = useState('')
   const [key, setKey] = useState('')
   const wants = [{ to: 'client_certificate', label: t('Client certificate') }, { to: 'client_key', label: t('Its key') }]
-  const tokenFrom = useVaultSource()
-  const certFrom = useVaultSource(undefined, wants)
+  const tokenFrom = useVaultSource(undefined, undefined, cluster?.server)
+  const certFrom = useVaultSource(undefined, wants, cluster?.server)
   const draft = useDraft({ server: cluster?.server ?? '', ca: cluster?.ca ?? '', insecure: cluster?.insecure_skip_tls_verify ?? false, ...commonOf(cluster) }, cluster?.version,
     !!(token || cert || key || tokenFrom.choice.item || certFrom.choice.item))
   const { value: v, own, set } = draft

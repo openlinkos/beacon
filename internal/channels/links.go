@@ -1,6 +1,7 @@
 package channels
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
@@ -65,31 +67,75 @@ func linkable(typ string, settings map[string]string, field string) error {
 	return nil
 }
 
-// boundTo is where the secret field of c goes: the server, as people read it, or the kind of service when the address
-// is a secret itself; and a digest of all that makes it the same place.
+// goesTo is where the secret field of a channel of type typ goes with settings, as people read it: the server, or the
+// kind of service when its address is a secret.
+func goesTo(typ string, settings map[string]string, field string) string {
+	service := strings.ReplaceAll(typ, "_", " ")
+	address, _ := SentTo(typ, settings, nil)
+	if typ == "slack" { // a bot's tokens, whether or not its actions are on
+		address = apiURLs["slack"]
+	}
+	if itself, _ := Destination(typ, field); itself {
+		return service
+	}
+	if typ != "email" {
+		address = secrets.ServerOf(address)
+	}
+	return cmp.Or(address, service)
+}
+
+// boundTo is goesTo for the secret field of c, and a digest of all that makes it the same place: the server too when
+// that is a secret, and those the value of field names itself.
 func (s *Service) boundTo(c store.NotificationChannel, sec map[string]string, field string) (destination, registration string) {
-	itself, _ := Destination(c.Type, field)
 	address, clear := SentTo(c.Type, c.Settings, sec)
-	shown, _ := SentTo(c.Type, c.Settings, nil)
-	if c.Type == "slack" && !itself { // a bot's tokens, whether or not its actions are on
-		address, shown, clear = apiURLs["slack"], apiURLs["slack"], false
+	if itself, _ := Destination(c.Type, field); itself {
+		address, clear = sec[field], false
+	} else if c.Type == "slack" {
+		address, clear = apiURLs["slack"], false
 	}
 	server := address
 	if c.Type != "email" {
 		server = secrets.ServerOf(address)
 	}
-	destination = strings.ReplaceAll(c.Type, "_", " ")
-	switch {
-	case itself:
-		server, clear = "", false
-	case address == shown && server != "":
-		destination = server
+	parts := []string{c.Created.UTC().Format(time.RFC3339Nano), c.Type, server, strconv.FormatBool(clear)}
+	if c.Type == "apprise_api" && field == "urls" {
+		parts = append(parts, appriseServers(sec[field])...)
 	}
 	m := hmac.New(sha256.New, s.linkMAC)
-	for _, part := range []string{c.Created.UTC().Format(time.RFC3339Nano), c.Type, server, strconv.FormatBool(clear)} {
+	for _, part := range parts {
 		_, _ = m.Write([]byte(part + "\x00"))
 	}
-	return destination, hex.EncodeToString(m.Sum(nil))
+	return goesTo(c.Type, c.Settings, field), hex.EncodeToString(m.Sum(nil))
+}
+
+// appriseServers are the servers that the URLs given to an Apprise server lead to, which it sends to in its turn. Of
+// each it is all but the user and the path: the query may name a server too. What does not read as one plain URL is
+// taken whole.
+func appriseServers(urls string) []string {
+	var out []string
+	for _, u := range strings.FieldsFunc(urls, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) }) {
+		scheme, rest, ok := strings.Cut(u, "://")
+		if !ok || strings.Contains(rest, "://") || strings.ContainsAny(rest, "\\#") {
+			out = append(out, u)
+			continue
+		}
+		rest, query, _ := strings.Cut(rest, "?")
+		host, _, _ := strings.Cut(rest, "/")
+		out = append(out, strings.ToLower(scheme+"://"+host[strings.LastIndexByte(host, '@')+1:])+"?"+query)
+	}
+	return out
+}
+
+// Destinations are where the secrets of a channel of type typ go with settings, by the field, whether they are set or
+// not: what who links one to a vault item says they saw.
+func Destinations(typ string, settings map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, f := range Providers[typ] {
+		if f.Secret {
+			out[f.Name] = goesTo(typ, settings, f.Name)
+		}
+	}
+	return out
 }
 
 // sources says where each secret of c came from, once c is saved in place of was: this change gives those of given.
@@ -204,7 +250,8 @@ func (s *Service) LinkInputs(in *Input, existing bool) (map[string]vault.LinkInp
 				asked["username"] = ""
 			}
 		}
-		out[name] = vault.LinkInput{Item: from.Item, Kind: LinkKind, Place: PlaceID(in.ID, name), Fields: asked, Name: placeName(in.Name, in.Type, name)}
+		from.Fields = asked
+		out[name] = from.Input(LinkKind, PlaceID(in.ID, name), placeName(in.Name, in.Type, name))
 	}
 	return out, nil
 }
@@ -239,8 +286,11 @@ func placeName(channel, typ, field string) string {
 // find is the channel and the field that a place is about, with the channel's secrets.
 func (s *Service) find(id string) (c store.NotificationChannel, field string, sec map[string]string, err error) {
 	channel, field, _ := strings.Cut(id, "/")
-	c, ok := s.d.Store.Channel(channel)
-	if !ok || !isSecret(c.Type, field) {
+	c, err = s.d.Store.FindChannel(channel)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return c, "", nil, vault.Unread(err)
+	}
+	if err != nil || !isSecret(c.Type, field) {
 		return c, "", nil, vault.ErrNoPlace
 	}
 	sec, err = s.unseal(c)
@@ -249,7 +299,7 @@ func (s *Service) find(id string) (c store.NotificationChannel, field string, se
 
 func (s *Service) placeAt(c store.NotificationChannel, field string, sec map[string]string) vault.At {
 	src := c.Sources[field]
-	at := vault.At{ID: PlaceID(c.ID, field), Name: placeName(c.Name, c.Type, field), Link: src.Link, SetBy: src.By, SetAt: src.At}
+	at := vault.At{ID: PlaceID(c.ID, field), Name: placeName(c.Name, c.Type, field), Link: src.Link, SetBy: src.By, SetAt: src.At, Version: c.Version}
 	at.Destination, at.Registration = s.boundTo(c, sec, field)
 	return at
 }
@@ -263,8 +313,12 @@ func (p linkPlace) Describe(id string) (vault.At, error) {
 }
 
 func (p linkPlace) List() ([]vault.At, error) {
+	all, err := p.s.d.Store.FindChannels()
+	if err != nil {
+		return nil, err
+	}
 	out := []vault.At{}
-	for _, c := range p.s.d.Store.Channels() {
+	for _, c := range all {
 		sec, err := p.s.unseal(c)
 		if err != nil {
 			continue // it sends with none of them
@@ -287,7 +341,7 @@ func (p linkPlace) Takes(id, _ string, asked map[string]string) ([]vault.LinkFie
 			return nil, err
 		}
 	}
-	want := []vault.LinkField{{To: field}}
+	want := []vault.LinkField{{To: field, Sealed: true}}
 	if field == "password" {
 		if user, given := asked["username"]; given && strings.TrimSpace(user) == "" {
 			asked = maps.Clone(asked)
@@ -306,6 +360,8 @@ func (p linkPlace) MayChange(who store.Principal, id string) error {
 		return vault.ErrNoPlace
 	case !who.Has("config:write"):
 		return vault.ErrDenied
+	case errors.Is(err, vault.ErrPlaceUnread):
+		return err
 	}
 	return nil // secrets that cannot be opened now are Apply's to say
 }
@@ -321,6 +377,11 @@ func (p linkPlace) Apply(ctx context.Context, id string, v vault.LinkValue) erro
 		in := Input{Type: c.Type, Settings: c.Settings, Linked: map[string]vault.LinkValue{field: v}}
 		given, err := in.takeLinked(s.d.Now())
 		if err != nil {
+			return store.AuditEntry{}, err
+		}
+		next, filled := *c, maps.Clone(sec)
+		next.Settings, filled[field] = in.Settings, strings.TrimSpace(in.Secrets[field])
+		if err := v.Stays(s.placeAt(next, field, filled)); err != nil {
 			return store.AuditEntry{}, err
 		}
 		if names := carried(in, *c, sec, true); len(names) > 0 {

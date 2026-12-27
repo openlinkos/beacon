@@ -45,6 +45,7 @@ export type Database = {
   engine: DatabaseEngine
   address: string
   via?: string // the machine Beacon reaches it through; none: from Beacon's host
+  destination: string // where its logins are sent: address, and via
   tls: 'off' | 'require' | 'verify'
   ca?: string
   tls_server_name?: string
@@ -129,6 +130,7 @@ export type Machine = {
   metadata_version: number
   address: string // where its gateway connects to, for a machine behind one
   gateway?: string // the machine Beacon reaches it through
+  destination?: string // of a Telnet device: where its login is sent, address and gateway
   gateway_for?: string[] // the machines that go through it
   // telnet: a network device with a shell and no files: no host key, no setup, no file manager; Beacon
   // signs in with the login it keeps for the account (login_set), or a person types it at its prompt

@@ -20,7 +20,8 @@ import { openTerminal, takeScreen, toMachines, useTerminals } from '../../lib/st
 import { useCan, useMe } from '../../lib/session'
 import { Card, DataTable, Dialog, EmptyState, Field, Fold, FormProblem, HeartbeatBar, Mark, Menu, Moment, ObjectPage, PageHeader, SkeletonRows, Tag, Tree, Who, copyText, toast, useConfirm, useDraft, useNarrow, useOpen } from '../../ui'
 import type { Beat, Column, Labels, MenuItem, TreeNode } from '../../ui'
-import { VaultSource, useVaultSource } from '../vault/link'
+import { placeAddress } from '../platform/entries'
+import { VaultSource, linkError, useVaultSource } from '../vault/link'
 import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
 import { LoginKept } from './login'
@@ -988,7 +989,7 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
       {form === 'token' && m && <ConnectWithClient machine={m.name} accounts={m.access.map(a => a.account)} onClose={closeForm} />}
       {form === 'discover' && m && <DiscoverAccounts name={m.name} canAdd={writer && me.kind === 'person'} onClose={closeForm} onAdded={changed} />}
       {form?.startsWith('account:') && m && <AccountForm key={form} m={m} account={m.accounts.find(a => a.name === form.slice(8))} onClose={closeForm} onSaved={async () => { closeForm(); await changed() }} />}
-      {login && <DeviceLogin name={name} account={login} onClose={closeForm} onSaved={async () => { closeForm(); await changed() }} />}
+      {login && m && <DeviceLogin machine={m} account={login} onClose={closeForm} onSaved={async () => { closeForm(); await changed() }} />}
       {form === 'edit' && m && <EditMachine machine={m} groups={groups} machines={machines} onClose={closeForm} onSaved={async () => { closeForm(); await changed() }} />}
       {confirmDialog}
     </ObjectPage>
@@ -1589,7 +1590,7 @@ function DiscoverAccounts({ name, canAdd, onClose, onAdded }: { name: string; ca
 
 // DeviceLogin gives Beacon the login of a Telnet device's account, or changes it: write-only, so the
 // form starts empty and a field left empty keeps what Beacon keeps. Or it comes from an item of the vault.
-function DeviceLogin({ name, account, onClose, onSaved }: { name: string; account: MachineAccountView; onClose: () => void; onSaved: () => void | Promise<void> }) {
+function DeviceLogin({ machine, account, onClose, onSaved }: { machine: Machine; account: MachineAccountView; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n()
   const kept = !!account.login_set
   const [username, setUsername] = useState('')
@@ -1597,7 +1598,9 @@ function DeviceLogin({ name, account, onClose, onSaved }: { name: string; accoun
   const [loginPrompt, setLoginPrompt] = useState(account.login_prompt ?? '')
   const [passwordPrompt, setPasswordPrompt] = useState(account.password_prompt ?? '')
   const [shellPrompt, setShellPrompt] = useState(account.shell_prompt ?? '')
-  const from = useVaultSource(account.link)
+  const [seen] = useState(machine) // what the form says of it, though it changes meanwhile
+  const { name } = seen
+  const from = useVaultSource(account.link, undefined, seen.destination)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   async function submit(e: FormEvent) {
@@ -1608,18 +1611,18 @@ function DeviceLogin({ name, account, onClose, onSaved }: { name: string; accoun
       const body: Record<string, string> = { login_prompt: loginPrompt.trim(), password_prompt: passwordPrompt.trim(), shell_prompt: shellPrompt.trim() }
       if (from.typed && (!kept || username)) body.username = username
       if (from.typed && (!kept || password)) body.password = password
-      await api.put('/machines/' + enc(name) + '/accounts/' + enc(account.name) + '/login', { ...body, ...from.body })
+      await api.put('/machines/' + enc(name) + '/accounts/' + enc(account.name) + '/login', { ...body, ...from.body, ...(from.body.vault_item && { if_version: seen.metadata_version }) })
       setPassword('')
       toast(t('Beacon keeps the login for {account}', { account: account.name }))
       await onSaved()
     } catch (err) {
-      setProblem(errorText(err))
+      setProblem(linkError(err, from))
     } finally {
       setBusy(false)
     }
   }
   return (
-    <Dialog title={t('Login for {account} on {name}', { account: account.name, name })} onClose={onClose}
+    <Dialog title={t('Login for {account} on {name}', { account: account.name, name })} subtitle={placeAddress(seen.destination ?? seen.address, { t })} onClose={onClose}
       footer={<>
         <button type="button" className="button" onClick={() => shut(onClose)}>{t('Cancel')}</button>
         <button type="submit" form="device-login" className="button primary" disabled={busy || !from.ready || from.typed && !username && !password && (!kept || !!account.link)}>{t('Save')}</button>

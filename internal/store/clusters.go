@@ -194,13 +194,19 @@ func clusters(tx kv.Tx) []Cluster {
 
 // Clusters lists the clusters by name.
 func (s *Store) Clusters() []Cluster {
+	out, _ := s.FindClusters()
+	return out
+}
+
+// FindClusters is Clusters for whoever has to tell that there are none from that they could not be read.
+func (s *Store) FindClusters() ([]Cluster, error) {
 	var out []Cluster
-	_ = s.db.View(func(tx kv.Tx) error {
+	err := s.db.View(func(tx kv.Tx) error {
 		out = clusters(tx)
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
+	return out, err
 }
 
 // Cluster returns the cluster called name.
@@ -214,11 +220,11 @@ func (s *Store) Cluster(name string) (Cluster, bool) {
 func (s *Store) FindCluster(name string) (Cluster, error) {
 	var c Cluster
 	err := s.db.View(func(tx kv.Tx) error {
-		var ok bool
-		if c, ok = getCluster(tx, name); !ok {
+		err := findKey(tx, bucketClusters, []byte(name), &c)
+		if errors.Is(err, ErrNotFound) {
 			return fmt.Errorf("%w: no cluster %q", ErrNotFound, name)
 		}
-		return nil
+		return err
 	})
 	return c, err
 }

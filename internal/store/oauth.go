@@ -116,6 +116,15 @@ func decodeKey(tx kv.Tx, bucket []byte, key []byte, v any) bool {
 	return raw != nil && json.Unmarshal(raw, v) == nil
 }
 
+// findKey is decodeKey for whoever has to tell what is not there (ErrNotFound) from what could not be read.
+func findKey(tx kv.Tx, bucket []byte, key []byte, v any) error {
+	raw := tx.Get(bucket, key)
+	if raw == nil {
+		return ErrNotFound
+	}
+	return json.Unmarshal(raw, v)
+}
+
 // ---- clients
 
 // RegisterClient stores a client registration and gives it an ID. Registrations never used for longer

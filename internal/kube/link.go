@@ -43,8 +43,8 @@ type FromVault struct {
 // check refuses an item beside a credential that is typed.
 func (f FromVault) check(who sshgate.Actor, typed bool) error {
 	switch {
-	case f.Item == "" && len(f.Fields) > 0:
-		return fmt.Errorf("%w: vault_fields goes with vault_item", ErrBadInput)
+	case f.Item == "" && f.Set():
+		return fmt.Errorf("%w: vault_fields and destination go with vault_item", ErrBadInput)
 	case f.Item == "":
 		return nil
 	case typed:
@@ -65,17 +65,20 @@ func (s *Service) UseVault(v *vault.Service) {
 	v.RegisterPlace(LinkKind, clusterPlace{s})
 }
 
-// link has save store cluster name with the credential the item holds and the mark of the link that is made.
-func (s *Service) link(ctx context.Context, who sshgate.Actor, name string, in FromVault, save func(cred credential, mark string) (store.Cluster, error)) error {
-	_, err := s.vault.Link(ctx, in.As, who.Via, vault.LinkInput{Kind: LinkKind, Place: name, Name: name, Item: in.Item, Fields: in.Fields},
-		func(ctx context.Context, v vault.LinkValue) (vault.At, error) {
-			cred, err := linkedCredential(v)
-			if err != nil || store.Rehearsing(ctx) {
-				return vault.At{}, err
-			}
-			c, err := save(cred, v.Link)
-			return placeOf(c), err
-		})
+// link has save store cluster name with the credential the item holds, and the value v of the link that is made: its
+// mark, and for a cluster that is there where its credential went as who was shown it. One that is added goes where the
+// request itself says.
+func (s *Service) link(ctx context.Context, who sshgate.Actor, name string, in FromVault, added bool, save func(cred credential, v vault.LinkValue) (store.Cluster, error)) error {
+	link := in.Input(LinkKind, name, name)
+	link.New = added
+	_, err := s.vault.Link(ctx, in.As, who.Via, link, func(ctx context.Context, v vault.LinkValue) (vault.At, error) {
+		cred, err := linkedCredential(v)
+		if err != nil || store.Rehearsing(ctx) {
+			return vault.At{}, err
+		}
+		c, err := save(cred, v)
+		return placeOf(c), err
+	})
 	return err
 }
 
@@ -134,7 +137,7 @@ func placeOf(c store.Cluster) vault.At {
 	proof, _ := json.Marshal([]any{c.CA, c.Insecure, c.TLSServerName})
 	sum := sha256.Sum256(proof)
 	return vault.At{ID: c.Name, Name: c.Name, Destination: c.Server, Registration: c.Registration + "/" + hex.EncodeToString(sum[:]),
-		Link: c.Link, SetBy: c.CredentialBy, SetAt: c.CredentialAt}
+		Version: c.Version, Link: c.Link, SetBy: c.CredentialBy, SetAt: c.CredentialAt}
 }
 
 // placeError is a store's error for the vault.
@@ -147,15 +150,22 @@ func placeError(err error) error {
 
 func (p clusterPlace) Describe(id string) (vault.At, error) {
 	c, err := p.s.d.Store.FindCluster(id)
-	if err != nil {
-		return vault.At{}, placeError(err)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return vault.At{}, vault.ErrNoPlace
+	case err != nil:
+		return vault.At{}, vault.Unread(err)
 	}
 	return placeOf(c), nil
 }
 
 func (p clusterPlace) List() ([]vault.At, error) {
+	all, err := p.s.d.Store.FindClusters()
+	if err != nil {
+		return nil, err
+	}
 	out := []vault.At{}
-	for _, c := range p.s.d.Store.Clusters() {
+	for _, c := range all {
 		if len(c.Sealed) > 0 {
 			out = append(out, placeOf(c))
 		}
@@ -171,18 +181,20 @@ func (clusterPlace) Takes(_, itemType string, asked map[string]string) ([]vault.
 	case (cert || key) && (token || !cert || !key):
 		return nil, vault.InvalidLink("vault_fields names the item's fields for client_certificate and client_key, or its field for token")
 	case cert:
-		return vault.LinkFields(asked, vault.LinkField{To: partCert}, vault.LinkField{To: partKey})
+		return vault.LinkFields(asked, vault.LinkField{To: partCert, Sealed: true}, vault.LinkField{To: partKey, Sealed: true})
 	case !token && itemType != vault.TypeAPI:
 		return nil, vault.InvalidLink("a cluster's token is the secret of an API credential; for another item, name its fields for client_certificate and client_key in vault_fields")
 	}
-	return vault.LinkFields(asked, vault.LinkField{To: partToken, From: "secret"})
+	return vault.LinkFields(asked, vault.LinkField{To: partToken, From: "secret", Sealed: true})
 }
 
 func (p clusterPlace) MayChange(who store.Principal, id string) error {
 	c, err := p.s.d.Store.FindCluster(id)
 	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return vault.ErrNoPlace
 	case err != nil:
-		return placeError(err)
+		return vault.Unread(err)
 	case !sees(who, c):
 		return vault.ErrNoPlace
 	}

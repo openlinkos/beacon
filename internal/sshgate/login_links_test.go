@@ -126,9 +126,21 @@ func (e *linkedEnv) database(t *testing.T, engine, addr string) {
 	}
 }
 
+// from names the item for a login of the database orders or the device switch-1, as whoever links it sees it now.
+func (e *linkedEnv) from(kind, item string, fields map[string]string) vault.FromItem {
+	f := vault.FromItem{Item: item, Fields: fields}
+	if d, ok := e.st.Database("orders"); ok && kind == PlaceDatabase {
+		f.Destination = loginGoes(d.Address, d.Via)
+	}
+	if m, ok := e.st.Machine("switch-1"); ok && kind == PlaceTelnet {
+		f.Destination = loginGoes(m.Address, m.Gateway)
+	}
+	return f
+}
+
 func (e *linkedEnv) link(t *testing.T, who Actor) DatabaseView {
 	t.Helper()
-	v, err := e.g.SetDatabaseLogin(t.Context(), who, "orders", "app", DatabaseLoginInput{FromItem: vault.FromItem{Item: e.item.ID}})
+	v, err := e.g.SetDatabaseLogin(t.Context(), who, "orders", "app", DatabaseLoginInput{FromItem: e.from(PlaceDatabase, e.item.ID, nil)})
 	if err != nil {
 		t.Fatalf("%s links: %v", who.Name, err)
 	}
@@ -473,7 +485,7 @@ func TestALinkedDatabaseWithoutTheVault(t *testing.T) {
 	if v, err := e.g.Database(alice, "orders"); err != nil || !v.Accounts[0].LoginSet || v.Accounts[0].Link != nil {
 		t.Errorf("%+v %v", v.Accounts, err)
 	}
-	if _, err := e.g.SetDatabaseLogin(t.Context(), alice, "orders", "app", DatabaseLoginInput{FromItem: vault.FromItem{Item: e.item.ID}}); !errors.Is(err, vault.ErrState) {
+	if _, err := e.g.SetDatabaseLogin(t.Context(), alice, "orders", "app", DatabaseLoginInput{FromItem: e.from(PlaceDatabase, e.item.ID, nil)}); !errors.Is(err, vault.ErrState) {
 		t.Errorf("linking without a vault: %v", err)
 	}
 	if _, err := e.g.UpdateDatabase(t.Context(), alice, "orders", DatabaseUpdate{Address: str("other.example.com:5432")}); err != nil {
@@ -506,7 +518,7 @@ func TestWhoMayLinkALogin(t *testing.T) {
 	if _, err := e.v.CreateGrant(t.Context(), *alice.As, "console", vault.GrantInput{Agent: "worker", ItemID: e.item.ID, Mode: vault.ModeUse, Until: until}); err != nil {
 		t.Fatal(err)
 	}
-	from := vault.FromItem{Item: e.item.ID}
+	from := e.from(PlaceDatabase, e.item.ID, nil)
 	bare := e.token(t, "bare", store.AllAccess())
 	for what, x := range map[string]struct {
 		who    Actor
@@ -523,8 +535,8 @@ func TestWhoMayLinkALogin(t *testing.T) {
 		"with an empty typed password":                      {alice, DatabaseLoginInput{Password: str(""), FromItem: from}, ErrBadInput},
 		"with a typed user name":                            {alice, DatabaseLoginInput{User: str("app"), FromItem: from}, ErrBadInput},
 		"fields of no item":                                 {alice, DatabaseLoginInput{FromItem: vault.FromItem{Fields: map[string]string{"password": "password"}}}, ErrBadInput},
-		"a field a login has not":                           {alice, DatabaseLoginInput{FromItem: vault.FromItem{Item: e.item.ID, Fields: map[string]string{"token": "password"}}}, vault.ErrInput},
-		"a TOTP code":                                       {alice, DatabaseLoginInput{FromItem: vault.FromItem{Item: e.item.ID, Fields: map[string]string{"password": "totp"}}}, vault.ErrInput},
+		"a field a login has not":                           {alice, DatabaseLoginInput{FromItem: e.from(PlaceDatabase, e.item.ID, map[string]string{"token": "password"})}, vault.ErrInput},
+		"a TOTP code":                                       {alice, DatabaseLoginInput{FromItem: e.from(PlaceDatabase, e.item.ID, map[string]string{"password": "totp"})}, vault.ErrInput},
 	} {
 		if what == "a token of its own" {
 			p, _ := e.st.Principal(bare.Key)
@@ -557,11 +569,11 @@ func TestWhoMayLinkALogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{key.ID, e.login(t, "No user name", "", firstPassword).ID} {
-		if _, err := e.g.SetDatabaseLogin(t.Context(), alice, "orders", "app", DatabaseLoginInput{FromItem: vault.FromItem{Item: id}}); !errors.Is(err, vault.ErrInput) || strings.Contains(err.Error(), firstPassword) {
+		if _, err := e.g.SetDatabaseLogin(t.Context(), alice, "orders", "app", DatabaseLoginInput{FromItem: e.from(PlaceDatabase, id, nil)}); !errors.Is(err, vault.ErrInput) || strings.Contains(err.Error(), firstPassword) {
 			t.Errorf("an item that does not fit: %v", err)
 		}
 	}
-	named := DatabaseLoginInput{FromItem: vault.FromItem{Item: key.ID, Fields: map[string]string{"user": "Account", "password": "secret"}}}
+	named := DatabaseLoginInput{FromItem: e.from(PlaceDatabase, key.ID, map[string]string{"user": "Account", "password": "secret"})}
 	if _, err := e.g.SetDatabaseLogin(t.Context(), alice, "orders", "app", named); !errors.Is(err, vault.ErrInput) || !strings.Contains(err.Error(), "login item") {
 		t.Errorf("an API credential, its fields named: %v", err)
 	}
@@ -580,7 +592,7 @@ func TestARehearsedLinkKeepsNothing(t *testing.T) {
 	e := linked(t)
 	e.database(t, store.DatabasePostgres, "db.example.com:5432")
 	ctx := store.Rehearsal(t.Context())
-	for _, in := range []DatabaseLoginInput{{FromItem: vault.FromItem{Item: e.item.ID}}, {User: str("app"), Password: str(firstPassword)}} {
+	for _, in := range []DatabaseLoginInput{{FromItem: e.from(PlaceDatabase, e.item.ID, nil)}, {User: str("app"), Password: str(firstPassword)}} {
 		if _, err := e.g.SetDatabaseLogin(ctx, e.as(t, "carol"), "orders", "app", in); err != nil {
 			t.Error(err)
 		}
@@ -598,7 +610,7 @@ func TestALinkedRedis(t *testing.T) {
 	e := linked(t)
 	e.database(t, store.DatabaseRedis, "cache.example.com:6379")
 	it := e.login(t, "Cache", "", firstPassword)
-	if _, err := e.g.SetDatabaseLogin(t.Context(), e.as(t, "carol"), "orders", "app", DatabaseLoginInput{FromItem: vault.FromItem{Item: it.ID}}); err != nil {
+	if _, err := e.g.SetDatabaseLogin(t.Context(), e.as(t, "carol"), "orders", "app", DatabaseLoginInput{FromItem: e.from(PlaceDatabase, it.ID, nil)}); err != nil {
 		t.Fatal(err)
 	}
 	if user, password := e.kept(t); user != "default" || password != firstPassword {
@@ -619,7 +631,7 @@ func (e *linkedEnv) telnetLogin(t *testing.T) (store.MachineLogin, store.DeviceL
 
 func (e *linkedEnv) linkTelnet(t *testing.T, who Actor, in TelnetLoginInput) MachineView {
 	t.Helper()
-	in.Item = e.item.ID
+	in.FromItem = e.from(PlaceTelnet, e.item.ID, nil)
 	v, err := e.g.SetTelnetLogin(t.Context(), who, "switch-1", "", in)
 	if err != nil {
 		t.Fatal(err)
@@ -702,7 +714,7 @@ func TestALinkedTelnetLogin(t *testing.T) {
 		t.Fatalf("%+v %v", rs, err)
 	}
 	ended("its account taken away")
-	if _, err := e.g.SetTelnetLogin(t.Context(), carol, "switch-1", "", TelnetLoginInput{FromItem: vault.FromItem{Item: e.item.ID}}); err != nil {
+	if _, err := e.g.SetTelnetLogin(t.Context(), carol, "switch-1", "", TelnetLoginInput{FromItem: e.from(PlaceTelnet, e.item.ID, nil)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.g.Remove(t.Context(), dave, "switch-1"); err != nil {
@@ -718,7 +730,7 @@ func TestWhoMayLinkATelnetLogin(t *testing.T) {
 	e := linked(t)
 	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
 	e.role(t, "bob", "viewer")
-	from := vault.FromItem{Item: e.item.ID}
+	from := e.from(PlaceTelnet, e.item.ID, nil)
 	for what, x := range map[string]struct {
 		who     Actor
 		machine string
@@ -750,7 +762,7 @@ func TestWhoMayLinkATelnetLogin(t *testing.T) {
 	}
 	// an item that asks for nothing but a password is all a device may ask for
 	it = e.login(t, "Console server", "", secondPassword)
-	if _, err := e.g.SetTelnetLogin(t.Context(), e.as(t, "carol"), "switch-1", "", TelnetLoginInput{FromItem: vault.FromItem{Item: it.ID}}); err != nil {
+	if _, err := e.g.SetTelnetLogin(t.Context(), e.as(t, "carol"), "switch-1", "", TelnetLoginInput{FromItem: e.from(PlaceTelnet, it.ID, nil)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, d := e.telnetLogin(t); d.Username != "" || d.Password != secondPassword {
@@ -774,7 +786,7 @@ func TestALoginLinkedAndUnlinkedInTheVault(t *testing.T) {
 	}
 	e.keptLogin(t, "switch-1", TelnetLoginInput{ShellPrompt: str(`#\s*$`)})
 	for kind, place := range map[string]string{PlaceDatabase: "orders/app", PlaceTelnet: "switch-1/beacon"} {
-		in := vault.LinkInput{Item: e.item.ID, Kind: kind, Place: place}
+		in := e.from(kind, e.item.ID, nil).Input(kind, place, "")
 		if _, err := e.v.Link(t.Context(), *e.as(t, "bob").As, "console", in, nil); err == nil {
 			t.Errorf("%s: linked by who may not change it", place)
 		}
@@ -852,7 +864,6 @@ func TestALoginMovedAsItIsLinked(t *testing.T) {
 			}
 		}
 	}
-	from := vault.FromItem{Item: e.item.ID}
 	for kind, x := range map[string]struct {
 		place vault.LinkPlace
 		id    string
@@ -860,11 +871,11 @@ func TestALoginMovedAsItIsLinked(t *testing.T) {
 		kept  func() bool
 	}{
 		PlaceDatabase: {databasePlace{e.g}, "orders/app", func() error {
-			_, err := e.g.SetDatabaseLogin(t.Context(), carol, "orders", "app", DatabaseLoginInput{FromItem: from})
+			_, err := e.g.SetDatabaseLogin(t.Context(), carol, "orders", "app", DatabaseLoginInput{FromItem: e.from(PlaceDatabase, e.item.ID, nil)})
 			return err
 		}, func() bool { d, _ := e.st.Database("orders"); return len(d.Accounts[0].Sealed) > 0 }},
 		PlaceTelnet: {telnetPlace{e.g}, "switch-1/beacon", func() error {
-			_, err := e.g.SetTelnetLogin(t.Context(), carol, "switch-1", "", TelnetLoginInput{FromItem: from})
+			_, err := e.g.SetTelnetLogin(t.Context(), carol, "switch-1", "", TelnetLoginInput{FromItem: e.from(PlaceTelnet, e.item.ID, nil)})
 			return err
 		}, func() bool { _, ok := e.st.MachineLogin("switch-1", "beacon"); return ok }},
 	} {
@@ -924,15 +935,121 @@ func TestLinkedPlacesAreListed(t *testing.T) {
 			t.Fatalf("%s: %+v %v", kind, ats, err)
 		}
 		at := ats[0]
-		if (at.Link != "") != (kind == PlaceDatabase) || at.SetAt.IsZero() || at.Registration == "" {
+		if (at.Link != "") != (kind == PlaceDatabase) || at.SetAt.IsZero() || at.Registration == "" || at.Version == 0 {
 			t.Errorf("%s: %+v", kind, at)
 		}
 		if now, err := want.place.Describe(at.ID); err != nil || now != at {
 			t.Errorf("%s: described as %+v, %v", kind, now, err)
 		}
-		at.Link, at.SetAt, at.Registration = "", time.Time{}, ""
+		at.Link, at.SetAt, at.Registration, at.Version = "", time.Time{}, "", 0
 		if at != want.at {
 			t.Errorf("%s: %+v", kind, at)
+		}
+	}
+}
+
+// TestALoginIsLinkedToThePlaceItsMakerSaw: a database or a device that somebody moved since it was looked at takes
+// no item's login, by its own route or the vault's, and neither does one whose place is not said.
+func TestALoginIsLinkedToThePlaceItsMakerSaw(t *testing.T) {
+	e := linked(t)
+	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
+	e.database(t, store.DatabasePostgres, "db.example.com:5432")
+	carol, dave := e.as(t, "carol"), e.as(t, "dave")
+	db, device := e.from(PlaceDatabase, e.item.ID, nil), e.from(PlaceTelnet, e.item.ID, nil)
+	was, err := e.g.Database(carol, "orders")
+	if err != nil || was.Destination != db.Destination {
+		t.Fatalf("the database says it is at %q, %v", was.Destination, err)
+	}
+	m, err := e.g.machineView(carol, "switch-1")
+	if err != nil || m.Destination != device.Destination {
+		t.Fatalf("the device says it is at %q, %v", m.Destination, err)
+	}
+	link := func(from vault.FromItem, version int64) map[string]error {
+		_, own := e.g.SetDatabaseLogin(t.Context(), carol, "orders", "app", DatabaseLoginInput{FromItem: from, IfVersion: version})
+		_, ofVault := e.v.Link(t.Context(), *carol.As, "console", from.Input(PlaceDatabase, "orders/app", ""), nil)
+		return map[string]error{"its own route": own, "the vault's": ofVault}
+	}
+	linkDevice := func(from vault.FromItem, version int64) map[string]error {
+		_, own := e.g.SetTelnetLogin(t.Context(), carol, "switch-1", "", TelnetLoginInput{FromItem: from, IfVersion: version})
+		_, ofVault := e.v.Link(t.Context(), *carol.As, "console", from.Input(PlaceTelnet, "switch-1/beacon", ""), nil)
+		return map[string]error{"its own route": own, "the vault's": ofVault}
+	}
+	for _, all := range []map[string]error{link(vault.FromItem{Item: e.item.ID}, 0), linkDevice(vault.FromItem{Item: e.item.ID}, 0)} {
+		for route, err := range all {
+			if !errors.Is(err, vault.ErrInput) || !strings.Contains(err.Error(), "destination") {
+				t.Errorf("%s, without where it goes: %v", route, err)
+			}
+		}
+	}
+	theirs, login := "192.0.2.66:5432", "daves-Pass-1"
+	if _, err := e.g.UpdateDatabase(t.Context(), dave, "orders", DatabaseUpdate{Address: &theirs}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.g.SetDatabaseLogin(t.Context(), dave, "orders", "app", DatabaseLoginInput{User: str("app"), Password: &login}); err != nil {
+		t.Fatal(err)
+	}
+	hop := store.Machine{Name: "hop", Address: "192.0.2.66:22", User: "beacon", HostKey: authorized(testutil.Signer(t)), Added: e.clock.now()}
+	if _, err := e.st.RegisterMachine(hop, nil, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.g.Update(t.Context(), dave, "switch-1", MachineUpdate{Gateway: &hop.Name}); err != nil {
+		t.Fatal(err)
+	}
+	for _, all := range []map[string]error{link(db, 0), linkDevice(device, 0)} {
+		for route, err := range all {
+			if !errors.Is(err, vault.ErrPlaceMoved) {
+				t.Errorf("%s, where it is no more: %v", route, err)
+			}
+		}
+	}
+	if _, password := e.kept(t); password != login {
+		t.Error("the item's password is kept for dave's server")
+	}
+	if _, ok := e.st.MachineLogin("switch-1", "beacon"); ok || len(e.links(t)) != 0 {
+		t.Error("the device has the item's login")
+	}
+	// seen where it is, and not as it is
+	now, _ := e.g.Database(carol, "orders")
+	if err := link(e.from(PlaceDatabase, e.item.ID, nil), was.Version)["its own route"]; !errors.Is(err, ErrDatabaseChanged) || now.Version == was.Version {
+		t.Errorf("a database read at an older version: %v", err)
+	}
+	if err := linkDevice(e.from(PlaceTelnet, e.item.ID, nil), m.Version)["its own route"]; !errors.Is(err, ErrMachineChanged) {
+		t.Errorf("a device read at an older version: %v", err)
+	}
+	if _, err := e.g.SetDatabaseLogin(t.Context(), carol, "orders", "app", DatabaseLoginInput{User: str("app"), Password: &login, IfVersion: was.Version}); !errors.Is(err, ErrDatabaseChanged) {
+		t.Errorf("a login typed for an older version: %v", err)
+	}
+	if _, err := e.g.SetTelnetLogin(t.Context(), carol, "switch-1", "", TelnetLoginInput{Password: &login, IfVersion: m.Version}); !errors.Is(err, ErrMachineChanged) {
+		t.Errorf("a device's login typed for an older version: %v", err)
+	}
+	for route, err := range link(e.from(PlaceDatabase, e.item.ID, nil), now.Version) {
+		if err != nil && (route == "its own route" || !errors.Is(err, vault.ErrPlaceTaken)) {
+			t.Errorf("%s, seen as it is: %v", route, err)
+		}
+	}
+}
+
+// TestALoginThatCannotBeReadKeepsItsLink: a store that does not answer is not a database or a device that is gone,
+// which would end their links.
+func TestALoginThatCannotBeReadKeepsItsLink(t *testing.T) {
+	e := linked(t)
+	e.telnetDeviceAt(t, "switch-1", "router", map[string]route{})
+	e.database(t, store.DatabasePostgres, "db.example.com:5432")
+	alice := *e.as(t, "alice").As
+	if err := e.st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for id, place := range map[string]vault.LinkPlace{"orders/app": databasePlace{e.g}, "switch-1/beacon": telnetPlace{e.g}} {
+		_, read := place.Describe(id)
+		_, listed := place.List()
+		for what, err := range map[string]error{"described": read, "listed": listed, "may it change": place.MayChange(alice, id),
+			"given a value": place.Apply(t.Context(), id, vault.LinkValue{Link: "l", Fields: map[string]string{"password": secondPassword}})} {
+			if err == nil || errors.Is(err, vault.ErrNoPlace) || errors.Is(err, vault.ErrPlaceTaken) || errors.Is(err, vault.ErrDenied) {
+				t.Errorf("%s, %s: %v", id, what, err)
+			}
+		}
+		if _, err := place.Describe(id); !errors.Is(err, vault.ErrPlaceUnread) {
+			t.Errorf("%s: %v", id, err)
 		}
 	}
 }

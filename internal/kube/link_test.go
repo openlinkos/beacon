@@ -127,8 +127,10 @@ func (e *linkEnv) keep(in vault.ItemInput) vault.Item {
 	return it
 }
 
+// from is p naming the item for prod, as p sees the cluster now.
 func (e *linkEnv) from(p store.Principal, fields map[string]string) FromVault {
-	return FromVault{FromItem: vault.FromItem{Item: e.item.ID, Fields: fields}, As: p}
+	c, _ := e.st.Cluster("prod")
+	return FromVault{FromItem: vault.FromItem{Item: e.item.ID, Fields: fields, Destination: c.Server}, As: p}
 }
 
 // linkProd has p link prod's credential to the item.
@@ -545,7 +547,7 @@ func TestWhoMayLinkACluster(t *testing.T) {
 	}
 
 	// the vault's own route asks the place
-	in := vault.LinkInput{Item: e.item.ID, Kind: LinkKind, Place: "prod"}
+	in := e.from(e.petra, nil).Input(LinkKind, "prod", "")
 	if _, err := e.v.Link(e.ctx, e.petra, "console", in, nil); err != nil {
 		t.Errorf("petra links it from the item: %v", err)
 	}
@@ -570,7 +572,7 @@ func TestWhoMayLinkACluster(t *testing.T) {
 
 	// what is no token is said to whoever links it, and nothing of the value with it
 	e.item = e.keep(vault.ItemInput{Type: vault.TypeAPI, Name: new("No token"), Content: vault.Content{API: &vault.API{Secret: new("two from-the-vault words")}}})
-	if _, err := e.v.Link(e.ctx, e.olivia, "console", vault.LinkInput{Item: e.item.ID, Kind: LinkKind, Place: "prod"}, nil); !errors.Is(err, vault.ErrInput) ||
+	if _, err := e.v.Link(e.ctx, e.olivia, "console", e.from(e.olivia, nil).Input(LinkKind, "prod", ""), nil); !errors.Is(err, vault.ErrInput) ||
 		!strings.Contains(err.Error(), "a token is one word") || strings.Contains(err.Error(), "from-the-vault") {
 		t.Errorf("no token, from the item: %v", err)
 	}
@@ -667,5 +669,121 @@ func TestALinkIsNotRehearsed(t *testing.T) {
 	}
 	if ls, _ := e.v.Links(e.olivia, vault.LinkFilter{}); len(ls) != 0 {
 		t.Errorf("links: %+v", ls)
+	}
+}
+
+// asIfSlow is clusters as places, with something done between a link being asked for and being stored.
+type asIfSlow struct {
+	vault.LinkPlace
+	meanwhile func()
+}
+
+func (p *asIfSlow) Takes(id, typ string, asked map[string]string) ([]vault.LinkField, error) {
+	if fn := p.meanwhile; fn != nil {
+		p.meanwhile = nil
+		fn()
+	}
+	return p.LinkPlace.Takes(id, typ, asked)
+}
+
+// TestAClusterIsLinkedToTheServerItsMakerSaw: otto, who may not see the item, moves the cluster to a server of his
+// before petra links it or while she does. She is refused, by either route, and his server is sent nothing of the item.
+func TestAClusterIsLinkedToTheServerItsMakerSaw(t *testing.T) {
+	for what, slow := range map[string]bool{"before it is linked": false, "as it is linked": true} {
+		t.Run(what, func(t *testing.T) {
+			e := newLinkEnv(t)
+			theirs := newHearing(t, "a-token-of-otto")
+			ca := string(pemOf(theirs.srv.Certificate().Raw))
+			moves := func() {
+				if _, err := e.svc.Update(e.ctx, e.ottoActs, "prod", ClusterUpdate{Server: &theirs.srv.URL, CA: &ca, Token: "a-token-of-otto"}); err != nil {
+					t.Errorf("otto moves the cluster: %v", err)
+				}
+			}
+			back := func() {
+				if _, err := e.svc.Update(e.ctx, e.ottoActs, "prod", ClusterUpdate{Server: &e.api.srv.URL, CA: new(e.ca()), Token: "typed"}); err != nil {
+					t.Errorf("the cluster is moved back: %v", err)
+				}
+			}
+			saw := e.from(e.petra, nil)
+			place := &asIfSlow{LinkPlace: clusterPlace{e.svc}}
+			e.v.RegisterPlace(LinkKind, place)
+			version, _ := e.st.Cluster("prod")
+			for route, link := range map[string]func() error{
+				"its own route": func() error {
+					_, err := e.svc.Update(e.ctx, actorOf(e.petra), "prod", ClusterUpdate{FromVault: saw})
+					return err
+				},
+				"its own route, with the version": func() error {
+					c, _ := e.st.Cluster("prod")
+					_, err := e.svc.Update(e.ctx, actorOf(e.petra), "prod", ClusterUpdate{FromVault: saw, IfVersion: c.Version})
+					return err
+				},
+				"the vault's": func() error {
+					_, err := e.v.Link(e.ctx, e.petra, "console", saw.Input(LinkKind, "prod", ""), nil)
+					return err
+				},
+			} {
+				want := vault.ErrPlaceMoved
+				if place.meanwhile = moves; !slow {
+					place.meanwhile = nil
+					moves()
+				}
+				err := link()
+				if slow && route == "its own route, with the version" {
+					want = ErrConflict
+				}
+				if !errors.Is(err, want) {
+					t.Errorf("%s: %v", route, err)
+				}
+				if c, _ := e.st.Cluster("prod"); c.Server != theirs.srv.URL || c.Link != "" {
+					t.Fatalf("%s: the cluster: %+v", route, c)
+				}
+				if _, err := e.svc.Check(e.ctx, e.ottoActs, "prod"); err != nil {
+					t.Error(err)
+				}
+				back()
+			}
+			if c, _ := e.st.Cluster("prod"); c.Version == version.Version {
+				t.Error("the cluster was never moved")
+			}
+			if theirs.got(linkedToken) {
+				t.Error("otto's server was sent the item's token")
+			}
+			if ls, err := e.v.Links(e.olivia, vault.LinkFilter{}); err != nil || len(ls) != 0 {
+				t.Errorf("links: %+v %v", ls, err)
+			}
+			// not said at all: only a cluster that is added needs it not
+			if _, err := e.svc.Update(e.ctx, actorOf(e.petra), "prod", ClusterUpdate{FromVault: FromVault{FromItem: vault.FromItem{Item: e.item.ID}, As: e.petra}}); !errors.Is(err, vault.ErrInput) || !strings.Contains(err.Error(), "destination") {
+				t.Errorf("without its server: %v", err)
+			}
+			for _, name := range []string{"new", "prod"} { // in place of the one there is, it is where the request says too
+				in := ClusterInput{Name: name, Server: e.api.srv.URL, CA: e.ca(), Replace: true, FromVault: FromVault{FromItem: vault.FromItem{Item: e.item.ID}, As: e.olivia}}
+				if v, err := e.svc.Add(e.ctx, e.ownerActor, in); err != nil || v.Link == nil || v.Link.Destination != e.api.srv.URL {
+					t.Errorf("%s added: %+v %v", name, v, err)
+				}
+			}
+		})
+	}
+}
+
+// TestAClusterThatCannotBeReadKeepsItsLink: a store that does not answer is not a cluster that is gone, which would end
+// its link.
+func TestAClusterThatCannotBeReadKeepsItsLink(t *testing.T) {
+	e := newLinkEnv(t)
+	e.linkProd(e.olivia)
+	if err := e.st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := clusterPlace{e.svc}
+	_, read := p.Describe("prod")
+	_, listed := p.List()
+	for what, err := range map[string]error{"described": read, "listed": listed, "may it change": p.MayChange(e.olivia, "prod"),
+		"given a value": p.Apply(e.ctx, "prod", vault.LinkValue{Link: "l", Fields: map[string]string{"token": rotatedToken}})} {
+		if err == nil || errors.Is(err, vault.ErrNoPlace) || errors.Is(err, vault.ErrPlaceTaken) || errors.Is(err, vault.ErrDenied) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if !errors.Is(read, vault.ErrPlaceUnread) {
+		t.Errorf("described: %v", read)
 	}
 }

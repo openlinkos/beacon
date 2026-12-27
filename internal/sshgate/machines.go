@@ -38,6 +38,8 @@ type MachineView struct {
 	// GatewayFor lists the machines that go through it.
 	Gateway    string   `json:"gateway,omitempty"`
 	GatewayFor []string `json:"gateway_for,omitempty"`
+	// Destination is where the logins of a Telnet device's accounts are sent, for who links one to a vault item.
+	Destination string `json:"destination,omitempty"`
 	// Protocol is ssh, or telnet for a Telnet device, which has a shell and no files, and no host key.
 	Protocol string    `json:"protocol"`
 	User     string    `json:"user"` // the default account
@@ -111,6 +113,9 @@ func (g *Gate) view(m store.Machine, t store.Principal, links linkViews) Machine
 	v := MachineView{Name: m.Name, Version: m.MetadataVersion, Address: m.Address, Gateway: m.Gateway, Protocol: m.ProtocolName(), User: m.User, HostKey: fingerprint(m.HostKey), Critical: m.Critical,
 		Note: m.Note, Added: m.Added, AddedBy: m.AddedBy, Reachable: t.Reaches(m.Name), Registration: m.Registration(),
 		Accounts: g.accountViews(m, links), Platform: m.PlatformName(), Labels: m.Labels, Groups: m.Groups, Access: t.Grants(m)}
+	if m.Telnet() {
+		v.Destination = loginGoes(m.Address, m.Gateway)
+	}
 	if v.Labels == nil {
 		v.Labels = map[string]string{}
 	}

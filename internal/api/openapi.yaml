@@ -107,7 +107,7 @@ components:
             input.not_secret_field, input.destination_blank, input.ambiguous_key, input.no_target, input.changed, input.failed, input.interrupted,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
-            vault.collection_not_empty, vault.linked, vault.place_changed, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
+            vault.collection_not_empty, vault.linked, vault.too_many_links, vault.place_moved, vault.place_changed, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
             vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported, secret.reflected, secret.too_short, secret.too_weak,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
@@ -515,16 +515,16 @@ components:
         last_used: {type: string, format: date-time, description: "When its agent last used, read or changed something by it; left out when it has not"}
     VaultLink:
       type: object
-      required: [id, kind, place, name, fields, state, created_at]
-      description: "A place that takes its credential from a vault item: Beacon copies the item's value there, sealed, and again each time the item changes. It never says anything of the value"
+      required: [id, kind, place, name, fields, state]
+      description: "A place that takes its credential from a vault item: Beacon copies the item's value there, sealed, and again each time the item changes. It never says anything of the value. To who sees the place and not the item it says only that there is one and whether the place has its value: item_id, item_name, fields, revision, pushed_at and created_at are left out"
       properties:
         id: {type: string}
-        item_id: {type: string, description: "Left out, as item_name, for who does not see the item"}
+        item_id: {type: string}
         item_name: {type: string}
         kind: {type: string, enum: [telnet, database, cluster, channel, setting]}
         place: {type: string, description: "The place's id, as GET /vault/credentials lists it"}
         name: {type: string, description: "The place as people know it, such as orders / app; a secret of the settings in English, such as Mail server password"}
-        destination: {type: string, description: "Where the value is sent, such as db.example.com:5432. It gets no new value once this is another than when it was linked"}
+        destination: {type: string, description: "Where the value is sent, such as db.example.com:5432; for a secret that is itself an address, the kind of service. It gets no new value once this is another than when it was linked"}
         fields:
           type: array
           description: "Which of the item's fields (from) is which of the place's (to); empty for who does not see the item"
@@ -535,22 +535,25 @@ components:
               to: {type: string}
               from: {type: string}
               optional: {type: boolean}
+              sealed: {type: boolean, description: "The place never shows it"}
         state: {type: string, enum: [current, behind], description: "current: the place has the item's value. behind: it has the last one it got, and works on with that; reason says why, or is left out while the new one is on its way"}
-        reason: {type: string, enum: [maker, maker_item, maker_place, moved, item_reprompt, item_field, item_gone, refused, unavailable], description: "Why it has no new value. maker, maker_item, maker_place: whoever linked it is gone, may not read the item or may not change the place any more; moved: the place sends it elsewhere now; item_reprompt, item_field, item_gone: the item asks for a password each time, has no such field or is not available; refused, unavailable: the place did not take it, which Beacon tries again. Any other takes linking it again"}
+        reason: {type: string, enum: [maker, maker_item, maker_place, moved, address, item_reprompt, item_field, item_hidden, item_gone, refused, unavailable, relink], description: "Why it has no new value. maker, maker_item, maker_place: whoever linked it is gone, may not read the item or may not change the place any more; moved: the place sends it elsewhere now; address: the new value is another address than the one that was linked, or has another in it; item_reprompt, item_field, item_hidden, item_gone: the item asks for a password each time, has no such field, keeps it hidden now though the place shows it, or is not available; refused, unavailable: the place did not take it, which Beacon tries again. Any other takes linking it again, which is all that who does not see the item is told (relink)"}
         message: {type: string, description: "The reason in words"}
         revision: {type: integer, description: "The item's revision whose value the place has"}
         pushed_at: {type: string, format: date-time}
         created_at: {type: string, format: date-time}
-        created_by: {type: string}
+        created_by: {type: string, description: "Left out for who sees neither the item nor the operation log (status:read)"}
     VaultLinkInput:
       type: object
       additionalProperties: false
-      required: [item_id, kind, place]
+      required: [item_id, kind, place, destination]
       properties:
         item_id: {type: string, description: "A shared item (in a collection) whose secret you may read, which does not ask for a password each time: a login for a database, a Telnet device or the mail server, an API credential for a token, a key or a webhook's address"}
         kind: {type: string, enum: [telnet, database, cluster, channel, setting]}
         place: {type: string, description: "The place's id, as GET /vault/credentials lists it. A place that has no credential yet is linked with vault_item in its own route"}
-        fields: {type: object, additionalProperties: {type: string}, description: "Which of the item's fields goes to which of the place's, by the place's name: {\"client_certificate\": \"cert\", \"client_key\": \"key\"} for two custom fields. Left out, the item's own password (with its username) or secret"}
+        destination: {type: string, description: "Where you saw that the place sends its credential, as GET /vault/credentials and the place's own GET answer it. When it sends it elsewhere now, nothing is linked (vault.place_moved)"}
+        if_version: {type: integer, description: "Refuse the link if the place's version has changed (vault.place_moved)"}
+        fields: {type: object, additionalProperties: {type: string}, description: "Which of the item's fields goes to which of the place's, by the place's name: {\"client_certificate\": \"cert\", \"client_key\": \"key\"} for two custom fields. Left out, the item's own password (with its username) or secret. A password, a secret or a hidden field goes only to a field that the place never shows"}
     VaultCredential:
       type: object
       required: [kind, place, name]
@@ -560,7 +563,8 @@ components:
         place: {type: string, description: "The place's id, for POST /vault/links"}
         name: {type: string, description: "The place as people know it"}
         destination: {type: string, description: "Where Beacon sends it; for a secret that is itself an address, the kind of service"}
-        set_by: {type: string, description: "Who gave it, or whose change of the linked item did; left out where it was not kept"}
+        version: {type: integer, description: "The place's version, for if_version of POST /vault/links"}
+        set_by: {type: string, description: "Who gave it, or whose change of the linked item did; left out where it was not kept, and with set_at for who sees neither the item nor the operation log"}
         set_at: {type: string, format: date-time}
         link: {$ref: "#/components/schemas/VaultLink", description: "The vault item it comes from; none for a typed one"}
     VaultSend:
@@ -636,14 +640,15 @@ components:
         imported: {type: integer}
     VaultSecrets:
       type: object
-      description: "Secrets that come from vault items, by the names secrets has for them; a name in both is refused (bad_input). It takes what reading the item's secret takes; the item is in a collection and asks for no password each time (vault.*, the codes of the vault's routes). When the item changes, Beacon brings its new value here for as long as whoever linked it may read the item and make this change. Typing the secret, or a change of where it is sent, ends the link"
+      description: "Secrets that come from vault items, by the names secrets has for them; a name in both is refused (bad_input). It takes what reading the item's secret takes; the item is in a collection and asks for no password each time (vault.*, the codes of the vault's routes). When the item changes, Beacon brings its new value here for as long as whoever linked it may read the item and make this change, unless the value is itself an address, or has one in it, and that is another now. Typing the secret, or a change of where it is sent, ends the link"
       additionalProperties:
         type: object
         additionalProperties: false
         required: [vault_item]
         properties:
           vault_item: {type: string, x-destination: true, description: "The item's id"}
-          vault_fields: {type: object, x-destination: true, additionalProperties: {type: string}, description: "The item's field for the secret, by the secret's name, when it is not a login's password or an API credential's secret: a custom field's name"}
+          vault_fields: {type: object, x-destination: true, additionalProperties: {type: string}, description: "The item's field for the secret, by the secret's name, when it is not a login's password or an API credential's secret: a custom field's name. A password, a secret or a hidden field is not taken for the user name"}
+          destination: {type: string, x-destination: true, description: "Where you saw that this secret is sent, as destinations of the GET answers it, also when the same change sends it elsewhere; refused when it is another now (vault.place_moved). A channel or a healing rule that the request adds needs none"}
     VaultReportItem:
       type: object
       properties:
@@ -1329,6 +1334,7 @@ components:
             live: {type: boolean}
         favourite: {type: boolean, description: "In lists: the person asking starred it (PUT /machines/{name}/favourite)"}
         metadata_version: {type: integer, description: Current settings version (0 for an unversioned machine)}
+        destination: {type: string, description: "On a Telnet device: where Beacon sends its login, the address and the gateway it is reached through. Give it as destination with vault_item"}
         registration: {type: string, description: Current enrolment for a response-machine assignment. Returned when the caller can change the designation and reach this machine.}
         host_key_fingerprint: {type: string, description: "SHA256 fingerprint of the host key pinned when the machine was added; empty for a connector machine whose key is learned when it first connects"}
         critical: {type: boolean}
@@ -1945,7 +1951,7 @@ components:
           properties:
             kind: {type: string, enum: [token, client_certificate]}
             set: {type: boolean}
-            link: {$ref: "#/components/schemas/VaultLink", description: "The vault item its value comes from; none for a typed one"}
+        link: {$ref: "#/components/schemas/VaultLink", description: "The vault item its credential comes from; none for a typed one"}
         impersonate: {type: boolean, description: "Beacon sends Impersonate-User and Impersonate-Group naming who acts, so the cluster's RBAC applies to each"}
         labels: {type: object, additionalProperties: {type: string}}
         groups: {type: array, items: {type: string}, description: Machine group IDs}
@@ -2011,6 +2017,7 @@ components:
         client_key: {type: string, writeOnly: true, description: PEM}
         vault_item: {type: string, description: "Instead of token, client_certificate and client_key: the id of an API credential in the vault (GET /vault/items, list_secrets), whose secret is copied here as the token. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches the cluster too, which is then checked, until a credential is typed here, the cluster is added again, or server, ca, tls_server_name or insecure_skip_tls_verify changes: it keeps the credential it has"}
         vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when it is not its own secret: {\"token\": \"FIELD\"}, or {\"client_certificate\": \"FIELD\", \"client_key\": \"FIELD\"} for a certificate and its key in two hidden custom fields of one item"}
+        destination: {type: string, x-destination: true, description: "With vault_item, the server you saw that the cluster has, as GET answers it, also when the same change gives it another; refused when it is another now (vault.place_moved)"}
         impersonate: {type: boolean}
         labels: {type: object, x-destination: true, additionalProperties: {type: string}}
         groups: {type: array, x-destination: true, items: {type: string}}
@@ -2025,6 +2032,7 @@ components:
         engine: {type: string, enum: [postgres, mysql, sqlserver, mongodb, redis]}
         address: {type: string, description: "host:port, as Beacon, or the machine it is reached through, dials it"}
         via: {type: string, description: "The machine Beacon reaches it through, as a gateway; none: from Beacon's host"}
+        destination: {type: string, description: "Where Beacon sends its logins: address, and via when it is reached through a machine. Give it as destination with vault_item"}
         tls: {type: string, enum: ["off", require, verify], description: "TLS from Beacon to the server: off, require (encrypted, the certificate not checked) or verify (checked against ca, or the system's roots)"}
         ca: {type: string}
         tls_server_name: {type: string}
@@ -2915,6 +2923,7 @@ components:
         settings: {type: object, additionalProperties: {type: string}}
         secrets_set: {type: array, items: {type: string}, description: The secret fields that are set}
         links: {type: object, additionalProperties: {$ref: "#/components/schemas/VaultLink"}, description: "The vault items its secret fields come from, by the field; those typed are left out"}
+        destinations: {type: object, additionalProperties: {type: string}, description: "Where its secret fields are sent, by the field, set or not: the server, or the kind of service when the address is itself secret. Give it as destination in vault_secrets"}
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
         every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels"}
         disabled: {type: boolean}
@@ -3712,6 +3721,7 @@ components:
         warning: {type: string, description: "In the answer to a change: which critical alerts reach nobody now, that reached somebody before"}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
         links: {type: object, additionalProperties: {$ref: "#/components/schemas/VaultLink"}, description: "The section's secrets that come from vault items, as vault_secrets of a change names them"}
+        destinations: {type: object, additionalProperties: {type: string}, description: "Where the section's secrets are sent that may come from vault items, named so too, set or not: the server, or the kind of service when the address is itself secret; empty while no server is set. Give it as destination in vault_secrets"}
         configured_agent_secrets:
           type: object
           description: "alerting: for each hook in agents, whether it has a signing secret or token, and the names of its custom headers (never their values)"
@@ -4026,7 +4036,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Move an item to the trash
-      description: "Edit on the item. Agents that may not edit it lose it at once; it is deleted for good after 30 days. One that places are linked to stays (vault.linked): unlink them first (DELETE /vault/links/{id})."
+      description: "Edit on the item. Agents that may not edit it lose it at once; it is deleted for good after 30 days. One that places are linked to stays (vault.linked): unlink them first (DELETE /vault/links/{id}), which takes no more than this does."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4588,7 +4598,7 @@ paths:
     get:
       tags: [Governance]
       summary: Where vault items are used, the places linked to them
-      description: "A link has a place that keeps a credential (a database's login, a Telnet device's, a cluster's token, a notification channel's secret, a secret of the settings) take it from a vault item, so that it is changed once, in the item. The links of the items the caller sees, and those of the places they may change, these without the item's name."
+      description: "A link has a place that keeps a credential (a database's login, a Telnet device's, a cluster's token, a notification channel's secret, a secret of the settings) take it from a vault item, so that it is changed once, in the item. The links of the items the caller sees, and those of the places they may change, these without a word of the item."
       parameters:
         - {name: item, in: query, schema: {type: string}, description: "An item's id"}
         - {name: kind, in: query, schema: {type: string, enum: [telnet, database, cluster, channel, setting]}}
@@ -4603,7 +4613,7 @@ paths:
     post:
       tags: [Governance]
       summary: Link a place to a vault item
-      description: "For a place that has a credential already, typed or linked, which the item's value takes the place of at once. It takes reading the item's secret (a use grant is not enough: vault.use_only), as whoever says where a value goes receives it, and the right to change the place as its own route decides it. From then on every change of the item reaches the place, as long as whoever linked it could still link it and the place still sends the value to the same address; otherwise the place keeps the value it has and the link says why. Typing a value there, or changing its address, ends the link. Recorded as a use of the item and echoed to the chat; vault.place_changed when the place changed meanwhile."
+      description: "For a place that has a credential already, typed or linked, which the item's value takes the place of at once. It takes reading the item's secret (a use grant is not enough: vault.use_only), as whoever says where a value goes receives it, and the right to change the place as its own route decides it. The link is made to the place you saw: destination says where it sends its credential, and when it sends it elsewhere now, nothing is linked (vault.place_moved). From then on every change of the item reaches the place, as long as whoever linked it could still link it and the place still sends the value to the same address; otherwise the place keeps the value it has and the link says why. A value that is itself an address, or has one in it, such as a webhook's, is taken only for the same scheme, host and port: a change of the item never moves where a place sends. Typing a value there, or changing its address, ends the link. An item has at most 50 links (vault.too_many_links). Recorded as a use of the item and echoed to the chat; vault.place_changed when another change of the place came first."
       requestBody:
         required: true
         content:
@@ -4620,7 +4630,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Unlink a place from its vault item
-      description: "Whoever manages the item, or may change the place. The place keeps the value it has and works on; the item's changes reach it no more. Recorded and echoed to the chat."
+      description: "Whoever may edit the item, or change the place. The place keeps the value it has and works on; the item's changes reach it no more. Recorded and echoed to the chat."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -5911,7 +5921,9 @@ paths:
                 user: {type: string, description: The database server's user name}
                 password: {type: string, writeOnly: true}
                 vault_item: {type: string, description: "Instead of user and password: the id of a login in the vault (GET /vault/items, list_secrets), whose username and password are copied here. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
-                vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when they are not its own username and password: {\"user\": \"FIELD\", \"password\": \"FIELD\"}"}
+                vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when they are not its own username and password: {\"user\": \"FIELD\", \"password\": \"FIELD\"}. A password or a hidden field is not taken for the user name"}
+                destination: {type: string, x-destination: true, description: "With vault_item, the destination of the database as you saw it (GET /databases/{name}); refused when it is another now (vault.place_moved)"}
+                if_version: {type: integer, description: "Refuse the login if the database's version has changed (database.changed)"}
       responses:
         "200":
           description: The database
@@ -8267,7 +8279,9 @@ paths:
                 username: {type: string, maxLength: 256, description: "The device's user name; one line without control characters"}
                 password: {type: string, maxLength: 256, format: password, writeOnly: true, description: "The device's password; one line without control characters"}
                 vault_item: {type: string, description: "Instead of username and password: the id of a login in the vault (GET /vault/items, list_secrets), whose username and password are copied here. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
-                vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when they are not its own username and password: {\"username\": \"FIELD\", \"password\": \"FIELD\"}"}
+                vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when they are not its own username and password: {\"username\": \"FIELD\", \"password\": \"FIELD\"}. A password or a hidden field is not taken for the user name"}
+                destination: {type: string, x-destination: true, description: "With vault_item, the destination of the device as you saw it (GET /machines/{name}); refused when it is another now (vault.place_moved)"}
+                if_version: {type: integer, description: "Refuse the login if the device's metadata_version has changed (machine.changed)"}
                 login_prompt: {type: string, maxLength: 200, description: "Default (?i)(login|username|user name)\\s*:\\s*$"}
                 password_prompt: {type: string, maxLength: 200, description: "Default (?i)password\\s*:\\s*$"}
                 shell_prompt: {type: string, maxLength: 200, description: "Default [>#$%]\\s*$"}

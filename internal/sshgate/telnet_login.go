@@ -71,6 +71,8 @@ type TelnetLoginInput struct {
 	PasswordPrompt *string `json:"password_prompt,omitempty"`
 	ShellPrompt    *string `json:"shell_prompt,omitempty"`
 	vault.FromItem
+	// IfVersion is the metadata version the device was read at, if it matters.
+	IfVersion int64 `json:"if_version,omitempty"`
 }
 
 // checkPrompt reads a prompt as given: a regular expression of at most maxPromptPattern characters that
@@ -150,7 +152,7 @@ func (g *Gate) SetTelnetLogin(ctx context.Context, who Actor, machine, account s
 	if account == "" {
 		account = m.User
 	}
-	if in.Item != "" || len(in.Fields) > 0 {
+	if in.Set() {
 		if err := g.linkTelnetLogin(ctx, who, m, account, in); err != nil {
 			return MachineView{}, err
 		}
@@ -176,9 +178,10 @@ func (g *Gate) linkTelnetLogin(ctx context.Context, who Actor, m store.Machine, 
 	if err := g.takesLogin(who, m, account); err != nil { // before the vault is asked for anything
 		return err
 	}
-	asked := telnetAt(m, account, nil)
+	if err := sameVersion(m, in.IfVersion); err != nil {
+		return err
+	}
 	return g.linkFrom(ctx, who, PlaceTelnet, m.Name, account, in.FromItem, func(ctx context.Context, v vault.LinkValue) (vault.At, error) {
-		v.Destination, v.Registration = asked.Destination, asked.Registration // not where somebody moved it meanwhile
 		c := telnetChange(v)
 		c.If = func(now store.Machine, l *store.MachineLogin) error { return v.Fits(telnetAt(now, account, l)) }
 		return g.keepTelnetLogin(ctx, who, m, account, c, in)
@@ -196,6 +199,14 @@ func (g *Gate) takesLogin(who Actor, m store.Machine, account string) error {
 	return nil
 }
 
+// sameVersion refuses a change for who read m at another version (0: any) than it has.
+func sameVersion(m store.Machine, version int64) error {
+	if version != 0 && version != m.MetadataVersion {
+		return ErrMachineChanged
+	}
+	return nil
+}
+
 // keepTelnetLogin stores c as the login of m's account, with the prompts in gives, for who, with its audit
 // entry, and returns the account as the vault knows it.
 func (g *Gate) keepTelnetLogin(ctx context.Context, who Actor, m store.Machine, account string, c store.MachineLoginChange, in TelnetLoginInput) (vault.At, error) {
@@ -203,7 +214,7 @@ func (g *Gate) keepTelnetLogin(ctx context.Context, who Actor, m store.Machine, 
 		return vault.At{}, err
 	}
 	if store.Rehearsing(ctx) {
-		return telnetAt(m, account, nil), g.takesLogin(who, m, account)
+		return telnetAt(m, account, nil), errors.Join(g.takesLogin(who, m, account), sameVersion(m, in.IfVersion))
 	}
 	c.LoginPrompt, c.PasswordPrompt, c.ShellPrompt = in.LoginPrompt, in.PasswordPrompt, in.ShellPrompt
 	fits := c.If
@@ -213,7 +224,12 @@ func (g *Gate) keepTelnetLogin(ctx context.Context, who Actor, m store.Machine, 
 		}
 		return fits(now, l)
 	}
-	check := func(cur store.Machine) error { return g.mayKeepLogin(who, cur) }
+	check := func(cur store.Machine) error {
+		if err := g.mayKeepLogin(who, cur); err != nil {
+			return err
+		}
+		return sameVersion(cur, in.IfVersion)
+	}
 	l, err := g.d.Store.PutMachineLogin(m.Name, account, c, check, func(before *store.MachineLogin, _ store.MachineLogin) []store.AuditEntry {
 		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_login_set", Target: m.Name, Detail: loginChangeText(account, in, before)}}
 	})

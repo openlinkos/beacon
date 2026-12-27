@@ -233,7 +233,8 @@ func TestSecretsHaveATarget(t *testing.T) {
 			t.Errorf("%s takes a secret, and nobody can be shown what it changes", o.Name())
 		}
 		versioned := slices.ContainsFunc(versionFields, func(name string) bool { return takesField(o, name) })
-		if unheld[o.Name()] == "" && versioned == heldWhole[o.Name()] {
+		login := strings.HasSuffix(o.Name(), "/accounts/{account}/login") // which goes by way of machines too
+		if unheld[o.Name()] == "" && (versioned == heldWhole[o.Name()] && !login || login && !heldWhole[o.Name()]) {
 			t.Errorf("%s: it takes a version %v, is held whole %v", o.Name(), versioned, heldWhole[o.Name()])
 		}
 	}

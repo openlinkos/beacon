@@ -168,7 +168,7 @@ export function SelfHealingPage() {
         expand={r => <RuleRuns rule={r} />} unfolded={asked}
         empty={<EmptyState icon="webhook" title={t('No healing rules')} action={add} />} />
       {(editing || form === '+') && (
-        <RuleForm key={form} rule={editing} fare={editing && byID.get(keyOf(editing))} rules={rules} services={services} version={version} secret={editing && secrets[keyOf(editing)]} link={editing && data.data?.links?.['agent_secrets/' + keyOf(editing)]} onSave={patch} onClose={closeForm} />
+        <RuleForm key={form} rule={editing} fare={editing && byID.get(keyOf(editing))} rules={rules} services={services} version={version} secret={editing && secrets[keyOf(editing)]} link={editing && data.data?.links?.['agent_secrets/' + keyOf(editing)]} goes={editing && data.data?.destinations?.['agent_secrets/' + keyOf(editing)]} onSave={patch} onClose={closeForm} />
       )}
       {confirmDialog}
     </div>
@@ -243,7 +243,7 @@ function ruleErrors(message: string, name: string): { field: Record<string, stri
   return { field, rest }
 }
 
-function RuleForm({ rule, fare, rules, services, version, secret, link, onSave, onClose }: {
+function RuleForm({ rule, fare, rules, services, version, secret, link, goes, onSave, onClose }: {
   rule?: Rule
   fare?: Fare
   rules: Rule[]
@@ -251,6 +251,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, link, onSave, 
   version: number
   secret?: Secret
   link?: VaultLink // the vault item its secret comes from
+  goes?: string // where its secret is sent
   onSave: (list: Rule[], secret?: NewSecret, since?: number) => Promise<void>
   onClose: () => void
 }) {
@@ -400,7 +401,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, link, onSave, 
           </Field>
         )}
         {kind !== 'job' && <>
-          <LinkedSecret key={kind} id="rule-secret" name="secret" label={github ? t('GitHub token') : t('Signing secret')} types={tokenItems} link={link} stale={moved} error={fe.secret} onChange={from.take}
+          <LinkedSecret key={kind} id="rule-secret" name="secret" label={github ? t('GitHub token') : t('Signing secret')} types={tokenItems} link={link} goes={goes} stale={moved} error={fe.secret} onChange={from.take}
             help={secretSet ? t('Set. Leave empty to keep it.') : names.length ? undefined : github ? t('A token that may dispatch the workflow.') : t('At least 24 characters.')}>
             <div className="hook-secret">
               <input id="rule-secret" type="password" autoComplete="new-password" required={!secretSet && (!names.length || !!link)} placeholder={secretSet ? '••••••••' : ''}

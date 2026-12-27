@@ -3,6 +3,8 @@ package store
 import (
 	"errors"
 	"testing"
+
+	"github.com/openlinkos/beacon/internal/kv"
 )
 
 // TestLoginMarks: the mark of the vault's link stays with the login it was stored with, and goes when a user name or
@@ -118,4 +120,65 @@ func TestLoginMarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	marks("deleted", "", "")
+}
+
+// TestWhatCannotBeReadIsNotGone: a record that does not decode, and a store that does not answer, are told apart from
+// one that is not there, for the vault, which ends the link of a place that is gone.
+func TestWhatCannotBeReadIsNotGone(t *testing.T) {
+	s, _ := openTest(t)
+	withLoginKey(t, s)
+	if _, err := s.RegisterMachine(Machine{Name: "switch-1", Address: "192.0.2.2:23", User: "admin", Protocol: ProtocolTelnet}, nil, "api"); err != nil {
+		t.Fatal(err)
+	}
+	password := "s3cret-Pa55"
+	if _, err := s.PutMachineLogin("switch-1", "admin", MachineLoginChange{Password: &password, By: "alice"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AddDatabase(Database{Name: "orders", Engine: DatabasePostgres, Address: "db.example.com:5432", Accounts: []DatabaseAccount{{Name: "app"}}}, false, "alice", "api", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AddCluster(Cluster{Name: "prod", Server: "https://k8s.example.com", CA: "ca", Credential: CredentialToken, Sealed: []byte("sealed")}, false, "alice", "api", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutChannel(NotificationChannel{ID: "chat", Name: "Chat"}, nil, AuditEntry{}); err != nil {
+		t.Fatal(err)
+	}
+	kinds := []struct {
+		name        string
+		bucket, key []byte
+		find        func(name string) error
+		list        func() error
+	}{
+		{"chat", bucketChannels, []byte("chat"), func(name string) error { _, err := s.FindChannel(name); return err }, func() error { _, err := s.FindChannels(); return err }},
+		{"prod", bucketClusters, []byte("prod"), func(name string) error { _, err := s.FindCluster(name); return err }, func() error { _, err := s.FindClusters(); return err }},
+		{"orders", bucketDatabases, []byte("orders"), func(name string) error { _, err := s.FindDatabase(name); return err }, func() error { _, err := s.FindDatabases(); return err }},
+		{"admin", bucketMachineLogins, machineLoginKeyOf("switch-1", "admin"), func(name string) error { _, err := s.FindMachineLogin("switch-1", name); return err }, func() error { _, err := s.FindMachineLogins("switch-1"); return err }},
+		{"switch-1", bucketMachines, []byte("switch-1"), func(name string) error { _, err := s.FindMachine(name); return err }, func() error { _, err := s.FindMachines(); return err }},
+	}
+	for _, k := range kinds {
+		if err := errors.Join(k.find(k.name), k.list()); err != nil {
+			t.Errorf("%s: %v", k.name, err)
+		}
+		if err := k.find("nobody"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("beside %s: %v", k.name, err)
+		}
+		if err := s.db.Update(func(tx kv.Tx) error { return tx.Put(k.bucket, k.key, []byte("{")) }); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.find(k.name); err == nil || errors.Is(err, ErrNotFound) {
+			t.Errorf("%s, which does not decode: %v", k.name, err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reads.expected.Store(true)
+	for _, k := range kinds {
+		if err := k.find(k.name); err == nil || errors.Is(err, ErrNotFound) {
+			t.Errorf("%s, of a store that is closed: %v", k.name, err)
+		}
+		if err := k.list(); err == nil {
+			t.Errorf("a list with %s, of a store that is closed", k.name)
+		}
+	}
 }

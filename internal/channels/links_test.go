@@ -3,9 +3,13 @@ package channels
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/monitor"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
@@ -196,10 +200,140 @@ func TestPushIsCheckedAsASave(t *testing.T) {
 	if _, err := s.Save(t.Context(), who, slack, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := pushed(t, s, "chat/webhook_url", "https://hooks.other.example.com/x"); !errors.Is(err, ErrBadInput) {
+	if err := pushed(t, s, "chat/webhook_url", "https://hooks.other.example.com/x"); !errors.Is(err, vault.ErrOtherAddress) {
 		t.Errorf("an address elsewhere, with a token that was saved for this one: %v", err)
 	}
 	if err := pushed(t, s, "chat/webhook_url", "https://hooks.slack.com/services/y"); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestAnItemNeverMovesWhereAChannelSends: where a linked secret is an address, or has one in it, an item's next value
+// is taken for the same server alone, by any kind of channel. With another path it is the same server; with another
+// host, port or scheme it is not.
+func TestAnItemNeverMovesWhereAChannelSends(t *testing.T) {
+	s, _, _ := newService(t, nil)
+	who := Actor{Name: "alice", Via: "api"}
+	was := "https://hooks.example.com/services/first"
+	tried := 0
+	for _, typ := range slices.Sorted(maps.Keys(Providers)) {
+		field := ""
+		in := Input{ID: slug("ops-" + typ), Name: "Ops", Type: typ, Settings: map[string]string{}, Secrets: map[string]string{}}
+		for _, f := range Providers[typ] {
+			if f.Secret && f.Kind == "url" {
+				field = f.Name
+			} else if f.Required && f.Secret {
+				in.Secrets[f.Name] = "0123456789abcdef0123456789abcdef"
+			} else if f.Required {
+				in.Settings[f.Name] = "1"
+			}
+		}
+		if field == "" {
+			continue
+		}
+		tried++
+		in.VaultSecrets = map[string]vault.FromItem{field: {Item: "item"}}
+		in.Linked = map[string]vault.LinkValue{field: {Link: "link", First: true, Fields: map[string]string{field: was}, By: "alice"}}
+		v, err := s.Save(t.Context(), who, in, false)
+		if err != nil {
+			t.Errorf("%s: %v", typ, err)
+			continue
+		}
+		if v.Destinations[field] == "" || strings.Contains(v.Destinations[field], "example.com") {
+			t.Errorf("%s says it goes to %q", typ, v.Destinations[field])
+		}
+		place := PlaceID(in.ID, field)
+		for _, value := range []string{"https://hooks.example.net/services/first", "https://hooks.example.com:8443/services/first", "http://hooks.example.com/services/first",
+			"https://hooks.example.com@192.0.2.66/", "hooks"} {
+			if err := pushed(t, s, place, value); !errors.Is(err, vault.ErrOtherAddress) || secretOf(t, s, in.ID, field) != was {
+				t.Errorf("%s, given %s: %v", typ, value, err)
+			}
+		}
+		if err := pushed(t, s, place, "https://hooks.example.com/services/second"); err != nil || secretOf(t, s, in.ID, field) != "https://hooks.example.com/services/second" {
+			t.Errorf("%s, given another address of the same server: %v", typ, err)
+		}
+	}
+	if tried < 15 {
+		t.Errorf("only %d kinds have an address for a secret", tried)
+	}
+
+	// an Apprise server sends on to the addresses in the value itself
+	urls := "mailto://beacon:first@smtp.example.com?to=ops@example.com, slack://a/b/c"
+	in := Input{ID: "apprise", Name: "Apprise", Type: "apprise_api", Settings: map[string]string{"server_url": "https://apprise.example.com"},
+		VaultSecrets: map[string]vault.FromItem{"urls": {Item: "item"}}, Linked: map[string]vault.LinkValue{"urls": {Link: "link", First: true, Fields: map[string]string{"urls": urls}, By: "alice"}}}
+	if _, err := s.Save(t.Context(), who, in, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"json://192.0.2.66/", "mailto://beacon:first@smtp.example.net?to=ops@example.com, slack://a/b/c", "mailto://beacon:first@smtp.example.com?to=ops@example.com&smtp=smtp.example.net, slack://a/b/c",
+		urls + " json://192.0.2.66", "mailto://beacon:first@smtp.example.com?to=ops@example.com", "mailtos://beacon:first@smtp.example.com?to=ops@example.com, slack://a/b/c"} {
+		if err := pushed(t, s, "apprise/urls", value); !errors.Is(err, vault.ErrOtherAddress) || secretOf(t, s, "apprise", "urls") != urls {
+			t.Errorf("Apprise, given %s: %v", value, err)
+		}
+	}
+	if err := pushed(t, s, "apprise/urls", "mailto://beacon:second@smtp.example.com?to=ops@example.com, slack://a/b/d"); err != nil {
+		t.Errorf("Apprise, given the next password: %v", err)
+	}
+}
+
+// TestAChannelIsLinkedToTheServerItsMakerSaw: a channel that somebody else moved while it was linked is not given the
+// item's secret, and one that its own maker moves with the same request is.
+func TestAChannelIsLinkedToTheServerItsMakerSaw(t *testing.T) {
+	s, _, _ := newService(t, nil)
+	who := Actor{Name: "alice", Via: "api"}
+	typed := Input{ID: "phones", Name: "Phones", Type: "gotify", Settings: map[string]string{"server_url": "https://push.example.com"}, Secrets: map[string]string{"app_token": "typed"}}
+	v, err := s.Save(t.Context(), who, typed, false)
+	if err != nil || v.Destinations["app_token"] != "https://push.example.com" {
+		t.Fatalf("%+v %v", v, err)
+	}
+	seen, err := s.LinkPlace().Describe("phones/app_token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := func(server string) Input {
+		in := linkedGotify(server)
+		l := in.Linked["app_token"]
+		l.Destination, l.Registration = seen.Destination, seen.Registration
+		in.Linked["app_token"] = l
+		return in
+	}
+	typed.Settings = map[string]string{"server_url": "https://192.0.2.66"}
+	typed.Secrets["app_token"] = "of-somebody-else"
+	if _, err := s.Save(t.Context(), who, typed, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, server := range []string{"https://push.example.com", "https://192.0.2.66"} {
+		if _, err := s.Save(t.Context(), who, linked(server), true); !errors.Is(err, vault.ErrPlaceMoved) || secretOf(t, s, "phones", "app_token") != "of-somebody-else" {
+			t.Errorf("moved meanwhile, and sent to %s: %v", server, err)
+		}
+	}
+	if seen, err = s.LinkPlace().Describe("phones/app_token"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.Save(t.Context(), who, linked("https://push.example.com"), true); err != nil || v.Destinations["app_token"] != "https://push.example.com" || secretOf(t, s, "phones", "app_token") != "the-first-token" {
+		t.Errorf("moved by who links it: %+v %v", v, err)
+	}
+}
+
+// TestAChannelThatCannotBeReadKeepsItsLink: a store that does not answer is not a channel that is gone, which would
+// end its links.
+func TestAChannelThatCannotBeReadKeepsItsLink(t *testing.T) {
+	s, _, _ := newService(t, nil)
+	if _, err := s.Save(t.Context(), Actor{Name: "alice", Via: "api"}, linkedGotify("https://push.example.com"), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.d.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := s.LinkPlace()
+	_, read := p.Describe("phones/app_token")
+	_, listed := p.List()
+	for what, err := range map[string]error{"described": read, "listed": listed, "may it change": p.MayChange(store.Principal{Scopes: []string{"config:write"}}, "phones/app_token"),
+		"given a value": p.Apply(t.Context(), "phones/app_token", vault.LinkValue{Link: "link-1", Fields: map[string]string{"app_token": "x"}})} {
+		if err == nil || errors.Is(err, vault.ErrNoPlace) || errors.Is(err, vault.ErrPlaceTaken) || errors.Is(err, vault.ErrDenied) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if !errors.Is(read, vault.ErrPlaceUnread) {
+		t.Errorf("described: %v", read)
 	}
 }

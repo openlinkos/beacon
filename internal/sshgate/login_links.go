@@ -69,42 +69,78 @@ func digestOf(settings ...string) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
+// loginGoes is where a login is sent, as people read it: to address, through the machine via if there is one.
+func loginGoes(address, via string) string {
+	if via != "" {
+		return address + " through " + via
+	}
+	return address
+}
+
+// placeRead is a failure to read a machine or a database as a place: only what is not there is no place.
+func placeRead(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return vault.ErrNoPlace
+	}
+	return vault.Unread(err)
+}
+
 // ---- Telnet devices
 
 type telnetPlace struct{ g *Gate }
 
 // telnetAt is the account of m as a place, with the login kept for it (nil: none).
 func telnetAt(m store.Machine, account string, l *store.MachineLogin) vault.At {
-	at := vault.At{ID: placeID(m.Name, account), Name: placeName(m.Name, account), Destination: m.Address, Registration: m.Registration()}
-	if m.Gateway != "" {
-		at.Destination += " through " + m.Gateway
-	}
+	at := vault.At{ID: placeID(m.Name, account), Name: placeName(m.Name, account), Destination: loginGoes(m.Address, m.Gateway), Registration: m.Registration(),
+		Version: m.MetadataVersion}
 	if l != nil {
 		at.Link, at.SetBy, at.SetAt = l.Link, l.SetBy, l.Set
 	}
 	return at
 }
 
-func (t telnetPlace) Describe(id string) (vault.At, error) {
+func (t telnetPlace) device(id string) (m store.Machine, account string, err error) {
 	name, account, _ := strings.Cut(id, "/")
-	m, ok := t.g.d.Store.Machine(name)
-	if !ok || !m.Telnet() || !m.HasAccount(account) {
-		return vault.At{}, vault.ErrNoPlace
+	if m, err = t.g.d.Store.FindMachine(name); err != nil {
+		return m, account, placeRead(err)
 	}
-	l, ok := t.g.d.Store.MachineLogin(name, account)
-	if !ok {
+	if !m.Telnet() || !m.HasAccount(account) {
+		return m, account, vault.ErrNoPlace
+	}
+	return m, account, nil
+}
+
+func (t telnetPlace) Describe(id string) (vault.At, error) {
+	m, account, err := t.device(id)
+	if err != nil {
+		return vault.At{}, err
+	}
+	switch l, err := t.g.d.Store.FindMachineLogin(m.Name, account); {
+	case err == nil:
+		return telnetAt(m, account, &l), nil
+	case errors.Is(err, store.ErrNotFound):
 		return telnetAt(m, account, nil), nil
+	default:
+		return vault.At{}, vault.Unread(err)
 	}
-	return telnetAt(m, account, &l), nil
 }
 
 func (t telnetPlace) List() ([]vault.At, error) {
+	ms, err := t.g.d.Store.FindMachines()
+	if err != nil {
+		return nil, err
+	}
 	var out []vault.At
-	for _, m := range t.g.d.Store.Machines() {
-		if m.Telnet() {
-			for account, l := range t.g.d.Store.MachineLogins(m.Name) {
-				out = append(out, telnetAt(m, account, &l))
-			}
+	for _, m := range ms {
+		if !m.Telnet() {
+			continue
+		}
+		logins, err := t.g.d.Store.FindMachineLogins(m.Name)
+		if err != nil {
+			return nil, err
+		}
+		for account, l := range logins {
+			out = append(out, telnetAt(m, account, &l))
 		}
 	}
 	return out, nil
@@ -112,7 +148,7 @@ func (t telnetPlace) List() ([]vault.At, error) {
 
 // Takes: a device may ask for a password alone.
 func (telnetPlace) Takes(_, itemType string, asked map[string]string) ([]vault.LinkField, error) {
-	return loginFields("device", itemType, asked, vault.LinkField{To: "username", From: "username", Optional: true}, vault.LinkField{To: "password", From: "password"})
+	return loginFields("device", itemType, asked, vault.LinkField{To: "username", From: "username", Optional: true}, vault.LinkField{To: "password", From: "password", Sealed: true})
 }
 
 func loginFields(what, itemType string, asked map[string]string, want ...vault.LinkField) ([]vault.LinkField, error) {
@@ -123,10 +159,9 @@ func loginFields(what, itemType string, asked map[string]string, want ...vault.L
 }
 
 func (t telnetPlace) MayChange(p store.Principal, id string) error {
-	name, account, _ := strings.Cut(id, "/")
-	m, ok := t.g.d.Store.Machine(name)
-	if !ok || !m.Telnet() || !m.HasAccount(account) {
-		return vault.ErrNoPlace
+	m, _, err := t.device(id)
+	if err != nil {
+		return err
 	}
 	return placeRefusal(t.g.mayKeepLogin(placeActor(p), m))
 }
@@ -168,32 +203,38 @@ type databasePlace struct{ g *Gate }
 // databaseAt is an account of d as a place. What decides who gets its login beside the address is in Registration:
 // another way of checking the server's certificate lets another server have it.
 func databaseAt(d store.Database, a store.DatabaseAccount) vault.At {
-	at := vault.At{ID: placeID(d.Name, a.Name), Name: placeName(d.Name, a.Name), Destination: d.Address, Link: a.Link, SetBy: a.SetBy, SetAt: a.Set,
+	return vault.At{ID: placeID(d.Name, a.Name), Name: placeName(d.Name, a.Name), Destination: loginGoes(d.Address, d.Via), Version: d.Version, Link: a.Link, SetBy: a.SetBy, SetAt: a.Set,
 		Registration: d.Registration + "-" + digestOf(d.Engine, d.Address, d.Via, d.TLS, d.CA, d.TLSServerName)}
-	if d.Via != "" {
-		at.Destination += " through " + d.Via
-	}
-	return at
 }
 
-func (t databasePlace) at(id string) (store.Database, store.DatabaseAccount, bool) {
+func (t databasePlace) at(id string) (store.Database, store.DatabaseAccount, error) {
 	name, account, _ := strings.Cut(id, "/")
-	d, ok := t.g.d.Store.Database(name)
-	a, has := d.Account(account)
-	return d, a, ok && has
+	d, err := t.g.d.Store.FindDatabase(name)
+	if err != nil {
+		return d, store.DatabaseAccount{}, placeRead(err)
+	}
+	a, ok := d.Account(account)
+	if !ok {
+		return d, a, vault.ErrNoPlace
+	}
+	return d, a, nil
 }
 
 func (t databasePlace) Describe(id string) (vault.At, error) {
-	d, a, ok := t.at(id)
-	if !ok {
-		return vault.At{}, vault.ErrNoPlace
+	d, a, err := t.at(id)
+	if err != nil {
+		return vault.At{}, err
 	}
 	return databaseAt(d, a), nil
 }
 
 func (t databasePlace) List() ([]vault.At, error) {
+	ds, err := t.g.d.Store.FindDatabases()
+	if err != nil {
+		return nil, err
+	}
 	var out []vault.At
-	for _, d := range t.g.d.Store.Databases() {
+	for _, d := range ds {
 		for _, a := range d.Accounts {
 			if len(a.Sealed) > 0 {
 				out = append(out, databaseAt(d, a))
@@ -206,12 +247,15 @@ func (t databasePlace) List() ([]vault.At, error) {
 // Takes: a server signs nobody in without a user name, except Redis with a password alone, whose user is default.
 func (t databasePlace) Takes(id, itemType string, asked map[string]string) ([]vault.LinkField, error) {
 	d, _, _ := t.at(id)
-	return loginFields("database", itemType, asked, vault.LinkField{To: "user", From: "username", Optional: d.Engine == store.DatabaseRedis}, vault.LinkField{To: "password", From: "password"})
+	return loginFields("database", itemType, asked, vault.LinkField{To: "user", From: "username", Optional: d.Engine == store.DatabaseRedis}, vault.LinkField{To: "password", From: "password", Sealed: true})
 }
 
 func (t databasePlace) MayChange(p store.Principal, id string) error {
-	d, _, ok := t.at(id)
-	if !ok || !p.CoversDatabase(d) && !dbManager(p) && !p.Owner() { // as Database shows it
+	d, _, err := t.at(id)
+	if err != nil {
+		return err
+	}
+	if !p.CoversDatabase(d) && !dbManager(p) && !p.Owner() { // as Database shows it
 		return vault.ErrNoPlace
 	}
 	return placeRefusal(t.g.mayKeepDatabaseLogin(placeActor(p), d))
@@ -287,17 +331,17 @@ func checkFrom(who Actor, from vault.FromItem, typed ...*string) error {
 	}
 	switch {
 	case from.Item == "":
-		return fmt.Errorf("%w: vault_fields goes with vault_item, the item it names the fields of", ErrBadInput)
+		return fmt.Errorf("%w: vault_fields and destination go with vault_item, the item the login comes from", ErrBadInput)
 	case who.As == nil:
 		return fmt.Errorf("%w: beacon on the host reads no vault item; link it in the console or through the API", ErrForbidden)
 	}
 	return nil
 }
 
-// linkFrom has the vault link the account and save store the login the item holds, in one: neither is left alone.
+// linkFrom has the vault link the account and save store the login the item holds, in one: neither is left alone. The
+// value says where the login goes, which save holds to what is there as it stores it.
 func (g *Gate) linkFrom(ctx context.Context, who Actor, kind, name, account string, from vault.FromItem, save vault.SaveLinked) error {
-	_, err := g.vault.Load().Link(vault.WithRun(ctx, who.Run, who.Reason), *who.As, who.Via,
-		vault.LinkInput{Kind: kind, Place: placeID(name, account), Name: placeName(name, account), Item: from.Item, Fields: from.Fields}, save)
+	_, err := g.vault.Load().Link(vault.WithRun(ctx, who.Run, who.Reason), *who.As, who.Via, from.Input(kind, placeID(name, account), placeName(name, account)), save)
 	return err
 }
 

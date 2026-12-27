@@ -42,6 +42,7 @@ export type Channel = {
   settings: Record<string, string>
   secrets_set: string[] | null
   links?: Record<string, VaultLink> // the vault items its secrets come from, by the secret's name
+  destinations?: Record<string, string> // where its secrets are sent
   default: boolean
   every_monitor?: boolean // also of those that name other channels
   disabled: boolean
@@ -652,7 +653,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
               if (f.with) return <Field key={f.name} label={label} htmlFor={id} error={error} help={note}>{typing}</Field> // it has no item of its own
               return (
                 <LinkedSecret key={type + f.name} id={id} name={f.name} label={field} typedLabel={label} types={f.items ?? (f.name === 'password' ? passwordItems : tokenItems)}
-                  link={link} stale={moved} error={error} help={note} disabled={!editable} onChange={from.take}>
+                  link={link} goes={rule ? rules?.destinations?.[f.key ?? ''] : channel?.destinations?.[f.name]} stale={moved} error={error} help={note} disabled={!editable} onChange={from.take}>
                   {typing}
                 </LinkedSecret>
               )

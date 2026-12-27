@@ -1103,21 +1103,31 @@ func (s *Store) PutMachine(m Machine) error {
 
 // Machine returns the machine called name.
 func (s *Store) Machine(name string) (Machine, bool) {
+	m, err := s.FindMachine(name)
+	return m, err == nil
+}
+
+// FindMachine is Machine for whoever has to tell a machine that is not there (ErrNotFound) from one that could not
+// be read.
+func (s *Store) FindMachine(name string) (Machine, error) {
 	var m Machine
-	var ok bool
-	_ = s.db.View(func(tx kv.Tx) error {
-		if v := tx.Get(bucketMachines, []byte(name)); v != nil {
-			ok = json.Unmarshal(v, &m) == nil
-		}
-		return nil
+	err := s.db.View(func(tx kv.Tx) (err error) {
+		m, err = machineIn(tx, name)
+		return err
 	})
-	return m, ok
+	return m, err
 }
 
 // Machines lists the machines by name.
 func (s *Store) Machines() []Machine {
+	out, _ := s.FindMachines()
+	return out
+}
+
+// FindMachines is Machines for whoever has to tell that there are none from that they could not be read.
+func (s *Store) FindMachines() ([]Machine, error) {
 	var out []Machine
-	_ = s.db.View(func(tx kv.Tx) error {
+	err := s.db.View(func(tx kv.Tx) error {
 		tx.Range(bucketMachines, kv.Range{}, func(_, v []byte) bool {
 			var m Machine
 			if json.Unmarshal(v, &m) == nil {
@@ -1127,7 +1137,7 @@ func (s *Store) Machines() []Machine {
 		})
 		return nil
 	})
-	return out
+	return out, err
 }
 
 // DeleteMachine removes the machine called name.

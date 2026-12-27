@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -88,18 +87,5 @@ func (s *Server) runAlertJob(w http.ResponseWriter, r *http.Request, p store.Pri
 		s.opError(w, err)
 	default:
 		s.gateError(w, err)
-	}
-}
-
-// savedBy says in upd who saves the settings, for the healing rules, which are whoever's saved them: p's key
-// when it is a person or an agent, or no one; the credential p came with, since an OAuth sign-in may allow less
-// than the agent has; whether p is an agent, and may run jobs, as a rule that runs one does with its rights;
-// whether p may change who the recipients are, which only who administers does; and the run and the reason
-// who came with, for the record.
-func savedBy(p store.Principal, who bridge.Actor, upd *config.SettingsInput) {
-	upd.Cause = store.Cause{Run: who.Run, Reason: who.Reason}
-	upd.ByAgent, upd.NoJobs, upd.SamePeople = p.Agent != "", !p.Has("machines:ssh"), !p.Administers()
-	if p.ActsForPerson() {
-		upd.By, upd.ByCred = p.Key(), p.Cred()
 	}
 }

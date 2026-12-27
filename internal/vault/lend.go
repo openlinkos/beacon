@@ -29,6 +29,12 @@ func runOf(ctx context.Context) (run, reason string) {
 	return r.run, r.reason
 }
 
+// CauseOf is what WithRun said of ctx, for the records a place makes itself.
+func CauseOf(ctx context.Context) store.Cause {
+	run, reason := runOf(ctx)
+	return store.Cause{Run: run, Reason: reason}
+}
+
 // SecretField names a secret: a field of an item. No field is the item's own secret: a login's password, an
 // API credential's secret, an SSH key's private key.
 type SecretField struct {

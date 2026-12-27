@@ -537,7 +537,7 @@ function DomainsDialog({ domains, onClose, onSave }: { domains?: string[]; onClo
 // ---- the vault's settings
 
 type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; two_factor_directory_check?: boolean; admins?: string[]; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
-type Settings = { version: number; settings: { credentials: Credentials }; configured_secrets?: Record<string, boolean>; links?: Record<string, VaultLink> }
+type Settings = { version: number; settings: { credentials: Credentials }; configured_secrets?: Record<string, boolean>; links?: Record<string, VaultLink>; destinations?: Record<string, string> }
 
 // Typed is what the form holds, as it is typed, a list by its lines.
 type Typed = { exposed: boolean; twoFactor: boolean; file: string; send: string; vault: string; hosts: string[]; admins: string[] }
@@ -640,7 +640,7 @@ function SettingsForm({ s, reload }: { s: Settings; reload: () => Promise<unknow
               <input type="checkbox" checked={v.twoFactor} onChange={e => set({ twoFactor: e.target.checked })} />
               <span>{t('Check sites for two-step login (2fa.directory)')}</span>
             </label>
-            <LinkedSecret key={round} id="vault-hibp" name="hibp_api_key" label={t('Have I Been Pwned API key')} types={tokenItems} link={link} onChange={from.take}
+            <LinkedSecret key={round} id="vault-hibp" name="hibp_api_key" label={t('Have I Been Pwned API key')} types={tokenItems} link={link} goes={s.destinations?.hibp_api_key} onChange={from.take}
               help={hasKey ? t('Saved. Enter a new key to replace it.') : t('Without a key the breach report is off.')}>
               <SecretInput id="vault-hibp" required={!!link} value={key} onChange={setKey} />
             </LinkedSecret>

@@ -3,9 +3,12 @@ package vault
 import (
 	"cmp"
 	"context"
+	"crypto/hmac"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,18 +42,31 @@ import (
 //     machine it goes through, TLS checks switched off), or removes the place writes the record WITHOUT the
 //     mark, in that same transaction. A place that keeps its value over such a change has the person type it
 //     again or link it again, as it does today.
-//   - Apply without First writes nothing unless the mark is still LinkValue.Link and the destination and the
-//     registration are those of the value: in the transaction, LinkValue.Fits(what is there now) says so.
+//   - Whatever stores a value of a link, the save of Link as much as Apply, writes nothing unless LinkValue.Fits
+//     takes what is there, read in that same transaction before anything of it changes: the destination and the
+//     registration are those of the value and, but for a link that is being made (First), the mark is still
+//     LinkValue.Link. A place that this save adds has nothing there to ask about.
+//   - Apply without First changes the value alone, never where it goes. When the value is an address itself, or
+//     holds one (a webhook's), the registration has its scheme, host and port, and a new value that would change
+//     them is ErrOtherAddress: whoever may change the place links it again.
 //
-// So a place that was moved, or has a typed value, gets nothing from the item, even when the move and a push
-// come at the same moment.
+// So a place that was moved, or has a typed value, gets nothing from the item, even when the move comes at the same
+// moment as a push or as the link itself; and whoever changes an item sends nothing to a server of their own.
 //
-// The write route takes FromItem (vault_item, vault_fields) in place of the typed secret and refuses both at
-// once. It checks what it checks today, whoever may change the place included, and then calls
+// Who links a place says where they saw it send the credential (LinkInput.Destination), so every GET of a place
+// answers At.Destination, for its secret fields without a value too. Link refuses with ErrPlaceMoved when that is
+// not where it sends now.
 //
-//	view, err := vlt.Link(ctx, p, via, vault.LinkInput{Kind: "database", Place: id, Name: name, Item: in.Item, Fields: in.Fields},
+// A field the place keeps sealed and never shows again is marked in what Takes answers (LinkField.Sealed). Only
+// such a one gets what the item keeps secret, which the vault itself sees to, at the link and at every push.
+//
+// The write route takes FromItem (vault_item, vault_fields, destination) in place of the typed secret and refuses
+// both at once. It checks what it checks today, whoever may change the place included, and then calls
+//
+//	view, err := vlt.Link(ctx, p, via, in.FromItem.Input("database", id, name),
 //		func(ctx context.Context, v vault.LinkValue) (vault.At, error) {
-//			// the route's own save, with v.Fields for the typed values and v.Link as the mark
+//			// the route's own save, with v.Fields for the typed values and v.Link as the mark, and v.Fits(what was
+//			// there) in its transaction
 //			return at, err // the place as it is now, At.Link the mark
 //		})
 //
@@ -73,25 +89,28 @@ import (
 // Link, LinkEnded, EndLink and PlaceLinks the same way: with no lock of its own held, and never from inside a
 // transaction, a save or Apply (Link in a save, as above, is the one exception). Otherwise each waits for the
 // other for ever. Apply and Clear do nothing but store: they reach no network, and end when their context does.
+// The vault waits placeTime for a place and goes on without it.
 
 // LinkPlace is a kind of place whose credential may come from an item. The id is the place's own: one that is
 // never given to another thing, or whose registration then differs, and that names one credential (a channel
 // with two secrets has two places, CHANNEL/FIELD).
 type LinkPlace interface {
-	// Describe says what is at id now; ErrNoPlace when nothing is.
+	// Describe says what is at id now; ErrNoPlace when nothing is, and only then: a link whose place is not there
+	// ends, so what could not be read is any other error.
 	Describe(id string) (At, error)
 	// List says of every place of this kind that holds a credential, typed or linked, what Describe does.
 	List() ([]At, error)
 	// Takes says which of the item's fields go to which of the place's own (LinkFields helps). asked is what the
 	// caller named, the item's field by the place's, or none for the usual ones; the error, best InvalidLink,
-	// says what the place takes instead. id is "" for a place that is new.
+	// says what the place takes instead. id is "" for a place that is new. Those the place never shows are Sealed.
 	Takes(id, itemType string, asked map[string]string) ([]LinkField, error)
 	// MayChange is nil when p may change what is at id, as the place's own route decides it, and otherwise what
 	// that route refuses with: for who may not see it the same as when it is not there. It is asked again at
-	// each push for whoever made the link, read afresh, whose console session or token's secret p then lacks.
+	// each push for whoever made the link, read afresh, whose console session or token's secret p then lacks. What
+	// could not be read is ErrPlaceUnread, which refuses nobody.
 	MayChange(p store.Principal, id string) error
-	// Apply stores v at id with its mark, or nothing: ErrPlaceTaken, ErrPlaceMoved (LinkValue.Fits) or ErrNoPlace.
-	// Any other error is one the vault tries again after.
+	// Apply stores v at id with its mark, or nothing: ErrPlaceTaken, ErrPlaceMoved (LinkValue.Fits), ErrOtherAddress
+	// or ErrNoPlace. Any other error is one the vault tries again after.
 	Apply(ctx context.Context, id string, v LinkValue) error
 	// Clear takes the mark link off what is at id, if it is still there. The value stays and works on, as a
 	// typed one: a link that is ended takes nothing out of service.
@@ -110,11 +129,13 @@ type At struct {
 	ID   string
 	Name string // as people know it: "orders / app"
 	// Destination is where the value is sent, as people read it: "db.example.com:5432". When the value is
-	// itself the address (a webhook's), it is what kind of service that is.
+	// itself the address (a webhook's), it is what kind of service that is. Whoever sees the place is shown it.
 	Destination string
 	// Registration is whatever else makes it the same place, never shown: when it was registered, and a digest
-	// of the settings that decide who receives the value and that Destination does not say.
+	// of the settings that decide who receives the value and that Destination does not say, a keyed one of the
+	// server when that is a secret itself.
 	Registration string
+	Version      int64  // of the place, as its own route takes it in if_version; 0 where it has none
 	Link         string // the mark of the link its value came by; "" for a typed one
 	SetBy        string // who gave the value, or whose change of the item did
 	SetAt        time.Time
@@ -128,6 +149,9 @@ type LinkField struct {
 	From string `json:"from"`
 	// Optional fields are left out of LinkValue.Fields when the item has none.
 	Optional bool `json:"optional,omitempty"`
+	// Sealed is a field the place keeps sealed and never shows again: a password, a token. Any other (a user name,
+	// a host) is shown to whoever sees the place, so it gets no more than whoever sees the item is shown.
+	Sealed bool `json:"sealed,omitempty"`
 }
 
 // LinkFields answers Takes for a place that takes want: each from the field asked for it, or its own From. Those
@@ -149,6 +173,9 @@ func LinkFields(asked map[string]string, want ...LinkField) ([]LinkField, error)
 	return out, nil
 }
 
+// Unread is err, for which a place could not be read, as MayChange answers it.
+func Unread(err error) error { return fmt.Errorf("%w: %w", ErrPlaceUnread, err) }
+
 // InvalidLink is a refusal of what a link was asked to be; msg says what to put right, and never holds a secret.
 func InvalidLink(msg string) error { return inputErr(msg) }
 
@@ -157,26 +184,47 @@ type FromItem struct {
 	Item string `json:"vault_item,omitempty"`
 	// Fields names the item's field for each of the place's; none for the usual ones.
 	Fields map[string]string `json:"vault_fields,omitempty"`
+	// Destination is LinkInput's.
+	Destination string `json:"destination,omitempty"`
 }
 
-// LinkInput links a place to an item. Name is what the records call a place that is not there yet.
+// Set reports whether anything of f was given.
+func (f FromItem) Set() bool { return f.Item != "" || len(f.Fields) > 0 || f.Destination != "" }
+
+// Input is the link f asks for, of the place id, which people call name.
+func (f FromItem) Input(kind, id, name string) LinkInput {
+	return LinkInput{Item: f.Item, Kind: kind, Place: id, Fields: f.Fields, Destination: f.Destination, Name: name}
+}
+
+// LinkInput links a place to an item.
 type LinkInput struct {
 	Item   string            `json:"item_id"`
 	Kind   string            `json:"kind"`
 	Place  string            `json:"place"`
 	Fields map[string]string `json:"fields,omitempty"`
-	Name   string            `json:"-"`
+	// Destination is where the place sends its credential as whoever links it was shown (At.Destination). When it
+	// sends it elsewhere by now, nothing is linked. A place that is not there yet has none.
+	Destination string `json:"destination,omitempty"`
+	// IfVersion is the version (At.Version) they were shown, if it matters. A place's own route checks its own.
+	IfVersion int64 `json:"if_version,omitempty"`
+	// Name is what the records call a place that is not there yet.
+	Name string `json:"-"`
+	// New is a place the request adds, in place of what may be there under its id: the request says itself where it
+	// sends the credential.
+	New bool `json:"-"`
 }
 
 // LinkValue is what a place stores for a link.
 type LinkValue struct {
 	Link string // the mark to keep beside the value
-	// First is a link that is being made: it takes the place of whatever is there. Destination and Registration
-	// are then those the place had as it was asked for, or empty when its own route stores it (Link's save).
-	First                     bool
+	// First is a link that is being made: it takes the place of whatever is there.
+	First bool
+	// Destination and Registration are those the place had when it was linked or, for First, when whoever links it
+	// was asked where they saw it send the credential; empty for a place there was not.
 	Destination, Registration string
 	Fields                    map[string]string // by the place's own names (LinkField.To)
 	By                        string            // who gave the value: whoever made the link, or changed the item since
+	As                        store.Principal   // for First, whoever makes the link
 }
 
 // String keeps the values out of whatever prints v.
@@ -185,15 +233,22 @@ func (v LinkValue) String() string { return "the value of link " + v.Link }
 // GoString is String, for %#v.
 func (v LinkValue) GoString() string { return v.String() }
 
-// Fits says whether v may be stored where at is, read in the transaction that stores it.
+// Fits says whether v may be stored where at is, as it was before: read in the transaction that stores v.
 func (v LinkValue) Fits(at At) error {
 	switch {
 	case !v.First && at.Link != v.Link:
 		return ErrPlaceTaken
-	case v.First && v.Destination == "" && v.Registration == "":
-		return nil
 	case at.Destination != v.Destination || at.Registration != v.Registration:
 		return ErrPlaceMoved
+	}
+	return nil
+}
+
+// Stays says whether at, the place as it would be with v, still sends its credential where it was linked. Only
+// whoever links a place gives it a value that is another address.
+func (v LinkValue) Stays(at At) error {
+	if !v.First && (at.Destination != v.Destination || at.Registration != v.Registration) {
+		return ErrOtherAddress
 	}
 	return nil
 }
@@ -203,10 +258,17 @@ var (
 	ErrNoPlace = errors.New("there is nothing at this place")
 	// ErrPlaceTaken means that a place has another value than its link's: one was typed, or another item linked.
 	ErrPlaceTaken = errors.New("this place has another value than the link's")
-	// ErrPlaceMoved means that a place sends its value elsewhere than when it was linked.
-	ErrPlaceMoved = errors.New("this place sends its credential elsewhere than when it was linked")
+	// ErrPlaceMoved means that a place sends its value elsewhere than when it was linked, or than whoever links it
+	// was shown.
+	ErrPlaceMoved = errors.New("this place sends its credential elsewhere now; read it again, and link it if the item's value may go there")
+	// ErrPlaceUnread means that what is at a place could not be read now, which says nothing of what is there.
+	ErrPlaceUnread = errors.New("this place could not be read")
+	// ErrOtherAddress means that the item's new value would have a place send to another server.
+	ErrOtherAddress = errors.New("the item's value is another address now than the one that was linked")
 	// ErrLinked refuses to trash an item that places are linked to.
 	ErrLinked = errors.New("this item is used by what it is linked to; unlink it there first")
+	// ErrTooManyLinks refuses one more link of an item.
+	ErrTooManyLinks = errors.New("an item is linked to 50 places at most; unlink one of them, or keep the credential in another item too")
 )
 
 // Why a place does not have the item's value (LinkView.Reason).
@@ -217,15 +279,20 @@ const (
 	LinkMoved       = "moved"         // the place sends the value elsewhere than when it was linked
 	LinkReprompt    = "item_reprompt" // the item asks for its reader's password each time now
 	LinkNoField     = "item_field"    // the item has no such field any more
+	LinkHidden      = "item_hidden"   // the item keeps the field secret now, and the place shows it
+	LinkAddress     = "address"       // the item's value is another address now
 	LinkItemGone    = "item_gone"     // the item is in the trash, or cannot be verified
 	LinkRefused     = "refused"       // the place did not store it
 	LinkUnavailable = "unavailable"   // the place could not be read
+	LinkAgain       = "relink"        // any that is about the item, for who may not see it
 )
 
 const (
 	linkCurrent = "current" // LinkView.State
 	linkBehind  = "behind"
 	maxPlaceID  = 300
+	maxLinks    = 50            // of an item: a change of it goes to each of them
+	auditScope  = "status:read" // reads the operation log, which says who changed what
 )
 
 // reasonWords is a reason as people read it.
@@ -243,12 +310,18 @@ func reasonWords(lang i18n.Lang, reason string) string {
 		return i18n.T(lang, "the item asks for a password each time")
 	case LinkNoField:
 		return i18n.T(lang, "the item has no such field any more")
+	case LinkHidden:
+		return i18n.T(lang, "the item keeps this field hidden now")
+	case LinkAddress:
+		return i18n.T(lang, "the address in the item is another one now")
 	case LinkItemGone:
 		return i18n.T(lang, "the item is not available")
 	case LinkRefused:
 		return i18n.T(lang, "the value was not accepted there")
 	case LinkUnavailable:
 		return i18n.T(lang, "it could not be reached")
+	case LinkAgain:
+		return i18n.T(lang, "it has to be linked again")
 	}
 	return ""
 }
@@ -310,10 +383,11 @@ func (l *linkRow) fieldNames() string {
 	return strings.Join(names, ", ")
 }
 
-// LinkView is a link as whoever sees the item, or may change the place, sees it. It says nothing of the value.
+// LinkView is a link as whoever sees the item, or the place, sees it. It says nothing of the value. For who does not
+// see the item it says nothing of that either: that the place's value comes from one, and whether it is up to date.
 type LinkView struct {
 	ID string `json:"id"`
-	// ItemID and ItemName are left out for who does not see the item.
+	// ItemID, ItemName, Revision, PushedAt and CreatedAt are left out for who does not see the item.
 	ItemID      string      `json:"item_id,omitempty"`
 	ItemName    string      `json:"item_name,omitempty"`
 	Kind        string      `json:"kind"`
@@ -328,24 +402,55 @@ type LinkView struct {
 	Message   string    `json:"message,omitempty"`
 	Revision  int64     `json:"revision,omitempty"` // of the item, that the place has the value of
 	PushedAt  time.Time `json:"pushed_at,omitzero"`
-	CreatedAt time.Time `json:"created_at"`
-	CreatedBy string    `json:"created_by,omitempty"`
+	CreatedAt time.Time `json:"created_at,omitzero"`
+	// CreatedBy is left out for who sees neither the item nor who changes what in the operation log.
+	CreatedBy string `json:"created_by,omitempty"`
 }
 
-func (st *state) linkView(l *linkRow, sees bool) LinkView {
+// linkView is l for who sees its item.
+func (st *state) linkView(l *linkRow) LinkView {
 	v := LinkView{ID: l.ID, Kind: l.Kind, Place: l.Place, Name: l.Name, Destination: l.Destination, Fields: slices.Clone(l.Fields), State: linkCurrent,
 		Reason: l.Reason, Message: reasonWords(i18n.EN, l.Reason), Revision: l.Revision, PushedAt: l.Pushed, CreatedAt: l.Created, CreatedBy: l.CreatedBy}
 	it := st.item(l.Item)
 	if l.Reason != "" || it != nil && it.Version != l.Revision {
 		v.State = linkBehind
 	}
-	if sees && it != nil {
+	if it != nil {
 		v.ItemID, v.ItemName = it.ID, it.Name
 	}
-	if !sees { // a custom field's name is the item's own
-		v.Fields = []LinkField{}
+	return v
+}
+
+// placeLink is l for p, who sees its place and not its item. A change of the item that leaves the value as it was does
+// not show, nor does what the item has against a push.
+func (st *state) placeLink(l *linkRow, p store.Principal) LinkView {
+	v := LinkView{ID: l.ID, Kind: l.Kind, Place: l.Place, Name: l.Name, Destination: l.Destination, Fields: []LinkField{}, State: linkCurrent, Reason: l.Reason}
+	switch l.Reason {
+	case "":
+		if it := st.item(l.Item); it != nil && it.Version != l.Revision {
+			if values, _, err := st.s.linkValues(it, l.Fields); err != nil || !hmac.Equal(st.s.linkDigest(l.ID, values), l.Digest) {
+				v.State = linkBehind
+			}
+		}
+	case LinkMoved, LinkRefused, LinkUnavailable: // of the place
+		v.State = linkBehind
+	default:
+		v.State, v.Reason = linkBehind, LinkAgain
+	}
+	v.Message = reasonWords(i18n.EN, v.Reason)
+	if seesWho(p) {
+		v.CreatedBy = l.CreatedBy
 	}
 	return v
+}
+
+// seesWho reports whether p may see who changes the places, as the operation log shows it.
+func seesWho(p store.Principal) bool { return p.Has(auditScope) || p.ReadsEveryRecord() }
+
+// ShowsWho reports whether p may be told who gave a place its value, and when: of a value that came by a link (mark),
+// which p sees as l (nil: not at all), that is who changed the item.
+func ShowsWho(p store.Principal, mark string, l *LinkView) bool {
+	return mark == "" || l != nil && l.ItemID != "" || seesWho(p)
 }
 
 // linksOf are the links to item, the oldest first; with those that are being made when pending.
@@ -364,7 +469,7 @@ func (st *state) linksOf(item string, pending bool) []*linkRow {
 func (st *state) itemLinks(it *itemRow) []LinkView {
 	var out []LinkView
 	for _, l := range st.linksOf(it.ID, false) {
-		out = append(out, st.linkView(l, true))
+		out = append(out, st.linkView(l))
 	}
 	return out
 }
@@ -383,7 +488,7 @@ func (st *state) unlinked(it *itemRow) error {
 	if len(names) > 5 {
 		names, more = names[:5], " and others"
 	}
-	return Refusal{Kind: ErrLinked, Text: "this item is used by " + strings.Join(names, ", ") + more + ": unlink it there, or on the item's page, first"}
+	return Refusal{Kind: ErrLinked, Text: "this item is used by " + strings.Join(names, ", ") + more + ": unlink it first, which whoever may edit the item can do"}
 }
 
 // behind are the links of the items this change saved whose places may not have their values, and who made it.
@@ -471,8 +576,10 @@ type SaveLinked func(ctx context.Context, v LinkValue) (At, error)
 
 // Link links a place to an item and gives it the item's value. It needs what linkable asks of the item, and the
 // right to change the place: with save, the place's own route has checked that and stores the value itself, with
-// whatever else it changes; without, the vault asks the place (MayChange) and has it store the value (Apply). The
-// record is committed before the value is unsealed. A link the place had ends.
+// whatever else it changes; without, the vault asks the place (MayChange) and has it store the value (Apply). A place
+// that is there gets it only while it sends its credential where in says that p saw it (seen), and in the transaction
+// that stores it again (LinkValue.Fits). The record is committed before the value is unsealed. A link the place had
+// ends.
 func (s *Service) Link(ctx context.Context, p store.Principal, via string, in LinkInput, save SaveLinked) (LinkView, error) {
 	if s == nil {
 		return LinkView{}, ErrState
@@ -489,22 +596,35 @@ func (s *Service) Link(ctx context.Context, p store.Principal, via string, in Li
 	if err := s.limits.take("link:"+p.Key(), 60, 10*time.Minute); err != nil {
 		return LinkView{}, err
 	}
-	var failed error // what Apply said, asked for by the vault itself
 	if save == nil {
 		if err := place.MayChange(p, in.Place); err != nil {
+			if errors.Is(err, ErrPlaceUnread) {
+				return LinkView{}, s.unread(ctx, in, err)
+			}
 			return LinkView{}, notHere(err, in, Refusal{Kind: ErrDenied, Text: err.Error()})
 		}
-		at, err := place.Describe(in.Place)
-		if err != nil {
-			s.d.Log.ErrorContext(ctx, "could not read a place to link", "kind", in.Kind, "place", in.Place, "err", err)
-			return LinkView{}, notHere(err, in, Refusal{Kind: ErrUpstream, Text: "this place could not be read; try again"})
+	}
+	var at At // as it is, where there is one
+	if in.Place != "" && !in.New {
+		var err error
+		switch at, err = place.Describe(in.Place); {
+		case err == nil:
+			if err := seen(in, at, save == nil); err != nil {
+				return LinkView{}, err
+			}
+		case !errors.Is(err, ErrNoPlace):
+			return LinkView{}, s.unread(ctx, in, err)
+		case save == nil:
+			return LinkView{}, notHere(err, in, Refusal{})
 		}
+	}
+	var failed error // what Apply said, asked for by the vault itself
+	if save == nil {
 		in.Name = at.Name
 		save = func(ctx context.Context, v LinkValue) (At, error) {
 			if store.Rehearsing(ctx) {
 				return at, nil
 			}
-			v.Destination, v.Registration = at.Destination, at.Registration
 			if failed = place.Apply(ctx, in.Place, v); failed != nil {
 				return At{}, failed
 			}
@@ -533,11 +653,15 @@ func (s *Service) Link(ctx context.Context, p store.Principal, via string, in Li
 	if fields, err = tidyLinkFields(typ, fields); err != nil {
 		return LinkView{}, err
 	}
+	ctx, tell := s.holdTells(ctx)
+	defer tell()
 	unlock := func() {}
 	if in.Place != "" {
-		unlock = s.lockPlace(in.Kind, in.Place)
+		if unlock, err = s.lockPlace(ctx, in.Kind, in.Place); err != nil {
+			return LinkView{}, errBusy
+		}
 	}
-	out, again, err := s.makeLink(ctx, p, via, in, fields, save)
+	out, again, err := s.makeLink(ctx, p, via, in, LinkValue{First: true, Destination: at.Destination, Registration: at.Registration, As: p}, fields, save)
 	unlock()
 	if again { // the item changed while the place stored the value it had
 		s.push(ctx, out.ID, beaconItself, false)
@@ -548,6 +672,29 @@ func (s *Service) Link(ctx context.Context, p store.Principal, via string, in Li
 	}
 	return out, err
 }
+
+// seen refuses a link of the place at when whoever asks for it was shown that it sends its credential elsewhere, or did
+// not say. Without a route of its own, the vault holds it to the version too.
+func seen(in LinkInput, at At, version bool) error {
+	switch was := strings.TrimSpace(in.Destination); {
+	case was == "" && at.Destination != "":
+		return inputErr("give destination: where this place sends its credential, as its own GET and GET /vault/credentials answer it")
+	case was != at.Destination:
+		return ErrPlaceMoved
+	case version && in.IfVersion != 0 && in.IfVersion != at.Version:
+		return Refusal{Kind: ErrPlaceMoved, Text: "this place was changed since version " + strconv.FormatInt(in.IfVersion, 10) + "; read it again before you link it"}
+	}
+	return nil
+}
+
+// unread says that a place to link could not be read.
+func (s *Service) unread(ctx context.Context, in LinkInput, err error) error {
+	s.d.Log.ErrorContext(ctx, "could not read a place to link", "kind", in.Kind, "place", in.Place, "err", err)
+	return Refusal{Kind: ErrUpstream, Text: "this place could not be read; try again"}
+}
+
+// errBusy refuses what would touch a place that is given a value already, and is slow to take it.
+var errBusy = Refusal{Kind: ErrUpstream, Text: "this place is being brought up to date; try again"}
 
 // notHere is a place's error for whoever asked the vault, not the place's own route: what the vault has an answer
 // for as it is, and any other as other says it.
@@ -579,8 +726,9 @@ func tidyLinkFields(typ string, fields []LinkField) ([]LinkField, error) {
 	return fields, nil
 }
 
-// makeLink records the link, has save store the value, and confirms it. again says that the item has changed since.
-func (s *Service) makeLink(ctx context.Context, p store.Principal, via string, in LinkInput, fields []LinkField, save SaveLinked) (out LinkView, again bool, err error) {
+// makeLink records the link, has save store the value, which v has the rest of, and confirms it. again says that the
+// item has changed since.
+func (s *Service) makeLink(ctx context.Context, p store.Principal, via string, in LinkInput, v LinkValue, fields []LinkField, save SaveLinked) (out LinkView, again bool, err error) {
 	l := &linkRow{ID: newID(), Item: in.Item, Fields: fields, Kind: in.Kind, Place: in.Place, Name: in.Name, Maker: p.Key(), Cred: p.Cred(), Pending: true}
 	var row itemRow
 	by := doerOf(p, via)
@@ -592,8 +740,18 @@ func (s *Service) makeLink(ctx context.Context, p store.Principal, via string, i
 		if _, _, err := s.linkValues(it, fields); err != nil {
 			return err
 		}
+		others := 0
+		for _, old := range st.linksOf(it.ID, true) {
+			if in.Place == "" || old.Kind != in.Kind || old.Place != in.Place {
+				others++
+			}
+		}
+		if others >= maxLinks {
+			return ErrTooManyLinks
+		}
 		row = *it
 		l.ItemCreated, l.Created, l.CreatedBy = it.Created, st.now, w.name()
+		v.Link, v.By = l.ID, l.CreatedBy
 		return nil
 	}
 	if store.Rehearsing(ctx) {
@@ -604,7 +762,8 @@ func (s *Service) makeLink(ctx context.Context, p store.Principal, via string, i
 		if err != nil {
 			return LinkView{}, false, err
 		}
-		if _, err := save(ctx, LinkValue{Link: l.ID, First: true, Fields: values, By: l.CreatedBy}); err != nil {
+		v.Fields = values
+		if _, err := save(ctx, v); err != nil {
 			return LinkView{}, false, withoutValue(err, secret)
 		}
 		return LinkView{Kind: in.Kind, Place: in.Place, Name: in.Name, ItemID: row.ID, ItemName: row.Name, Fields: fields, State: linkBehind}, false, nil
@@ -630,7 +789,8 @@ func (s *Service) makeLink(ctx context.Context, p store.Principal, via string, i
 	if err != nil {
 		return LinkView{}, false, undo(err, nil)
 	}
-	at, err := save(ctx, LinkValue{Link: l.ID, First: true, Fields: values, By: l.CreatedBy})
+	v.Fields = values
+	at, err := save(ctx, v)
 	if err != nil {
 		return LinkView{}, false, undo(err, secret)
 	}
@@ -656,7 +816,7 @@ func (s *Service) makeLink(ctx context.Context, p store.Principal, via string, i
 			again = it.Version != row.Version
 			st.tell(i18n.T(st.lang, "%s linked %s to vault item %s via %s", by.actor, st.nameOf(l), it.Name, via))
 		}
-		out = st.linkView(l, true)
+		out = st.linkView(l)
 		return st.saveLink(l)
 	})
 	return out, again, err
@@ -684,14 +844,14 @@ func (st *state) endLink(l *linkRow, by doer, why string) {
 	st.record(by.did("vault.item.unlink", l, l.at()+": "+why))
 }
 
-// EndLink ends a link: whoever manages the item may, and whoever may change the place. The place keeps the value it
-// has.
+// EndLink ends a link: whoever may edit the item may, and whoever may change the place. It stops the updates and no
+// more, since the place keeps the value it has; and who may trash the item is not held off by what others linked.
 func (s *Service) EndLink(ctx context.Context, p store.Principal, via, id string) error {
 	if s == nil {
 		return ErrState
 	}
 	var l linkRow
-	var manages bool
+	var edits bool
 	var refused error
 	err := s.read(p, func(st *state, w who) error {
 		row := st.links[id]
@@ -701,8 +861,8 @@ func (s *Service) EndLink(ctx context.Context, p store.Principal, via, id string
 		l, refused = *row, w.notFound()
 		if it := st.item(l.Item); it != nil {
 			a := st.itemAccess(w, it)
-			if manages = a.canManage(); a.sees() {
-				refused = w.lacks(PermManage)
+			if edits = a.canEdit(); a.sees() {
+				refused = w.lacks(PermEdit)
 			}
 		}
 		return nil
@@ -711,10 +871,23 @@ func (s *Service) EndLink(ctx context.Context, p store.Principal, via, id string
 		return err
 	}
 	place := s.placeOf(l.Kind)
-	if !manages && (place == nil || place.MayChange(p, l.Place) != nil) {
-		return refused
+	if !edits {
+		if place == nil {
+			return refused
+		}
+		if err := place.MayChange(p, l.Place); errors.Is(err, ErrPlaceUnread) {
+			return s.unread(ctx, LinkInput{Kind: l.Kind, Place: l.Place}, err)
+		} else if err != nil {
+			return refused
+		}
 	}
-	defer s.lockPlace(l.Kind, l.Place)()
+	ctx, tell := s.holdTells(ctx)
+	defer tell() // once the lock is let go of
+	unlock, err := s.lockPlace(ctx, l.Kind, l.Place)
+	if err != nil {
+		return errBusy
+	}
+	defer unlock()
 	if place != nil {
 		if err := place.Clear(s.pushContext(ctx), l.Place, l.ID); err != nil && !errors.Is(err, ErrNoPlace) {
 			// a mark no link has any more does nothing
@@ -737,7 +910,7 @@ func (s *Service) EndLink(ctx context.Context, p store.Principal, via, id string
 // LinkFilter narrows a list of links.
 type LinkFilter struct{ Item, Kind, Place string }
 
-// Links lists the links of the items p sees, and those of the places p may change: those without the item's name.
+// Links lists the links of the items p sees, and those of the places p may change: those without a word of the item.
 func (s *Service) Links(p store.Principal, f LinkFilter) ([]LinkView, error) {
 	if s == nil {
 		return nil, ErrState
@@ -749,16 +922,23 @@ func (s *Service) Links(p store.Principal, f LinkFilter) ([]LinkView, error) {
 				continue
 			}
 			if it := st.item(l.Item); it != nil && st.visible(w, it) {
-				out = append(out, st.linkView(l, true))
+				out = append(out, st.linkView(l))
 			} else if f.Item == "" { // that the item is there is not for them to know
-				hidden = append(hidden, st.linkView(l, false))
+				hidden = append(hidden, st.placeLink(l, p))
 			}
 		}
 		return nil
 	})
 	for _, v := range hidden {
-		if place := s.placeOf(v.Kind); place != nil && place.MayChange(p, v.Place) == nil {
+		place := s.placeOf(v.Kind)
+		if place == nil {
+			continue
+		}
+		switch refused := place.MayChange(p, v.Place); {
+		case refused == nil:
 			out = append(out, v)
+		case errors.Is(refused, ErrPlaceUnread): // a list without it would say that there is no link
+			return nil, s.unread(context.Background(), LinkInput{Kind: v.Kind, Place: v.Place}, refused)
 		}
 	}
 	slices.SortFunc(out, func(a, b LinkView) int {
@@ -767,8 +947,8 @@ func (s *Service) Links(p store.Principal, f LinkFilter) ([]LinkView, error) {
 	return out, err
 }
 
-// PlaceLinks are the links of the places of kind, by the place's id, for whoever its own route shows them to: the
-// item is named only for who sees it. None without an open vault.
+// PlaceLinks are the links of the places of kind, by the place's id, for whoever its own route shows them to: only who
+// sees the item is told anything of it. None without an open vault.
 func (s *Service) PlaceLinks(p store.Principal, kind string) map[string]LinkView {
 	out := map[string]LinkView{}
 	if s == nil {
@@ -779,7 +959,11 @@ func (s *Service) PlaceLinks(p store.Principal, kind string) map[string]LinkView
 			for _, l := range st.links {
 				if l.Kind == kind && !l.Pending {
 					it := st.item(l.Item)
-					out[l.Place] = st.linkView(l, it != nil && sees(st, it))
+					if it != nil && sees(st, it) {
+						out[l.Place] = st.linkView(l)
+					} else {
+						out[l.Place] = st.placeLink(l, p)
+					}
 				}
 			}
 		}
@@ -804,13 +988,15 @@ type Credential struct {
 	Place       string    `json:"place"`
 	Name        string    `json:"name"`
 	Destination string    `json:"destination,omitempty"`
-	SetBy       string    `json:"set_by,omitempty"` // left out where the place did not keep it then
+	Version     int64     `json:"version,omitempty"` // of the place, for LinkInput.IfVersion; none where it has none
+	SetBy       string    `json:"set_by,omitempty"`  // left out where the place did not keep it then
 	SetAt       time.Time `json:"set_at,omitzero"`
 	Link        *LinkView `json:"link,omitempty"` // none for a typed one
 }
 
 // Credentials lists the credentials Beacon keeps for its own use, of every kind of place, in the places p may change:
-// whoever may change nothing gets none. The item one is linked to is named only for who sees it.
+// whoever may change nothing gets none. Only who sees the item one is linked to is told anything of it, whoever changed
+// it last among that, unless p may see who changes the place.
 func (s *Service) Credentials(p store.Principal) ([]Credential, error) {
 	if s == nil {
 		return nil, ErrState
@@ -831,12 +1017,18 @@ func (s *Service) Credentials(p store.Principal) ([]Credential, error) {
 		links := s.PlaceLinks(p, kind)
 		of := len(out)
 		for _, at := range all {
-			if places[kind].MayChange(p, at.ID) != nil {
+			if err := places[kind].MayChange(p, at.ID); errors.Is(err, ErrPlaceUnread) {
+				s.d.Log.Error("could not list the credentials of a kind of place", "kind", kind, "err", err)
+				return nil, ErrState
+			} else if err != nil {
 				continue
 			}
-			c := Credential{Kind: kind, Place: at.ID, Name: cmp.Or(at.Name, at.ID), Destination: at.Destination, SetBy: at.SetBy, SetAt: at.SetAt}
+			c := Credential{Kind: kind, Place: at.ID, Name: cmp.Or(at.Name, at.ID), Destination: at.Destination, Version: at.Version, SetBy: at.SetBy, SetAt: at.SetAt}
 			if l, ok := links[at.ID]; ok && l.ID == at.Link { // a typed value ended the link, which the sweep has not seen yet
 				c.Link = &l
+			}
+			if !ShowsWho(p, at.Link, c.Link) {
+				c.SetBy, c.SetAt = "", time.Time{}
 			}
 			out = append(out, c)
 		}

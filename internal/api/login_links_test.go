@@ -48,7 +48,10 @@ func TestLoginFromTheVault(t *testing.T) {
 	made(alice, "/api/v1/vault/grants", `{"agent":"worker","item_id":"`+item+`","mode":"use","until":"`+until+`"}`)
 
 	const database, device = "/api/v1/databases/orders/accounts/app/login", "/api/v1/machines/switch-1/accounts/beacon/login"
-	from := `{"vault_item":"` + item + `"}`
+	goes := map[string]string{database: "db.example.com:5432", device: "192.0.2.20:23"}
+	from := func(item, path string) string {
+		return `{"vault_item":"` + item + `","destination":"` + goes[path] + `"}`
+	}
 	do := map[string]func(path, body string) (int, map[string]any){
 		"alice": func(path, body string) (int, map[string]any) { return alice.do("PUT", path, body) },
 		"bob":   func(path, body string) (int, map[string]any) { return bob.do("PUT", path, body) },
@@ -62,10 +65,10 @@ func TestLoginFromTheVault(t *testing.T) {
 		}{
 			{"typed as well", "alice", `{"vault_item":"` + item + `","password":"typed-Pass-9"}`, 400, "bad_input"},
 			{"fields of no item", "alice", `{"vault_fields":{"password":"password"}}`, 400, "bad_input"},
-			{"an item that is not there", "alice", `{"vault_item":"0123456789abcdef0123456789abcdef"}`, 404, "vault.not_found"},
-			{"an item of one's own vault", "alice", `{"vault_item":"` + own + `"}`, 400, "bad_input"},
-			{"an item he does not see", "bob", from, 404, "vault.not_found"},
-			{"an item it may use", "agent", from, 403, "vault.use_only"},
+			{"an item that is not there", "alice", from("0123456789abcdef0123456789abcdef", path), 404, "vault.not_found"},
+			{"an item of one's own vault", "alice", from(own, path), 400, "bad_input"},
+			{"an item he does not see", "bob", from(item, path), 404, "vault.not_found"},
+			{"an item it may use", "agent", from(item, path), 403, "vault.use_only"},
 		} {
 			code, out := do[x.who](path, x.body)
 			text, _ := json.Marshal(out)
@@ -80,7 +83,7 @@ func TestLoginFromTheVault(t *testing.T) {
 
 	made(alice, "/api/v1/vault/grants", `{"agent":"worker","item_id":"`+item+`","mode":"read","until":"`+until+`"}`)
 	for path, who := range map[string]string{database: "agent", device: "alice"} {
-		code, out := do[who](path, from)
+		code, out := do[who](path, from(item, path))
 		text, _ := json.Marshal(out)
 		account, _ := out["accounts"].([]any)[0].(map[string]any)
 		link, _ := account["link"].(map[string]any)
@@ -102,13 +105,13 @@ func TestLoginFromTheVault(t *testing.T) {
 	}
 
 	// a login the account does not have, and one for a machine reached over SSH, are refused as before
-	if code, out := alice.do("PUT", "/api/v1/databases/orders/accounts/nobody/login", from); code != 400 || out["code"] != "bad_input" {
+	if code, out := alice.do("PUT", "/api/v1/databases/orders/accounts/nobody/login", from(item, database)); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("an account it does not have: %d %v", code, out)
 	}
-	if code, out := alice.do("PUT", "/api/v1/databases/nowhere/accounts/app/login", from); code != 404 || out["code"] != "database.not_found" {
+	if code, out := alice.do("PUT", "/api/v1/databases/nowhere/accounts/app/login", from(item, database)); code != 404 || out["code"] != "database.not_found" {
 		t.Errorf("a database that is not there: %d %v", code, out)
 	}
-	if code, out := alice.do("PUT", "/api/v1/machines/web/accounts/deploy/login", from); code != 400 || out["code"] != "bad_input" {
+	if code, out := alice.do("PUT", "/api/v1/machines/web/accounts/deploy/login", from(item, device)); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("a machine reached over SSH: %d %v", code, out)
 	}
 	for _, en := range e.Store.AuditLog(200) {

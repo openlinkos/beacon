@@ -426,8 +426,8 @@ func (s *Service) Add(ctx context.Context, who sshgate.Actor, in ClusterInput) (
 	c.Local = cli(who) // its server, by address or by a name, may be this host's own
 	var before *store.Cluster
 	var after store.Cluster
-	save := func(cred credential, link string) (_ store.Cluster, err error) {
-		before, after, err = s.d.Store.AddCluster(c, in.Replace, who.Name, who.Via, func(c *store.Cluster) error { return s.seal(c, cred, link) },
+	save := func(cred credential, v vault.LinkValue) (_ store.Cluster, err error) {
+		before, after, err = s.d.Store.AddCluster(c, in.Replace, who.Name, who.Via, func(c *store.Cluster) error { return s.seal(c, cred, v.Link) },
 			func(before, after *store.Cluster) error {
 				return s.mayManage(who, after.Critical || before != nil && before.Critical)
 			}, store.Cause{Run: who.Run, Reason: who.Reason})
@@ -441,9 +441,9 @@ func (s *Service) Add(ctx context.Context, who sshgate.Actor, in ClusterInput) (
 		if err := s.mayManage(who, c.Critical || was.Critical); err != nil { // before the vault is asked
 			return ClusterView{}, err
 		}
-		err = s.link(ctx, who, c.Name, in.FromVault, save)
+		err = s.link(ctx, who, c.Name, in.FromVault, true, save)
 	} else {
-		_, err = save(cred, "")
+		_, err = save(cred, vault.LinkValue{})
 	}
 	if after.Name != "" { // stored, whatever the vault then said
 		s.forget(after.Name)
@@ -537,9 +537,14 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 		}
 	}
 	var before, after store.Cluster
-	save := func(cred credential, link string) (_ store.Cluster, err error) {
+	save := func(cred credential, v vault.LinkValue) (_ store.Cluster, err error) {
 		before, after, err = s.d.Store.UpdateCluster(name, in.IfVersion, who.Name, who.Via, func(c *store.Cluster) error {
 			was := *c
+			if v.Link != "" { // the item's credential goes to the server who links it was shown, or to the one they give here
+				if err := v.Fits(placeOf(was)); err != nil {
+					return err
+				}
+			}
 			*c = in.Pointing(*c)
 			if in.Server != nil {
 				c.Local = cli(who)
@@ -563,7 +568,7 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 				c.Note = *in.Note
 			}
 			if cred.Kind != "" {
-				return s.seal(c, cred, link)
+				return s.seal(c, cred, v.Link)
 			}
 			if sendsElsewhere(was, *c) {
 				return fmt.Errorf("%w: "+secrets.GiveAgain, ErrBadInput, "the token")
@@ -595,9 +600,9 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 		if err := s.mayManage(who, was.Critical || in.Critical != nil && *in.Critical); err != nil { // before the vault is asked
 			return ClusterView{}, err
 		}
-		err = s.link(ctx, who, name, in.FromVault, save)
+		err = s.link(ctx, who, name, in.FromVault, false, save)
 	} else {
-		_, err = save(cred, "")
+		_, err = save(cred, vault.LinkValue{})
 	}
 	if after.Name != "" { // stored, whatever the vault then said
 		s.forget(name)
