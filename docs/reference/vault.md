@@ -182,8 +182,11 @@ Beacon signs in to your databases, clusters, mail server and notification servic
 - **Use vault item** is in the form where the login or the token is entered. It takes **View** on the item, for an agent too, and the right to change the place that will use it.
 - The item is in a collection and does not have **Ask for my password each time**.
 - Each place keeps an encrypted copy, so an alert still goes out while the vault is closed.
-- Entering another value there, or changing its address, ends the link. So does **Unlink** under **Used by** on the item's page, after which the place goes on with the value it has.
+- A password, an API credential's secret or a hidden custom field goes only into a field where a secret is entered. A field that stays visible, such as a username, takes only a visible field of the item.
+- When the secret is itself an address, such as a webhook's or that of Bark, new values arrive only while its protocol, host and port stay the same. For another server, someone who may change the place chooses the item again there.
+- Entering another value there, or changing its address, ends the link. So does **Unlink** under **Used by** on the item's page, which takes **Edit** on the item. The place goes on with the value it has.
 - An item that is in use can go to the trash once you have unlinked it.
+- Whoever can see the place but not the item reads there only that the secret comes from a vault item, and whether it is up to date.
 - With a [standby](deployment.md#standby), whose vault is closed, logins and tokens are entered by hand.
 
 **Vault › System credentials** lists every login, token and secret in the places you may change: whether it comes from an item, who set it and when, never the value itself.
@@ -194,24 +197,28 @@ When a new value does not arrive, the place goes on with the old one and is mark
 | --- | --- |
 | Whoever linked it has no working account or credential any more, may not read the item, or may not change the place | Someone who may do both chooses the item again |
 | The address is not the one that was linked | Check the address, then choose the item again |
-| The item asks for a password each time, or has no such field any more | Correct the item, and the value arrives within a minute |
+| The address in the item is another one now | If the secret should go to the new address, choose the item again |
+| The item asks for a password each time, has no such field any more, or keeps it hidden now while the place shows it | Correct the item, and the value arrives within a minute |
 | The value was not accepted | Correct the value in the item |
 | The place could not be reached | Wait: Beacon tries again, first after a minute and then less often |
+| It has to be linked again | Someone who can see the item reads the reason there |
 
-With the API, a place takes `vault_item`, the item's ID, instead of the secret. `vault_fields` names the item's fields where they are not the usual ones. A [notification channel](channels.md#common) and the [settings](config.md#vault-secrets) can have several secrets, and take both for each of them in `vault_secrets`.
+With the API, a place takes `vault_item`, the item's ID, instead of the secret. `vault_fields` names the item's fields where they are not the usual ones. A [notification channel](channels.md#common) and the [settings](config.md#vault-secrets) can have several secrets, and take these for each of them in `vault_secrets`.
+
+Give `destination` too: where the secret is sent, as you read it in the answer to a `GET` of the place, or in the list of credentials. If the place sends it elsewhere by then, nothing is linked and the answer is `vault.place_moved`. A place that the same request adds needs none.
 
 ```bash
 curl -X PUT https://beacon.example.com/api/v1/databases/orders/accounts/app/login \
   -H "Authorization: Bearer $BEACON_TOKEN" -H "Content-Type: application/json" \
-  -d '{"vault_item": "ITEM_ID"}'
+  -d '{"vault_item": "ITEM_ID", "destination": "db.example.com:5432"}'
 ```
 
 | Request | Does |
 | --- | --- |
-| `GET /api/v1/vault/credentials` | Lists the system credentials, with the `kind` and `place` of each |
+| `GET /api/v1/vault/credentials` | Lists the system credentials, with the `kind`, `place`, `destination` and `version` of each |
 | `GET /api/v1/vault/links` | Lists the links, all or those of an `item`, a `kind` or a `place` |
-| `POST /api/v1/vault/links` | Links a place in that list to an item: `item_id`, `kind`, `place` |
-| `DELETE /api/v1/vault/links/{id}` | Unlinks it |
+| `POST /api/v1/vault/links` | Links a place in that list to an item: `item_id`, `kind`, `place`, `destination`, and `if_version` if you like |
+| `DELETE /api/v1/vault/links/{id}` | Unlinks it, for whoever may edit the item or change the place |
 
 ## Limits {#limits}
 
@@ -236,6 +243,7 @@ curl -X PUT https://beacon.example.com/api/v1/databases/orders/accounts/app/logi
 | Weakest secret in a request of someone who may not read it | 3 on a scale from 0 to 4, about 2^45 guesses |
 | Secrets in a command or a file | 20 |
 | Linking a place to an item | 60 in ten minutes for each person or agent |
+| Places an item is linked to | 50 |
 | Opening Sends | 60 a minute for each address; 10 wrong passwords in ten minutes for each Send |
 
 ## Password prompts {#password}

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-995dd0b0
+sourceHash: sha256-d1cc8b21
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -240,12 +240,12 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 ### 来自密码库条目 {#vault-secrets}
 
-密钥可以来自[密码库条目](vault.md#links)，以后只需修改条目。使用 API 时，在 `vault_secrets` 里指定条目：
+密钥可以来自[密码库条目](vault.md#links)，以后只需修改条目。使用 API 时，在 `vault_secrets` 里指定条目，并在 `destination` 里填写密钥发往的地址。这个地址见 `GET` 该分组时响应里的 `destinations`：
 
 ```bash
 curl -X PATCH https://beacon.example.com/api/v1/settings/email \
   -H "Authorization: Bearer $BEACON_TOKEN" -H "Content-Type: application/json" \
-  -d '{"vault_secrets": {"email_password": {"vault_item": "ITEM_ID"}}}'
+  -d '{"vault_secrets": {"email_password": {"vault_item": "ITEM_ID", "destination": "smtp.example.com:587"}}}'
 ```
 
 | 密钥 | 条目 | 同时取自条目 |
@@ -259,5 +259,6 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/email \
 - 同一个请求里，可以有的密钥直接填写，有的取自条目。同一个密钥只能选一种方式。
 - 请求里填写了新的用户名或 ID 时，以填写的为准，不取条目里的。
 - 直接填写密钥，或者修改它发往的地址，关联随之解除。修改取自条目的用户名或 ID 也是如此。
+- 填写自愈规则的密钥，或者改为取自条目的人，会成为这条规则的 `agents.saved_by`。
 - 响应里的 `links` 列出每个密钥来自哪个条目，最新的值是否已经送达。
 - `feishu_verification_token`、`feishu_encrypt_key` 和自愈规则的请求头需要手动填写。

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3496c3a6
+sourceHash: sha256-f812709b
 ---
 
 # 密码库
@@ -186,8 +186,11 @@ Beacon 登录你的数据库、集群、邮件服务器和通知服务时，要�
 - 在填写登录信息或令牌的窗口里点**使用密码库条目**。需要对条目有**查看**权限，并且有权修改使用它的对象，Agent 也是如此。
 - 条目要在集合里，并且没有勾选**每次都要求输入密码**。
 - 使用的地方各自保存一份加密的副本，密码库无法打开时，告警仍然可以发出。
-- 在使用的地方填写其他值，或者修改它的地址，关联随之解除。也可以在条目页面的**使用位置**里点**解除关联**，现有的值继续使用。
+- 密码、API 凭据的密钥和隐藏字段，只能用在填写密钥的地方。用户名这类会显示出来的内容，只能取自条目里的可见字段。
+- 密钥本身是地址时（例如 Webhook 地址、Bark 地址），协议、主机和端口不变，新的值才会同步。要换到另一台服务器，由有权修改使用它的对象的人重新选择条目。
+- 在使用的地方填写其他值，或者修改它的地址，关联随之解除。对条目有**编辑**权限时，也可以在条目页面的**使用位置**里点**解除关联**。现有的值继续使用。
 - 正在使用的条目，解除关联后才能移到回收站。
+- 能看到使用它的对象、但无权查看条目的人，只会看到密钥来自密码库条目，以及是否已更新。
 - 使用[主备](deployment.md#standby)时密码库不能打开，登录信息和令牌需要手动填写。
 
 **密码库 › 系统凭据**列出你有权修改的全部登录信息、令牌和密钥：是否来自条目，由谁在什么时间设置。列表不显示具体的值。
@@ -198,24 +201,28 @@ Beacon 登录你的数据库、集群、邮件服务器和通知服务时，要�
 | --- | --- |
 | 建立关联的账号或凭据已失效，或者无权查看条目、无权修改使用它的对象 | 由有这两项权限的人重新选择条目 |
 | 地址与关联时不同 | 确认地址后重新选择条目 |
-| 条目设置了每次都要求输入密码，或者没有对应的字段 | 改正条目，一分钟内会自动送达 |
+| 条目中的地址已更换 | 确认密钥要发往新地址后，重新选择条目 |
+| 条目设置了每次都要求输入密码，没有对应的字段，或者把会显示出来的字段改成了隐藏 | 改正条目，一分钟内会自动送达 |
 | 新值未被接受 | 改正条目里的值 |
 | 暂时无法连接 | 无需处理，Beacon 一分钟后重试，之后逐渐延长间隔 |
+| 需要重新关联 | 由能查看条目的人查看具体原因 |
 
-使用 API 时，用 `vault_item` 填写条目的 ID，代替密钥。不使用默认字段时，在 `vault_fields` 里指定条目的字段。[通知渠道](channels.md#common)和[系统设置](config.md#vault-secrets)可以有多个密钥，在 `vault_secrets` 里按密钥分别填写这两项。
+使用 API 时，用 `vault_item` 填写条目的 ID，代替密钥。不使用默认字段时，在 `vault_fields` 里指定条目的字段。[通知渠道](channels.md#common)和[系统设置](config.md#vault-secrets)可以有多个密钥，在 `vault_secrets` 里按密钥分别填写。
+
+同时在 `destination` 里填写密钥发往的地址，以 `GET` 查询该对象或系统凭据列表时看到的为准。这时地址已经不同的话，不会建立关联，并返回 `vault.place_moved`。在同一个请求里新建的对象无需填写。
 
 ```bash
 curl -X PUT https://beacon.example.com/api/v1/databases/orders/accounts/app/login \
   -H "Authorization: Bearer $BEACON_TOKEN" -H "Content-Type: application/json" \
-  -d '{"vault_item": "ITEM_ID"}'
+  -d '{"vault_item": "ITEM_ID", "destination": "db.example.com:5432"}'
 ```
 
 | 请求 | 作用 |
 | --- | --- |
-| `GET /api/v1/vault/credentials` | 列出系统凭据，每一项有 `kind` 和 `place` |
+| `GET /api/v1/vault/credentials` | 列出系统凭据，每一项有 `kind`、`place`、`destination` 和 `version` |
 | `GET /api/v1/vault/links` | 列出关联，可以按 `item`、`kind` 或 `place` 筛选 |
-| `POST /api/v1/vault/links` | 把列表里的一项关联到条目，填写 `item_id`、`kind` 和 `place` |
-| `DELETE /api/v1/vault/links/{id}` | 解除关联 |
+| `POST /api/v1/vault/links` | 把列表里的一项关联到条目，填写 `item_id`、`kind`、`place` 和 `destination`，还可以填写 `if_version` |
+| `DELETE /api/v1/vault/links/{id}` | 解除关联，需要有权编辑条目，或者有权修改使用它的对象 |
 
 ## 限制 {#limits}
 
@@ -240,6 +247,7 @@ curl -X PUT https://beacon.example.com/api/v1/databases/orders/accounts/app/logi
 | 密钥最低强度 | 无权查看的人用在请求里，评分（0 到 4）至少为 3，约需猜测 2^45 次 |
 | 一条命令或一个文件里的密钥 | 20 项 |
 | 关联条目 | 每个成员或 Agent 十分钟 60 次 |
+| 一个条目的关联 | 50 处 |
 | 打开 Send | 每个来源地址每分钟 60 次；每个 Send 十分钟内最多输错 10 次密码 |
 
 ## 密码确认 {#password}

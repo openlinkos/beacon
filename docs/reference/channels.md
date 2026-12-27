@@ -122,7 +122,7 @@ Give numbers in international format, such as `+15551234567`.
 - A recovery goes to every channel that received the alert, at any hour.
 - A change that would leave critical alerts with nobody to reach at some hour cannot be saved, and the message names the hours.
 - Secrets are not shown again once saved. If you change the host, the port or the region, enter them again.
-- A secret can come from a [vault item](vault.md#links), so that you change it only there: choose **Use vault item** at its field. A password brings the item's username with it. With the API, name the item in `vault_secrets`, such as `{"app_token": {"vault_item": "ITEM_ID"}}`, beside the ones you enter in `secrets`.
+- A secret can come from a [vault item](vault.md#links), so that you change it only there: choose **Use vault item** at its field. A password brings the item's username with it. With the API, name the item in `vault_secrets`, such as `{"app_token": {"vault_item": "ITEM_ID", "destination": "https://gotify.example.com"}}`, beside the ones you enter in `secrets`. The `destination` is in the channel's `destinations`, and a new channel needs none.
 - The bot token of a Telegram channel that has buttons and an API address of its own is entered by hand.
 
 **Delivery.** A message that fails is sent again after a minute, then after pauses that double up to an hour, and given up after a day. A channel sends at most this many messages a minute:

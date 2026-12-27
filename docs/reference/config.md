@@ -239,12 +239,12 @@ The rule engine's token, `secrets.rules_token`, is read with `beacon config rule
 
 ### From a vault item {#vault-secrets}
 
-A secret can come from a [vault item](vault.md#links), so that you change it only there. With the API, name the item in `vault_secrets`:
+A secret can come from a [vault item](vault.md#links), so that you change it only there. With the API, name the item in `vault_secrets`, with where the secret is sent as `destination`. You read that in `destinations`, in the answer to a `GET` of the section:
 
 ```bash
 curl -X PATCH https://beacon.example.com/api/v1/settings/email \
   -H "Authorization: Bearer $BEACON_TOKEN" -H "Content-Type: application/json" \
-  -d '{"vault_secrets": {"email_password": {"vault_item": "ITEM_ID"}}}'
+  -d '{"vault_secrets": {"email_password": {"vault_item": "ITEM_ID", "destination": "smtp.example.com:587"}}}'
 ```
 
 | Secret | Item | Also taken from the item |
@@ -258,5 +258,6 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/email \
 - One request can enter some secrets in `secrets` and take others from items, but the same one only from one of them.
 - A username or an ID you enter in the same request is kept, and the item's is left out.
 - Entering the secret, or changing where it is sent, ends the link. Changing a username or an ID that came from the item does too.
+- Whoever gives a self-healing rule its secret, typed or from an item, becomes its `agents.saved_by`.
 - `links` in the answer names the item of each secret, and says whether its latest value has arrived.
 - `feishu_verification_token`, `feishu_encrypt_key` and a self-healing rule's headers are entered by hand.
