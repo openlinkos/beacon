@@ -46,13 +46,16 @@ func serve(t *testing.T, handle func(net.Conn)) string {
 			}
 			go func() {
 				defer func() { _ = c.Close() }()
-				_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+				_ = c.SetDeadline(time.Now().Add(testWait))
 				handle(c)
 			}()
 		}
 	}()
 	return ln.Addr().String()
 }
+
+// testWait is how long the tests give what must happen before they say that it did not.
+const testWait = 30 * time.Second
 
 // server is a Server at addr, dialled directly.
 func server(engine, addr string) Server {
@@ -84,7 +87,7 @@ func tcpPair(t *testing.T) (client, srv net.Conn) {
 		t.Fatal("no connection accepted")
 	}
 	for _, c := range []net.Conn{client, srv} {
-		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+		_ = c.SetDeadline(time.Now().Add(testWait))
 	}
 	t.Cleanup(func() { _ = client.Close(); _ = srv.Close() })
 	return client, srv

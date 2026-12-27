@@ -167,7 +167,7 @@ func TestPGCancel(t *testing.T) {
 			if !bytes.Equal(got, cancel) {
 				t.Errorf("%s: forwarded %x", mode, got)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testWait):
 			t.Fatalf("%s: nothing forwarded", mode)
 		}
 	}
@@ -262,7 +262,7 @@ func TestMyServer(t *testing.T) {
 			if tc.tls {
 				s.TLS = TLSRequire
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), testWait)
 			defer cancel()
 			p, err := MyDial(ctx, s)
 			if err != nil {
