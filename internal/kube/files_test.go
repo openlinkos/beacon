@@ -214,6 +214,7 @@ func (e *env) download(t *testing.T, who sshgate.Actor, p store.Principal, c Con
 // as kubectl's exec is (a session in the pod, a command record, the request's audit entry) and each file
 // moved as a file transfer; a recording keeps a listing, but not a file's content.
 func TestPodFiles(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who, p := e.claude(t)
 	app := Container{Cluster: "prod", Namespace: "default", Pod: "files-1", Container: "app"}
@@ -315,6 +316,7 @@ func TestPodFiles(t *testing.T) {
 // TestPodFilesErrors: what the container says is answered with a code of its own, and Beacon's refusals
 // as the proxy's: no access rule, the pause switch, a container without a shell.
 func TestPodFilesErrors(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	who, p := e.claude(t)
 	app := Container{Cluster: "prod", Namespace: "default", Pod: "files-1"}
@@ -397,6 +399,7 @@ func TestPodFilesErrors(t *testing.T) {
 
 // TestParseListing: stat's and ls's lines, with what cannot be read passed over.
 func TestParseListing(t *testing.T) {
+	t.Parallel()
 	dir, got := parseListing([]byte("/srv\nstat\n41ed 4096 1700000000 b dir\n81a4 12 0 a.txt\na1ff 7 1700000000 link\nbad line\n81a4 x 1 n\n"))
 	if dir != "/srv" || len(got) != 3 || got[0].Name != "b dir" || got[0].Type != "dir" || got[1].Name != "a.txt" || !got[1].Modified.IsZero() ||
 		got[2].Type != "link" || got[2].Mode != "lrwxrwxrwx" {

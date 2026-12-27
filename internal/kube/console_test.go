@@ -77,6 +77,7 @@ func consoleGet(t *testing.T, srv *httptest.Server, method, path, body string, h
 // own refusals are the REST API's errors, and of the cluster's answer the console gets the body and
 // what describes it, under a policy that runs nothing.
 func TestConsoleDoor(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	olivia := e.consoleDoor(t, e.personNow("olivia")) // an owner uses every cluster
 	resp, b := consoleGet(t, olivia, "GET", "/c/prod/api/v1/namespaces/default/pods", "",
@@ -161,6 +162,7 @@ func TestConsoleDoor(t *testing.T) {
 // TestConsoleExec: an exec from the console's terminal is the same recorded session as kubectl's, its
 // via the console's.
 func TestConsoleExec(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	srv := e.consoleDoor(t, e.personNow("olivia"))
 	u, _ := url.Parse(srv.URL)

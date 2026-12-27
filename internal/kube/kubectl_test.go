@@ -15,6 +15,7 @@ import (
 // TestKubectlSmoke: kubectl itself, when it is installed, reaches the cluster through Beacon with a
 // kubeconfig Beacon wrote and the agent's own token. Skipped where there is no kubectl.
 func TestKubectlSmoke(t *testing.T) {
+	t.Parallel()
 	kubectl, err := exec.LookPath("kubectl")
 	if err != nil {
 		t.Skip("no kubectl")

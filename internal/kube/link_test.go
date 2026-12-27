@@ -166,7 +166,7 @@ func (e *linkEnv) pods() int {
 // checked waits for the check that Beacon makes itself after n pushes, and answers what the last one found.
 func (e *linkEnv) checked(n int) string {
 	e.t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(testWait); ; time.Sleep(10 * time.Millisecond) {
 		var own []string
 		for _, x := range e.kubeEntries(e.t, "cluster_check") {
 			if x.Actor == "beacon" && x.Via == "system" {
@@ -201,6 +201,7 @@ func (e *linkEnv) nothingSaid(more ...any) {
 // TestAClustersTokenFromAnItem: the cluster takes the item's secret, keeps a copy of its own, and has the next one
 // as soon as the item changes, on a connection made anew. Whether the cluster takes it is its own last check.
 func TestAClustersTokenFromAnItem(t *testing.T) {
+	t.Parallel()
 	e := newLinkEnv(t)
 	e.api.take(linkedToken)
 	v := e.linkProd(e.olivia)
@@ -268,6 +269,7 @@ func TestAClustersTokenFromAnItem(t *testing.T) {
 // TestAMovedClusterGetsNoNewToken: someone who may change clusters and does not see the item's secret points a
 // linked one at a server of their own, or away from what proves the right one, and waits for the next token.
 func TestAMovedClusterGetsNoNewToken(t *testing.T) {
+	t.Parallel()
 	evil := newHearing(t, "any")
 	evilCA := strings.TrimSpace(string(pemOf(evil.srv.Certificate().Raw)))
 	for what, move := range map[string]func(e *linkEnv) error{
@@ -300,6 +302,7 @@ func TestAMovedClusterGetsNoNewToken(t *testing.T) {
 		},
 	} {
 		t.Run(what, func(t *testing.T) {
+			t.Parallel()
 			e := newLinkEnv(t)
 			e.linkProd(e.olivia)
 			c, _ := e.st.Cluster("prod")
@@ -381,6 +384,7 @@ func TestAMovedClusterGetsNoNewToken(t *testing.T) {
 // TestWhoLinkedIsLookedAtAfresh: once whoever linked the cluster may not do so any more, no new token goes there;
 // the one it has works on, and the link says why.
 func TestWhoLinkedIsLookedAtAfresh(t *testing.T) {
+	t.Parallel()
 	change := func(e *linkEnv, fn func(*store.Account)) {
 		if _, err := e.st.UpdateAccount("petra", func(a *store.Account) error { fn(a); return nil }); err != nil {
 			e.t.Fatal(err)
@@ -407,6 +411,7 @@ func TestWhoLinkedIsLookedAtAfresh(t *testing.T) {
 		}, vault.LinkMaker},
 	} {
 		t.Run(what, func(t *testing.T) {
+			t.Parallel()
 			e := newLinkEnv(t)
 			e.linkProd(e.petra)
 			c.lose(e)
@@ -429,6 +434,7 @@ func TestWhoLinkedIsLookedAtAfresh(t *testing.T) {
 // TestAClusterWithoutTheVault: a linked cluster is used with the copy it keeps, changed and removed while the vault
 // does not open, and none is linked then.
 func TestAClusterWithoutTheVault(t *testing.T) {
+	t.Parallel()
 	e := newLinkEnv(t)
 	e.linkProd(e.olivia)
 	e.svc.UseVault(nil)
@@ -462,6 +468,7 @@ func TestAClusterWithoutTheVault(t *testing.T) {
 // TestWhoMayLinkACluster: whoever links it reads the item's secret and may change the cluster, and gives the item in
 // place of a credential, never beside one.
 func TestWhoMayLinkACluster(t *testing.T) {
+	t.Parallel()
 	e := newLinkEnv(t)
 	if _, err := e.st.CreateAgent(store.Agent{Name: "helper", Owner: "olivia", Preset: "operator", MachineAccess: store.AllAccess()}); err != nil {
 		t.Fatal(err)
@@ -581,6 +588,7 @@ func TestWhoMayLinkACluster(t *testing.T) {
 // TestAClientCertificateFromAnItem: two hidden fields of one item hold the certificate and its key, each on the one
 // line a field's box leaves of a PEM text. One without the other that belongs to it is not stored.
 func TestAClientCertificateFromAnItem(t *testing.T) {
+	t.Parallel()
 	e := newLinkEnv(t)
 	line := func(pem string) *string { return new(strings.ReplaceAll(strings.TrimSpace(pem), "\n", "")) }
 	hidden := func(cert, key *string) *vault.Content {
@@ -639,6 +647,7 @@ func TestAClientCertificateFromAnItem(t *testing.T) {
 
 // TestAnUnlinkedClusterKeepsItsToken: ending a link takes nothing out of service, and a trashed item is no place's.
 func TestAnUnlinkedClusterKeepsItsToken(t *testing.T) {
+	t.Parallel()
 	e := newLinkEnv(t)
 	v := e.linkProd(e.olivia)
 	if err := e.v.EndLink(e.ctx, e.otto, "console", v.Link.ID); err != nil { // who may change the cluster
@@ -659,6 +668,7 @@ func TestAnUnlinkedClusterKeepsItsToken(t *testing.T) {
 
 // TestALinkIsNotRehearsed: a change that is only worked out links nothing and stores nothing.
 func TestALinkIsNotRehearsed(t *testing.T) {
+	t.Parallel()
 	e := newLinkEnv(t)
 	was, _ := e.st.Cluster("prod")
 	if _, err := e.svc.Update(store.Rehearsal(e.ctx), e.ownerActor, "prod", ClusterUpdate{FromVault: e.from(e.olivia, nil)}); err != nil {
@@ -689,8 +699,10 @@ func (p *asIfSlow) Takes(id, typ string, asked map[string]string) ([]vault.LinkF
 // TestAClusterIsLinkedToTheServerItsMakerSaw: otto, who may not see the item, moves the cluster to a server of his
 // before petra links it or while she does. She is refused, by either route, and his server is sent nothing of the item.
 func TestAClusterIsLinkedToTheServerItsMakerSaw(t *testing.T) {
+	t.Parallel()
 	for what, slow := range map[string]bool{"before it is linked": false, "as it is linked": true} {
 		t.Run(what, func(t *testing.T) {
+			t.Parallel()
 			e := newLinkEnv(t)
 			theirs := newHearing(t, "a-token-of-otto")
 			ca := string(pemOf(theirs.srv.Certificate().Raw))
@@ -769,6 +781,7 @@ func TestAClusterIsLinkedToTheServerItsMakerSaw(t *testing.T) {
 // TestAClusterThatCannotBeReadKeepsItsLink: a store that does not answer is not a cluster that is gone, which would end
 // its link.
 func TestAClusterThatCannotBeReadKeepsItsLink(t *testing.T) {
+	t.Parallel()
 	e := newLinkEnv(t)
 	e.linkProd(e.olivia)
 	if err := e.st.Close(); err != nil {
