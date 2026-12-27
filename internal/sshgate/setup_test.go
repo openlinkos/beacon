@@ -47,7 +47,7 @@ func TestSetupMachine(t *testing.T) { // not beside others: it sets the environm
 	sudo := "#!/bin/sh\nn= s=\nwhile [ $# -gt 0 ]; do case \"$1\" in -n) n=1; shift;; -S) s=1; shift;; -p) shift 2;; *) break;; esac; done\n" +
 		"if [ -n \"$n\" ]; then echo 'sudo: a password is required' >&2; exit 1; fi\n" +
 		"if [ -n \"$s\" ]; then IFS= read -r pw; [ \"$pw\" = sudo-pw ] || { echo 'Sorry, try again.' >&2; exit 1; }; fi\nexec \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(fake, "sudo"), []byte(sudo), 0o755); err != nil {
+	if err := writeProgram(filepath.Join(fake, "sudo"), sudo); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", fake+string(os.PathListSeparator)+os.Getenv("PATH"))

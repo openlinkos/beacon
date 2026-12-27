@@ -1,9 +1,11 @@
 package sshgate
 
 import (
+	"os"
 	"os/exec"
 	"runtime"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -21,6 +23,14 @@ var newBash = sync.OnceValue(func() string {
 	}
 	return ""
 })
+
+// writeProgram writes a script the test runs. No other test starts a program meanwhile: its child would hold
+// the file open for writing until it is that program, and Linux runs no file that is (text file busy).
+func writeProgram(path, text string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, []byte(text), 0o755) //nolint:gosec // a program is for running
+}
 
 // needBash skips a test that reads Beacon's marks where the test machine has no bash that prints them.
 func needBash(t *testing.T) {

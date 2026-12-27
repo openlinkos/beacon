@@ -174,7 +174,7 @@ func TestSecretsUnderEachShell(t *testing.T) {
 			if name == "busybox" {
 				sh = "#!/bin/sh\nexec " + quote(path) + " sh \"$@\"\n"
 			}
-			if err := os.WriteFile(filepath.Join(bin, "sh"), []byte(sh), 0o755); err != nil {
+			if err := writeProgram(filepath.Join(bin, "sh"), sh); err != nil {
 				t.Fatal(err)
 			}
 			values := []SecretValue{{Value: testPassword}, {Value: testKey}, {Value: "/nowhere"}, {Value: "a\n\n b\\ \r\n"}}
