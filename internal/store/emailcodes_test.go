@@ -46,7 +46,8 @@ func TestEmailCodes(t *testing.T) {
 	if err != nil || len(code) != EmailCodeDigits || strings.Trim(code, "0123456789") != "" || c.Sent != 1 || !c.Expires.Equal(now.Add(EmailCodeTTL)) {
 		t.Fatalf("a code: %q %+v %v", code, c, err)
 	}
-	if strings.Contains(c.Hash, code) || !LooksLikeEmailCode(code[:3]+" "+code[3:]) {
+	// what is kept is 64 hexadecimal digits: the code's six may come by chance among them, so they are not searched for
+	if len(c.Hash) != 64 || strings.Trim(c.Hash, "0123456789abcdef") != "" || !LooksLikeEmailCode(code[:3]+" "+code[3:]) {
 		t.Fatalf("the code is kept as a hash: %+v", c)
 	}
 	if !s.PendingEmailCode("alice", EmailCodeSignIn, "challenge-a") || s.PendingEmailCode("alice", EmailCodeSignIn, "challenge-b") {

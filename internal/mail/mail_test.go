@@ -407,9 +407,13 @@ func TestEmailCodeMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := f.st.QueuedMail()
-	raw, _ := json.Marshal(q)
-	if len(q) != 1 || q[0].Kind != "code:sign_in" || !q[0].Until.Equal(code.Expires) || atrest.Holds(raw, "407193") {
-		t.Fatalf("queued, sealed, until it expires: %+v", q)
+	if len(q) != 1 || q[0].Kind != "code:sign_in" || !q[0].Until.Equal(code.Expires) {
+		t.Fatalf("queued until it expires: %+v", q)
+	}
+	kept := q[0]
+	kept.ID = "" // hexadecimal and of chance, so it may have the six digits
+	if raw, _ := json.Marshal(kept); atrest.Holds(raw, code.Code) {
+		t.Fatalf("the queue holds the code in the clear: %s", raw)
 	}
 	f.m.Deliver(ctx)
 	msgs := f.srv.Wait(1, 30*time.Second)
