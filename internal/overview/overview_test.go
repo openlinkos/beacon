@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,11 +34,17 @@ import (
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
+func TestMain(m *testing.M) {
+	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	os.Exit(m.Run())
+}
+
 var cli = bridge.Actor{Name: "cli:root", Via: "cli"}
 
 // metrics answers the one range query: series by monitor, a value for every slot of the range asked.
 type metrics struct {
 	asked int
+	given time.Duration // how long the last query with a deadline had
 	slow  bool
 	err   error
 	by    map[string]func(i int) (seconds float64, ok bool)
@@ -49,6 +56,9 @@ func (m *metrics) QueryAt(context.Context, string, time.Time) ([]vm.Sample, erro
 }
 func (m *metrics) QueryRange(ctx context.Context, _ string, start, end time.Time, step time.Duration) ([]vm.Series, error) {
 	m.asked++
+	if until, bound := ctx.Deadline(); bound {
+		m.given = time.Until(until)
+	}
 	if m.slow {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -618,10 +628,10 @@ func TestWithoutVictoriaMetrics(t *testing.T) {
 		t.Errorf("it may take %v", metricsTimeout)
 	}
 	metricsTimeout = 50 * time.Millisecond
-	start := time.Now()
-	empty("slow")
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("answered after %v", d)
+	e.vm.given = time.Hour
+	empty("slow") // it answers only when its time is up: with no deadline the test would hang
+	if e.vm.given > metricsTimeout {
+		t.Errorf("the query was given %v", e.vm.given)
 	}
 }
 
@@ -776,11 +786,14 @@ func TestAttentionToFailingRules(t *testing.T) {
 			if err := e.Bridge.HandleWebhook(t.Context(), w); err != nil {
 				t.Fatal(err)
 			}
-			for range 200 { // the call is made aside
-				if r := e.Bridge.HealingRules("")[0].Runs; len(r) == calls && r[0].Status != "pending" {
+			for wait := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) { // the call is made aside
+				r := e.Bridge.HealingRules("")[0].Runs
+				if len(r) == calls && r[0].Status != "pending" {
 					break
 				}
-				time.Sleep(10 * time.Millisecond)
+				if time.Now().After(wait) {
+					t.Fatalf("call %d was not made: %+v", calls, r)
+				}
 			}
 		}
 	}
