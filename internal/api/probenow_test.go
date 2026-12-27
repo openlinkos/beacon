@@ -51,6 +51,7 @@ func setupProbeNow(t *testing.T) (*testutil.Env, *probenow.Board, client) {
 }
 
 func TestProbeNowRoute(t *testing.T) {
+	t.Parallel()
 	e, board, c := setupProbeNow(t)
 	read := e.Token(t, "reader", "status:read")
 	write := e.Token(t, "claude-code", "status:read", "alerts:write")
@@ -107,6 +108,7 @@ func TestProbeNowRoute(t *testing.T) {
 }
 
 func TestProbeNowPerTokenLimit(t *testing.T) {
+	t.Parallel()
 	e, board, c := setupProbeNow(t)
 	write := e.Token(t, "claude-code", "alerts:write")
 	for _, tg := range []string{"https://docs.example.com/", "https://www.example.com/", "https://api.example.com/"} {
@@ -124,6 +126,7 @@ func TestProbeNowPerTokenLimit(t *testing.T) {
 }
 
 func TestProbeNowUnavailable(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	write := e.Token(t, "claude-code", "alerts:write")
 	if code, out := c.do("POST", "/api/v1/probe-now", write, `{"target":"https://hub.example.com/"}`); code != 503 || out["code"] != "probe.unavailable" {
@@ -132,6 +135,7 @@ func TestProbeNowUnavailable(t *testing.T) {
 }
 
 func TestIncidentProbeRequiresDurableEvidence(t *testing.T) {
+	t.Parallel()
 	for _, fault := range []struct{ name, trigger string }{
 		{"group", "BEFORE INSERT ON kv WHEN NEW.bucket = 'groups'"},
 		{"audit", "BEFORE INSERT ON audit_events"},

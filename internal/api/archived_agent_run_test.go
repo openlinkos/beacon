@@ -14,6 +14,7 @@ import (
 )
 
 func TestLateAgentReportRemainsOnTheOriginatingIncident(t *testing.T) {
+	t.Parallel()
 	e := testutil.WithAgentRun(t)
 	c := serveTestAPI(t, e)
 	runner := e.Token(t, "runner", bridge.AgentRunScope)

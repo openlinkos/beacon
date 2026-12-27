@@ -5,6 +5,7 @@ import "testing"
 // A monitor made without them warns before its certificate or its domain expires, and tells of a job's first
 // missed push; one kept from before, a change to it and a copy of it go on as they did.
 func TestMonitorDefaults(t *testing.T) {
+	t.Parallel()
 	e, c, _ := setupMonitors(t)
 	write := e.Token(t, "claude-code", "status:read", "config:write")
 	saved := func(code, want int, out map[string]any) map[string]any {

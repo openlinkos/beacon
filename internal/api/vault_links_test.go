@@ -77,6 +77,7 @@ func (l *loginPlaces) Clear(_ context.Context, id, link string) error {
 // A place is linked, listed, brought up to date and unlinked over the API; what each reader is told follows from what
 // they see of the item and may change of the place, and never holds the value.
 func TestVaultLinksREST(t *testing.T) {
+	t.Parallel()
 	srv, _, agent, v := vaultServerWith(t)
 	places := &loginPlaces{at: map[string]vault.At{
 		"orders/app": {ID: "orders/app", Name: "orders / app", Destination: "db.example.com:5432", Registration: "1", SetBy: "alice", SetAt: time.Now()},
@@ -162,6 +163,7 @@ func TestVaultLinksREST(t *testing.T) {
 // Whoever fills in a new value for an item is shown the places it goes on to, and a place linked after they looked
 // gets nothing of what they give.
 func TestAValueFilledInShowsWhereItGoesOn(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	places := &loginPlaces{open: true, at: map[string]vault.At{"orders/app": {ID: "orders/app", Name: "orders / app", Destination: "db.example.com:5432", Registration: "1"}}, values: map[string]string{}}
 	x.s.Vault.RegisterPlace("database", places)

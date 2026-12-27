@@ -13,6 +13,7 @@ import (
 // TestMeTimezone: GET /me tells a person which time zone Beacon's messages and status pages use, as the
 // settings have it now, so that the console can say that its own times are in another.
 func TestMeTimezone(t *testing.T) {
+	t.Parallel()
 	e, _ := setup(t)
 	agent := people(t, e)
 	mgr, err := config.OpenManager(e.Store, bytes.Repeat([]byte{0x5a}, 32), config.Seed{PublicURL: "https://beacon.example.com"})

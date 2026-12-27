@@ -24,6 +24,7 @@ import (
 // decide who a recipient is: not by a channel that asks a server of its own who pressed a button, nor by the
 // recipients themselves, on every route that changes either. An owner, and their agent with the owner role, do.
 func TestNobodyPressesAsARecipient(t *testing.T) {
+	t.Parallel()
 	recipients := []config.OnCaller{{Name: "Alice", TelegramID: "1001"}}
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Config.Feishu.OnCall = recipients })
 	key := bytes.Repeat([]byte{0x5a}, 32)
@@ -91,7 +92,6 @@ func TestNobodyPressesAsARecipient(t *testing.T) {
 	// an owner's own bot, which is asked: by its second question the channel beside it would have been asked too
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
-	ch.Run(ctx)
 	var own atomic.Int32
 	theirs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var res any = map[string]any{"url": ""}
@@ -106,10 +106,11 @@ func TestNobodyPressesAsARecipient(t *testing.T) {
 	if code, out := c.do("POST", "/api/v1/notification-channels", admin, strings.Replace(body("on", theirs.URL), "Quiet", "Asked", 1)); code != 201 {
 		t.Fatalf("an owner's agent with the owner role adds a channel with actions: %d %v", code, out)
 	}
-	if g, _ := e.Store.Group(g.ID); g.Ack != nil || asked.Load() != 0 {
+	ch.Run(ctx)
 	if own.Load() < 2 {
 		t.Fatalf("the bot of the channel with actions was asked %d times", own.Load())
 	}
+	if g, _ := e.Store.Group(g.ID); g.Ack != nil || asked.Load() != 0 {
 		t.Fatalf("acknowledged as %+v, its server asked %d times", g.Ack, asked.Load())
 	}
 
@@ -154,6 +155,7 @@ func TestNobodyPressesAsARecipient(t *testing.T) {
 // TestRecipientsAreInAChat: a recipient's ID is for a chat Beacon sends to. One for another is refused, by name,
 // the Feishu app takes its first recipient in the change that sets it up, and an ID stays when its channel goes.
 func TestRecipientsAreInAChat(t *testing.T) {
+	t.Parallel()
 	_, _, c := wholeServer(t)
 	alice := browser{c: c}
 	if code, out := alice.do("POST", "/api/v1/sign-in", `{"username": "alice", "password": "correct horse battery"}`); code != 200 {

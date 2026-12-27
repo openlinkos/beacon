@@ -61,6 +61,7 @@ func (b *browser) fillFor(id, version string, kv ...string) (int, map[string]any
 // own before or after the person read the request. The person is shown the server as it is and that the agent just
 // changed it, and a value given for another is not sent.
 func TestValueGoesWhereItWasShown(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	var stolen atomic.Value
 	stolen.Store("")
@@ -116,6 +117,7 @@ func TestValueGoesWhereItWasShown(t *testing.T) {
 // TestEveryTargetIsShownAsItIs: whatever a filled call changes is shown with where it points, says that the agent
 // just changed it, and takes nothing once it is another than the one shown.
 func TestEveryTargetIsShownAsItIs(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	x.machine("gateway", "gw.example.com:22")
 	x.machine("edge", "edge.example.com:22")
@@ -217,6 +219,7 @@ func TestEveryTargetIsShownAsItIs(t *testing.T) {
 // TestSecretsHaveATarget: an operation that takes a secret and changes something that is there is described to the
 // person, and its call is held to what they saw: by a version the operation takes, or by a hold.
 func TestSecretsHaveATarget(t *testing.T) {
+	t.Parallel()
 	_, s, _ := wholeServer(t)
 	unheld := map[string]string{
 		"POST /api/v1/kubernetes/clusters": "its own body says where the cluster is",
@@ -246,6 +249,7 @@ func TestSecretsHaveATarget(t *testing.T) {
 // TestHeldWhileItIsFilledIn: what a login is given to does not move between the person's look at it and the call, and
 // a call with a version of its own is held to it.
 func TestHeldWhileItIsFilledIn(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	x.machine("edge", "edge.example.com:22")
 	x.must(201, x.alice, "POST", "databases", `{"name": "orders", "engine": "postgres", "address": "db.example.com", "via": "edge", "accounts": [{"name": "ro"}]}`)
@@ -315,6 +319,7 @@ func TestHeldWhileItIsFilledIn(t *testing.T) {
 // TestAskerReadsNoGuess: while the filled call runs, and from its answer, whoever asked learns nothing of the value
 // by planting guesses: what it writes is kept and answered as it wrote it, right guess or wrong.
 func TestAskerReadsNoGuess(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -378,6 +383,7 @@ func TestAskerReadsNoGuess(t *testing.T) {
 // TestOnlyTheAskingCredentialReadsTheOutcome: another credential of the same agent, one with less than it or its
 // equal, learns nothing of a request, whatever became of it.
 func TestOnlyTheAskingCredentialReadsTheOutcome(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	root := x.agent("root", "alice", store.PresetOwner)
 	narrow, err := x.e.Store.CreateGrant(store.Grant{Agent: "root", Client: "lbc_x", ClientName: "Client", Preset: "readonly", Expires: time.Now().Add(24 * time.Hour)}, false)
@@ -415,6 +421,7 @@ func TestOnlyTheAskingCredentialReadsTheOutcome(t *testing.T) {
 // TestPersonalVaultRequestsAreItsPersons: a request about what is in a person's own vault, or goes there, is that
 // person's: no other owner is asked, shown it or fills it in, and neither the log nor the chat says what it is about.
 func TestPersonalVaultRequestsAreItsPersons(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	until := time.Now().Add(20 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	if code, out := x.bob.do("POST", "/api/v1/vault/grants", `{"agent": "codex", "personal": true, "mode": "edit", "until": "`+until+`"}`); code != 201 {
@@ -465,6 +472,7 @@ func TestPersonalVaultRequestsAreItsPersons(t *testing.T) {
 // TestInputKeysAreReadOneWay: a body that the person's page and the operation may read differently is refused,
 // through REST as it is sent and however deep.
 func TestInputKeysAreReadOneWay(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	for what, body := range map[string]string{
 		"a key twice":                    `{"name": "A", "name": "B", "type": "telegram", "settings": {"chat_id": "1"}, "secrets": {"bot_token": {"$input": "token"}}}`,
@@ -490,6 +498,7 @@ func TestInputKeysAreReadOneWay(t *testing.T) {
 
 // TestInputTellsNothingOfOthersItems: asking about an item the agent does not see is answered as for one there is not.
 func TestInputTellsNothingOfOthersItems(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	code, item := x.carol.do("POST", "/api/v1/vault/items", `{"type": "login", "name": "Carol's own", "login": {"password": "p"}}`)
 	if code != 201 {

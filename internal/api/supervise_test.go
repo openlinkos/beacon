@@ -49,6 +49,7 @@ func supervised(t *testing.T) (*testutil.Env, client, *[]router.Postable) {
 // TestRaiseAlertRoute: an auditor agent, and whoever handles alerts, raises an alert and ends its own; nobody
 // ends another's, and a credential without either scope raises none.
 func TestRaiseAlertRoute(t *testing.T) {
+	t.Parallel()
 	e, c, sent := supervised(t)
 	watcher, handler, reader := watcherOf(t, e), e.Token(t, "handler", "alerts:write"), e.Token(t, "reader", "status:read", "machines:write", "config:write")
 	const raise = `{"name": "UnusualCommands", "severity": "critical", "summary": "codex reads /etc", "labels": {"agent": "codex"}, "for": "30m"}`
@@ -92,6 +93,7 @@ func TestRaiseAlertRoute(t *testing.T) {
 // public status page is refused, and none is on a page that publishes every note; those of whoever handles
 // alerts are.
 func TestAuditorsNotesStayOffTheStatusPage(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
 	pages := status.New(status.Deps{Config: cfg, Bridge: e.Bridge, Store: e.Store, PublicURL: "https://beacon.example.com"})
@@ -132,6 +134,7 @@ func TestAuditorsNotesStayOffTheStatusPage(t *testing.T) {
 // TestAgentCallbackRoutes: an owner sets an agent's activity callback, tries it and removes it; its secret is
 // answered once; and nobody sets one who could not give the agent a credential, or have Beacon call an address.
 func TestAgentCallbackRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, _ := supervised(t)
 	watcherOf(t, e)
 	var got string

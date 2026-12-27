@@ -75,6 +75,7 @@ func (d deviceEnv) connect(t *testing.T, alice *browser) string {
 }
 
 func TestDeviceConnect(t *testing.T) {
+	t.Parallel()
 	d := newDeviceEnv(t)
 	alice := &browser{c: d.c, agent: "Firefox/140"}
 	if code, _ := alice.do("POST", "/api/v1/sign-in", `{"username": "alice", "password": "correct horse battery"}`); code != 200 {
@@ -181,6 +182,7 @@ func TestDeviceConnect(t *testing.T) {
 // TestDeviceReachesOnlyTheVault: a device credential reaches the vault's logins and nothing else, never
 // as an agent, a token or the console.
 func TestDeviceReachesOnlyTheVault(t *testing.T) {
+	t.Parallel()
 	d := newDeviceEnv(t)
 	alice := &browser{c: d.c, agent: "Firefox/140"}
 	token := d.connect(t, alice)
@@ -260,6 +262,7 @@ func mustAccount(t *testing.T, s *store.Store, name string) store.Account {
 }
 
 func TestDeviceVault(t *testing.T) {
+	t.Parallel()
 	d := newDeviceEnv(t)
 	alice := &browser{c: d.c, agent: "Firefox/140"}
 	token := d.connect(t, alice)

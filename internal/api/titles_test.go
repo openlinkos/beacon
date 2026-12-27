@@ -14,6 +14,7 @@ import (
 // An alert of Beacon's own rules is titled in the language the client asks for, with what its rule wrote
 // beside it, and found by either; its id and its labels are the same for every reader.
 func TestTitlesInTheReadersLanguage(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	const wrote = "Probe location edge-2 has sent no results for 10 minutes"
 	labels := map[string]string{"alertname": "ProbeLocationDown", "service": "probe-edge-2", "location": "edge-2", "severity": "warning"}

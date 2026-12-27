@@ -58,6 +58,7 @@ func (x *linkedEnv) credentials(b *browser) map[string]map[string]any {
 // where it is used and what became of its last change there, stays out of the trash while it is, and the sweep brings
 // up to date what a change did not reach.
 func TestEveryKindOfPlace(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	x.places()
 	listed := x.credentials(x.alice)
@@ -141,6 +142,7 @@ func TestEveryKindOfPlace(t *testing.T) {
 // TestAskingForAnItem: an agent asks nobody for the item itself, as if it were a secret, wherever one is taken. Asking
 // for another value beside one links nothing until a person fills it in, and then what the agent may link.
 func TestAskingForAnItem(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	x.places()
 	asking := []struct{ method, path, body string }{
@@ -187,6 +189,7 @@ func TestAskingForAnItem(t *testing.T) {
 // TestAnAgentLinksALogin: an owner's agent with the role Owner does all of it without seeing the password, which a
 // person fills in twice: it keeps the item, links a database to it, has it changed, and reads what became of it.
 func TestAnAgentLinksALogin(t *testing.T) {
+	t.Parallel()
 	x := newLinkedEnv(t)
 	do := func(want int, method, path, body string) map[string]any {
 		t.Helper()

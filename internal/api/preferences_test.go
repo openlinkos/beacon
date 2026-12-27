@@ -14,6 +14,7 @@ import (
 // language; GET /me gives it back; what the console does not offer is refused, and an agent has no
 // preferences.
 func TestTerminalPreferences(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	agent := people(t, e)
 	p, _ := e.Store.AccountPrincipal("alice")

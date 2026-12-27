@@ -17,6 +17,7 @@ import (
 )
 
 func TestChannelRoutes(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	ch, err := channels.New(channels.Deps{Store: e.Store, Key: make([]byte, 32)})
 	if err != nil {
@@ -98,6 +99,7 @@ func TestChannelRoutes(t *testing.T) {
 // TestLastChannelWarns: whoever takes the last channel for critical alerts away is told so in the answer,
 // and the list says it while it is so.
 func TestLastChannelWarns(t *testing.T) {
+	t.Parallel()
 	e := testutil.NewWith(t, func(d *bridge.Deps) {
 		d.Config.Escalation = map[string]config.Policy{"critical": {Channel: "none"}, "warning": {Channel: "none"}, "info": {Channel: "none"}}
 	})
@@ -138,6 +140,7 @@ func TestLastChannelWarns(t *testing.T) {
 
 // TestChannelTypesInStep keeps the description's kinds of channel those Beacon has, in the console's order.
 func TestChannelTypesInStep(t *testing.T) {
+	t.Parallel()
 	var doc struct {
 		Components struct {
 			Schemas struct {

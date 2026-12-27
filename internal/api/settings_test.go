@@ -18,6 +18,7 @@ import (
 )
 
 func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	people(t, e)
 

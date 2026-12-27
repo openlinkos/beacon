@@ -19,6 +19,7 @@ import (
 // The alerting section reads and changes the way alerts go to people, and says which of its secrets
 // are set without ever showing them.
 func TestAlertingSettingsSection(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	mgr, err := config.OpenManager(e.Store, bytes.Repeat([]byte{0x5a}, 32), config.Seed{PublicURL: "https://beacon.example.com"})
 	if err != nil {
@@ -60,6 +61,7 @@ func TestAlertingSettingsSection(t *testing.T) {
 // The webhook and Slack settings from before there were notification channels are refused by name, and the
 // answer says where such a destination is now; none of the change is made, and no value is repeated.
 func TestOlderSettingsAreRefused(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	mgr, err := config.OpenManager(e.Store, bytes.Repeat([]byte{0x5a}, 32), config.Seed{PublicURL: "https://beacon.example.com"})
 	if err != nil {
@@ -105,6 +107,7 @@ func TestOlderSettingsAreRefused(t *testing.T) {
 
 // A change of the settings that leaves critical alerts with nobody is made, and its answer says so.
 func TestAlertingWarnsOfNobody(t *testing.T) {
+	t.Parallel()
 	var cfg *config.Config
 	e := testutil.NewWith(t, func(d *bridge.Deps) { cfg = d.Config })
 	key := bytes.Repeat([]byte{0x5a}, 32)
@@ -136,6 +139,7 @@ func TestAlertingWarnsOfNobody(t *testing.T) {
 // What the notification rules send with is tested before it is saved, by whoever may save it, and the
 // test keeps nothing.
 func TestAlertingTest(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	key := bytes.Repeat([]byte{0x5a}, 32)
 	mgr, err := config.OpenManager(e.Store, key, config.Seed{PublicURL: "https://beacon.example.com"})

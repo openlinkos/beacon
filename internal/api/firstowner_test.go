@@ -13,6 +13,7 @@ import (
 // TestSetupTakesLanguageAndZone: the setup link says that the install was given neither language nor time
 // zone, and those its page sends become the install's; an invitation does not ask.
 func TestSetupTakesLanguageAndZone(t *testing.T) {
+	t.Parallel()
 	e, c, _, srv := signInEnv(t)
 	mgr, err := config.OpenManager(e.Store, bytes.Repeat([]byte{0x5a}, 32), config.Seed{})
 	if err != nil {

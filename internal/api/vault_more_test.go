@@ -34,6 +34,7 @@ func vaultRaw(t *testing.T, srv string, who, method, path string, body io.Reader
 }
 
 func TestVaultAttachmentsREST(t *testing.T) {
+	t.Parallel()
 	srv, _, agent, v := vaultServerWith(t)
 	code, item := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/items", `{"type":"note","name":"Runbook","notes":"see the files"}`)
 	if code != http.StatusCreated {
@@ -84,6 +85,7 @@ func TestVaultAttachmentsREST(t *testing.T) {
 }
 
 func TestVaultEmergencyAccessREST(t *testing.T) {
+	t.Parallel()
 	srv, _, agent := vaultServer(t)
 	code, item := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/items", `{"type":"login","name":"Registrar","login":{"username":"alice","password":"Domain-Pass-77"}}`)
 	if code != http.StatusCreated {
@@ -134,6 +136,7 @@ func TestVaultEmergencyAccessREST(t *testing.T) {
 }
 
 func TestVaultForwardedAliasREST(t *testing.T) {
+	t.Parallel()
 	srv, _, agent, _ := vaultServerWith(t)
 	alias := `{"type": "username", "username_type": "forwarded", "forwarder": "simplelogin", "website": "https://shop.example.com"}`
 	if code, out := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/generate", alias); code != http.StatusBadRequest || out["code"] != "bad_input" {

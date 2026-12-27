@@ -11,6 +11,7 @@ import (
 )
 
 func TestVaultFileSendREST(t *testing.T) {
+	t.Parallel()
 	srv, _, agent, v := vaultServerWith(t)
 	v.SetSendFileMax(1 << 10)
 	blob := bytes.Repeat([]byte{9}, 600)

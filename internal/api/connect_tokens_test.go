@@ -23,7 +23,7 @@ import (
 // to the SSH channel with it; lists and revokes theirs, also as one of their sessions. Agents and tokens
 // are refused with auth.person_required.
 func TestConnectTokens(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	t.Parallel()
 	e := testutil.New(t)
 	var shift time.Duration
 	e.Store.SetClock(func() time.Time { return time.Now().Add(shift) })

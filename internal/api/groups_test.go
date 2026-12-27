@@ -9,6 +9,7 @@ import (
 )
 
 func TestGroupRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	agent := people(t, e) // alice (owner), bob (on call) and bob's agent codex
 	admin := e.Token(t, "admin-script", "status:read", "accounts:write")

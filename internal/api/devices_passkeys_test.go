@@ -27,6 +27,7 @@ import (
 // answers the registration and signs the assertions, and a relying party's own checks (internal/webauthn,
 // as Beacon checks people's passkeys) take both. The private key is never in an answer.
 func TestDevicePasskeys(t *testing.T) {
+	t.Parallel()
 	d := newDeviceEnv(t)
 	alice := &browser{c: d.c, agent: "Firefox/140"}
 	token := d.connect(t, alice)

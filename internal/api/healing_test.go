@@ -21,7 +21,7 @@ import (
 // stops it are read by whoever may change the settings; and a job run by hand for an alert takes the right
 // to run jobs and to read alerts, and is on the alert.
 func TestSelfHealing(t *testing.T) {
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	t.Parallel()
 	var gate *sshgate.Gate
 	var cfg *config.Config
 	e := testutil.NewWith(t, func(d *bridge.Deps) {

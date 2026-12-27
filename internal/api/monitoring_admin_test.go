@@ -37,7 +37,6 @@ type monitoringEnv struct {
 
 func newMonitoringEnv(t *testing.T) monitoringEnv {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	key := bytes.Repeat([]byte{0x5a}, 32)
 	var env monitoringEnv
 	var cfg *config.Config
@@ -90,6 +89,7 @@ func (env monitoringEnv) agent(t *testing.T, name string, scopes ...string) stri
 // has monitoring's settings, not those with which it could become its owner. No answer and no line of the
 // operation log holds a secret, whoever asks.
 func TestMonitoringRoutesByPermission(t *testing.T) {
+	t.Parallel()
 	env := newMonitoringEnv(t)
 	e, c := env.e, env.c
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"code":200}`)) }))
@@ -255,6 +255,7 @@ func (env monitoringEnv) healed(t *testing.T) store.Job {
 // reaches then and not on those its person does. Its person sees both, runs neither with their own rights and
 // saves no rule for it; an agent that may not run jobs saves neither.
 func TestAgentsRuleRunsItsOwnJob(t *testing.T) {
+	t.Parallel()
 	env := newMonitoringEnv(t)
 	e, c := env.e, env.c
 	for _, m := range []string{"web", "db"} {
@@ -309,6 +310,7 @@ func TestAgentsRuleRunsItsOwnJob(t *testing.T) {
 // TestHealingRulesOfAnAgent: a healing rule an agent saves runs its job as the agent, with what the agent, and
 // the sign-in it came with, may do when the alert fires and not when it was saved, and never as its person.
 func TestHealingRulesOfAnAgent(t *testing.T) {
+	t.Parallel()
 	env := newMonitoringEnv(t)
 	e, c := env.e, env.c
 	for _, m := range []string{"web", "db"} {
@@ -454,6 +456,7 @@ func TestHealingRulesOfAnAgent(t *testing.T) {
 // TestSilencesByLabels: whoever may write alerts silences by labels, as the command line does; an agent's and
 // a token's quiet nobody.
 func TestSilencesByLabels(t *testing.T) {
+	t.Parallel()
 	env := newMonitoringEnv(t)
 	e, c := env.e, env.c
 	const path, body = "/api/v1/silences", `{"matchers": {"alertname": "ServiceDown", "service": "shop"}, "duration": "1h", "comment": "moving the shop"}`

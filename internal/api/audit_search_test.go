@@ -18,6 +18,7 @@ import (
 // those its filters select, however many newer ones there are; it says when it did not look at all of
 // them; and an export searches once, not again for each of its pages.
 func TestAuditSearchKeepsItsFilters(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	asked := 0
 	e.Bridge.SetVault(func(_ store.Principal, entries []store.AuditEntry) []bool {

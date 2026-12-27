@@ -17,6 +17,7 @@ import (
 // it is an access rule's to say, and run says why it cannot run (no login kept, an account no rule gives,
 // a database the caller may not see).
 func TestDatabaseRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, gate := bastionSetup(t)
 	people(t, e)
 	key, err := secrets.DeriveAEAD(bytes.Repeat([]byte{9}, 32), "beacon/machine-logins/v1")

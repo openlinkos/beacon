@@ -319,6 +319,7 @@ func (f finder) in(text string) (found []string) {
 // TestInputFilled: an agent prepares a call, its person sees where the value goes and fills it in, the call
 // is made as the agent, and the agent reads what came of it: its status, and what names what it made.
 func TestInputFilled(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askChannel)
 	path := "/api/v1/inputs/" + id
@@ -396,6 +397,7 @@ func TestInputFilled(t *testing.T) {
 // TestOnlyPeopleFillInputs: no agent and no token fills in or declines a request, its own or another's,
 // whatever its role, and it does not learn whether there is one.
 func TestOnlyPeopleFillInputs(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askChannel)
 	steward := x.agent("steward", "alice", "owner")
@@ -426,6 +428,7 @@ func TestOnlyPeopleFillInputs(t *testing.T) {
 // TestOtherPeoplesInputs: a person who is not asked cannot tell a request from none, whatever their role; the one
 // asked is the agent's own person, or one with the owner role whom it names, for as long as they have it.
 func TestOtherPeoplesInputs(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askChannel)
 	for _, target := range []string{id, "no-such-request"} {
@@ -494,6 +497,7 @@ func TestOtherPeoplesInputs(t *testing.T) {
 // TestPlainInputIsData: a value that is no secret stands anywhere and is what the field holds, for whoever reads it
 // there; the same field takes no secret, and the refusal says what the operation has instead.
 func TestPlainInputIsData(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	note := `{"method": "POST", "path": "/api/v1/alerts/` + testutil.GroupID() + `/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l", "secret": false}]}`
 	if code, out := x.c.do("POST", "/api/v1/inputs", x.builder, strings.Replace(note, `, "secret": false`, "", 1)); code != 400 || out["code"] != "input.not_secret_field" ||
@@ -514,6 +518,7 @@ func TestPlainInputIsData(t *testing.T) {
 
 // TestInputRoutes: a call goes to a route of this API that an agent calls with JSON, and to nothing else.
 func TestInputRoutes(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	ask := func(method, path string) (int, map[string]any) {
 		b, _ := json.Marshal(map[string]any{"method": method, "path": path, "reason": "r", "body": map[string]any{"a": map[string]any{"$input": "v"}},
@@ -593,6 +598,7 @@ func TestInputRoutes(t *testing.T) {
 // TestInputBody: every blank is asked for, every value has a place, and nothing looks like a blank that is
 // none; the places are the body's own.
 func TestInputBody(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	ask := func(body, inputs string) (int, map[string]any) {
 		return x.c.do("POST", "/api/v1/inputs", x.builder, `{"method": "POST", "path": "/api/v1/notification-channels", "reason": "r", "body": `+body+`, "inputs": `+inputs+`}`)
@@ -656,6 +662,7 @@ func TestInputBody(t *testing.T) {
 // TestInputCallIsTheAgents: the call has the agent's rights as they are when it is made, whoever fills the
 // request in, and never the person's.
 func TestInputCallIsTheAgents(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	// a call the agent may not make is refused when it asks
 	if code, out := x.c.do("POST", "/api/v1/inputs", x.codex, askChannel); code != 403 || out["code"] != "auth.scope" {
@@ -686,6 +693,7 @@ var askAlice = strings.Replace(askChannel, `"reason"`, `"to": "alice", "reason"`
 // TestInputAskerEnded: once the credential that asked works no more, no call is made, whatever else of the
 // agent's still works.
 func TestInputAskerEnded(t *testing.T) {
+	t.Parallel()
 	for what, end := range map[string]func(x *inputsEnv){
 		"its token revoked": func(x *inputsEnv) {
 			tokens := x.e.Store.AgentTokens("builder")
@@ -759,6 +767,7 @@ func TestInputAskerEnded(t *testing.T) {
 // TestInputOnce: a request is answered once: not filled in again, not after it was declined, and not from two
 // places at the same time.
 func TestInputOnce(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askChannel)
 	fill := "/api/v1/inputs/" + id + "/fill"
@@ -801,6 +810,7 @@ const signing = "a-signing-secret-of-the-hook-5521"
 // TestInputCorrected: values the call refuses without taking any are the person's to correct: they read why and which
 // field it is about, and the request stays open; the call succeeds once.
 func TestInputCorrected(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askHook)
 	path := "/api/v1/inputs/" + id
@@ -849,6 +859,7 @@ func TestInputCorrected(t *testing.T) {
 // tells of the value, whichever credential of its it uses, and cannot have them go on: the fifth refusal ends the
 // request, and so does whatever else the call answers, the agent's own credential ending among them.
 func TestInputTriedInVain(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askHook)
 	path := "/api/v1/inputs/" + id
@@ -913,6 +924,7 @@ func TestInputTriedInVain(t *testing.T) {
 
 // TestInputWords: every operation that takes a secret says what becomes of it, in both languages, and names the object.
 func TestInputWords(t *testing.T) {
+	t.Parallel()
 	_, s, _ := wholeServer(t)
 	marked := map[string]bool{}
 	for _, o := range s.Operations() {
@@ -952,6 +964,7 @@ func TestInputWords(t *testing.T) {
 
 // TestInputExpires: nobody answers a request after its week; it is read for another, then forgotten.
 func TestInputExpires(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askChannel)
 	x.wait(store.InputTTL + time.Second)
@@ -980,6 +993,7 @@ func TestInputExpires(t *testing.T) {
 // TestInputForTheVault: a password for a vault item goes in with the agent's own grant, checked in the
 // vault's transaction by the credential that asked, and the person is shown that the item keeps it.
 func TestInputForTheVault(t *testing.T) {
+	t.Parallel()
 	x := newInputsEnv(t)
 	code, coll := x.carol.do("POST", "/api/v1/vault/collections", `{"name": "Ops"}`)
 	if code != 201 {
@@ -1025,6 +1039,7 @@ func TestInputForTheVault(t *testing.T) {
 // TestInputByEmail: the person asked gets one letter at their confirmed address, with who asks, why and where
 // to look, and without anything of the call, which the page shows with the places of the values.
 func TestInputByEmail(t *testing.T) {
+	t.Parallel()
 	env := newMailEnv(t)
 	env.setMailServer(t, env.e.Token(t, "admin", "status:read", "accounts:write", "config:write"))
 	env.e.Store.SetInputKey(twoFactorKey(t))

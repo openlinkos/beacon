@@ -44,6 +44,7 @@ func bastionSetup(t *testing.T) (*testutil.Env, client, *sshgate.Gate) {
 
 // TestMachineConnectivity checks that each machine's last check is in the list, and filters it.
 func TestMachineConnectivity(t *testing.T) {
+	t.Parallel()
 	e, c, gate := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh")
 	if code, out := c.do("GET", "/api/v1/machines?connectivity=unchecked", op, ""); code != 200 || len(out["machines"].([]any)) != 2 {
@@ -93,6 +94,7 @@ func TestMachineConnectivity(t *testing.T) {
 // TestMachinesByAFailingAccount checks the filter of the machines where any account's last check failed,
 // another than the default's too, where failed looks at the default's alone.
 func TestMachinesByAFailingAccount(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh")
 	at := time.Now().UTC()
@@ -134,6 +136,7 @@ func TestMachinesByAFailingAccount(t *testing.T) {
 // TestChangeMachinesRoute checks one change to several machines: what came of each, the core machine
 // refused to whoever is not an owner while the other changes.
 func TestChangeMachinesRoute(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
 	reader := e.Token(t, "reader", "status:read", "machines:ssh")
@@ -179,6 +182,7 @@ func TestChangeMachinesRoute(t *testing.T) {
 // TestFileManagerRoutesRefuse checks what the file manager's routes refuse before reaching the machine,
 // and that an archive that cannot start is answered as JSON.
 func TestFileManagerRoutesRefuse(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh")
 	for _, body := range []string{`{"op": "chmod", "path": "/srv/a", "mode": "999"}`, `{"op": "zap", "path": "/srv/a"}`, `{"op": "chmod", "path": "srv/a", "mode": "644"}`} {
@@ -195,6 +199,7 @@ func TestFileManagerRoutesRefuse(t *testing.T) {
 }
 
 func TestBastionRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, gate := bastionSetup(t)
 	reader := e.Token(t, "reader", "status:read", "sessions:read")
 	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
@@ -337,6 +342,7 @@ func TestBastionRoutes(t *testing.T) {
 // networks or time windows is refused, rather than saved wider than its sender meant; empty ones and a
 // time zone, as earlier scripts send, are taken and ignored; and the rule applies from any address.
 func TestRuleConditionsThroughTheAPI(t *testing.T) {
+	t.Parallel()
 	e, _, gate := bastionSetup(t)
 	people(t, e)
 	lim := e.Token(t, "lim", "status:read", "machines:ssh")
@@ -384,6 +390,7 @@ func (testConsole) SetLanguage(http.ResponseWriter, i18n.Lang) {}
 // TestFavouriteMachines: a person stars machines, which their list marks and ?state=favourite keeps;
 // an agent or a token has no favourites; a machine that does not exist cannot be starred.
 func TestFavouriteMachines(t *testing.T) {
+	t.Parallel()
 	e, c, gate := bastionSetup(t)
 	people(t, e)
 	op := e.Token(t, "op", "status:read", "machines:ssh")

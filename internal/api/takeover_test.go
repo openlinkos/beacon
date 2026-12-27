@@ -28,6 +28,7 @@ func (cookieConsole) SetLanguage(http.ResponseWriter, i18n.Lang) {}
 // Taking an alert over through REST: a person or an agent that may write alerts, from an agent or from a
 // person, and only as they read it; not a token of its own.
 func TestTakeOverAlert(t *testing.T) {
+	t.Parallel()
 	e, c, _, srv := signInEnv(t)
 	srv.Console = cookieConsole{srv}
 	agent := people(t, e) // bob / codex

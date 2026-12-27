@@ -49,6 +49,7 @@ func adminAgents(t *testing.T, e *testutil.Env) (owner, custom, without, fallen 
 // answer an agent that holds accounts:write as they answer an owner, and refuse one that does not, or whose
 // person's role no longer gives it.
 func TestIdentityRoutesByPermission(t *testing.T) {
+	t.Parallel()
 	e, c, _ := lockSetup(t)
 	owner, custom, without, fallen := adminAgents(t, e)
 	e.Token(t, "old-token", "status:read", "machines:ssh")
@@ -122,6 +123,7 @@ func TestIdentityRoutesByPermission(t *testing.T) {
 // TestPersonsOwnRoutes: what is a person's own answers an agent and a token with one code and one text,
 // however much they may do.
 func TestPersonsOwnRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, _ := lockSetup(t)
 	owner, _, _, _ := adminAgents(t, e)
 	script := e.Token(t, "script", store.PeopleScopes...)

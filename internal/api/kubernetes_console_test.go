@@ -69,6 +69,7 @@ func (f *fakeCluster) last() (*http.Request, string) {
 // Beacon's own pages and with the session's CSRF secret on every request, reads included; the request
 // then takes kubectl's way through the proxy and is on the record as the console's.
 func TestClusterProxyRoute(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
@@ -197,6 +198,7 @@ func TestClusterProxyRoute(t *testing.T) {
 // the cluster, runs its command through the proxy (here, a cluster that refuses the exec, whose refusal
 // comes back with a code of its own), and is on the record as the proxy's requests are.
 func TestPodFilesRoute(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})

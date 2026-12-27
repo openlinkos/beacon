@@ -8,6 +8,7 @@ import (
 // TestDatabaseEngineRoutes: SQL Server, MongoDB and Redis databases are added through the API with their
 // engines' ports; MongoDB's auth source is shown and changed; a Redis database is a number.
 func TestDatabaseEngineRoutes(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	writer := e.Token(t, "writer", "status:read", "machines:write")
 	for _, d := range []struct{ body, address string }{

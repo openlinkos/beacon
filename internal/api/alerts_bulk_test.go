@@ -10,6 +10,7 @@ import (
 // Several alerts at once through REST: what came of each, who has the ones left out, and nothing for a
 // reader or for an action there is not.
 func TestSeveralAlertsByREST(t *testing.T) {
+	t.Parallel()
 	e, c, _, _ := signInEnv(t)
 	write, read := e.Token(t, "ci", "status:read", "alerts:write"), e.Token(t, "reader", "status:read")
 	id := testutil.GroupID()

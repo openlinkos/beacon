@@ -6,6 +6,7 @@ import (
 )
 
 func TestOverviewRoute(t *testing.T) {
+	t.Parallel()
 	e, c, _ := setupMonitors(t)
 	read := e.Token(t, "reader", "status:read")
 	if code, out := c.do("GET", "/api/v1/overview", "", ""); code != http.StatusUnauthorized || out["code"] != "auth.required" {

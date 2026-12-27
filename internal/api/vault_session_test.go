@@ -14,6 +14,7 @@ import (
 // TestVaultOpenWhileSignedIn: the console's session opens the vault, with no unlock of its own; signing
 // out ends it; and the preferences hold the domain rules, with no lock timeout.
 func TestVaultOpenWhileSignedIn(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	people(t, e)
 	v, err := vault.Open(bytes.Repeat([]byte{7}, 32), vault.Deps{Store: e.Store, AnchorDir: t.TempDir()})

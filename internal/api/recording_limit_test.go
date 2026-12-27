@@ -13,6 +13,7 @@ import (
 // TestRecordingLimitHasItsCode: a machine operation stopped at its recording limit answers with a code of
 // its own, which openapi.yaml lists.
 func TestRecordingLimitHasItsCode(t *testing.T) {
+	t.Parallel()
 	w := httptest.NewRecorder()
 	(&Server{}).gateError(w, fmt.Errorf("%w (16 MiB) in session 20261102-100000-abcdef-1", sshgate.ErrRecordingLimit))
 	var body struct{ Code, Error string }

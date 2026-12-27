@@ -30,6 +30,7 @@ func lockoutAuth(t *testing.T) (*testutil.Env, *Auth) {
 // TestGenuineRefusalsAreNotFailures checks that a credential Beacon issued, refused because its owner is
 // disabled, is not counted as a guess: it never locks its address out.
 func TestGenuineRefusalsAreNotFailures(t *testing.T) {
+	t.Parallel()
 	e, a := lockoutAuth(t)
 	agent := people(t, e)
 	if _, err := e.Store.UpdateAccount("bob", func(x *store.Account) error { x.Disabled = true; return nil }); err != nil {
@@ -60,6 +61,7 @@ func TestGenuineRefusalsAreNotFailures(t *testing.T) {
 // worked from it before, while it cannot try any other: a new valid one and an unknown one get the same
 // refusal, unread.
 func TestLockoutKeepsWorkingCredentials(t *testing.T) {
+	t.Parallel()
 	e, a := lockoutAuth(t)
 	good := e.Token(t, "probe-reader", "status:read")
 	fresh := e.Token(t, "fresh", "status:read")
@@ -95,6 +97,7 @@ func TestLockoutKeepsWorkingCredentials(t *testing.T) {
 // TestLockoutCountsIPv6Networks checks that an IPv6 client is counted by its /64, so moving within it
 // does not escape the lockout.
 func TestLockoutCountsIPv6Networks(t *testing.T) {
+	t.Parallel()
 	_, a := lockoutAuth(t)
 	for i := range maxFails {
 		a.Fail(from(fmt.Sprintf("2001:db8:0:1::%x", i+1)))
@@ -110,6 +113,7 @@ func TestLockoutCountsIPv6Networks(t *testing.T) {
 // TestLockoutTablesKeepLocks checks that filling a lockout table makes room without forgetting the
 // addresses that are locked out.
 func TestLockoutTablesKeepLocks(t *testing.T) {
+	t.Parallel()
 	_, a := lockoutAuth(t)
 	locked := from("192.0.2.30")
 	for range maxFails {
@@ -132,6 +136,7 @@ func TestLockoutTablesKeepLocks(t *testing.T) {
 // TestUsernameLockoutSparesOtherAddresses checks that wrong passwords for a username lock it only for
 // the addresses that got it wrong: its owner, signing in from elsewhere, still can.
 func TestUsernameLockoutSparesOtherAddresses(t *testing.T) {
+	t.Parallel()
 	e, a := lockoutAuth(t)
 	people(t, e)
 	const right = "correct horse battery"
@@ -171,6 +176,7 @@ func TestUsernameLockoutSparesOtherAddresses(t *testing.T) {
 // username's password wrong, the person signs in at once from an address that has not, whether or not
 // they signed in from it before, and after a restart; each guessing address is held to its own few tries.
 func TestGuessesFromManyAddressesLeaveThePersonIn(t *testing.T) {
+	t.Parallel()
 	e, a := lockoutAuth(t)
 	people(t, e)
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
@@ -206,6 +212,7 @@ func TestGuessesFromManyAddressesLeaveThePersonIn(t *testing.T) {
 // enroll -rotate replaced it, is refused without counting as a guess: the new token, never used from that
 // address yet, still gets in there.
 func TestRotatedTokenIsNotLockedOutByItsPredecessor(t *testing.T) {
+	t.Parallel()
 	e, a := lockoutAuth(t)
 	old, _, err := e.Store.CreateSubjectToken("host-edge-1", "edge-1", []string{"host:write"}, 365*24*time.Hour, "cli:root")
 	if err != nil {

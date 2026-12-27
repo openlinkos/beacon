@@ -18,6 +18,7 @@ import (
 // agent a scope or a machine it does not hold. A refusal is 403 auth.scope, creates nothing and writes
 // no audit entry. Narrowing onto a preset that gives nothing new still works.
 func TestAgentGrantStaysWithinCaller(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	ctx := context.Background()
 	cli := bridge.Actor{Name: "cli:root", Via: "cli"}
@@ -117,6 +118,7 @@ func TestAgentGrantStaysWithinCaller(t *testing.T) {
 // TestAgentEndsOverREST: an agent is made with its end and its keys, read with what connects a client that signs
 // in as it, and its end is moved and taken away; what is no time is refused and changes nothing.
 func TestAgentEndsOverREST(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	people(t, e)
 	admin := e.Token(t, "admin", append(append([]string{}, store.RoleScopes("owner")...), "accounts:write")...)

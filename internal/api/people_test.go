@@ -15,8 +15,10 @@ import (
 	"github.com/openlinkos/beacon/internal/testutil"
 )
 
+// The tests run side by side, so what is the whole process's is set here, once, and by no test.
 func TestMain(m *testing.M) {
 	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	testutil.ShareLog()
 	os.Exit(m.Run())
 }
 
@@ -46,6 +48,7 @@ func people(t *testing.T, e *testutil.Env) (agentToken string) {
 }
 
 func TestPeopleRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	agent := people(t, e)
 	owner := e.Token(t, "owner-script", store.PeopleScopes...)
@@ -126,6 +129,7 @@ func TestPeopleRoutes(t *testing.T) {
 }
 
 func TestSSHKeyRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	agent := people(t, e)
 	key := pubKey(t)

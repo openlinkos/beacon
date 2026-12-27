@@ -27,6 +27,7 @@ func agentToken(t *testing.T, e *testutil.Env, name, owner, preset string, acces
 // administers Beacon resumes it. One without the scope, or whose owner has it not, does neither, and a token
 // of its own pauses it only.
 func TestPauseAndResume(t *testing.T) {
+	t.Parallel()
 	e, c, _ := lockSetup(t) // alice is an owner, bob on call
 	state := func(what string, want bool) {
 		t.Helper()

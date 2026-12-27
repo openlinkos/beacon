@@ -13,6 +13,7 @@ import (
 // an Ansible inventory, through the channel's public address, with the list's filters; account signs in
 // as it; without the public address it says so.
 func TestMachinesAsAnsibleInventory(t *testing.T) {
+	t.Parallel()
 	e, c, gate := bastionSetup(t)
 	op := e.Token(t, "op", "status:read", "machines:ssh")
 	if _, err := e.Store.UpdateToken("op", func(tk *store.Token) error { tk.MachineAccess = store.AllAccess(); return nil }); err != nil {

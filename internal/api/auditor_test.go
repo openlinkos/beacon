@@ -47,6 +47,7 @@ func watcherOf(t *testing.T, e *testutil.Env) string {
 // with their details; every route that changes something refuses it, but the two that raise an alert and add
 // a note.
 func TestAuditorReadsAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	people(t, e)
 	watcher := watcherOf(t, e)
@@ -128,6 +129,7 @@ func stampOf(t time.Time) string { return t.Add(-time.Second).Format("2006-01-02
 // one whose person loses the role loses the reading at once; and an administering agent gives the role only
 // when it reaches everything an auditor reads of.
 func TestWhoGivesTheAuditorRole(t *testing.T) {
+	t.Parallel()
 	e, c, _ := bastionSetup(t)
 	people(t, e)
 	ctx, cli := context.Background(), bridge.Actor{Name: "cli:root", Via: "cli"}

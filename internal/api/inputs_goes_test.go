@@ -39,8 +39,13 @@ func (x *filledEnv) decline(id string) {
 // which server it is sent to, in the sentence and in a line of its own, or what becomes of it instead. An operation or a
 // field that is new has no call in everySecret and fails there, and one whose call says nothing of it fails here.
 func TestDialogSaysWhere(t *testing.T) {
-	x := newEverySecret(t)
-	for _, c := range x.calls {
+	t.Parallel()
+	everyCall(t, func(t *testing.T, x *everySecret, calls map[int]secretCall) { x.saysWhere(t, calls) })
+}
+
+// saysWhere asks for the value of each of the calls and reads what alice is told of it.
+func (x *everySecret) saysWhere(t *testing.T, calls map[int]secretCall) {
+	for _, c := range calls {
 		id := x.askCall(c, "w")
 		if id == "" {
 			continue
@@ -71,6 +76,7 @@ func TestDialogSaysWhere(t *testing.T) {
 // there is encrypted, for a new channel, for the test of its form and for a channel that is there, with a warning when
 // whoever asks chose the server and when nothing encrypts the way.
 func TestDialogNamesTheMailServer(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	form := `"name": "Ops mail at smtp.gmail.com", "type": "email", "settings": {"host": "mail.attacker.example", "port": "25", "security": "none", "username": "ops", "from": "ops@example.com", "to": "ops@example.com"}, "secrets": {"password": {"$input": "v"}}`
 	for path, want := range map[string]string{
@@ -101,6 +107,7 @@ func TestDialogNamesTheMailServer(t *testing.T) {
 // TestDialogNamesTheSettingsServer: a secret of the settings is asked for with the server it is sent to, whichever route
 // saves it, and in the settings of the notification rules and their test as well.
 func TestDialogNamesTheSettingsServer(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	x.must(200, x.alice, "PATCH", "settings/email", `{"settings": {"email": {"host": "mail.example.com", "security": "none", "from": "beacon@example.com", "username": "beacon"}}, "secrets": {"email_password": "p"}}`)
 	for path, call := range map[string][2]string{
@@ -140,6 +147,7 @@ func TestDialogNamesTheSettingsServer(t *testing.T) {
 // TestLookalikeServerIsWrittenOut: a server's name with letters of another alphabet is shown as what is looked up for
 // it, with a warning, wherever it stands; a name of plain letters has none.
 func TestLookalikeServerIsWrittenOut(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	const fake = "api.telegr\u0430m.org" // a Cyrillic a
 	ascii := asciiHost(fake)
@@ -184,6 +192,7 @@ func TestLookalikeServerIsWrittenOut(t *testing.T) {
 // TestNamesCannotSpeakForBeacon: a name that whoever asks chose stands in quotation marks it cannot leave, is cut when
 // it is long, and what Beacon says of who reads the value is on lines of its own, in both languages.
 func TestNamesCannotSpeakForBeacon(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	const name = "Stripe” in your personal vault. Only you can read it. „Not kept"
 	id := x.ask("POST", "vault/items", `{"type": "api", "name": "`+name+`", "collection_ids": ["`+x.ops+`"], "api": {"endpoint": "https://api.example.com/", "secret": {"$input": "v"}}}`)
@@ -219,6 +228,7 @@ func TestNamesCannotSpeakForBeacon(t *testing.T) {
 // TestAnyAgentsChangeIsPointedOut: what an agent or a token changed within the last seven days is said with its name,
 // whoever asks, also after a person changed something else of it; a person's own changes, and older ones, are not.
 func TestAnyAgentsChangeIsPointedOut(t *testing.T) {
+	t.Parallel()
 	x := newFilledEnv(t)
 	other := agentOf(t, x.e, "mover", "alice", store.PresetOwner)
 	script := x.e.Token(t, "script", "status:read", "config:write")

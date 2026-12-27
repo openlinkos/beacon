@@ -40,6 +40,7 @@ func (c client) raw(method, path, token string) (int, string) {
 }
 
 func TestConfigRoutes(t *testing.T) {
+	t.Parallel()
 	e, c := setupConfig(t)
 	read := e.Token(t, "reader", "status:read")
 	write := e.Token(t, "claude-code", "config:write")
@@ -143,6 +144,7 @@ func TestConfigRoutes(t *testing.T) {
 
 // TestConfigErrorCodes keeps the codes the configuration's routes answer with in the description.
 func TestConfigErrorCodes(t *testing.T) {
+	t.Parallel()
 	var doc struct {
 		Components struct {
 			Schemas struct {

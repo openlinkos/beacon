@@ -14,6 +14,7 @@ import (
 // TestRemovedPersonsVault: a person's page says how many items their vault holds, for the question before
 // they are removed; a person made later under the name has none of them, nor reads the other's sign-ins.
 func TestRemovedPersonsVault(t *testing.T) {
+	t.Parallel()
 	d := newDeviceEnv(t)
 	owner := d.e.Token(t, "owner-script", store.PeopleScopes...)
 	ctx := context.Background()

@@ -123,6 +123,7 @@ func nowStep() int64 { return time.Now().Unix() / 30 }
 // TestSignInSaysWhenSetupIsDue: until Beacon has an account, GET /sign-in says so, without a credential,
 // so that the sign-in page points at beacon setup rather than asking for a password nobody has.
 func TestSignInSaysWhenSetupIsDue(t *testing.T) {
+	t.Parallel()
 	e, c, _, _ := signInEnv(t)
 	anyone := &browser{c: c}
 	if code, out := anyone.do("GET", "/api/v1/sign-in", ""); code != 200 || out["setup_required"] != true {
@@ -135,6 +136,7 @@ func TestSignInSaysWhenSetupIsDue(t *testing.T) {
 }
 
 func TestSignInWithTwoFactor(t *testing.T) {
+	t.Parallel()
 	e, c, pol, _ := signInEnv(t)
 	people(t, e)
 	alice := &browser{c: c, agent: "Firefox/140"}
@@ -277,6 +279,7 @@ func TestSignInWithTwoFactor(t *testing.T) {
 }
 
 func TestSignInSetsUpTwoFactorWhenRequired(t *testing.T) {
+	t.Parallel()
 	e, c, pol, srv := signInEnv(t)
 	people(t, e)
 	pol.RequireTwoFactor = true
@@ -352,6 +355,7 @@ func TestSignInSetsUpTwoFactorWhenRequired(t *testing.T) {
 }
 
 func TestPeopleAdministration(t *testing.T) {
+	t.Parallel()
 	e, c, _, _ := signInEnv(t)
 	agent := people(t, e)
 	owner := e.Token(t, "owner-script", store.PeopleScopes...)
@@ -466,6 +470,7 @@ func TestPeopleAdministration(t *testing.T) {
 }
 
 func TestSettingsSections(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	mgr, err := config.OpenManager(e.Store, bytes.Repeat([]byte{0x5a}, 32), config.Seed{PublicURL: "https://beacon.example.com"})
 	if err != nil {

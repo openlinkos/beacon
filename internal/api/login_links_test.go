@@ -18,6 +18,7 @@ import (
 // and the password. The answers say which item, to who sees it, and never the login; a refusal has the vault's code
 // or the bastion's, and nothing is stored. An agent links what its access lets it read.
 func TestLoginFromTheVault(t *testing.T) {
+	t.Parallel()
 	e, c, as, _ := agentsAndVault(t)
 	key, err := secrets.DeriveAEAD(bytes.Repeat([]byte{9}, 32), "beacon/machine-logins/v1")
 	if err != nil {
@@ -123,6 +124,7 @@ func TestLoginFromTheVault(t *testing.T) {
 
 // TestLoginFromAClosedVault: while the vault is closed no item is linked, and the answer says so; a login is typed.
 func TestLoginFromAClosedVault(t *testing.T) {
+	t.Parallel()
 	e, _, gate := bastionSetup(t)
 	people(t, e)
 	key, err := secrets.DeriveAEAD(bytes.Repeat([]byte{9}, 32), "beacon/machine-logins/v1")

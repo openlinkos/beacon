@@ -112,6 +112,7 @@ func lastSignIn(t *testing.T, e *testutil.Env, username string) store.SignIn {
 }
 
 func TestPasskeyRegisterAndSignIn(t *testing.T) {
+	t.Parallel()
 	e, c, _, _ := passkeyEnv(t)
 	alice := signInAs(t, c, "alice", "Firefox/140")
 
@@ -256,6 +257,7 @@ func TestPasskeyRegisterAndSignIn(t *testing.T) {
 }
 
 func TestSecurityKeySecondStepAndRememberedDevice(t *testing.T) {
+	t.Parallel()
 	e, c, pol, _ := passkeyEnv(t)
 	alice := signInAs(t, c, "alice", "Firefox/140")
 	k := softkey.New(softkey.EdDSA)
@@ -414,6 +416,7 @@ func TestSecurityKeySecondStepAndRememberedDevice(t *testing.T) {
 }
 
 func TestPasskeysArePeoplesOwn(t *testing.T) {
+	t.Parallel()
 	e, c, pol, srv := passkeyEnv(t)
 	alice := signInAs(t, c, "alice", "Firefox/140")
 

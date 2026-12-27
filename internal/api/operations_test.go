@@ -33,7 +33,6 @@ import (
 // wholeServer is the API with everything it serves on, alice an owner and bob a member with his agent codex.
 func wholeServer(t *testing.T) (*testutil.Env, *Server, client) {
 	t.Helper()
-	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	key := bytes.Repeat([]byte{0x5a}, 32)
 	var gate *sshgate.Gate
 	e := testutil.NewWith(t, func(d *bridge.Deps) {
@@ -99,6 +98,7 @@ var inBraces = regexp.MustCompile(`\{[a-z_]+\}`)
 // preset is refused with auth.person_required exactly where the operation is marked: a new route for people
 // alone needs a console session's guard or x-person-only in openapi.yaml.
 func TestOperationsAsDescribed(t *testing.T) {
+	t.Parallel()
 	e, s, c := wholeServer(t)
 	root := agentOf(t, e, "root", "alice", store.PresetOwner)
 	ops := s.Operations()

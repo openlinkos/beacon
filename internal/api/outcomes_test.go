@@ -11,6 +11,7 @@ import (
 
 // The alerts in each state, the history of resolved ones, and one alert with its outcomes.
 func TestAlertStatesAndHistory(t *testing.T) {
+	t.Parallel()
 	e, c := setup(t)
 	read := e.Token(t, "reader", "status:read")
 	noRead := e.Token(t, "machine", "machines:ssh")

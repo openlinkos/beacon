@@ -38,6 +38,7 @@ func answered(t *testing.T, a Answer, err error) (int, map[string]any) {
 // read-only agent administers nothing, and what is a person's alone stays theirs, whatever else the request
 // it is made for brought along.
 func TestCallIsItsCallers(t *testing.T) {
+	t.Parallel()
 	e, s, c := wholeServer(t)
 	reader := agentOf(t, e, "reader", "alice", "readonly")
 	root := agentOf(t, e, "root", "alice", store.PresetOwner)
@@ -90,6 +91,7 @@ func TestCallIsItsCallers(t *testing.T) {
 // TestCallIsRecorded: what a call does is recorded as the route records it, with the way it came, the agent
 // run, the reason and the client's address.
 func TestCallIsRecorded(t *testing.T) {
+	t.Parallel()
 	e, s, _ := wholeServer(t)
 	root := agentOf(t, e, "root", "alice", store.PresetOwner)
 	r := cameWith(root)
@@ -136,6 +138,7 @@ func TestCallIsRecorded(t *testing.T) {
 // TestReasonsAreRecorded: whatever an agent administers, with the run and the reason it gives, is on the
 // operation log with both: people read there why it was done.
 func TestReasonsAreRecorded(t *testing.T) {
+	t.Parallel()
 	e, s, _ := wholeServer(t)
 	r := cameWith(agentOf(t, e, "root", "alice", store.PresetOwner))
 	if err := e.Store.PutMachine(store.Machine{Name: "web-1", Address: "192.0.2.7:22", User: "ops"}); err != nil {
@@ -181,6 +184,7 @@ func TestReasonsAreRecorded(t *testing.T) {
 // TestCallAs: a call as an agent does what the agent may do, and no more, whatever the request beside it came
 // with; nobody makes one as a person or as no one.
 func TestCallAs(t *testing.T) {
+	t.Parallel()
 	e, s, _ := wholeServer(t)
 	agentOf(t, e, "reader", "alice", "readonly")
 	agentOf(t, e, "root", "alice", store.PresetOwner)
@@ -219,6 +223,7 @@ func TestCallAs(t *testing.T) {
 // TestCallStaysOnTheAPI: a call reaches the API's routes and nothing else, and a refusal does not repeat
 // the path.
 func TestCallStaysOnTheAPI(t *testing.T) {
+	t.Parallel()
 	e, s, _ := wholeServer(t)
 	root := agentOf(t, e, "root", "alice", store.PresetOwner)
 	for _, path := range []string{"", "/", "/mcp", "/metrics", "/healthz", "/workspace/", "/k8s/prod/api", "/oauth/token", "api/v1/me", "/api/v1", "/api/v1/", "/api/v2/me",
@@ -249,6 +254,7 @@ func TestCallStaysOnTheAPI(t *testing.T) {
 // TestCallOutlivesAPanic: a handler that panics ends the call with an error that says no more, and an answer
 // without end is not kept in memory.
 func TestCallOutlivesAPanic(t *testing.T) {
+	t.Parallel()
 	var log bytes.Buffer
 	e, _, _ := wholeServer(t)
 	s := &Server{Bridge: e.Bridge, Auth: &Auth{Store: e.Store, Now: time.Now}, Log: slog.New(slog.NewTextHandler(&log, nil))}

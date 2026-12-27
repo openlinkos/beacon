@@ -115,6 +115,7 @@ func (env codeEnv) turnOnEmailCodes(t *testing.T, b *browser, sent int) int {
 // sends a code that says what it is for and who asked, without a link, and takes it once; a remembered
 // browser skips the step.
 func TestEmailCodeSignIn(t *testing.T) {
+	t.Parallel()
 	env := newCodeEnv(t)
 	b := signInAs(t, env.c, "bob", firefox)
 	code, out := b.do("GET", "/api/v1/me/two-factor", "")
@@ -219,6 +220,7 @@ func TestEmailCodeSignIn(t *testing.T) {
 // TestEmailCodeRefusals: a wrong code, an expired one, a sixth for one sign-in, and one of another
 // sign-in are refused, and wrong ones count toward the lockout as wrong authenticator codes do.
 func TestEmailCodeRefusals(t *testing.T) {
+	t.Parallel()
 	env := newCodeEnv(t)
 	b := signInAs(t, env.c, "bob", firefox)
 	sent := env.turnOnEmailCodes(t, b, 0)
@@ -316,6 +318,7 @@ func TestEmailCodeRefusals(t *testing.T) {
 // TestEmailCodesUnderTheRequirement: email codes alone are two-factor sign-in when the owner requires
 // it, and the last of them cannot be turned off then.
 func TestEmailCodesUnderTheRequirement(t *testing.T) {
+	t.Parallel()
 	env := newCodeEnv(t)
 	b := signInAs(t, env.c, "bob", firefox)
 	env.turnOnEmailCodes(t, b, 0)
@@ -343,6 +346,7 @@ func TestEmailCodesUnderTheRequirement(t *testing.T) {
 // TestEmailCodesWithoutAMailer: without a mail server they cannot be turned on and are not offered; a
 // person whose only second factor they are is refused, clearly, until an owner resets it.
 func TestEmailCodesWithoutAMailer(t *testing.T) {
+	t.Parallel()
 	env := newCodeEnv(t)
 	b := signInAs(t, env.c, "bob", firefox)
 	env.turnOnEmailCodes(t, b, 0)
@@ -399,6 +403,7 @@ func TestEmailCodesWithoutAMailer(t *testing.T) {
 // TestReconfirmWithAnEmailCode: entering the password again takes an email code sent for the session,
 // once, while it works; with email codes alone, a code is needed.
 func TestReconfirmWithAnEmailCode(t *testing.T) {
+	t.Parallel()
 	env := newCodeEnv(t)
 	b := signInAs(t, env.c, "bob", firefox)
 	sent := env.turnOnEmailCodes(t, b, 0)
@@ -435,6 +440,7 @@ func TestReconfirmWithAnEmailCode(t *testing.T) {
 
 // TestEmailAddressStaysWithEmailCodes: the address cannot be removed while email codes are on.
 func TestEmailAddressStaysWithEmailCodes(t *testing.T) {
+	t.Parallel()
 	env := newCodeEnv(t)
 	b := signInAs(t, env.c, "bob", firefox)
 	env.turnOnEmailCodes(t, b, 0)

@@ -21,6 +21,7 @@ import (
 // Agent hooks are set in the alerting section with their secrets, merged hook by hook and never shown,
 // and a saved hook can be tried with a signed test call.
 func TestAgentHooksInAlertingSection(t *testing.T) {
+	t.Parallel()
 	e := testutil.New(t)
 	mgr, err := config.OpenManager(e.Store, bytes.Repeat([]byte{0x5a}, 32), config.Seed{PublicURL: "https://beacon.example.com"})
 	if err != nil {
