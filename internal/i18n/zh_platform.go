@@ -204,6 +204,11 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"{count} groups deleted":  "已删除 {count} 个用户组",
 	"No group called {name}":  "没有名为 {name} 的用户组",
 	"Updated {when} by {who}": "{who} 于 {when} 更新",
+	"Updated {when}":          "更新于 {when}",
+	// the settings' secrets, as a vault item lists the places that use it
+	"VictoriaMetrics password": "VictoriaMetrics 密码",
+	"Mail server password":     "邮件服务器密码",
+	"healthchecks.io address":  "healthchecks.io 地址",
 	"Lower-case, such as ops or db-admins. It cannot be changed later.":                                 "用小写字母，例如 ops 或 db-admins。创建后不能修改。",
 	"2 to 64 lower-case letters, digits, dots, dashes or underscores, starting with a letter or digit.": "2 到 64 个小写字母、数字、点、短横线或下划线，以字母或数字开头。",
 	"A group with this name exists already.":                                                            "已有同名的用户组。",

@@ -18,6 +18,8 @@ import { useCan, useMe } from '../../lib/session'
 import { Changed, copyText, DataTable, Dialog, DurationInput, EmptyState, Field, Mark, Menu, Mono, Moment, PageHeader, shut, Tag, toast, useConfirm, useDraft } from '../../ui'
 import type { Column, Labels, MenuItem } from '../../ui'
 import type { Section } from '../platform/settings-form'
+import { LinkedSecret, tokenItems, useSecretSources } from '../vault/linked-secrets'
+import type { VaultLink } from '../vault/shared'
 import { CallState, useOwnJobs } from './alert-job'
 import { ServiceField, servicesText } from './rule-services'
 import type { ServiceChoice } from './rule-services'
@@ -56,7 +58,7 @@ type Row = Rule & { fare?: Fare }
 
 type Secret = { has_secret: boolean; header_names?: string[] }
 
-type NewSecret = { rule: string; value?: string; headers?: string }
+type NewSecret = { rule: string; value?: string; headers?: string; from?: Record<string, object> }
 
 type Test = { ok: boolean; status?: number; error?: string; duration_ms: number; kind?: string }
 
@@ -85,7 +87,7 @@ export function SelfHealingPage() {
 
   async function patch(list: Rule[], secret?: NewSecret, since = version) {
     await api.patch('/settings/alerting', {
-      if_version: since, settings: { agents: list }, secrets: secret ? { agent_secrets: { [secret.rule]: { secret: secret.value || undefined, headers: secret.headers || undefined } } } : undefined,
+      if_version: since, settings: { agents: list }, secrets: secret ? { agent_secrets: { [secret.rule]: { secret: secret.value || undefined, headers: secret.headers || undefined } } } : undefined, vault_secrets: secret?.from,
     })
     await Promise.all([data.reload(), refresh('/healing-rules')])
   }
@@ -166,7 +168,7 @@ export function SelfHealingPage() {
         expand={r => <RuleRuns rule={r} />} unfolded={asked}
         empty={<EmptyState icon="webhook" title={t('No healing rules')} action={add} />} />
       {(editing || form === '+') && (
-        <RuleForm key={form} rule={editing} fare={editing && byID.get(keyOf(editing))} rules={rules} services={services} version={version} secret={editing && secrets[keyOf(editing)]} onSave={patch} onClose={closeForm} />
+        <RuleForm key={form} rule={editing} fare={editing && byID.get(keyOf(editing))} rules={rules} services={services} version={version} secret={editing && secrets[keyOf(editing)]} link={editing && data.data?.links?.['agent_secrets/' + keyOf(editing)]} onSave={patch} onClose={closeForm} />
       )}
       {confirmDialog}
     </div>
@@ -241,13 +243,14 @@ function ruleErrors(message: string, name: string): { field: Record<string, stri
   return { field, rest }
 }
 
-function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClose }: {
+function RuleForm({ rule, fare, rules, services, version, secret, link, onSave, onClose }: {
   rule?: Rule
   fare?: Fare
   rules: Rule[]
   services: ServiceChoice[]
   version: number
   secret?: Secret
+  link?: VaultLink // the vault item its secret comes from
   onSave: (list: Rule[], secret?: NewSecret, since?: number) => Promise<void>
   onClose: () => void
 }) {
@@ -257,7 +260,9 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
   const [newValue, setNewValue] = useState('')
   const [generated, setGenerated] = useState('')
   const [headers, setHeaders] = useState('')
-  const draft = useDraft<Rule>(rule ?? { name: '', kind: 'job', severities: ['critical'], machines: 'job' }, version, newValue !== '' || headers !== '')
+  const from = useSecretSources()
+  const typed = from.isTyped('secret')
+  const draft = useDraft<Rule>(rule ?? { name: '', kind: 'job', severities: ['critical'], machines: 'job' }, version, from.chosen || typed && newValue !== '' || headers !== '')
   const { value: form, set } = draft
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<{ field: Record<string, string>; rest: string[] }>({ field: {}, rest: [] })
@@ -265,9 +270,9 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
   const kind = form.kind
   const github = kind === 'github'
   const changed = !rule || draft.changed
-  const secretSet = secret?.has_secret ?? false
   const names = secret?.header_names ?? []
   const moved = !!rule && kind === 'webhook' && !sameDestination(rule.url ?? '', form.url ?? '') // its headers go only where they were saved to go
+  const secretSet = !!secret?.has_secret && !(link && !moved) // one from the vault is not kept by leaving this empty
   const others = !!rule?.job && !!jobs && !jobs.some(j => j.id === rule.job) // the job of someone else, or gone
   const docs = me.links.docs.replace(/\/$/, '') + '/guide/agent-alerts'
 
@@ -282,9 +287,11 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
       Object.assign(next, { resolved: form.resolved, resolved_after: form.resolved_after, reporter: form.reporter?.trim() || undefined })
       Object.assign(next, github ? { repository: form.repository, workflow: form.workflow, ref: form.ref, api: form.api } : { url: form.url })
     }
-    const value = kind === 'job' ? '' : newValue.trim()
+    const value = kind === 'job' || !typed ? '' : newValue.trim()
+    const key = rule ? keyOf(rule) : next.name
+    const item = from.body(() => 'agent_secrets/' + key)
     try {
-      const secret = value || headers.trim() ? { rule: rule ? keyOf(rule) : next.name, value, headers: headers.trim() } : undefined
+      const secret = value || headers.trim() || item ? { rule: key, value, headers: headers.trim(), from: item } : undefined
       await draft.save((_, since) => onSave(rule ? rules.map(r => (keyOf(r) === keyOf(rule) ? next : r)) : [...rules, next], secret, since))
       toast(rule ? t('Rule {name} saved', { name: next.name }) : t('Rule {name} added', { name: next.name }))
       onClose()
@@ -323,7 +330,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
       footer={<>
         {rule && kind !== 'job' && <button type="button" className="button dialog-foot-start" disabled={busy || changed} onClick={() => void sendTest()}>{t('Send a test')}</button>}
         <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>
-        <button type="submit" form="rule-form" className="button primary" disabled={busy || !changed || !form.name.trim() || (kind === 'job' && !form.job)}>{t('Save')}</button>
+        <button type="submit" form="rule-form" className="button primary" disabled={busy || !changed || !from.ready || !form.name.trim() || (kind === 'job' && !form.job)}>{t('Save')}</button>
       </>}>
       <form id="rule-form" className="ws-form" onSubmit={e => void save(e)}>
         {test && (
@@ -393,17 +400,19 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
           </Field>
         )}
         {kind !== 'job' && <>
-          <Field label={github ? t('GitHub token') : t('Signing secret')} htmlFor="rule-secret" error={fe.secret}
-            help={secretSet ? t('Set. Leave empty to keep it.') : names.length ? undefined : github ? t('A token that may dispatch the workflow.') : t('At least 24 characters.')}>
-            <div className="hook-secret">
-              <input id="rule-secret" type="password" autoComplete="new-password" required={!secretSet && !names.length} placeholder={secretSet ? '••••••••' : ''}
-                value={newValue} onChange={e => { setNewValue(e.target.value); setGenerated('') }} />
-              {!github && (
-                <button type="button" className="button btn-sm" onClick={() => { const s = newSecret(); setNewValue(s); setGenerated(s) }}><Icon name="wand" size="xs" /><span>{t('Generate')}</span></button>
-              )}
-            </div>
-          </Field>
-          {generated && (
+          <LinkedSecret key={kind} id="rule-secret" name="secret" label={github ? t('GitHub token') : t('Signing secret')} types={tokenItems} link={link} stale={moved} error={fe.secret} onChange={from.take}>
+            <Field label={github ? t('GitHub token') : t('Signing secret')} htmlFor="rule-secret" error={fe.secret}
+              help={secretSet ? t('Set. Leave empty to keep it.') : names.length ? undefined : github ? t('A token that may dispatch the workflow.') : t('At least 24 characters.')}>
+              <div className="hook-secret">
+                <input id="rule-secret" type="password" autoComplete="new-password" required={!secretSet && !names.length} placeholder={secretSet ? '••••••••' : ''}
+                  value={newValue} onChange={e => { setNewValue(e.target.value); setGenerated('') }} />
+                {!github && (
+                  <button type="button" className="button btn-sm" onClick={() => { const s = newSecret(); setNewValue(s); setGenerated(s) }}><Icon name="wand" size="xs" /><span>{t('Generate')}</span></button>
+                )}
+              </div>
+            </Field>
+          </LinkedSecret>
+          {typed && generated && (
             <div className="callout callout-warning hook-generated" role="status">
               <p>{t('Shown once. Put it in the receiver’s secret file before saving.')}</p>
               <Mono copy={v => void copyText(v, t('Secret copied'), true)}>{generated}</Mono>

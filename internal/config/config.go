@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/openlinkos/beacon/internal/exercise"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
@@ -341,6 +343,7 @@ type Secrets struct {
 	S3SecretAccessKey       string
 	VictoriaMetricsPassword string
 	AgentSecrets            map[string]AgentSecret
+	Sources                 map[string]store.SecretSource // where they came from (links.go)
 }
 
 // Duration is a time.Duration marshalled as compact strings such as "10m" or "24h".
@@ -429,6 +432,7 @@ func Compile(c Config, sec Secrets) (*Config, error) {
 
 func cloneSecrets(s Secrets) Secrets {
 	out := s
+	out.Sources = maps.Clone(s.Sources)
 	if s.AgentSecrets != nil {
 		out.AgentSecrets = make(map[string]AgentSecret, len(s.AgentSecrets))
 		for k, v := range s.AgentSecrets {

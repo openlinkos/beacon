@@ -6,7 +6,9 @@
 import { api, ApiError, errorText, say } from '../../lib/api'
 import { durationMillis } from '../../lib/duration'
 import { msg } from '../../lib/i18n'
+import { passwordItems, tokenItems } from '../vault/linked-secrets'
 import type { Section } from '../platform/settings-form'
+import type { SecretSources } from '../vault/linked-secrets'
 import type { Channel, ProviderField } from './notifications'
 
 type T = (text: string, vars?: Record<string, string | number>) => string
@@ -31,8 +33,8 @@ export const ruleChannels: Record<string, RuleChannel> = {
   feishu_app: {
     word: msg('Feishu app'), set: 'feishu_app',
     fields: [
-      { name: 'app_id', key: 'feishu_app_id', secret: true, required: true },
-      { name: 'app_secret', key: 'feishu_app_secret', secret: true, required: true },
+      { name: 'app_id', key: 'feishu_app_id', secret: true, required: true, with: 'app_secret' },
+      { name: 'app_secret', key: 'feishu_app_secret', secret: true, required: true, items: [...passwordItems, ...tokenItems] },
       { name: 'domain', path: 'feishu.domain', kind: 'choice', server: true, required: true, choices: ['feishu', 'lark'], default: 'feishu' },
       { name: 'chat_id', path: 'feishu.chat_id', required: true },
     ],
@@ -89,6 +91,7 @@ export function ruleChannelsOf(s: Section, t: T): Channel[] {
     id, type: id, name: t(rule.word), rule: true, unused: !Object.values(policies(s)).some(rule.uses),
     settings: Object.fromEntries(rule.fields.flatMap(f => (f.path ? [[f.name, read(s.settings, f.path)]] : []))),
     secrets_set: rule.fields.filter(f => f.key && isSet(s, f, rule)).map(f => f.name),
+    links: Object.fromEntries(rule.fields.flatMap(f => (f.key && s.links?.[f.key] ? [[f.name, s.links[f.key]]] : []))),
     default: false, disabled: false, monitors: 0, pending: 0, created: '', updated: '', version: s.version,
   }))
 }
@@ -122,13 +125,14 @@ function ruleForm(type: string, settings: Record<string, string>, secrets: Recor
   return { settings: patch, secrets: sealed }
 }
 
-// saveRuleChannel keeps what the form says; what is left empty of its secrets stays as it is. The Feishu app needs
-// somebody who may act on its cards: recipient is the first, saved with it.
-export async function saveRuleChannel(s: Section, version: number | undefined, type: string, settings: Record<string, string>, secrets: Record<string, string>, recipient?: { name: string; open_id: string }): Promise<void> {
+// saveRuleChannel keeps what the form says, with the secrets that come from the vault; what is left empty of the others
+// stays as it is. The Feishu app needs somebody who may act on its cards: recipient is the first, saved with it.
+export async function saveRuleChannel(s: Section, version: number | undefined, type: string, settings: Record<string, string>, secrets: Record<string, string>, from: SecretSources, recipient?: { name: string; open_id: string }): Promise<void> {
   const form = ruleForm(type, settings, secrets)
   const people = (s.settings.feishu as { on_call?: object[] | null } | undefined)?.on_call ?? []
   if (recipient) Object.assign(form.settings.feishu, { on_call: [...people, recipient] })
-  await api.patch('/settings/alerting', { if_version: version, ...form })
+  const keyOf = (name: string) => ruleChannels[type].fields.find(f => f.name === name)?.key ?? name
+  await api.patch('/settings/alerting', { if_version: version, ...form, vault_secrets: from.body(keyOf) })
 }
 
 // testRuleChannel sends a test with the form as it stands, and keeps nothing.
