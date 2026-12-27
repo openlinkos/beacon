@@ -81,6 +81,8 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('ssh_terminate', 'web-02', '20261222-120838-618650-1 (ana): too long; ask me'), ['web-02', 'ana\'s session · too long; ask me'])
   assert.deepEqual(says('ssh_refused', 'web-09', 'no such machine; 4 more not recorded'), ['web-09', 'No such machine · 4 more not recorded'])
   assert.deepEqual(says('kube_credential_issue', 'cluster:shop', 'a credential for kubectl c168aebf1ec77575, until 2026-12-22T22:38:21Z'), ['shop', 'Until THEN'])
+  assert.deepEqual(says('cluster_update', 'cluster:shop', 'credential replaced (token); linked to a vault item'), ['shop', 'Credential Token · linked to a vault item'])
+  assert.deepEqual(says('cluster_update', 'cluster:shop', 'credential replaced (client_certificate)'), ['shop', 'Credential Client certificate'])
   assert.deepEqual(says('cluster_check', 'cluster:shop', 'reachable true, authenticated true, v1.34.2'), ['shop', 'Ready · v1.34.2'])
   assert.deepEqual(says('cluster_check', 'cluster:shop', 'reachable false, authenticated false: dial tcp: i/o timeout'), ['shop', 'Unreachable · dial tcp: i/o timeout'])
   assert.deepEqual(says('user_invite', 'ac5f1c300b0b25de', 'viewer '), ['', 'Viewer'])

@@ -45,7 +45,10 @@ const (
 // apply to each person and agent. Local says beacon on the host gave its server, which may then be at
 // this host's own address or link, by address or by a name that leads there; nobody else's may (as for
 // machines). Registration changes when the cluster is added again
-// under the same name, so what was open on the old one is closed and the old seal does not open.
+// under the same name, so what was open on the old one is closed and the old seal does not open. Link is the mark
+// of the vault's link the credential came by (vault.LinkValue; package kube), none when it was typed: it goes with
+// the credential, and with where that is sent. CredentialBy and CredentialAt are who gave the credential, and when;
+// none on a cluster last changed before Beacon kept them.
 type Cluster struct {
 	Name          string            `json:"name"`
 	Server        string            `json:"server"`
@@ -54,6 +57,9 @@ type Cluster struct {
 	TLSServerName string            `json:"tls_server_name,omitempty"`
 	Credential    string            `json:"credential,omitempty"`
 	Sealed        []byte            `json:"sealed,omitempty"`
+	Link          string            `json:"link,omitempty"`
+	CredentialBy  string            `json:"credential_by,omitempty"`
+	CredentialAt  time.Time         `json:"credential_at,omitzero"`
 	Impersonate   bool              `json:"impersonate,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	Groups        []string          `json:"groups,omitempty"`
@@ -105,8 +111,13 @@ func normalCluster(c *Cluster) {
 		c.CA = ""
 	}
 	if len(c.Sealed) == 0 {
-		c.Sealed, c.Credential = nil, ""
+		c.Sealed, c.Credential, c.Link = nil, "", ""
 	}
+}
+
+// sameServer reports whether b's credential goes where a's does: the same API server, proved in the same way.
+func sameServer(a, b Cluster) bool {
+	return a.Server == b.Server && a.CA == b.CA && a.Insecure == b.Insecure && a.TLSServerName == b.TLSServerName
 }
 
 // CheckClusterServer checks an API server's URL: https, with a host, without user information, a query
@@ -194,13 +205,22 @@ func (s *Store) Clusters() []Cluster {
 
 // Cluster returns the cluster called name.
 func (s *Store) Cluster(name string) (Cluster, bool) {
+	c, err := s.FindCluster(name)
+	return c, err == nil
+}
+
+// FindCluster is Cluster for whoever has to tell a cluster that is not there (ErrNotFound) from one that could not
+// be read.
+func (s *Store) FindCluster(name string) (Cluster, error) {
 	var c Cluster
-	ok := false
-	_ = s.db.View(func(tx kv.Tx) error {
-		c, ok = getCluster(tx, name)
+	err := s.db.View(func(tx kv.Tx) error {
+		var ok bool
+		if c, ok = getCluster(tx, name); !ok {
+			return fmt.Errorf("%w: no cluster %q", ErrNotFound, name)
+		}
 		return nil
 	})
-	return c, ok
+	return c, err
 }
 
 // ClusterCheck decides, in the same transaction, whether a cluster may change from before (nil: a new
@@ -240,6 +260,7 @@ func (s *Store) AddCluster(c Cluster, replace bool, actor, via string, seal func
 			}
 			normalCluster(&c)
 		}
+		c.CredentialBy, c.CredentialAt = actor, now
 		if err := checkCluster(tx, c); err != nil {
 			return err
 		}
@@ -260,7 +281,8 @@ func (s *Store) AddCluster(c Cluster, replace bool, actor, via string, seal func
 
 // UpdateCluster changes the cluster called name with change, when ifVersion is its version (0 skips
 // the check). Change cannot alter its name or registration; it sees the stored cluster, its sealed
-// credential included, and may seal a new one to the same registration.
+// credential included, and may seal a new one to the same registration. The mark of a link goes when the credential
+// is from then on sent to another server, or to one that is checked in another way.
 func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, change func(*Cluster) error, check ClusterCheck, why ...Cause) (before Cluster, after Cluster, err error) {
 	now := s.now().UTC()
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
@@ -283,6 +305,12 @@ func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, c
 		c.Name, c.Registration, c.Added, c.AddedBy = old.Name, old.Registration, old.Added, old.AddedBy
 		c.Version, c.Updated, c.UpdatedBy = old.Version+1, now, actor
 		normalCluster(&c)
+		if c.Link == old.Link && !sameServer(old, c) {
+			c.Link = ""
+		}
+		if !slices.Equal(c.Sealed, old.Sealed) {
+			c.CredentialBy, c.CredentialAt = actor, now
+		}
 		if err := checkCluster(tx, c); err != nil {
 			return err
 		}
@@ -299,6 +327,22 @@ func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, c
 			Detail: clusterChange(before, c)})
 	})
 	return before, after, err
+}
+
+// UnlinkCluster takes the mark link off the cluster called name, if it is still there. The credential stays: nothing
+// changes for who uses the cluster, so its version does not either, and the vault has the record.
+func (s *Store) UnlinkCluster(name, link string) error {
+	return s.db.Update(func(tx kv.Tx) error {
+		c, ok := getCluster(tx, name)
+		if !ok {
+			return fmt.Errorf("%w: no cluster %q", ErrNotFound, name)
+		}
+		if link == "" || c.Link != link {
+			return nil
+		}
+		c.Link = ""
+		return putCluster(tx, c)
+	})
 }
 
 // DeleteCluster removes the cluster called name. Rules that name it keep naming it, as they do a
@@ -349,6 +393,8 @@ func dropGroupFromClusters(tx kv.Tx, id string) error {
 	return nil
 }
 
+const linkedCluster = "linked to a vault item" // the credential, in the audit log
+
 // ClusterSummary says a cluster in a line for the audit log, without its credential.
 func ClusterSummary(c Cluster) string {
 	parts := []string{c.Server}
@@ -363,6 +409,9 @@ func ClusterSummary(c Cluster) string {
 	}
 	if c.Credential != "" {
 		parts = append(parts, "credential: "+c.Credential)
+	}
+	if c.Link != "" {
+		parts = append(parts, linkedCluster)
 	}
 	if c.Impersonate {
 		parts = append(parts, "impersonates")
@@ -390,6 +439,12 @@ func clusterChange(a, b Cluster) string {
 	}
 	if !slices.Equal(a.Sealed, b.Sealed) {
 		parts = append(parts, "credential replaced ("+b.Credential+")")
+	}
+	switch {
+	case a.Link != b.Link && b.Link != "":
+		parts = append(parts, linkedCluster)
+	case a.Link != b.Link:
+		parts = append(parts, "vault item unlinked")
 	}
 	if a.Impersonate != b.Impersonate {
 		parts = append(parts, fmt.Sprintf("impersonate %t", b.Impersonate))

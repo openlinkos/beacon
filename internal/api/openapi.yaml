@@ -1967,7 +1967,7 @@ components:
       type: object
       additionalProperties: false
       required: [name]
-      description: "The server, its CA and a credential (a token, or a client certificate and key), or a kubeconfig alone, of which context's cluster and user are taken (none: its current context). A user that runs an exec or auth-provider plugin is refused (kube.plugin), as are files and passwords."
+      description: "The server, its CA and a credential (a token, a client certificate and key, or vault_item in their place), or a kubeconfig alone, of which context's cluster and user are taken (none: its current context). A user that runs an exec or auth-provider plugin is refused (kube.plugin), as are files and passwords."
       properties:
         name: {type: string, x-destination: true}
         server: {type: string, x-destination: true}
@@ -1977,7 +1977,7 @@ components:
         token: {type: string, writeOnly: true}
         client_certificate: {type: string, writeOnly: true, description: PEM}
         client_key: {type: string, writeOnly: true, description: PEM}
-        vault_item: {type: string, description: "Instead of token, client_certificate and client_key: the id of an API credential in the vault (GET /vault/items, list_secrets), whose secret is copied here as the token. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
+        vault_item: {type: string, description: "Instead of token, client_certificate and client_key: the id of an API credential in the vault (GET /vault/items, list_secrets), whose secret is copied here as the token. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches the cluster too, which is then checked, until a credential is typed here, the cluster is added again, or server, ca, tls_server_name or insecure_skip_tls_verify changes: it keeps the credential it has"}
         vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when it is not its own secret: {\"token\": \"FIELD\"}, or {\"client_certificate\": \"FIELD\", \"client_key\": \"FIELD\"} for a certificate and its key in two hidden custom fields of one item"}
         kubeconfig: {type: string, writeOnly: true, description: YAML}
         context: {type: string, x-destination: true}
@@ -1990,7 +1990,7 @@ components:
     ClusterUpdate:
       type: object
       additionalProperties: false
-      description: What is given changes; a token, or a client certificate and key, replaces the credential kept.
+      description: "What is given changes; a token, a client certificate and key, or vault_item in their place, replaces the credential kept."
       properties:
         server: {type: string, x-destination: true}
         ca: {type: string, x-destination: true}
@@ -1999,7 +1999,7 @@ components:
         token: {type: string, writeOnly: true}
         client_certificate: {type: string, writeOnly: true, description: PEM}
         client_key: {type: string, writeOnly: true, description: PEM}
-        vault_item: {type: string, description: "Instead of token, client_certificate and client_key: the id of an API credential in the vault (GET /vault/items, list_secrets), whose secret is copied here as the token. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
+        vault_item: {type: string, description: "Instead of token, client_certificate and client_key: the id of an API credential in the vault (GET /vault/items, list_secrets), whose secret is copied here as the token. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches the cluster too, which is then checked, until a credential is typed here, the cluster is added again, or server, ca, tls_server_name or insecure_skip_tls_verify changes: it keeps the credential it has"}
         vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's fields to take when it is not its own secret: {\"token\": \"FIELD\"}, or {\"client_certificate\": \"FIELD\", \"client_key\": \"FIELD\"} for a certificate and its key in two hidden custom fields of one item"}
         impersonate: {type: boolean}
         labels: {type: object, x-destination: true, additionalProperties: {type: string}}

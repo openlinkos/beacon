@@ -10,6 +10,7 @@ export type Cluster = {
   insecure_skip_tls_verify?: boolean
   tls_server_name?: string
   credential: { kind?: 'token' | 'client_certificate'; set: boolean }
+  link?: VaultLink // the vault item it comes from
   impersonate: boolean
   labels?: Record<string, string>
   groups?: string[]

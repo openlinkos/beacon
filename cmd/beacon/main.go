@@ -755,8 +755,8 @@ func serve(args []string, stderr io.Writer) int {
 	// first looks at its links. vlt may be nil: a standby has no open vault, and what is linked keeps its copy.
 	gate.LinkTelnetLogins(vlt)
 	gate.LinkDatabaseLogins(vlt)
-	// links-c: "cluster" (kubeSvc, which may be nil)
 	// links-d: "channel" (notifyChannels) and "setting" (mgr)
+	kubeSvc.UseVault(vlt)
 	if vlt != nil {
 		go vlt.Run(ctx)
 		go vlt.RunLinks(ctx)
