@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
@@ -27,14 +27,11 @@ func vaultServer(t *testing.T) (*httptest.Server, map[string]store.Principal, st
 // vaultServerWith is vaultServer with the vault it serves.
 func vaultServerWith(t *testing.T) (*httptest.Server, map[string]store.Principal, string, *vault.Service) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db, _ := testutil.Store(t)
 	people := map[string]store.Principal{}
 	join := func(name, role string) {
 		var code string
+		var err error
 		if role == "owner" {
 			code, _, err = db.CreateSetupLink()
 		} else {

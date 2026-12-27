@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/probenow"
-	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 	"github.com/openlinkos/beacon/internal/testutil"
 )
@@ -139,12 +137,8 @@ func TestIncidentProbeRequiresDurableEvidence(t *testing.T) {
 		{"audit", "BEFORE INSERT ON audit_events"},
 	} {
 		t.Run(fault.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "evidence.db")
-			st, err := store.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = st.Close() })
+			t.Parallel()
+			st, path := testutil.Store(t)
 			board := testutil.ProbeBoard(t)
 			e := testutil.NewWith(t, func(d *bridge.Deps) { d.ProbeNow, d.Store = board, st })
 			e.Store = st

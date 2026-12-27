@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
@@ -164,11 +164,7 @@ func newStatusEnvWith(t *testing.T, catalogue string) *statusEnv {
 	t.Helper()
 	e := &statusEnv{t: t, now: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC), sampleTimes: map[string]time.Time{}}
 	now := func() time.Time { return e.now }
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, _ := testutil.Store(t)
 	e.st = st
 	cdb := configdb.Open(configdb.Deps{Store: st, Lang: i18n.EN, Now: now})
 	if _, err := cdb.Import(context.Background(), configdb.Actor{Name: "test", Via: "cli"},
@@ -181,7 +177,7 @@ func newStatusEnvWith(t *testing.T, catalogue string) *statusEnv {
 	vmSrv := fakeVictoria(t, now, e.sampleTimes)
 	e.b = bridge.New(bridge.Deps{Config: cfg, Store: st, AM: &fakeAM{}, Bot: &fakeBot{}, VM: vm.New(vmSrv.URL, nil), Now: now})
 	key := `{}:{alertname="ServiceDown",service="api.example.com"}`
-	err = e.b.HandleWebhook(context.Background(), alertmanager.Webhook{Version: "4", GroupKey: key, Status: "firing",
+	err := e.b.HandleWebhook(context.Background(), alertmanager.Webhook{Version: "4", GroupKey: key, Status: "firing",
 		GroupLabels:  map[string]string{"alertname": "ServiceDown", "service": "api.example.com"},
 		CommonLabels: map[string]string{"alertname": "ServiceDown", "service": "api.example.com", "severity": "critical"},
 		Alerts:       []alertmanager.Alert{{Status: "firing", Fingerprint: "f1", StartsAt: e.now.Add(-8 * time.Minute)}}})

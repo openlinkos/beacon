@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -17,12 +16,8 @@ import (
 // access (an agent, its token, a key, a renewal) is not made and is refused, every failure is reported,
 // and taking access away still works.
 func TestGrantsNeedTheirRecord(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audit.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	t.Parallel()
+	st, path := testutil.Store(t)
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Store = st })
 	e.Store = st
 	c := serveTestAPI(t, e)

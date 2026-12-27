@@ -4,6 +4,7 @@ package testutil
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -104,19 +105,17 @@ func WithAgentRun(t *testing.T) *Env {
 // NewWith is New with a last word on the bridge's dependencies, for tests that add a collaborator.
 func NewWith(t *testing.T, tweak func(*bridge.Deps)) *Env {
 	t.Helper()
-	loc, _ := time.LoadLocation("Asia/Shanghai")
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := &config.Config{
 		Language: "en", Location: loc, AckTTL: config.Duration(4 * time.Hour),
 		Feishu:     config.Feishu{MonthlyBudget: 1000},
 		OnCallByID: map[string]config.OnCaller{},
 		Escalation: map[string]config.Policy{"critical": {Channel: "webhook"}, "warning": {Channel: "webhook"}, "info": {Channel: "webhook"}},
 	}
-	path := filepath.Join(t.TempDir(), "s.db")
-	st, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, path := Store(t)
 	e := &Env{Store: st, Path: path, AM: &AM{}, Bot: &Bot{}, Location: loc}
 	deps := bridge.Deps{Config: cfg, Store: st, AM: e.AM, Bot: e.Bot}
 	if tweak != nil {
@@ -134,6 +133,48 @@ func NewWith(t *testing.T, tweak func(*bridge.Deps)) *Env {
 		t.Fatal(err)
 	}
 	return e
+}
+
+// emptyStore is the file of a store that was opened and closed again: the tables, and what a first start writes.
+var emptyStore = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "beacon-empty-store-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := filepath.Join(dir, "s.db")
+	st, err := store.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Close(); err != nil { // which leaves all of it in the one file
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+// Store opens a store of the test's own and names its file. It is a copy of emptyStore, since making the tables takes
+// several times as long as all a short test does with them, and it does not wait for the disk: no test cuts the power,
+// and on a slow disk that wait was most of a test's time. That a store in service does wait is internal/kv's to check.
+func Store(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	empty, err := emptyStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "s.db")
+	if err := os.WriteFile(path, empty, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.Storage().WriteHandle().ExecContext(t.Context(), "PRAGMA synchronous = OFF"); err != nil {
+		t.Fatal(err)
+	}
+	return st, path
 }
 
 // GroupKey is the key of the group New fires; GroupID is its id.
