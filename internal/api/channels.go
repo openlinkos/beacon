@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -27,9 +26,9 @@ func (s *Server) registerChannels(mux *http.ServeMux) {
 	if s.Channels == nil {
 		return
 	}
-	mux.Handle("GET /api/v1/notification-channels", s.with(monitorRead, s.listChannels))
+	mux.Handle("GET /api/v1/notification-channels", s.withPrincipal(monitorRead, s.listChannels))
 	mux.Handle("POST /api/v1/notification-channels", s.withChannelActor(s.createChannel))
-	mux.Handle("GET /api/v1/notification-channels/{id}", s.with(monitorRead, s.getChannel))
+	mux.Handle("GET /api/v1/notification-channels/{id}", s.withPrincipal(monitorRead, s.getChannel))
 	mux.Handle("PUT /api/v1/notification-channels/{id}", s.withChannelActor(s.putChannel))
 	mux.Handle("DELETE /api/v1/notification-channels/{id}", s.withChannelActor(s.deleteChannel))
 	mux.Handle("POST /api/v1/notification-channels/{id}/test", s.withChannelActor(s.testChannel))
@@ -39,7 +38,7 @@ func (s *Server) registerChannels(mux *http.ServeMux) {
 
 // previewChannel shows what a title and body template make of a firing and a recovery, from sample
 // values, as the channel's form shows it before saving.
-func (s *Server) previewChannel(w http.ResponseWriter, r *http.Request, _ channels.Actor) {
+func (s *Server) previewChannel(w http.ResponseWriter, r *http.Request, _ store.Principal, _ channels.Actor) {
 	var in struct {
 		TitleTemplate string `json:"title_template"`
 		BodyTemplate  string `json:"body_template"`
@@ -55,13 +54,13 @@ func (s *Server) previewChannel(w http.ResponseWriter, r *http.Request, _ channe
 	writeJSON(w, http.StatusOK, p)
 }
 
-func (s *Server) withChannelActor(h func(w http.ResponseWriter, r *http.Request, who channels.Actor)) http.Handler {
+func (s *Server) withChannelActor(h func(w http.ResponseWriter, r *http.Request, p store.Principal, who channels.Actor)) http.Handler {
 	return s.withPrincipal("config:write", func(w http.ResponseWriter, r *http.Request, p store.Principal) {
 		b, ok := s.actorFor(w, r, p)
 		if !ok {
 			return
 		}
-		h(w, r, channels.Actor{Name: b.Name, Via: b.Via, Run: b.Run, Reason: b.Reason, Administers: p.Administers()})
+		h(w, r, p, channels.Actor{Name: b.Name, Via: b.Via, Run: b.Run, Reason: b.Reason, Administers: p.Administers()})
 	})
 }
 
@@ -84,38 +83,39 @@ func (s *Server) channelError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (s *Server) listChannels(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
+func (s *Server) listChannels(w http.ResponseWriter, _ *http.Request, p store.Principal) {
 	unheard := s.Channels.Unheard()
 	if unheard == nil {
 		unheard = []channels.Unheard{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"channels": s.Channels.List(), "providers": channels.Providers, "types": channels.Types, "timezone": s.Channels.Zone(),
+	list := s.Channels.List()
+	views := make([]*channels.View, len(list))
+	for i := range list {
+		views[i] = &list[i]
+	}
+	s.channelLinks(p, views...)
+	writeJSON(w, http.StatusOK, map[string]any{"channels": list, "providers": channels.Providers, "types": channels.Types, "timezone": s.Channels.Zone(),
 		"unheard": unheard, "needs_recipients": s.Channels.NeedsRecipients()})
 }
 
-func (s *Server) getChannel(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
+func (s *Server) getChannel(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	v, err := s.Channels.Get(r.PathValue("id"))
 	if err != nil {
 		s.channelError(w, err)
 		return
 	}
+	s.channelLinks(p, &v)
 	writeJSON(w, http.StatusOK, v)
 }
 
-func (s *Server) createChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+func (s *Server) createChannel(w http.ResponseWriter, r *http.Request, p store.Principal, who channels.Actor) {
 	var in channels.Input
-	if !readJSON(w, r, &in) {
-		return
+	if readJSON(w, r, &in) {
+		s.saveChannel(w, r, p, who, in, false)
 	}
-	v, err := s.Channels.Save(r.Context(), who, in, false)
-	if err != nil {
-		s.channelError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, v)
 }
 
-func (s *Server) putChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+func (s *Server) putChannel(w http.ResponseWriter, r *http.Request, p store.Principal, who channels.Actor) {
 	var in channels.Input
 	if !readJSON(w, r, &in) || !goodVersion(w, in.IfVersion) {
 		return
@@ -125,20 +125,17 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request, who channels
 		return
 	}
 	in.ID = r.PathValue("id")
-	v, err := s.Channels.Save(r.Context(), who, in, true)
-	if err != nil {
-		s.channelError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
+	s.saveChannel(w, r, p, who, in, true)
 }
 
-func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request, p store.Principal, who channels.Actor) {
+	had := s.Channels.Linked(r.PathValue("id"))
 	warning, err := s.Channels.Delete(r.Context(), who, r.PathValue("id"))
 	if err != nil {
 		s.channelError(w, err)
 		return
 	}
+	s.unlinks(r.Context(), p, who.Via, channels.LinkKind, had, nil)
 	if warning != "" {
 		writeJSON(w, http.StatusOK, map[string]string{"warning": warning})
 		return
@@ -146,7 +143,7 @@ func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request, who chann
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) testChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+func (s *Server) testChannel(w http.ResponseWriter, r *http.Request, _ store.Principal, who channels.Actor) {
 	res, err := s.Channels.Test(r.Context(), who, r.PathValue("id"))
 	if err != nil {
 		s.channelError(w, err)
@@ -157,7 +154,7 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request, who channel
 
 // testChannelForm sends a test with a channel's form before it is saved: a new channel's, or with id a
 // saved one's, whose secrets fill those the form leaves empty.
-func (s *Server) testChannelForm(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+func (s *Server) testChannelForm(w http.ResponseWriter, r *http.Request, _ store.Principal, who channels.Actor) {
 	var in channels.Input
 	if !readJSON(w, r, &in) {
 		return

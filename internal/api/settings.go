@@ -103,10 +103,11 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 		return
 	}
 	savedBy(p, who, &in)
-	warning := s.watchAlerts()
+	warning, had := s.watchAlerts(), s.Settings.Linked()
 	_, view, err := s.Settings.Update(r.Context(), who.Name, who.Via, in)
 	switch {
 	case err == nil:
+		s.unlinks(r.Context(), p, who.Via, config.LinkKind, had, nil)
 		if s.Bridge != nil {
 			s.Bridge.AnnounceSettingsChange(r.Context(), who, view.Version)
 		}

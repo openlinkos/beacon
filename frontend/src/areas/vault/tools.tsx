@@ -12,7 +12,8 @@ import { SettingsGroup, SettingsPage as Groups } from '../platform/parts'
 import { PasswordOptionsForm, RangeField } from './editor'
 import { ForwarderSettings, GeneratorHistoryCard, Strength, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { FirstClick, StatePill, ColouredPassword, useManagesVault, canEdit, canManage, defaultPasswordOptions, generatePassword, rememberGenerated, typeOf, usePassword } from './shared'
-import type { Collection, Folder, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
+import { LinkedSecret, tokenItems, useSecretSources } from './linked-secrets'
+import type { Collection, Folder, GeneratedKind, ItemType, PasswordOptions, Permission, VaultLink, VaultPreferences } from './shared'
 
 // ---- generator
 
@@ -536,7 +537,7 @@ function DomainsDialog({ domains, onClose, onSave }: { domains?: string[]; onClo
 // ---- the vault's settings
 
 type Credentials = { allowed_hosts: string[]; exposed_password_check?: boolean; two_factor_directory_check?: boolean; admins?: string[]; attachment_max_mib?: number; attachment_vault_max_mib?: number; send_file_max_mib?: number }
-type Settings = { version: number; settings: { credentials: Credentials }; configured_secrets?: Record<string, boolean> }
+type Settings = { version: number; settings: { credentials: Credentials }; configured_secrets?: Record<string, boolean>; links?: Record<string, VaultLink> }
 
 // Typed is what the form holds, as it is typed, a list by its lines.
 type Typed = { exposed: boolean; twoFactor: boolean; file: string; send: string; vault: string; hosts: string[]; admins: string[] }
@@ -567,7 +568,11 @@ export function SettingsPage() {
 function SettingsForm({ s, reload }: { s: Settings; reload: () => Promise<unknown> }) {
   const { t } = useI18n()
   const [key, setKey] = useState('')
-  const draft = useDraft(typedOf(s.settings.credentials), s.version, key.trim() !== '')
+  const from = useSecretSources()
+  const link = s.links?.hibp_api_key
+  const typed = from.isTyped('hibp_api_key')
+  const [round, setRound] = useState(0) // the item chosen is of one round: the next begins as the settings stand
+  const draft = useDraft(typedOf(s.settings.credentials), s.version, from.chosen || typed && key.trim() !== '')
   const { value: v, own, changed, set } = draft
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -598,10 +603,11 @@ function SettingsForm({ s, reload }: { s: Settings; reload: () => Promise<unknow
       ...(differs('hosts') ? { allowed_hosts: linesOf(v.hosts) } : {}),
       ...(differs('admins') ? { admins: linesOf(v.admins) } : {}),
     }
-    const secrets = key.trim() ? { hibp_api_key: key.trim() } : undefined
+    const secrets = typed && key.trim() ? { hibp_api_key: key.trim() } : undefined
     await save(async () => {
-      await draft.save((_, version) => api.patch('/settings/vault', { if_version: version, settings: { credentials }, secrets }))
+      await draft.save((_, version) => api.patch('/settings/vault', { if_version: version, settings: { credentials }, secrets, vault_secrets: from.body() }))
       setKey('')
+      setRound(n => n + 1)
     })
   }
 
@@ -634,9 +640,10 @@ function SettingsForm({ s, reload }: { s: Settings; reload: () => Promise<unknow
               <input type="checkbox" checked={v.twoFactor} onChange={e => set({ twoFactor: e.target.checked })} />
               <span>{t('Check sites for two-step login (2fa.directory)')}</span>
             </label>
-            <Field label={t('Have I Been Pwned API key')} htmlFor="vault-hibp" help={hasKey ? t('Saved. Enter a new key to replace it.') : t('Without a key the breach report is off.')}>
-              <SecretInput id="vault-hibp" value={key} onChange={setKey} />
-            </Field>
+            <LinkedSecret key={round} id="vault-hibp" name="hibp_api_key" label={t('Have I Been Pwned API key')} types={tokenItems} link={link} onChange={from.take}
+              help={hasKey ? t('Saved. Enter a new key to replace it.') : t('Without a key the breach report is off.')}>
+              <SecretInput id="vault-hibp" required={!!link} value={key} onChange={setKey} />
+            </LinkedSecret>
           </SettingsGroup>
           <SettingsGroup title={t('Size limits')}>
             {limit('file', t('Largest attachment (MiB)'), t('1 to 4096'), 1, 4096, '100')}
@@ -650,8 +657,8 @@ function SettingsForm({ s, reload }: { s: Settings; reload: () => Promise<unknow
               exposed: t('Check passwords against known breaches (Have I Been Pwned)'), twoFactor: t('Check sites for two-step login (2fa.directory)'), file: t('Largest attachment (MiB)'),
               send: t('Largest file Send (MiB)'), vault: t('Attachments per vault (MiB)'), hosts: t('Allowed API hosts'), admins: t('Vault admins'),
             }} />
-            <button type="submit" className="button primary" disabled={busy || !changed}>{t('Save')}</button>
-            {changed && <button type="button" className="button" disabled={busy} onClick={() => { draft.reset(); setKey(''); setProblem('') }}>{t('Discard')}</button>}
+            <button type="submit" className="button primary" disabled={busy || !changed || !from.ready}>{t('Save')}</button>
+            {changed && <button type="button" className="button" disabled={busy} onClick={() => { draft.reset(); setKey(''); setRound(n => n + 1); setProblem('') }}>{t('Discard')}</button>}
           </footer>
         </form>
       </Groups>

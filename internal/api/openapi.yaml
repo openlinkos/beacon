@@ -634,6 +634,16 @@ components:
               name: {type: string}
               message: {type: string}
         imported: {type: integer}
+    VaultSecrets:
+      type: object
+      description: "Secrets that come from vault items, by the names secrets has for them; a name in both is refused (bad_input). It takes what reading the item's secret takes; the item is in a collection and asks for no password each time (vault.*, the codes of the vault's routes). When the item changes, Beacon brings its new value here for as long as whoever linked it may read the item and make this change. Typing the secret, or a change of where it is sent, ends the link"
+      additionalProperties:
+        type: object
+        additionalProperties: false
+        required: [vault_item]
+        properties:
+          vault_item: {type: string, x-destination: true, description: "The item's id"}
+          vault_fields: {type: object, x-destination: true, additionalProperties: {type: string}, description: "The item's field for the secret, by the secret's name, when it is not a login's password or an API credential's secret: a custom field's name"}
     VaultReportItem:
       type: object
       properties:
@@ -2946,8 +2956,9 @@ components:
         type: {type: string, x-destination: true, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields, as providers of GET /notification-channels lists them; of a webhook, version is the payload it sends, 2 when left out or 1"}
         secrets: {type: object, additionalProperties: {type: string, writeOnly: true}, description: "Secret fields to set; written, never read back"}
-        vault_item: {type: string, description: "Instead of secrets: the id of an API credential or a login in the vault (GET /vault/items, list_secrets), whose value is copied into the secret fields vault_fields names. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
-        vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's field for each secret field of the channel: {\"token\": \"secret\"} or a custom field's name. It may be left out for a type with one secret field"}
+        vault_secrets:
+          $ref: "#/components/schemas/VaultSecrets"
+          description: "Secret fields that come from vault items. A password brings the item's user name, which vault_fields calls username, unless settings gives another than the channel has. bot_token of a telegram channel with actions on and an api_url of its own is not linked"
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
         every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels; left out of a change, as it was"}
         disabled: {type: boolean}
@@ -3700,7 +3711,7 @@ components:
         settings: {type: object, additionalProperties: true}
         warning: {type: string, description: "In the answer to a change: which critical alerts reach nobody now, that reached somebody before"}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
-        links: {type: object, additionalProperties: {$ref: "#/components/schemas/VaultLink"}, description: "The vault items its secrets come from, by the names of configured_secrets; those typed are left out"}
+        links: {type: object, additionalProperties: {$ref: "#/components/schemas/VaultLink"}, description: "The section's secrets that come from vault items, as vault_secrets of a change names them"}
         configured_agent_secrets:
           type: object
           description: "alerting: for each hook in agents, whether it has a signing secret or token, and the names of its custom headers (never their values)"
@@ -5052,8 +5063,6 @@ paths:
                 if_version: {type: integer, minimum: 1}
                 settings: {type: object}
                 secrets: {$ref: "#/components/schemas/SettingsSecrets"}
-                vault_item: {type: string, description: "Instead of a secret in secrets: the id of an API credential or a login in the vault (GET /vault/items, list_secrets), whose value is copied into the secrets vault_fields names. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
-                vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's field for each secret, by the names of configured_secrets: {\"email_password\": \"password\"}"}
                 note: {type: string}
       responses:
         "200":
@@ -5202,7 +5211,8 @@ paths:
         change of the host, of the port, or from TLS to none, of the server it is sent to gives it again
         (settings.invalid: the destination changed), and a new path asks for nothing. This holds for
         victoriametrics_password, email_password, the S3 keys, Pushover's keys, the Feishu app's (feishu.domain),
-        a callback's headers and a workflow's token; a signing secret, which is never sent, stays. With if_version, a change made since that version is settings.conflict (409); without it, one made while
+        a callback's headers and a workflow's token; a signing secret, which is never sent, stays. vault_secrets
+        takes a secret from a vault item instead, which then follows the item. With if_version, a change made since that version is settings.conflict (409); without it, one made while
         the patch was applied is. Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
@@ -5217,8 +5227,9 @@ paths:
                 if_version: {type: integer}
                 settings: {type: object, additionalProperties: true, examples: [{security: {require_two_factor: true}}]}
                 secrets: {$ref: "#/components/schemas/SettingsSecrets"}
-                vault_item: {type: string, description: "Instead of a secret in secrets: the id of an API credential or a login in the vault (GET /vault/items, list_secrets), whose value is copied into the secrets vault_fields names. It takes reading the item's secret; the item is in a collection and does not ask for a password each time. Every later change of the item reaches this too, until a value is typed here or the address changes"}
-                vault_fields: {type: object, additionalProperties: {type: string}, description: "With vault_item, the item's field for each secret, by the names of configured_secrets: {\"email_password\": \"password\"}"}
+                vault_secrets:
+                  $ref: "#/components/schemas/VaultSecrets"
+                  description: "The section's secrets that come from vault items: victoriametrics_password, email_password, s3_secret_access_key, feishu_app_secret, feishu_webhook_url, feishu_webhook_secret, hibp_api_key, pushover_user_key, pushover_token, bark_url, healthchecks_bridge_url, and a healing rule's as agent_secrets/RULE, whose field vault_fields calls secret. The item's user name comes with a password as username, with s3_secret_access_key as s3_access_key_id and with feishu_app_secret as feishu_app_id, unless the change gives another"
                 note: {type: string}
       responses:
         "200":
@@ -10814,7 +10825,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Send a test message through a channel's form, before it is saved
-      description: "Scope: config:write. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: another host, port or region, or TLS turned off, gives the channel's secrets again (bad_input: the destination changed), as a save does; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
+      description: "Scope: config:write. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored, but for vault_secrets, which are tested once they are saved), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: another host, port or region, or TLS turned off, gives the channel's secrets again (bad_input: the destination changed), as a save does; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
       requestBody:
         required: true
         content:

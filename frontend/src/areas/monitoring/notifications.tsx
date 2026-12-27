@@ -17,6 +17,8 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, DurationInput, EmptyState, Field, Fold, FormProblem, PageHeader, SecretInput, Tag, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
+import { GivenField, LinkedSecret, brings, passwordItems, tokenItems, useSecretSources } from '../vault/linked-secrets'
+import type { ItemType, VaultLink } from '../vault/shared'
 import { LimitsFields, limitsBody, limitsOf, limitsProblem, limitsText } from './channel-limits'
 import type { ChannelHours } from './channel-limits'
 import { idle } from './channel-use'
@@ -28,6 +30,9 @@ export type ProviderField = {
   name: string; secret?: boolean; required?: boolean; kind?: string; choices?: string[]; default?: string
   signs?: boolean // a secret that only signs what is sent
   server?: boolean // a choice between servers
+  key?: string // what the settings call it, for the notification rules' own
+  items?: ItemType[] // the kinds of vault items a secret may come from; none: as its name says
+  with?: string // the secret whose item gives this one too
 }
 
 export type Channel = {
@@ -36,6 +41,7 @@ export type Channel = {
   type: string
   settings: Record<string, string>
   secrets_set: string[] | null
+  links?: Record<string, VaultLink> // the vault items its secrets come from, by the secret's name
   default: boolean
   every_monitor?: boolean // also of those that name other channels
   disabled: boolean
@@ -365,6 +371,12 @@ const scopeWords: Record<Scope, string> = {
 
 const addressHelp = msg('An http:// or https:// address, without credentials or a fragment.')
 
+// giverOf is the secret whose vault item gives a field as well: a password's gives the user name.
+function giverOf(f: ProviderField, fields: ProviderField[]): string {
+  if (f.with) return f.with
+  return (f.name === 'username' || f.name === 'login') && fields.some(x => x.secret && x.name === 'password') ? 'password' : ''
+}
+
 // refusedField is the field a refusal is about, when it names one: "bad input: to is a list of …".
 function refusedField(message: string, fields: ProviderField[]): string {
   const name = /^bad input: (?:with actions on, )?(?:\w+ needs )?(\w+)\b/.exec(message)?.[1]
@@ -388,11 +400,12 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   const { t, format, language } = useI18n()
   const [type, setType] = useState(channel?.type ?? (language === 'zh' ? 'feishu' : 'slack'))
   const [secrets, setSecrets] = useState<Record<string, string>>({})
+  const from = useSecretSources()
   const [recipient, setRecipient] = useState({ name: '', open_id: '' }) // the Feishu app's first
   const draft = useDraft({
     name: channel?.name ?? '', settings: channel?.settings ?? {}, scope: (channel ? channel.every_monitor ? 'all' : channel.default ? 'default' : 'named' : first ? 'all' : 'named') as Scope, disabled: channel?.disabled ?? false,
     title_template: channel?.title_template ?? '', body_template: channel?.body_template ?? '', ...limitsOf(channel),
-  }, channel ? channel.version : ruleChannels[type] && rules?.version, Object.keys(secrets).length > 0 || !!recipient.name || !!recipient.open_id)
+  }, channel ? channel.version : ruleChannels[type] && rules?.version, from.chosen || Object.keys(from.typed(secrets)).length > 0 || !!recipient.name || !!recipient.open_id)
   const { value: v, set: setFields } = draft
   const { name, settings, scope, disabled, title_template: titleTemplate, body_template: bodyTemplate } = v
   const every = scope === 'all'
@@ -414,6 +427,17 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   const moved = !!channel && goesElsewhere(type, fields, channel.settings, settings)
   const again = (f: ProviderField) => moved && !!f.secret && !f.signs && set.includes(f.name)
   const labelOf = (name: string) => t(channelFieldWord(type, name))
+  // given is a field that comes with the vault item of its password, now or by the link it has: it is shown, and not asked for
+  const given = (f: ProviderField) => {
+    const giver = giverOf(f, fields)
+    if (!giver || from.isTyped(giver)) return undefined
+    const item = from.item(giver)
+    if (item) return item.summary.username ? { value: item.summary.username } : undefined
+    const linked = brings(channel?.links?.[giver], f.key ?? 'username') && (f.secret || channel?.settings[f.name])
+    return linked ? { value: f.secret ? '' : channel?.settings[f.name] ?? '' } : undefined
+  }
+  const chosen = (f: ProviderField) => !!from.item(giverOf(f, fields)) && !!given(f)
+  const typed = Object.fromEntries(Object.entries(from.typed(secrets)).filter(([name]) => !fields.some(f => f.name === name && given(f))))
   // what became of a save or a test comes last in a long form: it is brought into view
   const outcome = useRef<HTMLParagraphElement>(null)
   useEffect(() => { if (test) outcome.current?.scrollIntoView({ block: 'nearest' }) }, [test])
@@ -425,8 +449,8 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   // (an optional secret left empty for another server is none: the one kept does not go there)
   const destination = () => ({
     name: name.trim() || fallbackName, type,
-    settings: Object.fromEntries(fields.filter(f => !f.secret).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
-    secrets: { ...Object.fromEntries(fields.filter(again).map(f => [f.name, ''])), ...secrets },
+    settings: Object.fromEntries(fields.filter(f => !f.secret && !chosen(f)).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
+    secrets: { ...Object.fromEntries(fields.filter(f => again(f) && from.isTyped(f.name)).map(f => [f.name, ''])), ...typed },
   })
 
   // point marks the fields that are wrong and goes to the first.
@@ -445,7 +469,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
       wrong[f.name] = input.validity.valueMissing ? t('Fill this in.') : f.kind === 'url' ? t(addressHelp) : input.validationMessage
     }
     const pair = eitherOf[type]
-    if (pair && !pair.some(name => settings[name] || secrets[name] || set.includes(name))) {
+    if (pair && !pair.some(name => settings[name] || secrets[name] || !from.isTyped(name) || set.includes(name))) {
       wrong[pair[0]] = t('Fill in {one} or {other}.', { one: labelOf(pair[0]), other: labelOf(pair[1]) })
     }
     point(wrong)
@@ -470,7 +494,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     setBusy(true)
     try {
       const body = {
-        ...destination(), default: isDefault, every_monitor: every, disabled,
+        ...destination(), vault_secrets: from.body(), default: isDefault, every_monitor: every, disabled,
         title_template: titleTemplate.trim() || undefined, body_template: bodyTemplate.trim() ? bodyTemplate : undefined,
         ...limitsBody(limits),
       }
@@ -501,7 +525,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     }
     setBusy(true)
     try {
-      await draft.save((_, version) => saveRuleChannel(rules, version, type, settings, secrets, firstRecipient ? person : undefined))
+      await draft.save((_, version) => saveRuleChannel(rules, version, type, settings, typed, from, firstRecipient ? person : undefined))
       toast(channel ? t('Channel {name} saved', { name: t(rule.word) }) : t('Channel {name} added', { name: t(rule.word) }))
       await onSaved()
     } catch (err) {
@@ -521,7 +545,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     setBusy(true)
     try {
       setTest(rule
-        ? await testRuleChannel(type, settings, secrets)
+        ? await testRuleChannel(type, settings, typed)
         : channel && !changed
           ? await api.post('/notification-channels/' + encodeURIComponent(channel.id) + '/test')
           : await api.post('/notification-channels/test', { ...destination(), id: channel?.id }))
@@ -569,9 +593,9 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
       footer={editable && (
         <>
           {channel && <button type="button" className="button danger dialog-foot-start" onClick={remove} disabled={busy}><Icon name="trash" size="xs" /><span>{t('Remove channel')}</span></button>}
-          <button type="button" form="channel-form" className="button" disabled={busy} onClick={e => void sendTest(e.currentTarget.form)}>{t('Send a test')}</button>
+          <button type="button" form="channel-form" className="button" disabled={busy || from.chosen || !from.ready} onClick={e => void sendTest(e.currentTarget.form)}>{t('Send a test')}</button>
           <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" form="channel-form" className="button primary" disabled={busy || !changed || !(name.trim() || fallbackName)}>{channel ? t('Save') : t('Add channel')}</button>
+          <button type="submit" form="channel-form" className="button primary" disabled={busy || !changed || !from.ready || !(name.trim() || fallbackName)}>{channel ? t('Save') : t('Add channel')}</button>
         </>
       )}
     >
@@ -611,18 +635,25 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
             const right = () => { if (errors[f.name]) setErrors(({ [f.name]: _, ...rest }) => rest) } // changed: no longer said to be wrong
             const about = fieldHelp[type + '.' + f.name]
             const help = about ? t(about) : undefined
+            const other = given(f)
+            if (other) return <GivenField key={f.name} label={field} value={other.value} error={error} />
             if (f.secret) {
-              const isSet = set.includes(f.name)
+              const link = channel?.links?.[f.name]
+              const isSet = set.includes(f.name) && !link // one from the vault is not kept by leaving this empty
               const input = {
-                id, required: need && (!isSet || again(f)), value: secrets[f.name] ?? '', placeholder: isSet && !again(f) ? '••••••••' : '',
+                id, required: need && (!isSet || again(f)) || !!link && !again(f), value: secrets[f.name] ?? '', placeholder: isSet && !again(f) ? '••••••••' : '',
                 onChange: (v: string) => { right(); setSecrets(s => ({ ...s, [f.name]: v })) },
               }
+              const note = again(f) ? t('The destination changed. Give its secrets again.') : isSet ? t('Set. Leave empty to keep it.') : help
+              const typing = f.kind === 'url' // an address is read as it is typed, and shown to nobody once it is saved
+                ? <input {...input} type="url" autoComplete="off" spellCheck={false} onChange={e => input.onChange(e.target.value)} />
+                : <SecretInput {...input} />
+              if (f.with) return <Field key={f.name} label={label} htmlFor={id} error={error} help={note}>{typing}</Field> // it has no item of its own
               return (
-                <Field key={f.name} label={label} htmlFor={id} error={error} help={again(f) ? t('The destination changed. Give its secrets again.') : isSet ? t('Set. Leave empty to keep it.') : help}>
-                  {f.kind === 'url' // an address is read as it is typed, and shown to nobody once it is saved
-                    ? <input {...input} type="url" autoComplete="off" spellCheck={false} onChange={e => input.onChange(e.target.value)} />
-                    : <SecretInput {...input} />}
-                </Field>
+                <LinkedSecret key={type + f.name} id={id} name={f.name} label={field} typedLabel={label} types={f.items ?? (f.name === 'password' ? passwordItems : tokenItems)}
+                  link={link} stale={moved} error={error} help={note} disabled={!editable} onChange={from.take}>
+                  {typing}
+                </LinkedSecret>
               )
             }
             if (f.kind === 'choice') {

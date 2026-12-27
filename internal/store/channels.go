@@ -50,6 +50,24 @@ type NotificationChannel struct {
 	Severities []string       `json:"severities,omitempty"`
 	Hours      []ChannelHours `json:"hours,omitempty"`
 	Version    int64          `json:"version"` // moves with every save (versions.go)
+	// Sources say of the secrets where each came from, by the field's name; none for those from before they were kept.
+	Sources map[string]SecretSource `json:"secret_sources,omitempty"`
+}
+
+// SecretSource is kept beside a secret of Beacon's own use: who gave it and when, and of one that came from the
+// vault the mark of its link (vault.LinkValue), without which the vault pushes nothing there.
+type SecretSource struct {
+	Link string `json:"link,omitempty"`
+	// User says that the user name kept beside the secret came by the link as well.
+	User bool      `json:"user,omitempty"`
+	By   string    `json:"by,omitempty"`
+	At   time.Time `json:"at,omitzero"`
+}
+
+// Unlinked is s once its link is over: the secret stays, as one that was typed.
+func (s SecretSource) Unlinked() SecretSource {
+	s.Link, s.User = "", false
+	return s
 }
 
 // ChannelHours are hours of the week, in Beacon's time zone: from StartTime to EndTime (HH:MM) on each of

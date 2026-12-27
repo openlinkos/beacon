@@ -441,7 +441,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Sign-in":                      "登录",
 	"Kept by Beacon":               "由 Beacon 保存",
 	"Last updated {when}":          "上次更新：{when}",
-	"linked to a vault item":       "已关联密码库条目",
 	"updated from its vault item":  "已随密码库条目更新",
 	"No login":                     "没有登录信息",
 	"TLS failed":                   "TLS 失败",

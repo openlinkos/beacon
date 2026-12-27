@@ -42,6 +42,7 @@ import (
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/clientip"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/ctl"
@@ -755,8 +756,9 @@ func serve(args []string, stderr io.Writer) int {
 	// first looks at its links. vlt may be nil: a standby has no open vault, and what is linked keeps its copy.
 	gate.LinkTelnetLogins(vlt)
 	gate.LinkDatabaseLogins(vlt)
-	// links-d: "channel" (notifyChannels) and "setting" (mgr)
 	kubeSvc.UseVault(vlt)
+	vlt.RegisterPlace(channels.LinkKind, notifyChannels.LinkPlace())
+	vlt.RegisterPlace(config.LinkKind, api.SettingPlace(mgr))
 	if vlt != nil {
 		go vlt.Run(ctx)
 		go vlt.RunLinks(ctx)

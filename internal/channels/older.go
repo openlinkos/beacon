@@ -161,6 +161,7 @@ func (s *Service) settle(c store.NotificationChannel, d older) (store.Notificati
 		if c.Secrets, c.SecretFields, err = s.seal(c.ID, maps.Clone(d.secrets)); err != nil {
 			return c, err
 		}
+		c.Sources = nil // they came from the settings, whatever they came from before
 	}
 	c.Disabled = len(d.severities) == 0
 	if !c.Disabled {

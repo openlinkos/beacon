@@ -10,6 +10,7 @@ import { useCan, useMe } from '../../lib/session'
 import { PageHeader, toast, useConfirm } from '../../ui'
 import { SettingsForm } from '../platform/settings-form'
 import type { FieldDef, GroupDef, Section } from '../platform/settings-form'
+import { passwordItems, tokenItems } from '../vault/linked-secrets'
 import type { SSHState } from './types'
 
 // sshSettings is what reads the settings of SSH access.
@@ -44,8 +45,8 @@ export function SSHAccessPage() {
         { path: 'ssh.recordings_s3.endpoint', label: t('S3 endpoint'), kind: 'text', only: s3 },
         { path: 'ssh.recordings_s3.bucket', label: t('S3 bucket'), kind: 'text', only: s3 },
         { path: 'ssh.recordings_s3.region', label: t('S3 region'), kind: 'text', only: s3 },
-        { path: '', label: t('S3 access key ID'), kind: 'secret', secret: 's3_access_key_id', configured: 's3_access_key', only: s3, moved },
-        { path: '', label: t('S3 secret access key'), kind: 'secret', secret: 's3_secret_access_key', configured: 's3_access_key', only: s3, moved },
+        { path: '', label: t('S3 access key ID'), kind: 'secret', secret: 's3_access_key_id', configured: 's3_access_key', only: s3, moved, with: 's3_secret_access_key' },
+        { path: '', label: t('S3 secret access key'), kind: 'secret', secret: 's3_secret_access_key', configured: 's3_access_key', only: s3, moved, items: [...passwordItems, ...tokenItems] },
       ],
     },
   ]

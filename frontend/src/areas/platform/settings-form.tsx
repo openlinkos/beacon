@@ -11,6 +11,8 @@ import { useLocation } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Changed, DurationInput, Field, SkeletonRows, toast, useDraft } from '../../ui'
 import type { Labels } from '../../ui'
+import { GivenField, LinkedSecret, brings, useSecretSources } from '../vault/linked-secrets'
+import type { ItemType, VaultLink } from '../vault/shared'
 import { SettingsGroup, SettingsPage } from './parts'
 
 export type Section = {
@@ -18,6 +20,7 @@ export type Section = {
   section: string
   settings: Record<string, unknown>
   configured_secrets?: Record<string, boolean>
+  links?: Record<string, VaultLink> // the vault items its secrets come from, by the secret's key
 }
 
 // Read is a setting as text, by its path.
@@ -34,6 +37,8 @@ export type FieldDef = {
   configured?: string // the configured_secrets flag that says it is set
   moved?: (was: Read, now: Read) => boolean // whether the form sends the secret to another server than the saved settings do
   user?: string // the user name a password goes with: without one there is none, and the one kept is cleared
+  items?: ItemType[] // for a secret: the kinds of vault items it may come from
+  with?: string // for a secret: the other whose item gives this one too, as its user name
   only?: [string, string] // shown only while that other field has that value
   never?: string // the word for a duration of nought, where nought turns it off
   seconds?: boolean // a duration that may be under a minute
@@ -114,8 +119,10 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
   const canSave = useCan('accounts:write')
   const { t } = useI18n()
   const [secrets, setSecrets] = useState<Record<string, string>>({})
+  const from = useSecretSources()
+  const [round, setRound] = useState(0) // the items chosen are of one round: the next begins as the settings stand
   const fields = groups.flatMap(g => g.fields).filter(f => f.path)
-  const draft = useDraft<Record<string, unknown>>(Object.fromEntries(fields.map(f => [f.path, get(data.settings, f.path)])), data.version, Object.values(secrets).some(v => v !== ''))
+  const draft = useDraft<Record<string, unknown>>(Object.fromEntries(fields.map(f => [f.path, get(data.settings, f.path)])), data.version, from.chosen || Object.values(from.typed(secrets)).some(v => v !== ''))
   const { value: values, changed } = draft
   const [errors, setErrors] = useState<{ byKey: Record<string, string>; rest: string[] }>({ byKey: {}, rest: [] })
   const [busy, setBusy] = useState(false)
@@ -134,7 +141,16 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
   useForm(changed)
   const isSet = (f: FieldDef) => f.kind === 'secret' && (data.configured_secrets?.[f.configured ?? ''] ?? false)
   const hidden = (f: FieldDef) => !!f.only && value(f.only[0]) !== f.only[1]
-  const alone = (f: FieldDef) => !!f.user && !value(f.user) // a password without its user name
+  const alone = (f: FieldDef) => !!f.user && !value(f.user) && !from.item(f.secret!) // a password without its user name
+  // giver is the secret whose item gives this field as well, now or by the link it has: it is shown, and not asked for
+  const giver = (f: FieldDef) => {
+    const of = groups.flatMap(g => g.fields).find(x => x.kind === 'secret' && (f.kind === 'secret' ? x.secret === f.with : x.user === f.path))
+    if (!of || from.isTyped(of.secret!)) return undefined
+    const item = from.item(of.secret!)
+    if (item) return item.summary.username ? { value: item.summary.username } : undefined
+    const linked = brings(data.links?.[of.secret!], f.kind === 'secret' ? f.secret! : 'username') && (f.kind === 'secret' || value(f.path))
+    return linked ? { value: f.kind === 'secret' ? '' : String(value(f.path)) } : undefined
+  }
   const moved = (f: FieldDef) => isSet(f) && !alone(f) && !!f.moved?.(p => String(get(data.settings, p) ?? ''), p => String(value(p) ?? ''))
 
   async function save(e: FormEvent) {
@@ -142,14 +158,16 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
     setErrors({ byKey: {}, rest: [] })
     setBusy(true)
     let patch: Record<string, unknown> = {}
-    const unseen = groups.flatMap(g => g.fields).filter(hidden).map(f => f.path)
+    const unseen = groups.flatMap(g => g.fields).filter(f => hidden(f) || giver(f)).map(f => f.path)
     for (const [path, v] of Object.entries(draft.own)) if (!unseen.includes(path)) patch = merge(patch, patchFor(path, v))
-    const secretPatch = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
-    for (const f of groups.flatMap(g => g.fields)) if (isSet(f) && alone(f) && !secrets[f.secret!]) secretPatch[f.secret!] = ''
+    const given = groups.flatMap(g => g.fields).filter(giver).map(f => f.secret)
+    const secretPatch = Object.fromEntries(Object.entries(from.typed(secrets)).filter(([k, v]) => v !== '' && !given.includes(k)))
+    for (const f of groups.flatMap(g => g.fields)) if (isSet(f) && alone(f) && !secretPatch[f.secret!]) secretPatch[f.secret!] = ''
     try {
-      await draft.save((_, version) => api.patch('/settings/' + id, { if_version: version, settings: patch, secrets: Object.keys(secretPatch).length ? secretPatch : undefined }))
+      await draft.save((_, version) => api.patch('/settings/' + id, { if_version: version, settings: patch, secrets: Object.keys(secretPatch).length ? secretPatch : undefined, vault_secrets: from.body() }))
       toast(t('Settings saved'))
       setSecrets({})
+      setRound(n => n + 1)
       await reload()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'settings.invalid') {
@@ -182,11 +200,26 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
               )
             }
             const own = value(f.path)
+            const given = giver(f) // it comes with the vault item of its password
+            if (given) return <GivenField key={fid} label={f.label} value={given.value} error={error} />
+            if (f.kind === 'secret') {
+              const link = data.links?.[f.secret!]
+              const kept = isSet(f) && !moved(f) && !link // one from the vault is not kept by leaving this empty
+              const help = moved(f) ? t('The destination changed. Give its secrets again.') : kept && !alone(f) ? t('Set. Leave empty to keep it.') : f.help
+              const input = (
+                <input id={fid} type="password" autoComplete="off" required={moved(f) || !!link && !alone(f)} placeholder={kept ? '••••••••' : ''}
+                  value={secrets[f.secret ?? ''] ?? ''} onChange={e => setSecrets({ ...secrets, [f.secret ?? '']: e.target.value })} disabled={!canSave} />
+              )
+              if (!f.items) return <Field key={fid} label={f.label} help={help} htmlFor={fid} error={error}>{input}</Field>
+              return (
+                <LinkedSecret key={fid + round} id={fid} name={f.secret!} label={f.label} help={help} types={f.items} link={link} stale={moved(f)} error={error} disabled={!canSave} onChange={from.take}>
+                  {input}
+                </LinkedSecret>
+              )
+            }
             return (
-              <Field key={fid} label={f.label} help={moved(f) ? t('The destination changed. Give its secrets again.') : isSet(f) && !alone(f) ? t('Set. Leave empty to keep it.') : f.help} htmlFor={fid} error={error}>
-                {f.kind === 'secret' ? (
-                  <input id={fid} type="password" autoComplete="off" required={moved(f)} placeholder={isSet(f) && !moved(f) ? '••••••••' : ''} value={secrets[f.secret ?? ''] ?? ''} onChange={e => setSecrets({ ...secrets, [f.secret ?? '']: e.target.value })} disabled={!canSave} />
-                ) : f.kind === 'select' ? (
+              <Field key={fid} label={f.label} help={f.help} htmlFor={fid} error={error}>
+                {f.kind === 'select' ? (
                   <select id={fid} value={String(own || f.options?.[0]?.[0] || '')} onChange={e => set(e.target.value)} disabled={!canSave}>
                     {f.options?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                   </select>
@@ -210,8 +243,8 @@ function Groups({ id, groups, data, reload, children }: { id: string; groups: Gr
       {canSave && (
         <footer className="settings-save">
           {draft.theirs ? <Changed draft={draft} labels={labels} /> : errors.rest.map((r, i) => <p key={i} className="operation-error" role="alert">{r}</p>)}
-          <button type="submit" className="button primary" disabled={!changed || busy}>{t('Save')}</button>
-          {changed && <button type="button" className="button" disabled={busy} onClick={() => { draft.reset(); setSecrets({}); setErrors({ byKey: {}, rest: [] }) }}>{t('Discard')}</button>}
+          <button type="submit" className="button primary" disabled={!changed || !from.ready || busy}>{t('Save')}</button>
+          {changed && <button type="button" className="button" disabled={busy} onClick={() => { draft.reset(); setSecrets({}); setRound(n => n + 1); setErrors({ byKey: {}, rest: [] }) }}>{t('Discard')}</button>}
         </footer>
       )}
     </form>

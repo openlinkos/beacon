@@ -44,6 +44,7 @@ import (
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // Errors, wrapped with details.
@@ -93,9 +94,10 @@ type Actor struct {
 
 // Service holds the channels.
 type Service struct {
-	d    Deps
-	aead cipher.AEAD
-	wake chan struct{}
+	d       Deps
+	aead    cipher.AEAD
+	linkMAC []byte // of what the secrets are bound to (links.go)
+	wake    chan struct{}
 	// Each channel sends by itself (queue.go): lanes are theirs, slots bound how many send at once.
 	mu      sync.Mutex
 	lanes   map[string]*lane
@@ -119,7 +121,11 @@ func New(d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{d: d, aead: a, wake: make(chan struct{}, 1), lanes: map[string]*lane{}, slots: make(chan struct{}, lanesAtOnce)}, nil
+	mac, err := secrets.DeriveKey(d.Key, linkSeal)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{d: d, aead: a, linkMAC: mac, wake: make(chan struct{}, 1), lanes: map[string]*lane{}, slots: make(chan struct{}, lanesAtOnce)}, nil
 }
 
 // View is a channel as people and agents read it: its settings and the names of its secrets that are
@@ -156,6 +162,9 @@ type View struct {
 	LastFor []string `json:"last_for,omitempty"`
 	Warning string   `json:"warning,omitempty"`
 	Version int64    `json:"version"`
+	// Links are the secrets that come from items of the vault, by the field's name (links.go). The API adds them, for
+	// whoever reads.
+	Links map[string]vault.LinkView `json:"links,omitempty"`
 }
 
 // Input is a channel to add or change. Secrets holds the secret fields to set; one left out keeps its
@@ -166,7 +175,11 @@ type Input struct {
 	Type     string            `json:"type"`
 	Settings map[string]string `json:"settings,omitempty"`
 	Secrets  map[string]string `json:"secrets,omitempty"`
-	Default  bool              `json:"default,omitempty"`
+	// VaultSecrets are the secret fields that come from items of the vault, in place of Secrets. The API makes the
+	// links, and then saves with their values in Linked.
+	VaultSecrets map[string]vault.FromItem  `json:"vault_secrets,omitempty"`
+	Linked       map[string]vault.LinkValue `json:"-"`
+	Default      bool                       `json:"default,omitempty"`
 	// Every has it take every monitor's alerts, whichever channels each names; left out, it stays as it is.
 	Every    *bool `json:"every_monitor,omitempty"`
 	Disabled bool  `json:"disabled,omitempty"`
@@ -281,6 +294,19 @@ func slug(name string) string {
 		out = "channel"
 	}
 	return out
+}
+
+var errID = fmt.Errorf("%w: id: lower case letters, digits, dots, underscores and dashes", ErrBadInput)
+
+// freeID is an id made from a name that no channel has.
+func (s *Service) freeID(name string) string {
+	id := slug(name)
+	for n := 2; ; n++ {
+		if _, taken := s.d.Store.Channel(id); !taken {
+			return id
+		}
+		id = slug(name) + "-" + strconv.Itoa(n)
+	}
 }
 
 // unknownField refuses a setting or a secret (what) a type does not have, and says which it has.
@@ -620,8 +646,22 @@ func errCarried(names []string) error {
 // existing is true). Secrets left out keep their values, while the channel sends where it did: a change
 // of its destination gives the secrets again (carried). Who pressed a button is what the chat's server
 // says, and a recipient's press acts as that person, so only who administers has Beacon ask another server
-// than the chat's own (actionsElsewhere), or changes the bot it asks there (ErrPresses).
+// than the chat's own (actionsElsewhere), or changes the bot it asks there (ErrPresses). Without if_version
+// it is made again when the channel changed meanwhile, so that a value the vault gave it is not undone.
 func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) (View, error) {
+	for n := 1; ; n++ {
+		v, err := s.save(ctx, who, in, existing)
+		if !errors.Is(err, store.ErrConflict) {
+			return v, err
+		}
+		if !existing || in.IfVersion != nil || n == linkTries {
+			return View{}, ErrChanged
+		}
+	}
+}
+
+// save is Save once. store.ErrConflict: the channel changed since it was read.
+func (s *Service) save(ctx context.Context, who Actor, in Input, existing bool) (View, error) {
 	in.Name, in.Type = strings.TrimSpace(in.Name), strings.ToLower(strings.TrimSpace(in.Type))
 	if in.Name == "" || len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n") {
 		return View{}, fmt.Errorf("%w: give the channel a name of at most 100 characters", ErrBadInput)
@@ -646,16 +686,10 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	} else {
 		in.IfVersion = nil
 		if in.ID == "" {
-			in.ID = slug(in.Name)
-			for n := 2; ; n++ {
-				if _, taken := s.d.Store.Channel(in.ID); !taken {
-					break
-				}
-				in.ID = slug(in.Name) + "-" + strconv.Itoa(n)
-			}
+			in.ID = s.freeID(in.Name)
 		}
 		if !idRe.MatchString(in.ID) {
-			return View{}, fmt.Errorf("%w: id: lower case letters, digits, dots, underscores and dashes", ErrBadInput)
+			return View{}, errID
 		}
 		if _, taken := s.d.Store.Channel(in.ID); taken {
 			return View{}, fmt.Errorf("%w: %q", ErrExists, in.ID)
@@ -665,6 +699,16 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	current, err := s.unseal(c)
 	if err != nil {
 		return View{}, err
+	}
+	was, read := c, c.Version
+	given, err := in.takeLinked(now)
+	if err != nil {
+		return View{}, err
+	}
+	for name, v := range in.Secrets {
+		if _, linked := given[name]; !linked && strings.TrimSpace(v) != "" {
+			given[name] = store.SecretSource{By: who.Name, At: now}
+		}
 	}
 	if names := carried(in, c, current, false); existing && len(names) > 0 {
 		return View{}, errCarried(names)
@@ -688,6 +732,7 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 		return View{}, err
 	}
 	c.Name, c.Type, c.Settings, c.Secrets, c.SecretFields = in.Name, in.Type, settings, box, names
+	c.Sources = s.sources(was, c, saved, current, given)
 	c.Default, c.Disabled, c.Updated, c.By = in.Default, in.Disabled, now, who.Name
 	if in.Every != nil {
 		c.Every = *in.Every
@@ -713,11 +758,9 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	}
 	warning := s.Watch()
 	err = s.change(c.ID, &c, applied, func() error {
-		return s.d.Store.PutChannel(c, in.IfVersion, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action, Target: c.ID, Detail: c.Type + ": " + c.Name})
+		// by the version it was read at, whether or not the form names one: a value the vault gave it since stays
+		return s.d.Store.PutChannel(c, &read, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action, Target: c.ID, Detail: c.Type + ": " + c.Name})
 	})
-	if errors.Is(err, store.ErrConflict) {
-		return View{}, ErrChanged
-	}
 	if err != nil {
 		return View{}, err
 	}
@@ -791,6 +834,9 @@ func (s *Service) TestForm(ctx context.Context, who Actor, in Input) (TestResult
 	in.Name, in.Type = strings.TrimSpace(in.Name), strings.ToLower(strings.TrimSpace(in.Type))
 	if len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n") {
 		return TestResult{}, fmt.Errorf("%w: give the channel a name of at most 100 characters", ErrBadInput)
+	}
+	if len(in.VaultSecrets) > 0 { // the vault records where a value goes, and this is no place of its
+		return TestResult{}, fmt.Errorf("%w: a secret from the vault is tested once the channel is saved", ErrBadInput)
 	}
 	sec := map[string]string{}
 	if in.ID != "" {

@@ -198,7 +198,7 @@ When a new value does not arrive, the place goes on with the old one and is mark
 | The value was not accepted | Correct the value in the item |
 | The place could not be reached | Wait: Beacon tries again, first after a minute and then less often |
 
-With the API, a place takes `vault_item`, the item's ID, instead of the secret. `vault_fields` names the item's fields where they are not the usual ones.
+With the API, a place takes `vault_item`, the item's ID, instead of the secret. `vault_fields` names the item's fields where they are not the usual ones. A [notification channel](channels.md#common) and the [settings](config.md#vault-secrets) can have several secrets, and take both for each of them in `vault_secrets`.
 
 ```bash
 curl -X PUT https://beacon.example.com/api/v1/databases/orders/accounts/app/login \

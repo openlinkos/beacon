@@ -70,9 +70,14 @@ export function placePage(kind: string, place: string): string {
   }
   if (place.startsWith('agent_secrets/')) return href('/self-healing')
   if (/^email_/.test(place)) return href('/settings/email')
-  if (/^(s3|victoriametrics)_/.test(place)) return href('/settings/storage')
+  if (/^s3_/.test(place)) return href('/ssh-access')
+  if (/^victoriametrics_/.test(place)) return href('/settings/storage')
   if (/^hibp_/.test(place)) return href('/vault/settings')
-  if (/^(feishu|pushover|bark|healthchecks)_/.test(place)) return href('/notification-rules')
+  // what the notification rules send with is among the channels (rule-channels.ts)
+  if (/^feishu_webhook_/.test(place)) return href('/notifications/feishu_bot')
+  if (/^feishu_/.test(place)) return href('/notifications/feishu_app')
+  if (/^pushover_/.test(place)) return href('/notifications/pushover_rule')
+  if (/^bark_/.test(place)) return href('/notifications/bark_rule')
   return href('/settings/general')
 }
 
