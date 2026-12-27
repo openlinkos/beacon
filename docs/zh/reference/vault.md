@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-729b0e98
+sourceHash: sha256-6c9eba63
 ---
 
 # 密码库
@@ -171,6 +171,52 @@ beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:user
 - 退出码与程序的相同。程序的输出不直接连到终端，全屏界面的程序无法使用。
 - Linux 和 macOS 的 `beacon` 可以在[发布页](https://github.com/openlinkos/beacon/releases)下载。
 
+## 系统凭据 {#links}
+
+Beacon 登录你的数据库、集群、邮件服务器和通知服务时，要用到各自的账号密码或令牌。把它们关联到密码库条目后，只需在条目里修改一次，新的值会自动同步到所有使用它的地方。
+
+| 用于 | 条目 |
+| --- | --- |
+| 数据库、Telnet 设备的登录信息 | 登录信息 |
+| Kubernetes 集群的令牌 | API 凭据 |
+| 集群的客户端证书和私钥 | 用两个隐藏字段分别保存证书和私钥的条目 |
+| 通知渠道的密钥，例如令牌、Webhook 地址 | API 凭据；密码也可以用登录信息 |
+| 系统设置里的密钥，例如邮件服务器的密码；自愈规则的密钥 | API 凭据；密码也可以用登录信息 |
+
+- 在填写登录信息或令牌的窗口里点**使用密码库条目**。需要对条目有**查看**权限，并且有权修改使用它的对象，Agent 也是如此。
+- 条目要在集合里，并且没有勾选**每次都要求输入密码**。
+- 使用的地方各自保存一份加密的副本，密码库无法打开时，告警仍然可以发出。
+- 在使用的地方填写其他值，或者修改它的地址，关联随之取消。也可以在条目页面的**使用位置**里点**取消关联**，现有的值继续使用。
+- 正在使用的条目，取消关联后才能移到回收站。
+- 使用[主备](deployment.md#standby)时密码库不能打开，登录信息和令牌需要手动填写。
+
+**密码库 › 系统凭据**列出你有权修改的全部登录信息、令牌和密钥：是否来自条目，由谁在什么时间设置。列表不显示具体的值。
+
+新的值没有送达时，原来的值继续使用，页面上标记**未更新**并写明原因：
+
+| 原因 | 处理 |
+| --- | --- |
+| 建立关联的账号或凭据已失效，或者无权查看条目、无权修改使用它的对象 | 由有这两项权限的人重新选择条目 |
+| 地址与关联时不同 | 确认地址后重新选择条目 |
+| 条目设置了每次都要求输入密码，或者没有对应的字段 | 改正条目，一分钟内会自动送达 |
+| 值未被接受 | 改正条目里的值 |
+| 暂时无法连接 | 无需处理，Beacon 一分钟后重试，之后逐渐延长间隔 |
+
+使用 API 时，用 `vault_item` 填写条目的 ID，代替密钥。不使用默认字段时，在 `vault_fields` 里指定条目的字段。
+
+```bash
+curl -X PUT https://beacon.example.com/api/v1/databases/orders/accounts/app/login \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H "Content-Type: application/json" \
+  -d '{"vault_item": "ITEM_ID"}'
+```
+
+| 请求 | 作用 |
+| --- | --- |
+| `GET /api/v1/vault/credentials` | 列出系统凭据，每一项有 `kind` 和 `place` |
+| `GET /api/v1/vault/links` | 列出关联，可以按 `item`、`kind` 或 `place` 筛选 |
+| `POST /api/v1/vault/links` | 把列表里的一项关联到条目，填写 `item_id`、`kind` 和 `place` |
+| `DELETE /api/v1/vault/links/{id}` | 取消关联 |
+
 ## 限制 {#limits}
 
 | 项目 | 限制 |
@@ -193,6 +239,7 @@ beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:user
 | 密钥最短长度 | 无权查看的人用在请求里 8 个字符，用在命令和文件里 4 个字符 |
 | 密钥最低强度 | 无权查看的人用在请求里，评分（0 到 4）至少为 3，约需猜测 2^45 次 |
 | 一条命令或一个文件里的密钥 | 20 项 |
+| 关联条目 | 每个成员或 Agent 十分钟 60 次 |
 | 打开 Send | 每个来源地址每分钟 60 次；每个 Send 十分钟内最多输错 10 次密码 |
 
 ## 密码确认 {#password}

@@ -17,7 +17,7 @@ import { Link, href } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { Field, SkeletonRows, toast, useConfirm } from '../../ui'
 import { placeKinds } from '../platform/entries'
-import { TypeMark, canSeeSecrets, subtitle } from './shared'
+import { TypeMark, canSeeSecrets, hostOf, subtitle } from './shared'
 import type { Collection, Item, ItemType, VaultLink } from './shared'
 
 // linkReasons say why a place does not have its item's value (LinkView.reason).
@@ -68,10 +68,11 @@ export function placePage(kind: string, place: string): string {
     case 'cluster': return href('/clusters/' + name)
     case 'channel': return href('/notifications/' + name)
   }
-  if (/email/.test(place)) return href('/settings/email')
-  if (/s3|victoriametrics/.test(place)) return href('/settings/storage')
-  if (/hibp/.test(place)) return href('/vault/settings')
-  if (/feishu|pushover|bark|healthchecks/.test(place)) return href('/notification-rules')
+  if (place.startsWith('agent_secrets/')) return href('/self-healing')
+  if (/^email_/.test(place)) return href('/settings/email')
+  if (/^(s3|victoriametrics)_/.test(place)) return href('/settings/storage')
+  if (/^hibp_/.test(place)) return href('/vault/settings')
+  if (/^(feishu|pushover|bark|healthchecks)_/.test(place)) return href('/notification-rules')
   return href('/settings/general')
 }
 
@@ -169,7 +170,7 @@ export function VaultSource({ from, id, types, wants, disabled, children }: {
       {mode === 'item' && !item && <ItemPicker id={id + '-item'} types={types} named={!!wants?.length} onPick={picked => from.set({ item: picked })} />}
       {mode === 'item' && item && (
         <>
-          <Field label={t('Vault item')}><span className="vault-linked"><TypeMark type={item.type} /><span>{item.name}</span><small>{subtitle(item)}</small></span></Field>
+          <Field label={t('Vault item')}><span className="vault-linked"><TypeMark type={item.type} /><span>{item.name}</span><small>{told(item)}</small></span></Field>
           {wants && wants.length > 0 && <WantedFields id={id} item={item} wants={wants} value={from.choice.fields} onChange={fields => from.set({ fields })} />}
         </>
       )}
@@ -196,7 +197,7 @@ export function ItemPicker({ id, types, named = false, onPick }: { id: string; t
     (named || x.type !== 'login' && x.type !== 'api' || !!x.summary.has_password))
   const q = query.trim().toLowerCase()
   const within = (x: Item) => x.collection_ids.map(c => nameOf.get(c)).filter(Boolean).join(', ')
-  const shown = fit.filter(x => !q || [x.name, subtitle(x), within(x)].some(s => s.toLowerCase().includes(q)))
+  const shown = fit.filter(x => !q || [x.name, told(x), within(x)].some(s => s.toLowerCase().includes(q)))
   return (
     <Field label={t('Vault item')} htmlFor={id}>
       <div className="vault-picker">
@@ -210,7 +211,7 @@ export function ItemPicker({ id, types, named = false, onPick }: { id: string; t
             {shown.map(x => (
               <li key={x.id}>
                 <button type="button" onClick={() => onPick(x)}>
-                  <TypeMark type={x.type} /><span>{x.name}</span><small>{[subtitle(x), within(x)].filter(Boolean).join(' · ')}</small>
+                  <TypeMark type={x.type} /><span>{x.name}</span><small>{[told(x), within(x)].filter(Boolean).join(' · ')}</small>
                 </button>
               </li>
             ))}
@@ -221,6 +222,9 @@ export function ItemPicker({ id, types, named = false, onPick }: { id: string; t
     </Field>
   )
 }
+
+// told is what tells an item from others of its name: for an API credential the server alone, if it names one.
+const told = (x: Item) => (x.type === 'api' ? hostOf(x.summary.endpoint) : subtitle(x))
 
 // WantedFields asks which of the item's fields goes to each of the place's.
 function WantedFields({ id, item, wants, value, onChange }: {

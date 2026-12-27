@@ -259,7 +259,8 @@ button.vault-folder-caret:hover { color: var(--ink); }
 .vault-source { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .vault-source > .form-field + .form-field { margin-top: 6px; }
 .vault-source-switch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; width: fit-content; font-size: 13px; }
-.vault-linked { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; }
+button.vault-source-switch { gap: 4px; }
+.vault-linked { display: inline-flex; flex-wrap: wrap; vertical-align: middle; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; }
 .vault-linked > .icon { flex: none; color: var(--muted-2); }
 .vault-linked small, .vault-link-state small { color: var(--muted); font-size: 12px; }
 .vault-link-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
