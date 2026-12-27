@@ -207,7 +207,8 @@ func TestMCPSecretWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	secrets := []string{"Hunter-22-x", "Tr0ub4dor-33", "8675309"}
+	// the last as a number, in digits and as %v writes it: so long that no time, count or id has it by chance
+	secrets := []string{"Hunter-22-x", "Tr0ub4dor-33", "86753090004417", "8.6753090004417e+13"}
 	// tool calls a tool, sees that it answers no secret, and that it is refused with code, or not ("").
 	tool := func(s *mcp.ClientSession, name string, args map[string]any, code string) vault.Item {
 		t.Helper()
@@ -264,7 +265,7 @@ func TestMCPSecretWrites(t *testing.T) {
 
 	// arguments of the wrong shape are refused by their names, never quoted
 	for field, args := range map[string]map[string]any{
-		"login.password": {"type": "login", "name": "DB", "login": map[string]any{"password": 8675309}},
+		"login.password": {"type": "login", "name": "DB", "login": map[string]any{"password": 86753090004417}},
 		"login":          {"type": "login", "name": "DB", "login": `{"password": "Hunter-22-x"}`},
 		"passwd":         {"type": "login", "name": "DB", "login": map[string]any{"passwd": secrets[0]}},
 	} {

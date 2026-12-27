@@ -634,7 +634,7 @@ func TestManualMaintenanceOnThePage(t *testing.T) {
 	}
 	a := e.get("/status/public")
 	if a.code != http.StatusOK || !strings.Contains(a.body, "Moving the database") || !strings.Contains(a.body, "until the work is done") ||
-		strings.Contains(a.body, "2027") {
+		regexp.MustCompile(`2027-\d\d-\d\d`).MatchString(a.body) { // a whole date: a digest in the page may hold the year's digits
 		t.Errorf("the page: %d\n%s", a.code, a.body)
 	}
 	if f := e.get("/status/public/feed.atom"); !strings.Contains(f.body, "until the work is done") || strings.Contains(f.body, "Until 2027") {
