@@ -329,6 +329,23 @@ func (c *storeClock) add(d time.Duration) {
 	c.shift += d
 }
 
+// nobodyThere is an address that refuses every connection for the length of the test: a port that a
+// connection of the test's own holds, so that no other program can be given it, as one just closed can.
+func nobodyThere(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c.LocalAddr().String()
+}
+
 func needShell(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {

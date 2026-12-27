@@ -814,17 +814,11 @@ func TestTelnetCheck(t *testing.T) {
 	wait := telnetAnswerWait
 	telnetAnswerWait = 300 * time.Millisecond
 	t.Cleanup(func() { telnetAnswerWait = wait })
-	gone, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	goneAddr := gone.Addr().String()
-	_ = gone.Close()
 	for _, c := range []struct {
 		name, mode string
 		want       SSHCheckStatus
 	}{{"answers", "router", SSHCheckReady}, {"silent", "silent", SSHCheckTelnetSilent}, {"closes", "close", SSHCheckTelnetClosed}, {"gone", "", SSHCheckUnreachable}} {
-		addr := goneAddr
+		addr := nobodyThere(t)
 		if c.mode != "" {
 			addr = newTelnetDevice(t, c.mode).addr
 		}

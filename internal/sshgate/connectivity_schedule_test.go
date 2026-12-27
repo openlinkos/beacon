@@ -2,7 +2,6 @@ package sshgate
 
 import (
 	"errors"
-	"net"
 	"slices"
 	"testing"
 	"time"
@@ -32,13 +31,7 @@ func connectivity(t *testing.T, e *env) map[string]*Connectivity {
 // and that a machine added again, or removed, keeps no earlier outcome.
 func TestScheduledConnectivity(t *testing.T) {
 	e := setup(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone := ln.Addr().String()
-	_ = ln.Close() // nothing listens there: unreachable
-	down := store.Machine{Name: "down", Address: gone, User: "beacon", HostKey: authorized(testutil.Signer(t)), Added: time.Now()}
+	down := store.Machine{Name: "down", Address: nobodyThere(t), User: "beacon", HostKey: authorized(testutil.Signer(t)), Added: time.Now()}
 	if err := e.st.PutMachine(down); err != nil {
 		t.Fatal(err)
 	}

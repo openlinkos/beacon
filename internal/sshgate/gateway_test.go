@@ -292,12 +292,10 @@ func TestGatewayHops(t *testing.T) {
 		t.Errorf("a gateway that forwards nothing: %v", err)
 	}
 	check(SSHCheckGatewayForwardFailed)
+	// nothing answers at the address in the gateway's network
+	nothing := nobodyThere(t)
 	n.gw.mu.Lock()
 	n.gw.prohibit = false
-	// nothing answers at the address in the gateway's network
-	closed, _ := net.Listen("tcp", "127.0.0.1:0")
-	nothing := closed.Addr().String()
-	_ = closed.Close()
 	n.gw.network = map[string]string{"10.0.0.12:22": nothing}
 	n.gw.mu.Unlock()
 	if err := dial(); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "the gateway edge-gw could not reach 10.0.0.12:22") {
