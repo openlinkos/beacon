@@ -800,7 +800,9 @@ func serve(args []string, stderr io.Writer) int {
 	initHC := cfg.Secrets.HealthchecksBridgeURL
 	hcURL.Store(&initHC)
 
+	built := make(chan struct{}) // closed once all that a change of the settings reaches is there
 	mgr.OnChange(func(next *config.Config) {
+		<-built // one made while Beacon still starts, by the command line or whoever leads, is not lost
 		nextLang := language(next)
 		ipResolver.SetTrusted(next.Proxies)
 		if nextRouterCfg, rerr := routerConfig(next.Routing); rerr == nil {
@@ -1050,6 +1052,7 @@ func serve(args []string, stderr io.Writer) int {
 		socket.Handle("/", ctl.Handler(st, active, machines))
 		cs := &http.Server{Handler: socket, ReadHeaderTimeout: 5 * time.Second, ConnContext: ctl.ConnContext}
 		go func() { _ = cs.Serve(ln) }()
+		opened("socket", ln.Addr())
 		defer func() { _ = cs.Close() }()
 	} else if !errors.Is(err, errors.ErrUnsupported) {
 		log.Warn("admin socket unavailable; CLI socket commands will not work", "err", err)
@@ -1099,6 +1102,7 @@ func serve(args []string, stderr io.Writer) int {
 		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       2 * time.Minute,
 	}
+	close(built)
 	errc := make(chan error, 3)
 	go func() { errc <- listenAndServe(hs, "listen") }()
 	var gs *http.Server
@@ -1175,8 +1179,8 @@ func serve(args []string, stderr io.Writer) int {
 	return 0
 }
 
-// opened is told the address of each listener once it is open, by the name of its flag. The service needs none of
-// it: a test asks for port 0 and learns here which port it was given.
+// opened is told the address of each listener once it is open, by the name of its flag, and of the admin socket as
+// "socket". The service needs none of it: a test asks for port 0 and learns here which port it was given.
 var opened = func(flag string, at net.Addr) {}
 
 // listenAndServe is hs.ListenAndServe, which keeps the address it listens at to itself.

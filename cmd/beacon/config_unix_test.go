@@ -3,9 +3,11 @@
 package main
 
 import (
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestServeAndConfigCommands starts Beacon with zero configuration files, verifies
@@ -52,4 +54,59 @@ func TestServeAndConfigCommands(t *testing.T) {
 	}
 
 	h.stop()
+}
+
+// A setting changed by the command line while Beacon still starts reaches all it is for: the token of the rule engine
+// rotated as soon as the socket is there is the one its alerts need, and the old one is not.
+func TestARotationDuringTheStartHolds(t *testing.T) {
+	for try := 1; !rotatedDuringTheStart(t); try++ {
+		if try == 20 {
+			t.Fatal("no start left the rotation alone")
+		}
+	}
+}
+
+// rotatedDuringTheStart is false when the settings Beacon reads again as it starts were read before the rotation and
+// put back after it (config.Manager.Reload), which leaves nothing to see here.
+func rotatedDuringTheStart(t *testing.T) bool {
+	h := newHost(t)
+	token := func(args ...string) string {
+		_, out, _ := h.cli(append([]string{"config", "rules-token"}, args...)...)
+		return strings.TrimSpace(out)
+	}
+	var old, now string
+	rotated := make(chan struct{})
+	h.then = func(flag string) {
+		if flag != "socket" {
+			return
+		}
+		time.Sleep(50 * time.Millisecond) // mostly enough for that reading
+		old = token()
+		go func() { now = token("-rotate"); close(rotated) }()
+		for end := time.Now().Add(5 * time.Second); token() == old && time.Now().Before(end); { // until it is stored
+			time.Sleep(time.Millisecond)
+		}
+	}
+	h.start()
+	defer h.stop()
+	<-rotated
+	if token() == old {
+		return false
+	}
+	for _, tc := range []struct {
+		what, token string
+		want        int
+	}{{"the new token", now, http.StatusOK}, {"the old token", old, http.StatusUnauthorized}} {
+		req, _ := http.NewRequest(http.MethodPost, h.url()+"/api/v2/alerts", strings.NewReader("[]"))
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: %d, not %d", tc.what, resp.StatusCode, tc.want)
+		}
+	}
+	return true
 }

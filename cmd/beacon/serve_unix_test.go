@@ -19,14 +19,19 @@ import (
 // listeners are the addresses of the service a test runs, by the flag of each.
 var listeners struct {
 	sync.Mutex
-	at map[string]string
+	at   map[string]string
+	then func(flag string) // the test's own, before serve goes on
 }
 
 func init() {
 	opened = func(flag string, at net.Addr) {
 		listeners.Lock()
-		defer listeners.Unlock()
 		listeners.at[flag] = at.String()
+		then := listeners.then
+		listeners.Unlock()
+		if then != nil {
+			then(flag)
+		}
 	}
 }
 
@@ -37,7 +42,8 @@ type host struct {
 	dir  string // the test's own
 	data string // the service's, dir/data
 	logs syncBuffer
-	done chan int // what the service ended with, one value
+	then func(flag string) // called as each listener opens, before the service goes on starting
+	done chan int          // what the service ended with, one value
 }
 
 // newHost gives one host to a test, which sets what else its environment says after it. The service ends on the
@@ -64,7 +70,7 @@ func newHost(t *testing.T) *host {
 func (h *host) start(args ...string) {
 	h.t.Helper()
 	listeners.Lock()
-	listeners.at = map[string]string{}
+	listeners.at, listeners.then = map[string]string{}, h.then
 	listeners.Unlock()
 	done := make(chan int, 1)
 	h.done = done
