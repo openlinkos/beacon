@@ -632,10 +632,22 @@ func TestNewAlertBeforeRetries(t *testing.T) {
 			}
 			for n := range 90 {
 				s.Notify(alertOf(*i.now, "refused-"+strconv.Itoa(n), "critical", ""))
-				s.Deliver(ctx)
-				*i.now = i.now.Add(10 * time.Minute)
 			}
-			for range 24 { // two minutes of the leader's loop: the retries go on as they are due
+			for range 8 { // until each has been tried so often that it waits as long as it ever does
+				for range 5 { // as many a minute as the channel sends, retries half of that
+					s.Deliver(ctx)
+					*i.now = i.now.Add(time.Minute)
+				}
+				*i.now = i.now.Add(time.Hour)
+			}
+			for _, n := range i.st.Notices() {
+				if n.Attempts < 7 {
+					t.Fatalf("a notice was tried %d times", n.Attempts)
+				}
+			}
+			// every retry is due. One that took over is told of the new alert once half of a minute's messages have
+			// gone to retries, the others still to come; somebody's own when they are over, two minutes later
+			for range map[bool]int{true: 1, false: 24}[older] {
 				s.Deliver(ctx)
 				*i.now = i.now.Add(5 * time.Second)
 			}
