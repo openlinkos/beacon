@@ -184,7 +184,7 @@ func (g *Gate) Database(who Actor, name string) (DatabaseView, error) {
 	p, known := g.livePrincipal(who)
 	sees := cli(who) || known && (p.CoversDatabase(d) || dbManager(p) || p.Owner())
 	if !ok || !sees {
-		return DatabaseView{}, fmt.Errorf("%w called %q", ErrNoDatabase, name)
+		return DatabaseView{}, fmt.Errorf("%w called %q%s", ErrNoDatabase, name, p.RequestHint())
 	}
 	return g.databaseView(who, p, known, d, g.linksFor(who, PlaceDatabase)), nil
 }
@@ -208,11 +208,11 @@ func (g *Gate) mayManageDatabase(who Actor, critical bool) error {
 	p, ok := g.livePrincipal(who)
 	switch {
 	case !ok || !p.Has("machines:write"):
-		return fmt.Errorf("%w: changing databases requires the machines:write scope", ErrForbidden)
+		return fmt.Errorf("%w: changing databases requires the machines:write scope%s", ErrForbidden, p.RequestHint())
 	case !p.IsAll():
-		return fmt.Errorf("%w: changing databases requires access to all machines, as changing machines does", ErrForbidden)
+		return fmt.Errorf("%w: changing databases requires access to all machines, as changing machines does%s", ErrForbidden, p.RequestHint())
 	case critical && !p.Administers():
-		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon on the host, marks a database critical, changes a critical one or reaches one through a critical machine", ErrForbidden)
+		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon on the host, marks a database critical, changes a critical one or reaches one through a critical machine%s", ErrForbidden, p.RequestHint())
 	}
 	return nil
 }
@@ -671,11 +671,11 @@ func (g *Gate) dbAccount(who Actor, d store.Database, asked string) (string, err
 	case d.HasAccount(asked) && slices.Contains(usable, asked):
 		return asked, nil
 	case d.HasAccount(asked):
-		return "", fmt.Errorf("%w: no access rule lets %s use database %s as %s", ErrDenied, who.Name, d.Name, asked)
+		return "", fmt.Errorf("%w: no access rule lets %s use database %s as %s%s", ErrDenied, who.Name, d.Name, asked, p.RequestHint())
 	case len(usable) == 1:
 		return usable[0], nil
 	case len(usable) == 0:
-		return "", fmt.Errorf("%w: no access rule lets %s use database %s", ErrDenied, who.Name, d.Name)
+		return "", fmt.Errorf("%w: no access rule lets %s use database %s%s", ErrDenied, who.Name, d.Name, p.RequestHint())
 	}
 	return "", fmt.Errorf("%w: name the account to use database %s as: %s", ErrBadInput, d.Name, strings.Join(usable, ", "))
 }

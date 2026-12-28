@@ -22,7 +22,7 @@ export const functions: PageGroup[] = [
 ]
 
 export const administration: PageGroup[] = [
-  { key: 'users', label: msg('User management'), parts: [{ pages: ['people', 'groups'] }, { pages: ['agents', 'tokens'] }] },
+  { key: 'users', label: msg('User management'), parts: [{ pages: ['people', 'groups'] }, { pages: ['agents', 'tokens'] }, { pages: ['access-requests'] }] },
   { key: 'logs', label: msg('Audits'), parts: [{ pages: ['audit', 'sign-ins', 'changes'] }] },
   { key: 'system', label: msg('System settings'), parts: [{ pages: ['settings-general', 'settings-security', 'settings-email', 'settings-storage'] }] },
 ]

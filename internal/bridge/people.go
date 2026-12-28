@@ -184,40 +184,10 @@ type UserChange struct {
 }
 
 // roleName is how the chat names a role.
-func (b *Bridge) roleName(role string) string {
-	switch role {
-	case "viewer":
-		return b.t("Viewer")
-	case store.RoleAuditor:
-		return b.t("Auditor")
-	case "oncall":
-		return b.t("User")
-	case "operator":
-		return b.t("Operator")
-	case "owner":
-		return b.t("Owner")
-	}
-	return role
-}
+func (b *Bridge) roleName(role string) string { return roleWord(b.rt().Lang, role) }
 
 // presetName is how the chat names an agent's preset.
-func (b *Bridge) presetName(preset string) string {
-	switch preset {
-	case "readonly":
-		return b.t("Read only")
-	case store.PresetAuditor:
-		return b.t("Auditor")
-	case "oncall":
-		return b.t("User")
-	case "operator":
-		return b.t("Operator")
-	case store.PresetOwner:
-		return b.t("Owner")
-	case store.PresetCustom:
-		return b.t("Custom")
-	}
-	return preset
-}
+func (b *Bridge) presetName(preset string) string { return roleWord(b.rt().Lang, preset) }
 
 // Recheck closes what is open on the SSH channel for whoever may no longer reach it (Deps.Recheck).
 func (b *Bridge) Recheck() {
@@ -250,12 +220,18 @@ func (b *Bridge) needsAdmin(who Actor, what string) error {
 	if b.admin(who) {
 		return nil
 	}
-	return notAdmin(what)
+	return b.notAdmin(who, what)
 }
 
-// notAdmin refuses whoever is no admin.
-func notAdmin(what string) error {
-	return fmt.Errorf("%w: %s needs accounts:write, which an owner has, and an agent or a token that was given it", ErrForbidden, what)
+// notAdmin refuses who, who is no admin, and says how to ask to be one.
+func (b *Bridge) notAdmin(who Actor, what string) error {
+	return fmt.Errorf("%w: %s needs accounts:write, which an owner has, and an agent or a token that was given it%s", ErrForbidden, what, b.requestHint(who))
+}
+
+// requestHint ends a refusal of who for lack of a role or access: how to ask for it (store.Principal.RequestHint).
+func (b *Bridge) requestHint(who Actor) string {
+	p, _ := b.caller(who) // nobody asks for nothing
+	return p.RequestHint()
 }
 
 // mayTakeOver reports whether who may get hold of someone else's way in: a password reset link, second
@@ -267,7 +243,7 @@ func (b *Bridge) mayTakeOver(who Actor, what string) error {
 	if p, ok := b.caller(who); cliActor(who) || ok && (p.Agent == "" || p.Administers()) {
 		return nil
 	}
-	return fmt.Errorf("%w: %s needs an agent with the owner role, whose own person is an owner", ErrForbidden, what)
+	return fmt.Errorf("%w: %s needs an agent with the owner role, whose own person is an owner%s", ErrForbidden, what, b.requestHint(who))
 }
 
 // mayTakeOverPerson is mayTakeOver for the way in of one person, a: who has it uses what the access rules give
@@ -302,7 +278,7 @@ func (b *Bridge) manageableAgent(who Actor, name string) (store.Agent, error) {
 	if !b.admin(who) {
 		p, ok := b.caller(who)
 		if !ok || !p.Person() {
-			return store.Agent{}, notAdmin("managing agents")
+			return store.Agent{}, b.notAdmin(who, "managing agents")
 		}
 		a, found := b.d.Store.Agent(name)
 		if !found || a.Owner != p.User {
@@ -473,7 +449,7 @@ func (b *Bridge) givesRules(p store.Principal, subject store.Subject) error {
 // for an agent they manage (freeVault). It changes nothing.
 func (b *Bridge) checkCustom(who Actor, owner store.Account, scopes []string) error {
 	if !b.mayManage(who, owner.Username) {
-		return notAdmin("setting the scopes of someone's agent")
+		return b.notAdmin(who, "setting the scopes of someone's agent")
 	}
 	if len(scopes) == 0 {
 		return fmt.Errorf("%w: a custom agent needs at least one scope", ErrBadInput)
@@ -910,7 +886,7 @@ func (b *Bridge) Agents(who Actor, owner string) ([]AgentView, error) {
 	if !b.admin(who) {
 		p, ok := b.caller(who)
 		if !ok || !p.Person() || (owner != "" && owner != p.User) {
-			return nil, notAdmin("listing someone's agents")
+			return nil, b.notAdmin(who, "listing someone's agents")
 		}
 		owner = p.User
 	}
@@ -943,7 +919,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 		}
 	}
 	if !b.mayManage(who, in.Owner) {
-		return AgentCreated{}, notAdmin("making an agent for someone else")
+		return AgentCreated{}, b.notAdmin(who, "making an agent for someone else")
 	}
 	owner, ok := b.d.Store.Account(in.Owner)
 	if !ok {
@@ -1081,7 +1057,7 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 			}
 		}
 	} else if !store.PresetWithin(preset, owner.Role) {
-		return AgentView{}, fmt.Errorf("%w: the role %s gives more than %s's role (%s) allows", ErrBadInput, preset, owner.Username, owner.Role)
+		return AgentView{}, beyondOwner(preset, owner)
 	}
 	until := a.Ends
 	if up.Until != nil {
@@ -1264,7 +1240,7 @@ func (b *Bridge) RevokeGrant(ctx context.Context, who Actor, id string) error {
 		return ErrForbidden
 	}
 	if !b.mayManage(who, a.Owner) {
-		return notAdmin("ending the sign-in of someone's agent")
+		return b.notAdmin(who, "ending the sign-in of someone's agent")
 	}
 	if err := b.d.Store.RevokeGrant(id); err != nil {
 		return err

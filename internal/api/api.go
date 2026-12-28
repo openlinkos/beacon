@@ -57,6 +57,8 @@ type Server struct {
 	deviceCodes deviceCodes  // browser extensions' approvals waiting for their exchange (devices.go)
 	shown       shownTargets // what people were shown of what input requests change (inputs_held.go)
 
+	accessAnswer sync.Mutex // held while an access request is answered (access_requests.go)
+
 	innerOnce sync.Once // the routes again, for calls made inside Beacon (call.go)
 	innerMux  *http.ServeMux
 	described sync.Once // the operations openapi.yaml describes (operations.go)
@@ -124,6 +126,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.registerStatus(mux)
 	s.registerHealing(mux)
 	s.registerInputs(mux) // inputs.go: values a person fills in for a call an agent prepared
+	s.registerAccessRequests(mux)
 }
 
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.

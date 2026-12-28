@@ -3,7 +3,13 @@ package i18n
 // zhRefusals holds the Chinese for what the API refuses (frontend/src/lib/refusals.ts), where no other part has it.
 var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some of which mention passwords and keys; no credentials
 	"The server cannot be reached. Check your connection.": "连不上服务器，请检查网络。",
-	"Sign in again.": "请重新登录。",
+	"Sign in again.":                                                                           "请重新登录。",
+	"You can request access.":                                                                  "可以申请授权。",
+	"You have this already.":                                                                   "已经有这项授权。",
+	"Someone else has to answer your request.":                                                 "自己的申请需要由其他人处理。",
+	"This was refused in the last 24 hours.":                                                   "24 小时内已被拒绝过。",
+	"Your role does not use this. Request a role first.":                                       "当前角色用不到这项授权，请先申请角色。",
+	"Too many requests in 24 hours. Try again later.":                                          "24 小时内申请过多，请稍后再试。",
 	"Open the console at its public address and try again.":                                    "请用公开地址打开控制台后重试。",
 	"You do not have the right to do this.":                                                    "你没有权限执行这项操作。",
 	"Only a person can do this.":                                                               "只有人可以执行这项操作。",

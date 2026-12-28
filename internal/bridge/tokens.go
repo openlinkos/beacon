@@ -195,7 +195,7 @@ func (b *Bridge) EnrollNode(ctx context.Context, who Actor, kind, subject string
 	if !cliActor(who) {
 		p, ok := b.caller(who)
 		if !ok || !p.Has("machines:write") || !p.Has("config:write") {
-			return EnrolledNode{}, fmt.Errorf("%w: enrolling gateway nodes requires machines:write and config:write", ErrForbidden)
+			return EnrolledNode{}, fmt.Errorf("%w: enrolling gateway nodes requires machines:write and config:write%s", ErrForbidden, p.RequestHint())
 		}
 	}
 	kind = strings.ToLower(strings.TrimSpace(kind))

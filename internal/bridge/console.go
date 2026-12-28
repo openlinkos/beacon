@@ -48,9 +48,9 @@ func (b *Bridge) mayRevokeAny(who Actor) error {
 	p, ok := b.caller(who)
 	switch {
 	case !ok || !p.Has("machines:write"):
-		return refusedBeforeLookup{fmt.Errorf("%w: deleting a token requires the machines:write scope", ErrForbidden)}
+		return refusedBeforeLookup{fmt.Errorf("%w: deleting a token requires the machines:write scope%s", ErrForbidden, p.RequestHint())}
 	case !p.IsAll():
-		return refusedBeforeLookup{fmt.Errorf("%w: deleting a token requires access to all machines; this credential reaches only the machines it names", ErrForbidden)}
+		return refusedBeforeLookup{fmt.Errorf("%w: deleting a token requires access to all machines; this credential reaches only the machines it names%s", ErrForbidden, p.RequestHint())}
 	}
 	return nil
 }

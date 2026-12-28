@@ -38,13 +38,13 @@ func (g *Gate) mayRule(who Actor) error {
 	p, ok := g.principal(who)
 	switch {
 	case !ok || !p.Has("machines:write"):
-		return fmt.Errorf("%w: changing rules requires the machines:write scope", ErrForbidden)
+		return fmt.Errorf("%w: changing rules requires the machines:write scope%s", ErrForbidden, p.RequestHint())
 	case who.Cred != "" && !g.d.Store.CredentialLive(who.Cred, p):
 		return fmt.Errorf("%w: the credential is no longer valid", ErrForbidden)
 	case !p.ActsForPerson():
 		return fmt.Errorf("%w: a token of its own does not change access rules; a person, their agent or beacon on the host does", ErrForbidden)
 	case !p.IsAll():
-		return fmt.Errorf("%w: changing rules requires access to all machines", ErrForbidden)
+		return fmt.Errorf("%w: changing rules requires access to all machines%s", ErrForbidden, p.RequestHint())
 	}
 	return nil
 }
@@ -173,6 +173,17 @@ func (g *Gate) SaveAccessRule(ctx context.Context, who Actor, r store.AccessRule
 	return g.ruleView(after), nil
 }
 
+// MayGive reports whether who may add the rule r: change rules at all, and give what it gives. It changes nothing.
+func (g *Gate) MayGive(who Actor, r store.AccessRule) error {
+	if g == nil {
+		return ErrDisabled
+	}
+	if err := g.mayRule(who); err != nil {
+		return err
+	}
+	return g.mayGive(who, nil, r)
+}
+
 // DeleteAccessRule removes a rule.
 func (g *Gate) DeleteAccessRule(ctx context.Context, who Actor, id string) error {
 	if g == nil {
@@ -223,7 +234,7 @@ func (g *Gate) Access(who Actor, key string) (SubjectAccess, error) {
 	if key != who.Key && !cli(who) {
 		p, ok := g.principal(who)
 		if !ok || !p.ActsForPerson() || !p.Has("machines:write") {
-			return SubjectAccess{}, fmt.Errorf("%w: asking what others reach requires the machines:write scope, and not a token of its own", ErrForbidden)
+			return SubjectAccess{}, fmt.Errorf("%w: asking what others reach requires the machines:write scope, and not a token of its own%s", ErrForbidden, p.RequestHint())
 		}
 	}
 	p, ok := g.d.Store.Principal(key)

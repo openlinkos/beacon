@@ -100,7 +100,7 @@ func TestAuditorReadsAndChangesNothing(t *testing.T) {
 	fill := strings.NewReplacer("{name}", "db", "{id}", rec.ID, "{kind}", "alert", "{account}", "deploy", "{delivery}", "d1", "{section}", "ssh", "{username}", "bob",
 		"{share}", "s1", "{visit}", "v1", "{version}", "1", "{namespace}", "n", "{pod}", "p", "{container}", "c", "{location}", "l")
 	// what anyone signed in may ask, each for themselves, and the handler decides: refused, or nothing of theirs is there
-	own := []string{"/api/v1/me/", "/api/v1/favourites", "/api/v1/connection-tokens", "/api/v1/timeline/export", "/api/v1/tokens/{name}/renew", "/api/v1/devices/", "/api/v1/agents", "/favourite", "/api/v1/inputs"}
+	own := []string{"/api/v1/me/", "/api/v1/favourites", "/api/v1/connection-tokens", "/api/v1/timeline/export", "/api/v1/tokens/{name}/renew", "/api/v1/devices/", "/api/v1/agents", "/favourite", "/api/v1/inputs", "/api/v1/access-requests"}
 	before := e.Store.AuditLog(1000)
 	for _, r := range Routes {
 		method, path, _ := strings.Cut(r, " ")

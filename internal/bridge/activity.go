@@ -63,7 +63,7 @@ var activityReads = map[string][]string{
 
 // How the actions of the operation log begin that are about access, and about agents and credentials.
 var (
-	accessActions = []string{"access_rule_", "group_", "user_", "setup", "machine_access_", "token_machines", "vault.grant.", "vault.collection.", "vault.emergency."}
+	accessActions = []string{"access_request", "access_rule_", "group_", "user_", "setup", "machine_access_", "token_machines", "vault.grant.", "vault.collection.", "vault.emergency."}
 	agentActions  = []string{"agent_", "token_", "create_token", "revoke_token", "push_token", "enroll", "ssh_key_", "connection_token_", "oauth_"}
 )
 
@@ -198,7 +198,7 @@ func (b *Bridge) mayCallBack(who Actor, name string) (store.Agent, error) {
 		return a, nil
 	}
 	if p, ok := b.caller(who); !ok || !p.Has("config:write") {
-		return store.Agent{}, fmt.Errorf("%w: an activity callback has Beacon call an address, which needs config:write", ErrForbidden)
+		return store.Agent{}, fmt.Errorf("%w: an activity callback has Beacon call an address, which needs config:write%s", ErrForbidden, p.RequestHint())
 	}
 	return a, b.recently(who)
 }

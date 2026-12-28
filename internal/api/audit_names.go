@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
@@ -16,8 +17,9 @@ import (
 // says what its target is called (target_name) when whoever reads the log may read that where it is kept.
 var auditNamed = map[string]string{
 	"ack": "alert", "takeover": "alert", "note": "alert", "add_note": "alert", "silence": "alert", "wake_agent": "alert", "raise_alert": "alert", "end_alert": "alert", "notify_people": "alert", "report_agent_run": "alert",
-	"expire_silence":   "silence",
-	"job_stop":         "job",
+	"expire_silence": "silence",
+	"job_stop":       "job",
+	"access_request": "access", "access_request_grant": "access", "access_request_refuse": "access", "access_request_withdraw": "access",
 	"create_page_link": "page", "revoke_page_links": "page",
 	"vault.item.read": "item", "vault.item.copy": "item", "vault.item.reveal": "item", "vault.item.fill": "item", "vault.item.totp": "item", "vault.item.use": "item", "vault.item.use_result": "item", "vault.item.use_reflected": "item", "vault.item.use_resumed": "item",
 	"vault.item.link": "item", "vault.item.unlink": "item", "vault.item.push": "item", "vault.item.push_result": "item",
@@ -34,7 +36,7 @@ type auditNames struct {
 }
 
 // of is what the target of an entry with this action is called: an alert's title, what a silence matches,
-// a job's command or file, a vault item's or a Send's name, and the machine of a session whose page was
+// a job's command or file, what an access request asks for, a vault item's or a Send's name, and the machine of a session whose page was
 // shared. Empty: the target says it, it is gone, or p may not know.
 func (n *auditNames) of(action, target string) string {
 	switch auditNamed[action] {
@@ -59,6 +61,12 @@ func (n *auditNames) of(action, target string) string {
 			return j.File.Name
 		}
 		return j.Command
+	case "access":
+		r, ok := n.s.Auth.Store.AccessRequest(target)
+		if !ok {
+			return ""
+		}
+		return bridge.WantTitle(n.p.Lang, r.Want, n.s.readsAccess(n.p, r)) // a vault item by its name only then
 	case "page":
 		if id, ok := strings.CutPrefix(target, "alert/"); ok {
 			return n.alert(id)

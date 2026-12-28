@@ -36,10 +36,10 @@ func ScopeProblem(p store.Principal, scope string) string {
 	want := strings.ReplaceAll(scope, "|", " or ")
 	if p.Person() && (strings.Contains(scope, "machines:ssh") || strings.Contains(scope, "kubernetes:access")) {
 		// a person whom no access rule lets in holds neither, whatever the role (store's narrowed scopes)
-		return p.User + "'s role and access rules do not give the " + want + " scope; an owner can change them in the console, under People or Access rules"
+		return p.User + "'s role and access rules do not give the " + want + " scope; an owner can change them in the console, under People or Access rules" + p.RequestHint()
 	}
 	if p.Person() {
-		return p.User + "'s role does not give the " + want + " scope; an owner can change it on the console's People page"
+		return p.User + "'s role does not give the " + want + " scope; an owner can change it on the console's People page" + p.RequestHint()
 	}
 	if p.Agent == "" {
 		return "the token lacks the " + want + " scope"
@@ -48,8 +48,11 @@ func ScopeProblem(p store.Principal, scope string) string {
 	if allowed == "" {
 		allowed = "nothing"
 	}
-	return p.Name() + " may not use the " + want + " scope: its role (" + p.Preset + ") within its owner's role allows " + allowed +
-		"; its owner can change it on the console's Agents page"
+	gives := ""
+	if role := store.WeakestPreset(strings.Split(scope, "|")[0]); role != "" {
+		gives = "; the role " + role + " gives it"
+	}
+	return p.Name() + " may not use the " + want + " scope: its role (" + p.Preset + ") within its owner's role allows " + allowed + gives + p.RequestHint()
 }
 
 func (s *Server) whoami(w http.ResponseWriter, r *http.Request, p store.Principal) {

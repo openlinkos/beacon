@@ -234,7 +234,7 @@ func (b *Bridge) signInsOf(who Actor, f store.SignInFilter) (store.SignInFilter,
 	if !b.readsSignIns(who) {
 		p, ok := b.caller(who)
 		if !ok || !p.Person() {
-			return f, fmt.Errorf("%w: reading the sign-in log needs %s or accounts:write", ErrForbidden, store.AuditScope)
+			return f, fmt.Errorf("%w: reading the sign-in log needs %s or accounts:write%s", ErrForbidden, store.AuditScope, p.RequestHint())
 		}
 		f.Username = p.User
 		if a, ok := b.d.Store.Account(p.User); ok && f.From.Before(a.Created) { // before it, the name was another's

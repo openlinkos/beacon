@@ -115,6 +115,11 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 			out = append(out, Attention{Kind: KindInput, ID: r.ID, Name: r.AskerName, Status: r.Reason, At: r.Created, Until: tp(r.Expires), now: true})
 		}
 	}
+	if s.AccessRequests != nil {
+		for _, r := range s.AccessRequests(p) {
+			out = append(out, Attention{Kind: KindAccess, ID: r.ID, Name: r.AskerName, Status: bridge.WantTitle(p.Lang, r.Want, true), At: r.Created, Until: tp(r.Expires), now: true})
+		}
+	}
 	rank := func(a Attention) int {
 		switch {
 		case !a.now:
@@ -125,7 +130,7 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 			return 1
 		case a.Kind == KindMachine:
 			return 2
-		case a.Kind == KindJob, a.Kind == KindRule, a.Kind == KindInput:
+		case a.Kind == KindJob, a.Kind == KindRule, a.Kind == KindInput, a.Kind == KindAccess:
 			return 3
 		}
 		return 4

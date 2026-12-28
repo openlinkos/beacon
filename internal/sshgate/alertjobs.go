@@ -53,7 +53,7 @@ func (g *Gate) OwnJobs(who Actor) ([]store.JobSchedule, error) {
 	}
 	p, ok := g.principal(who)
 	if !ok || !p.Has("machines:ssh") {
-		return nil, fmt.Errorf("%w: jobs require the machines:ssh scope", ErrForbidden)
+		return nil, fmt.Errorf("%w: jobs require the machines:ssh scope%s", ErrForbidden, p.RequestHint())
 	}
 	return g.jobsOf(p), nil
 }
@@ -142,7 +142,7 @@ func (g *Gate) CheckAlertJob(who Actor, id string, own bool) (string, error) {
 		}
 	}
 	if len(machines) == 0 {
-		return s.Name, fmt.Errorf("%w: %s may use no machine", ErrDenied, who.Name)
+		return s.Name, fmt.Errorf("%w: %s may use no machine%s", ErrDenied, who.Name, p.RequestHint())
 	}
 	return s.Name, g.admitted(who, machines, s.Account)
 }

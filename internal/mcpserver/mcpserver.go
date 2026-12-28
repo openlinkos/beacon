@@ -36,8 +36,11 @@ up and administer it from here: get_setup says what is still missing and which o
 
 Anything without a tool of its own is on the REST API: search_api finds the operation (people, agents and their
 tokens, access rules, notification channels and rules, probe locations, status pages, databases, clusters,
-collections, settings), then call_api makes the request as you. auth.scope means your role does not allow it,
-auth.person_required that only a person does it: ask yours.
+collections, settings), then call_api makes the request as you. auth.person_required means that only a person does
+it: ask yours.
+
+When you lack something, a role (auth.scope), a machine, a cluster, a database or a secret, ask for it: request_access
+tells whoever may give it, and with its id says how it went. Give your person the address it answers.
 
 A value that has to come from a person, such as a bot's token or a password: do not ask for it in the conversation.
 request_input prepares the call with a blank for each such value and answers a page to give your person; once they
@@ -275,8 +278,8 @@ func clientOf(a *api.Auth, r *http.Request) string {
 // keeps them, as given. They take the place of the X-Beacon-Run and X-Beacon-Reason headers a client may
 // send with every request instead.
 type runArgs struct {
-	Run    string `json:"run,omitempty" jsonschema:"the agent run this is for: ALERT/DELIVERY, or an id of your own"`
-	Reason string `json:"reason,omitempty" jsonschema:"why, in one line, for the record"`
+	Run    string `json:"run,omitempty" jsonschema:"the agent run: ALERT/DELIVERY, or an id of your own"`
+	Reason string `json:"reason,omitempty" jsonschema:"why, in one line"`
 }
 
 // withRun is who acting for the run and with the reason args give, which replace those of the headers.
@@ -336,6 +339,7 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	}
 	if o.inputs != nil {
 		addInputTool(s, o.inputs)
+		addAccessTool(s, o.inputs)
 	}
 	addAlertTools(s, b)
 	if o.monitors != nil {

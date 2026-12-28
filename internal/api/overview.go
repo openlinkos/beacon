@@ -23,7 +23,7 @@ func (s *Server) registerOverview(mux *http.ServeMux) {
 // Overview is the overview of the last days (1, 7 or 30) as p may read it: what the route and MCP's
 // get_overview answer. via is api or mcp.
 func (s *Server) Overview(ctx context.Context, p store.Principal, via string, days int) (overview.Overview, error) {
-	svc := overview.Service{Bridge: s.Bridge, Store: s.Auth.Store, Gate: s.SSH, Monitors: s.Monitors, Channels: s.Channels, Inputs: s.openInputs}
+	svc := overview.Service{Bridge: s.Bridge, Store: s.Auth.Store, Gate: s.SSH, Monitors: s.Monitors, Channels: s.Channels, Inputs: s.openInputs, AccessRequests: s.openAccess}
 	return svc.Overview(ctx, p, via, days)
 }
 

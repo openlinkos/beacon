@@ -206,6 +206,9 @@ const wordings: [string, string[], Say][] = [
   ['api: input_request', ['{text}; asks {name}'], (v, w) => ({ name: v.text, detail: w.t('{name} is asked', v) })], // for a personal vault
   ['api: input_fill', ['{text} of {who}', '?; attempt {count}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.count && w.t('{count} attempts', v)) })],
   ['api: input_decline', ['{text} of {who}', '?; {what}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.what) })],
+  // of a request for access: what it asks for, which GET /audit names in the reader's language while the request is kept
+  ['api: access_request', ['{who}: {what}'], v => ({ name: v.what, detail: '' })],
+  ['api: access_request_grant access_request_refuse access_request_withdraw', ['{who}: {what}', '?; {note}'], (v, w) => ({ name: v.what, detail: wide(w.t('asked by {who}', v), v.note) })],
   ['bridge: push_token push_token_rotate', ['monitor {name}'], (v, w) => w.t('Monitor') + ' ' + v.name],
   ['bridge: agent_create', ['{owner} {preset} {access} until {time}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w), w.t('Until {when}', { when: v.time }))],
   ['bridge: agent_create', ['{owner} {preset} {access}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w))],

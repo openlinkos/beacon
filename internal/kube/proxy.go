@@ -401,7 +401,7 @@ func (c *call) admit(name, credCluster string) *refusal {
 		return &refusal{http.StatusServiceUnavailable, "ServiceUnavailable", "kube.unavailable", err.Error()}
 	}
 	if !c.p.Has(store.ClusterKubeScope) {
-		return forbidden("auth.scope", "using a cluster requires the kubernetes:access scope, which this credential does not have")
+		return forbidden("auth.scope", "using a cluster requires the kubernetes:access scope, which this credential does not have"+c.p.RequestHint())
 	}
 	if credCluster != "" && credCluster != name {
 		return forbidden("kube.credential", "this credential is for cluster "+credCluster+", not "+name)
@@ -411,7 +411,7 @@ func (c *call) admit(name, credCluster string) *refusal {
 		return &refusal{http.StatusNotFound, "NotFound", "kube.no_cluster", "no cluster called " + name + "; clusters you may use: " + c.usable()}
 	}
 	if !c.p.UsesCluster(cl) {
-		return forbidden("kube.forbidden", "no access rule lets "+c.p.Name()+" use cluster "+name+" (a rule that selects the cluster); clusters you may use: "+c.usable())
+		return forbidden("kube.forbidden", "no access rule lets "+c.p.Name()+" use cluster "+name+" (a rule that selects the cluster); clusters you may use: "+c.usable()+c.p.RequestHint())
 	}
 	cc, err := s.connFor(cl)
 	if err != nil {

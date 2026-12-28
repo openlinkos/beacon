@@ -55,7 +55,7 @@ func (s *Server) ruleServices() []ruleService {
 // runs one may read alerts.
 func (s *Server) runAlertJob(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	if !p.Has("status:read") {
-		writeError(w, http.StatusForbidden, "auth.scope", "running a job for an alert needs machines:ssh and status:read")
+		writeError(w, http.StatusForbidden, "auth.scope", "running a job for an alert needs machines:ssh and status:read"+p.RequestHint())
 		return
 	}
 	var in struct {

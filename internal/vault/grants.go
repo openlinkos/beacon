@@ -201,79 +201,17 @@ func noAgent(name string) error { return inputErr("there is no agent called " + 
 // nothing to itself. A personal vault opens to its own person's agents alone, by them or by an agent of
 // theirs that manages it. A grant to the same agent on the same thing is replaced.
 func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string, in GrantInput) (GrantView, error) {
-	in.Mode = strings.ToLower(strings.TrimSpace(in.Mode))
-	if in.Mode == "" {
-		in.Mode = ModeUse
-	}
-	named := 0
-	for _, is := range []bool{in.ItemID != "", in.CollectionID != "", in.Personal} {
-		if is {
-			named++
-		}
-	}
-	gives := modeAccess(in.Mode)
-	switch {
-	case gives == accessNone:
-		return GrantView{}, inputErr("the mode is use, read, edit or manage")
-	case named != 1:
-		return GrantView{}, inputErr("grant one of an item_id, a collection_id and personal")
-	case in.Agent == "":
-		return GrantView{}, inputErr("name an agent")
-	case store.ValidAgentName(in.Agent) != nil:
-		return GrantView{}, noAgent(in.Agent)
+	if err := in.check(); err != nil {
+		return GrantView{}, err
 	}
 	if p.Person() && !s.recent(p) {
 		return GrantView{}, ErrReauth
 	}
 	var out GrantView
 	err := s.write(ctx, &p, func(st *state, w who) error {
-		on := target{item: in.ItemID, collection: in.CollectionID}
-		if in.Personal {
-			on.owner = w.user
-		}
-		// whoever gives a grant manages there, and so holds every mode they may give
-		mine, by, found := st.targetHold(w, on)
-		switch {
-		case in.Personal && !mine.canManage():
-			return w.lacksVault(PermManage)
-		case in.ItemID != "" && (!found || !mine.sees()):
-			return w.notFound()
-		case !found || !mine.sees():
-			return ErrNotFound
-		case !mine.canManage():
-			return w.lacks(PermManage)
-		}
-		if it := st.item(in.ItemID); it != nil && !it.Deleted.IsZero() {
-			return inputErr("restore the item from the trash before granting it")
-		}
-		if !in.Until.After(st.now) || in.Until.After(st.now.Add(MaxGrant)) {
-			return inputErr("a grant ends in the future, within 365 days")
-		}
-		if by != nil && in.Until.After(by.Until) {
-			return inputErr("a grant you give ends no later than your own there, at " + by.Until.Format(time.RFC3339))
-		}
-		recipient, a, ok := s.d.Store.TeamAgent(st.tx, in.Agent)
-		if !ok {
-			return noAgent(in.Agent)
-		}
-		if w.agent != nil && a.Name == w.agent.Name {
-			return Refusal{Kind: ErrDenied, Text: "you cannot give yourself a grant: ask a person who manages this"}
-		}
-		if !recipient.Has(UseScope) {
-			return inputErr("the agent needs the secrets:use scope: every role but auditor gives it, and a custom agent must choose it")
-		}
-		if in.Personal && a.Owner != w.user {
-			return inputErr("a personal vault opens only to its own person's agents")
-		}
-		owner := st.ownerOf(&a)
-		if owner == nil {
-			return errOwnerCannot
-		}
-		// use needs the owner to see the item; read, to see its secrets too; edit and manage, to edit or manage it
-		if theirs, _, _ := st.targetHold(*owner, on); !theirs.sees() {
-			return errOwnerCannot
-		} else if gives&^theirs != 0 {
-			return inputErr("the agent's owner may only " + permWords[permName(theirs)] + " here, so their agent cannot do more")
+		on, a, err := st.mayGrant(w, in)
+		if err != nil {
+			return err
 		}
 		for id, g := range st.grants {
 			if g.Agent == a.Name && g.target() == on {
@@ -296,6 +234,85 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 		return nil
 	})
 	return out, err
+}
+
+// check puts the mode in its form and says what is wrong with a grant as it was sent.
+func (in *GrantInput) check() error {
+	in.Mode = strings.ToLower(strings.TrimSpace(in.Mode))
+	if in.Mode == "" {
+		in.Mode = ModeUse
+	}
+	named := 0
+	for _, is := range []bool{in.ItemID != "", in.CollectionID != "", in.Personal} {
+		if is {
+			named++
+		}
+	}
+	switch {
+	case modeAccess(in.Mode) == accessNone:
+		return inputErr("the mode is use, read, edit or manage")
+	case named != 1:
+		return inputErr("grant one of an item_id, a collection_id and personal")
+	case in.Agent == "":
+		return inputErr("name an agent")
+	case store.ValidAgentName(in.Agent) != nil:
+		return noAgent(in.Agent)
+	}
+	return nil
+}
+
+// mayGrant reports whether w may give the grant in, which check found well formed: what it is on, and the agent.
+func (st *state) mayGrant(w who, in GrantInput) (target, store.Agent, error) {
+	no := func(err error) (target, store.Agent, error) { return target{}, store.Agent{}, err }
+	on, gives := target{item: in.ItemID, collection: in.CollectionID}, modeAccess(in.Mode)
+	if in.Personal {
+		on.owner = w.user
+	}
+	// whoever gives a grant manages there, and so holds every mode they may give
+	mine, by, found := st.targetHold(w, on)
+	switch {
+	case in.Personal && !mine.canManage():
+		return no(w.lacksVault(PermManage))
+	case in.ItemID != "" && (!found || !mine.sees()):
+		return no(w.notFound())
+	case !found || !mine.sees():
+		return no(ErrNotFound)
+	case !mine.canManage():
+		return no(w.lacks(PermManage))
+	}
+	if it := st.item(in.ItemID); it != nil && !it.Deleted.IsZero() {
+		return no(inputErr("restore the item from the trash before granting it"))
+	}
+	if !in.Until.After(st.now) || in.Until.After(st.now.Add(MaxGrant)) {
+		return no(inputErr("a grant ends in the future, within 365 days"))
+	}
+	if by != nil && in.Until.After(by.Until) {
+		return no(inputErr("a grant you give ends no later than your own there, at " + by.Until.Format(time.RFC3339)))
+	}
+	recipient, a, ok := st.s.d.Store.TeamAgent(st.tx, in.Agent)
+	if !ok {
+		return no(noAgent(in.Agent))
+	}
+	if w.agent != nil && a.Name == w.agent.Name {
+		return no(Refusal{Kind: ErrDenied, Text: "you cannot give yourself a grant" + w.p.RequestHint()})
+	}
+	if !recipient.Has(UseScope) {
+		return no(inputErr("the agent needs the secrets:use scope: every role but auditor gives it, and a custom agent must choose it"))
+	}
+	if in.Personal && a.Owner != w.user {
+		return no(inputErr("a personal vault opens only to its own person's agents"))
+	}
+	owner := st.ownerOf(&a)
+	if owner == nil {
+		return no(errOwnerCannot)
+	}
+	// use needs the owner to see the item; read, to see its secrets too; edit and manage, to edit or manage it
+	if theirs, _, _ := st.targetHold(*owner, on); !theirs.sees() {
+		return no(errOwnerCannot)
+	} else if gives&^theirs != 0 {
+		return no(inputErr("the agent's owner may only " + permWords[permName(theirs)] + " here, so their agent cannot do more"))
+	}
+	return on, a, nil
 }
 
 var errOwnerCannot = inputErr("the agent's owner cannot see this themselves, so their agent cannot either")

@@ -117,7 +117,7 @@ func (g *Gate) StartJob(ctx context.Context, who Actor, in JobInput) (store.Job,
 	}
 	p, ok := g.principal(who)
 	if !ok || !p.Has("machines:ssh") {
-		return store.Job{}, fmt.Errorf("%w: jobs require the machines:ssh scope", ErrForbidden)
+		return store.Job{}, fmt.Errorf("%w: jobs require the machines:ssh scope%s", ErrForbidden, p.RequestHint())
 	}
 	machines, err := g.jobMachines(p, in)
 	if err != nil {
