@@ -24,6 +24,8 @@ When Beacon refuses an agent something for lack of access, the answer also says 
 
 It gives you the address of the request. Once you have granted it, tell the agent to go on.
 
+An agent sees only what it was given. To let it find what to request, click **Edit** beside **Visibility** on the [agent's page](agents.md#change) and choose **Names of everything its owner sees**. It then sees your vault items, clusters and databases by name, without usernames or passwords, and can use one once you have granted it.
+
 An agent can never have more than its owner. When you lack the access yourself, request it for yourself first.
 
 ## Ask for access yourself {#ask}

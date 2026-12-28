@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-efa7894b
+sourceHash: sha256-2d426aa4
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -162,6 +162,7 @@ docker compose exec beacon beacon machine list
 | `beacon agent token claude-code -expires 90d` | 为 Agent 再输出一个令牌，原有的令牌仍然可用 |
 | `beacon agent ssh-key claude-code add @key.pub` | 允许用这个公钥以 Agent 的身份登录 SSH，`remove FINGERPRINT` 取消 |
 | `beacon agent disable claude-code` | 停用 Agent，它的凭据全部被拒绝，用 `beacon agent enable claude-code` 恢复 |
+| `beacon agent directory claude-code on` | 让 Agent 看到[所有者可见的全部名称](vault.md#agents)，从中找到要申请的内容。`off` 关闭 |
 | `beacon agent callback supervisor -url https://agent.example.com:17007` | 设置 Agent 的[操作回调](webhooks.md#activity)并输出签名密钥。`-test` 发送测试，`-remove` 移除 |
 | `beacon agent remove claude-code` | 移除 Agent 和它的令牌、密钥 |
 

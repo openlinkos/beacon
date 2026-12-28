@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+#### New
+
+- An agent can now find out what to request. Set **Visibility** on its page to **Names of everything its owner sees**, and it finds your vault items by name and website, and your clusters and databases by name, never with a username, password or note. It is off until you choose it, and an agent can request it.
+- `beacon agent directory` turns this on or off on the host. While it is on, only the agent's owner can give it a token or an SSH key.
+
+#### Fixed
+
+- A request for a vault item now shows the item's name on its page and in the email, also when the agent requested it by its id.
+
 ## 0.3.0
 
 ### rc.69 (2026-12-28)
