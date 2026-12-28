@@ -30,10 +30,11 @@ type toolDef struct {
 }
 
 var tools = map[string]toolDef{
-	"whoami":        {DomainIdentity, "read", "GET /api/v1/me", nil},
-	"get_overview":  {DomainOverview, "read", "GET /api/v1/overview", nil},
-	"get_setup":     {DomainOverview, "read", "GET /api/v1/setup", nil},
-	"request_input": {DomainIdentity, "write", "POST /api/v1/inputs", nil},
+	"whoami":         {DomainIdentity, "read", "GET /api/v1/me", nil},
+	"get_overview":   {DomainOverview, "read", "GET /api/v1/overview", nil},
+	"get_setup":      {DomainOverview, "read", "GET /api/v1/setup", nil},
+	"request_input":  {DomainIdentity, "write", "POST /api/v1/inputs", nil},
+	"request_access": {DomainIdentity, "write", "POST /api/v1/access-requests", nil},
 
 	"list_alerts":    {DomainAlerts, "read", "GET /api/v1/alerts", []string{"status:read"}},
 	"get_alert":      {DomainAlerts, "read", "GET /api/v1/alerts/{id}", []string{"status:read"}},
@@ -77,12 +78,13 @@ var tools = map[string]toolDef{
 
 // also are the routes a tool does beside its own.
 var also = map[string]string{
-	"GET /api/v1/inputs/{id}":         "request_input",
-	"POST /api/v1/monitors":           "save_monitor",
-	"PUT /api/v1/maintenance/{id}":    "schedule_maintenance",
-	"DELETE /api/v1/maintenance/{id}": "schedule_maintenance",
-	"PATCH /api/v1/machines/{name}":   "save_machine",
-	"PATCH /api/v1/vault/items/{id}":  "save_secret",
+	"GET /api/v1/inputs/{id}":          "request_input",
+	"GET /api/v1/access-requests/{id}": "request_access",
+	"POST /api/v1/monitors":            "save_monitor",
+	"PUT /api/v1/maintenance/{id}":     "schedule_maintenance",
+	"DELETE /api/v1/maintenance/{id}":  "schedule_maintenance",
+	"PATCH /api/v1/machines/{name}":    "save_machine",
+	"PATCH /api/v1/vault/items/{id}":   "save_secret",
 }
 
 // descriptionRoute answers openapi.yaml.

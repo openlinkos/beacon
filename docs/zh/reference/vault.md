@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f812709b
+sourceHash: sha256-5e36bea4
 ---
 
 # 密码库
@@ -49,28 +49,30 @@ TOTP 支持 SHA-1、SHA-256 和 SHA-512，6 到 10 位数字，周期不限。
 
 | 权限 | API 中的值 | Agent 可以 |
 | --- | --- | --- |
-| **仅使用** | `use` | 看到条目，在请求、命令和文件里[使用](#use)。密钥由 Beacon 填入，结果里出现的密钥也会去掉 |
-| **查看** | `read` | 还能读取密钥（要说明理由，理由会记录），下载附件，[导出](#export)它能读取的条目 |
+| **仅使用** | `use` | 看到条目和备注，[使用](#use)里面的密钥。密钥由 Beacon 填到 Agent 指定的位置，不写入对话和记录 |
+| **查看** | `read` | 还能读取内容本身，例如隐藏字段里的恢复码（要说明理由，理由会记录），下载附件，[导出](#export)它能读取的条目 |
 | **编辑** | `edit` | 还能添加、修改、移入回收站和恢复条目，添加附件，[导入](#import-formats)文件 |
 | **管理** | `manage` | 还能永久删除条目，修改集合的名称和成员，给其他 Agent 授权 |
 
+- 登录网站、调用 API 和运行程序，有**仅使用**就够用。每次使用都有记录，包括是哪个 Agent、用了哪个条目、用在哪里。这个权限不保证 Agent 一定[拿不到密钥](#masking)，因此只授权你放心交给它的条目。
 - 授权条目或集合，要对它有**管理**权限。个人密码库只能授权给自己的 Agent：点**我的密码库**旁边的编辑按钮。授权期间，只有你能给这个 Agent 添加令牌和 SSH 密钥。
 - Agent 要有作用域 `secrets:use`，**自定义**以外的角色都包含它。对同一条目，Agent 的权限不会超过它的所有者；所有者失去权限时，Agent 同时失去。
 - Agent 给其他 Agent 授权时，权限和期限都不会超过自己的。
 - Agent 只能导出它的所有者有**管理**权限的集合，导出的文件不含通行密钥。
-- 紧急访问、Send、收藏，以及创建和使用通行密钥，由成员自己操作。
+- 你授权 Agent 访问自己的密码库后，它也能处理你的 Send：**查看**可列出，**编辑**可创建、修改和删除。
+- 紧急访问、收藏，以及创建和使用通行密钥，由成员自己操作。
 - 条目的**访问权限**里显示每个 Agent 最近一次使用的时间。`GET /api/v1/vault/grants?agent=NAME` 列出一个 Agent 获得的全部授权，其中 `last_used` 是最近一次使用的时间。
 
 ## 使用密钥而不读取 {#use}
 
-Agent 执行任务需要密码或密钥时，可以由 Beacon 直接填到要用的地方。Agent 只需指定条目，机器的输出和文件的记录里，密钥都替换成 `[secret:条目名称]`。有**仅使用**权限就可以这样使用。
+Agent 执行任务需要密码或密钥时，可以由 Beacon 直接填到要用的地方。Agent 只需指定条目，程序的输出和文件的记录里，密钥都替换成 `[secret:条目名称]`。有**仅使用**权限就可以这样使用。
 
 | 用在哪里 | MCP | REST |
 | --- | --- | --- |
 | [请求](#use-request) | `use_secret` | `POST /api/v1/vault/items/{id}/use` |
 | [命令](#use-command) | `run_command` 的 `secrets` | `POST /api/v1/machines/{name}/run`、`POST /api/v1/jobs` |
 | [文件](#use-file) | `write_file` 的 `secrets` | `PUT /api/v1/machines/{name}/files/text` |
-| [Agent 自己电脑上的程序](#vault-run)，需要**查看**权限 | 在终端运行 `beacon vault run` | |
+| [Agent 自己电脑上的程序](#vault-run) | 在终端运行 `beacon vault run` | |
 
 每次使用都先写入条目的操作记录和操作日志，再取出密钥。记录里有机器、会话，以及 Agent 给出的[运行标识和理由](ssh.md#run)。命令记录里也会列出这条命令用到的条目。
 
@@ -81,20 +83,51 @@ Agent 执行任务需要密码或密钥时，可以由 Beacon 直接填到要用
 | API 凭据 | 它的端点，以及端点下的路径 | 密钥放在它的请求头里。请求方法用它自己的，或者**其他方法**里的一种 |
 | 登录信息 | 它自己的 `https://` 地址，范围由[匹配方式](#matching)决定：**完全相同**和**开头相同**只能请求匹配的地址，其他方式可以请求这台主机上的任意路径。匹配方式为**从不匹配**或**正则表达式**的地址不使用。有多个地址时用 `uri` 选择 | 用户名和密码以 HTTP Basic 发送，请求方法不限 |
 
-- 返回状态码、最多 64 KiB 的文本，以及后续请求要用的响应头：`Link`、`Location`、`Content-Type`、`ETag`、`Last-Modified`、`Retry-After`、`X-Total-Count`、`X-Request-Id` 和限流信息。遇到重定向时返回重定向本身，不会跟随。
-- 响应里含有本次请求发送的密钥时，只返回状态码和 `note`，不返回内容。有些服务会原样返回收到的内容，如果只去掉密钥，逐个提交猜测的人就能看出哪个猜对了。每次都会记录，并发出[告警](metrics.md#security-alerts) `SecretReflected`。
+- 返回状态码、最多 64 KiB 的文本、Cookie，以及后续请求要用的响应头：`Link`、`Location`、`Content-Type`、`ETag`、`Last-Modified`、`Retry-After`、`X-Total-Count`、`X-Request-Id`、限流信息，还有保存会话的 `Authorization`、`X-Auth-Token`、`X-Subject-Token` 和 `X-CSRF-Token`。遇到重定向时返回重定向本身，不会跟随。
+- 响应里含有密钥时，只返回状态码和 `note`，不返回内容。有些服务会原样返回收到的内容，如果只去掉密钥，逐个提交猜测的人就能看出哪个猜对了。每次都会记录，并发出[告警](metrics.md#security-alerts) `SecretReflected`。
 - 出现这样的响应后，不论是谁发的请求，条目都会对只能使用、不能查看它的人锁定，与多次登录失败后锁定账号相同，他们再使用会返回 `secret.reflected`。可以查看密钥的人不受影响。查明服务返回密钥的原因后，由有**管理**权限的人在条目页面点**恢复使用**解除锁定，Agent 可以调用 `POST /api/v1/vault/items/{id}/use/resume`。条目的 `use_suspended_at` 是锁定的时间。
 - Agent、令牌和无权查看密钥的成员，只能使用至少 8 个字符的密钥。更短的可能这样被猜出，返回 `secret.too_short`。
 - 无权查看密钥的人也不能使用弱密钥，会返回 `secret.too_weak`。按[弱密码](#reports)报告 0 到 4 的评分，密钥至少要达到 3，约需猜测 2^45 次。生成器按默认设置生成的密码可以达到 4。
-- 调用方发送的内容按原样记录，包括地址里的路径、运行标识和理由。Beacon 只检查响应，查找的是本次请求发送的内容：API 凭据的密钥，或登录信息的密码，包括编码后的形式。条目的隐藏字段、TOTP 密钥和历史密码没有发给服务，因此不查找。
+- 调用方发送的内容按原样记录，包括地址里的路径、运行标识和理由。Beacon 只检查响应，查找的是 API 凭据的密钥或登录信息的密码，包括编码后的形式，以及请求内容里用到的隐藏字段。其他隐藏字段、TOTP 密钥和历史密码没有发给服务，因此不查找。TOTP 验证码会替换成 `[secret:条目名称]`。
 - 响应不是 UTF-8 文本时不返回内容，因为无法在其中查找密钥。
-- 一次请求最多可以另加 20 个请求头。放密钥的请求头和 `Authorization` 不能加，会改变请求去向或解析方式的也不能加，例如 `Host`、`X-Forwarded-*`、`Content-Encoding`、`Transfer-Encoding`、`Accept-Encoding`、`Accept-Charset`、`Range`，以及 `X-HTTP-Method-Override` 等指定其他请求方法的请求头。查询参数或内容里的 `_method` 字段、超出地址范围或经过两次百分号编码的路径，同样会被拒绝。
+- 一次请求最多可以另加 20 个请求头。放密钥的请求头和 `Authorization` 不能加，除非密钥[放在请求内容里](#use-sign-in)或者没有发送。会改变请求去向或解析方式的也不能加，例如 `Host`、`X-Forwarded-*`、`Content-Encoding`、`Transfer-Encoding`、`Accept-Encoding`、`Accept-Charset`、`Range`，以及 `X-HTTP-Method-Override` 等指定其他请求方法的请求头。查询参数或内容里的 `_method` 字段、超出地址范围或经过两次百分号编码的路径，同样会被拒绝。
 - 勾选了**每次都要求输入密码**的条目，成员自己不能用在请求里。
 - 地址必须在公网上，域名解析到内网地址也会被拒绝。要访问内网的服务，由所有者把它的主机加入**允许的 API 主机**（`credentials.allowed_hosts`）。这个列表里有主机时，其他主机都会被拒绝。
 
 ::: warning
 **仅使用**和**查看（不含密钥）**权限只适合密钥是随机生成的条目。如果服务会原样返回收到的内容，一次请求就能尝试几千个值，猜中的那一次才会触发锁定。密钥有规律时，例如一个单词加几位数字，这一次请求就把范围缩小到几千个，即使密钥没有被评为弱密钥。
 :::
+
+### 用来登录 {#use-sign-in}
+
+网站和 API 的登录请求，用户名和密码放在请求内容里。在要填的位置写 `{"$secret": "字段"}`，字段与[命令](#use-command)里的相同：
+
+```json
+{
+  "path": "/api/session",
+  "body": {
+    "email": {"$secret": "username"},
+    "password": {"$secret": "password"},
+    "code": {"$secret": "totp"}
+  }
+}
+```
+
+请求默认以 JSON 格式用 `POST` 发送，只发往条目自己的地址。加上 `"content_type": "application/x-www-form-urlencoded"` 时按表单发送。API 凭据也可以这样用。这时密钥只放在请求内容里，不会再放进请求头。
+
+登录后的会话在响应里：Cookie 在 `set_cookie`，令牌在响应内容或响应头里。后续请求把它放进 `headers` 的 `Cookie` 或 `Authorization`，并加上 `without_secret`：
+
+```json
+{
+  "path": "/api/orders",
+  "headers": {"Cookie": "session=…"},
+  "without_secret": true
+}
+```
+
+- `without_secret` 表示这次请求不带密钥，仍然只发往条目的地址。登录表单里有隐藏的 CSRF 字段时，先用它获取登录页面。
+- Cookie 和令牌会出现在对话里，在会话结束前，拿到它们就能使用这个会话。
+- 要跳转到其他主机登录，或者表单由脚本生成的网站，需要[用浏览器登录](#use-browser)。
 
 ### 用在命令里 {#use-command}
 
@@ -159,17 +192,45 @@ Telnet 设备和数据库会返回 `secret.unsupported`，它们由 Beacon [代�
 
 ### 用在 Agent 自己的电脑上 {#vault-run}
 
+先在命令行登录一次，身份选获得授权的那个 Agent：
+
 ```bash
-export BEACON_URL=https://beacon.example.com BEACON_TOKEN=…
-beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:username" -- psql -h db.example.com shop
+beacon login https://beacon.example.com -agent claude
 ```
 
-`beacon vault run` 读取条目，把密钥放进环境变量后启动程序，并从程序的输出里去掉密钥。条目用 ID 或名称指定，冒号后面可以写字段。
+浏览器会打开 Beacon。确认 Agent，选择有效期，点**允许**。之后 Agent 就可以带着密钥启动程序：
 
-- 密钥会离开 Beacon，因此需要**查看**（`read`）权限，并记录为一次读取，理由是 `vault run`。
-- `BEACON_TOKEN` 是 Agent 的令牌。设置了 `BEACON_RUN` 和 `BEACON_REASON` 时，也会写入记录。
+```bash
+beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:username" -- psql -h db.example.com shop
+beacon vault run -file KEY="Deploy key" -- sh -c 'ssh -i "$KEY" deploy@web-1.example.com uptime'
+```
+
+`beacon vault run` 把密钥放进环境变量后启动程序，并从程序的输出里去掉密钥。条目用 ID 或名称指定，冒号后面可以写字段。用 `-file` 时，密钥放在临时文件里，变量的值是文件路径。这个文件只有你的账号能读取，程序结束时删除。
+
+- 密钥会发送到运行程序的电脑。每次都记录字段、程序和电脑的名称，也计入[告警](metrics.md#security-alerts) `SecretReadsUnusual`。
+- 登录状态保存在配置目录的 `beacon/sign-ins.json`（Linux 在 `~/.config`，macOS 在 `~/Library/Application Support`），只有你的账号能读取。运行 `beacon logout`，或在 Agent 页面的 **OAuth 登录**里点**吊销**，都可以结束登录。
+- 浏览器在另一台电脑上时，在那里打开 `beacon login` 显示的地址。最后浏览器会停在一个打不开的页面，把它的地址粘贴到终端。
+- 在脚本或容器里，可以改为设置 `BEACON_URL`，并把 Agent 的令牌放在 `BEACON_TOKEN` 里。设置了 `BEACON_RUN` 和 `BEACON_REASON` 时，也会写入记录。
 - 退出码与程序的相同。程序的输出不直接连到终端，全屏界面的程序无法使用。
 - Linux 和 macOS 的 `beacon` 可以在[发布页](https://github.com/openlinkos/beacon/releases)下载。
+
+### 用浏览器登录 {#use-browser}
+
+有些网站必须用真实的浏览器登录。这时由 Agent 写一个操作浏览器的脚本，启动时把用户名和密码放进环境变量：
+
+```bash
+beacon vault run -env SITE_USER="Shop admin:username" -env SITE_PASSWORD="Shop admin" -- node sign-in.mjs
+```
+
+```js
+await page.fill('#email', process.env.SITE_USER)
+await page.fill('#password', process.env.SITE_PASSWORD)
+await page.click('button[type=submit]')
+```
+
+- 登录要用脚本，不要用 Agent 通过 MCP 调用的浏览器工具。那类工具输入的是模型写出的文字，密码会因此进入对话。
+- TOTP 验证码（`-env SITE_CODE="Shop admin:totp"`）取自脚本启动的时刻，脚本要在半分钟内填好。
+- 页面上看得到密码时不要截图，图片里的密钥不会被去掉。
 
 ## 系统凭据 {#links}
 

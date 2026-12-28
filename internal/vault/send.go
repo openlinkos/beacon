@@ -17,7 +17,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// A Send shares a text or a file by link. The browser encrypts it with AES-256-GCM under a random key
+// A Send shares a text or a file by link. The browser, or the agent that makes it for its person, encrypts it with AES-256-GCM under a random key
 // that goes only in the link's fragment (#...), which browsers never send to a server: Beacon stores
 // the ciphertext, its IV and the Send's settings, and cannot read the text or the file.
 //
@@ -282,20 +282,36 @@ func (in SendInput) apply(r *sendRow, now time.Time) error {
 	return nil
 }
 
-func (s *Service) sendWrite(ctx context.Context, p store.Principal, fn func(*state, who) error) error {
-	if err := personOnly(p); err != nil {
-		return err
+// sendsFor reports whether w has the Sends of its person, who owns them: a person their own, and their agent as far
+// as its grant on their personal vault goes, as for what else is only theirs. An agent encrypts what it sends itself,
+// as the browser does, so that Beacon reads no more of it.
+func (st *state) sendsFor(w who, change bool) error {
+	perm, may := PermView, st.vaultAccess(w).canSecrets() // their private notes are among them
+	if change {
+		perm, may = PermEdit, st.vaultAccess(w).canEdit()
 	}
-	return s.write(ctx, &p, fn)
+	if !may {
+		return w.lacksVault(perm)
+	}
+	return nil
+}
+
+func (s *Service) sendWrite(ctx context.Context, p store.Principal, fn func(*state, who) error) error {
+	return s.write(ctx, &p, func(st *state, w who) error {
+		if err := st.sendsFor(w, true); err != nil {
+			return err
+		}
+		return fn(st, w)
+	})
 }
 
 // Sends lists p's Sends, newest first, each with its wrapped key.
 func (s *Service) Sends(p store.Principal) ([]Send, error) {
 	out := []Send{}
-	if err := personOnly(p); err != nil {
-		return nil, err
-	}
 	err := s.read(p, func(st *state, w who) error {
+		if err := st.sendsFor(w, false); err != nil {
+			return err
+		}
 		for _, r := range st.sendsOf(w.user) {
 			v := r.view(st.now)
 			v.LinkKey = r.LinkKey
@@ -323,7 +339,7 @@ func (st *state) sendsOf(user string) []*sendRow {
 	return out
 }
 
-// CreateSend stores a Send that p's browser encrypted. A file Send waits for its file (UploadSendFile)
+// CreateSend stores a Send that p's browser, or p itself when it is an agent, encrypted. A file Send waits for its file (UploadSendFile)
 // before its link opens.
 func (s *Service) CreateSend(ctx context.Context, p store.Principal, via string, in SendInput) (Send, error) {
 	var out Send

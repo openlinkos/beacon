@@ -66,11 +66,11 @@ func (g *Gate) mayCheckDatabase(who Actor, name, account string) (store.Database
 	} else {
 		p, known := g.livePrincipal(who)
 		if !ok || !known || !p.CoversDatabase(d) && !dbManager(p) && !p.Owner() {
-			return store.Database{}, fmt.Errorf("%w called %q", ErrNoDatabase, name)
+			return store.Database{}, fmt.Errorf("%w called %q%s", ErrNoDatabase, name, p.RequestHint())
 		}
 		if d.HasAccount(account) && !p.UsesDatabase(d, account) && !dbManager(p) && !p.Owner() {
-			return store.Database{}, fmt.Errorf("%w: no access rule lets %s use database %s as %s, and checking it otherwise needs machines:write with access to all machines",
-				ErrDenied, who.Name, d.Name, account)
+			return store.Database{}, fmt.Errorf("%w: no access rule lets %s use database %s as %s, and checking it otherwise needs machines:write with access to all machines%s",
+				ErrDenied, who.Name, d.Name, account, p.RequestHint())
 		}
 	}
 	if !d.HasAccount(account) {

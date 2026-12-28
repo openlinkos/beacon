@@ -26,6 +26,8 @@ For Kubernetes, use [kubectl](../guide/kubernetes.md).
 
 When a call of the REST API needs a value the agent should not see, `request_input` has a person [fill it in](api.md#input-requests). The agent then reads whether the call worked, never the value.
 
+An agent that is refused for lack of a role, a machine or a vault item asks for it with `request_access`, and [whoever may give it](api.md#access-requests) grants it.
+
 ## Identity {#identity}
 
 <McpTools area="identity" />
@@ -52,7 +54,7 @@ When a call of the REST API needs a value the agent should not see, `request_inp
 
 ## Vault {#vault}
 
-To use a secret in a request, a command or a file without reading it, see [Vault](vault.md#use).
+To use a secret in a request, a sign-in, a command or a file without reading it, see [Vault](vault.md#use). For a program in the agent's own shell, it uses [`beacon vault run`](vault.md#vault-run).
 
 <McpTools area="vault" />
 

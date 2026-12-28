@@ -31,6 +31,17 @@ type People interface {
 	SetCallback(ctx context.Context, who bridge.Actor, agent string, in bridge.CallbackInput) (bridge.CallbackSet, error)
 	RemoveCallback(ctx context.Context, who bridge.Actor, agent string) error
 	TestCallback(ctx context.Context, who bridge.Actor, agent string) (bridge.CallbackTest, error)
+	NewAgentToken(ctx context.Context, who bridge.Actor, name string, ttl time.Duration) (bridge.AgentCreated, error)
+	AddSSHKey(ctx context.Context, who bridge.Actor, agent, line, comment string) (bridge.SSHKeyView, error)
+	RemoveSSHKey(ctx context.Context, who bridge.Actor, agent, fingerprint string) error
+	DeleteUser(ctx context.Context, who bridge.Actor, username string) ([]string, error)
+	EndUserSessions(ctx context.Context, who bridge.Actor, username string) (int, error)
+	WithdrawLink(ctx context.Context, who bridge.Actor, id string) (bridge.LinkView, error)
+	UserGroups() []store.UserGroup
+	CreateUserGroup(ctx context.Context, who bridge.Actor, name, description string, members []string) (store.UserGroup, error)
+	AddGroupMembers(ctx context.Context, who bridge.Actor, name string, usernames []string) (store.UserGroup, error)
+	RemoveGroupMember(ctx context.Context, who bridge.Actor, name, username string) (store.UserGroup, error)
+	DeleteUserGroup(ctx context.Context, who bridge.Actor, name string) error
 }
 
 // InviteRequest invites someone with a role.
@@ -40,7 +51,8 @@ type InviteRequest struct {
 }
 
 // AgentRequest makes an agent for Owner with a token lasting TTL (365d, 720h). Machines is its machine
-// access as the command line writes it (store.ParseMachineList); none when empty.
+// access as the command line writes it (store.ParseMachineList); none when empty. Until is when it ends, as
+// the command line writes it too (parseUntil); it does not when empty.
 type AgentRequest struct {
 	Name     string   `json:"name"`
 	Owner    string   `json:"owner"`
@@ -49,6 +61,7 @@ type AgentRequest struct {
 	Machines []string `json:"machines,omitempty"`
 	SSHKeys  []string `json:"ssh_keys,omitempty"`
 	TTL      string   `json:"ttl"`
+	Until    string   `json:"until,omitempty"`
 }
 
 // ClaimRequest makes a legacy token an agent of Owner.
@@ -65,7 +78,10 @@ type UsersResponse struct {
 	Invitations []bridge.LinkView `json:"invitations"`
 }
 
-// PeopleHandler serves /v1/setup, /v1/users, /v1/agents and /v1/claims, beside Handler.
+// PeoplePaths are what PeopleHandler serves.
+var PeoplePaths = []string{"/v1/setup", "/v1/users", "/v1/users/", "/v1/invitations/", "/v1/user-groups", "/v1/user-groups/", "/v1/agents", "/v1/agents/", "/v1/claims"}
+
+// PeopleHandler serves PeoplePaths, beside Handler.
 func PeopleHandler(p People) http.Handler {
 	mux := http.NewServeMux()
 	who := func(r *http.Request) bridge.Actor { return bridge.Actor{Name: cliActor(r), Via: "cli"} }
@@ -81,9 +97,9 @@ func PeopleHandler(p People) http.Handler {
 	peopleFail := func(w http.ResponseWriter, err error) {
 		code := http.StatusInternalServerError
 		switch {
-		case errors.Is(err, store.ErrNotFound):
+		case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoSuchPerson), errors.Is(err, bridge.ErrNotMember):
 			code = http.StatusNotFound
-		case errors.Is(err, store.ErrExists), errors.Is(err, store.ErrHasAccounts), errors.Is(err, store.ErrLastOwner):
+		case errors.Is(err, store.ErrExists), errors.Is(err, store.ErrHasAccounts), errors.Is(err, store.ErrLastOwner), errors.Is(err, store.ErrConflict):
 			code = http.StatusConflict
 		case errors.Is(err, bridge.ErrBadInput), errors.Is(err, bridge.ErrForbidden):
 			code = http.StatusBadRequest
@@ -170,8 +186,13 @@ func PeopleHandler(p People) http.Handler {
 			fail(w, http.StatusBadRequest, err)
 			return
 		}
+		until, err := parseUntil(in.Until)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
 		out, err := p.CreateAgent(r.Context(), who(r), bridge.AgentInput{Name: in.Name, Owner: in.Owner, Preset: in.Preset, Scopes: in.Scopes,
-			Machines: machines, Forever: forever, SSHKeys: in.SSHKeys, TTL: ttl})
+			Machines: machines, Forever: forever, SSHKeys: in.SSHKeys, TTL: ttl, Until: until})
 		if err != nil {
 			peopleFail(w, err)
 			return
@@ -203,6 +224,8 @@ func PeopleHandler(p People) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	superviseAgents(mux, p, who, decode, peopleFail)
+	equipAgents(mux, p, who, decode, peopleFail)
+	groupPeople(mux, p, who, decode, peopleFail)
 	mux.HandleFunc("POST /v1/claims", func(w http.ResponseWriter, r *http.Request) {
 		var in ClaimRequest
 		if !decode(w, r, &in) {

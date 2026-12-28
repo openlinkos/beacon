@@ -2,7 +2,7 @@
 
 ## What it means
 
-A person, an agent or a token used a secret of the vault without seeing it, and the service's answer held its value. Beacon withheld that answer: whoever asked has the status and a note. Two things do this. A service repeats what it is sent, as a debugging endpoint that answers with the request's headers does. Or somebody sends guesses at the secret to such a service, to learn from what Beacon withholds which guess is right.
+A person, an agent or a token used a secret of the vault in a request, and the service's answer held its value. Beacon withheld that answer: whoever asked has the status and a note. Two things do this. A service repeats what it is sent, as a debugging endpoint that answers with the request's headers does. Or somebody sends guesses at the secret to such a service, to learn from what Beacon withholds which guess is right.
 
 Each time is an alert of its own, which stands for an hour. From the first on, Beacon refuses everybody who may use the item and not read it any further request with it (`secret.reflected`), whoever got the answer, until somebody who may manage the item resumes its use. Those who may read it go on.
 

@@ -58,13 +58,17 @@ func warningLines(ws []string) string {
 	return sb.String()
 }
 
-const configUsage = "config import DIR [-dry-run] [-note TEXT] | config export DIR | config history [-limit 20] | config revert VERSION [-note TEXT] | config rules-token [-rotate]"
+const configUsage = "config import DIR [-dry-run] [-note TEXT] | config export DIR | config history [-limit 20] | config revert VERSION [-note TEXT] | config rules-token [-rotate]\n" +
+	recipientsUsage
 
 // configCmd imports, exports, lists and reverts monitoring configuration or reads/rotates the rules token.
 func configCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, configUsage)
 		return 2
+	}
+	if args[0] == "recipients" {
+		return recipientsCmd(args[1:], stdout, stderr)
 	}
 	fs := flag.NewFlagSet("config "+args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)

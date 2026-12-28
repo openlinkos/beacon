@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2191ce8e
+sourceHash: sha256-642f9565
 ---
 
 # 授权 Agent
@@ -45,7 +45,7 @@ Claude Code、聊天机器人等 Agent 接入 Beacon 后，每个都有自己的
 
 ## 修改授权 {#change}
 
-在**用户管理 › Agent** 打开这个 Agent，**基本**里列出它的角色、机器、密码库授权和失效时间，都可以直接修改。修改从 Agent 的下一次请求起生效，无需重新登录。
+在**用户管理 › Agent** 打开这个 Agent，**基本**里列出它的角色、机器、密码库授权和失效时间，都可以直接修改。修改从 Agent 的下一次请求起生效，无需重新登录。Agent 需要更多权限时会提出[授权申请](access-requests.md)，你核对后点一下即可授权。
 
 ![Agent 页面，显示角色、机器和密码库授权](/media/guide/agent-page-zh.webp)
 
@@ -53,7 +53,7 @@ Claude Code、聊天机器人等 Agent 接入 Beacon 后，每个都有自己的
 
 在 Agent 页面的**密码库**旁边点**授权**，选择集合或**我的密码库**。只授权一个条目时，在**密码库**里打开它，在**访问权限**里授权。
 
-调用 API、在机器上执行命令、写配置文件要用到密钥时，选**仅使用**就够用：密钥[由 Beacon 填入](../reference/vault.md#use)，Agent 得到的是结果。能在机器上执行命令的 Agent，仍然有办法取得用在那里的密钥，因此只授权你放心交给它的条目。使用[其他权限](../reference/vault.md#agents)时，Agent 可以读取密钥，或者替你维护条目。
+登录网站、调用 API、运行程序要用到密钥时，选**仅使用**就够用：密钥[由 Beacon 填入](../reference/vault.md#use)，不写入对话和记录。Agent 如果有意获取，仍然有办法拿到它使用的密钥，因此只授权你放心交给它的条目。Agent 需要内容本身时，例如恢复码，选**查看**。使用[其他权限](../reference/vault.md#agents)时，Agent 可以替你维护条目。
 
 ## 替 Agent 填写密码等信息 {#inputs}
 
@@ -78,4 +78,5 @@ Agent 替你做配置时，可能需要一个密码或 Webhook 地址。它会�
 ## 接下来 {#next}
 
 - [让 Agent 处理告警](agent-alerts.md)
+- [处理 Agent 的授权申请](access-requests.md)
 - [查看 MCP 工具](../reference/mcp.md)

@@ -20,7 +20,7 @@ import (
 // numbers, states and settings, never what was typed on a machine, a file's path, a statement or a
 // request. An action of any other kind is classed in session_audit.go (hiddenDetails, askedActions).
 var plainDetails = []string{
-	"access_rule_add", "access_rule_migrate", "access_rule_remove", "access_rule_update", "ack", "add_note",
+	"access_request", "access_request_grant", "access_request_refuse", "access_request_withdraw", "access_rule_add", "access_rule_migrate", "access_rule_remove", "access_rule_update", "ack", "add_note",
 	"agent_callback_failed", "agent_callback_set", "agent_callback_test", "agent_create", "agent_delete", "agent_disable", "agent_enable", "agent_hook_test", "agent_token", "agent_update", "channel_add", "channel_change",
 	"channel_give_up", "channel_remove", "channel_test", "cluster_add", "cluster_check", "cluster_remove",
 	"cluster_replace", "cluster_update", "command_rules_remove", "config_delete", "config_import", "config_put",

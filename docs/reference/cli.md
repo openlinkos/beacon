@@ -133,11 +133,19 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon setup` | Print the link that makes the first account |
 | `beacon user invite -role oncall` | Print a link that invites someone |
 | `beacon user list` | List people, and invitations that are open |
+| `beacon user withdraw ID` | Take back an invitation, by its ID in the list |
 | `beacon user role alice operator` | Change someone's role |
 | `beacon user disable alice` | Stop someone from signing in |
 | `beacon user enable alice` | Let them sign in again |
 | `beacon user reset alice` | Print a link to choose a new password |
 | `beacon user two-factor-reset alice` | Remove the second step of someone who lost it |
+| `beacon user sign-out alice` | End their console sessions. They can sign in again |
+| `beacon user remove alice` | Delete an account for good, with its agents and personal vault. To keep them, use `disable` |
+| `beacon user group add dba -description "Databases"` | Add a user group, for access rules and collections |
+| `beacon user group put dba alice bob` | Put people in a group |
+| `beacon user group take dba bob` | Take people out of it |
+| `beacon user group list` | List the groups with their members |
+| `beacon user group remove dba` | Remove a group. Its people stay |
 
 <CliHelp of="setup user" />
 
@@ -147,7 +155,11 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | --- | --- |
 | `beacon agent add claude-code -owner alice -role oncall -machines all` | Make an agent, and print its token and what to paste into each client. `-machines all` covers every machine, cluster and database alice may use, and without `-machines` it reaches none |
 | `beacon agent list` | List the agents |
+| `beacon agent role claude-code owner` | Change an agent's [role](permissions.md#presets), up to its owner's. With `owner`, it administers Beacon for you. `-scopes a,b` in place of a role gives it these scopes only |
 | `beacon agent machines claude-code web-1,web-2@72h` | Set the machines an agent may use, each until an end if it has one |
+| `beacon agent until claude-code 90d` | Set when an agent ends, with everything it holds. `never` removes the end |
+| `beacon agent token claude-code -expires 90d` | Print another token for an agent. Its earlier ones keep working |
+| `beacon agent ssh-key claude-code add @key.pub` | Let a key sign in to SSH as the agent. `remove FINGERPRINT` takes it away |
 | `beacon agent disable claude-code` | Refuse everything an agent holds until `beacon agent enable claude-code` |
 | `beacon agent callback supervisor -url https://agent.example.com:17007` | Set an agent's [activity callback](webhooks.md#activity) and print its signing secret. `-test` tries it, `-remove` removes it |
 | `beacon agent remove claude-code` | Remove an agent with its tokens and keys |
@@ -187,8 +199,15 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon config history` | List the changes with their versions |
 | `beacon config revert 41` | Go back to a version |
 | `beacon config rules-token` | Print the rule engine's token. `-rotate` makes a new one |
+| `beacon config recipients set Alice -feishu ou_…` | Add a [recipient](config.md) of alerts, or change their IDs: `-feishu`, `-telegram`, `-slack`. `-` clears one |
+| `beacon config recipients list` | List the recipients |
+| `beacon config recipients remove Alice` | Remove one |
 
 <CliHelp of="config" />
+
+### Set up by a script {#config-script}
+
+The recipients are set here because no token may choose them. Set them first, even before their chat exists. A token with the scopes `config:write` and `accounts:write` then changes the other [settings](config.md) and adds the notification channels over the [REST API](api.md).
 
 ## Silences {#silence}
 
@@ -207,11 +226,27 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon vault import -collection Ops -format bitwarden_json export.json` | Import a file into a collection |
 | `beacon vault export -collection Ops -password-file password -out ops.json` | Export a collection, sealed with a password |
 | `beacon vault purge` | Delete now what has been in the trash for 30 days, and expired Sends |
-| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [Run a program](vault.md#vault-run) with a secret in its environment. It runs on any computer, with `BEACON_URL` and an agent's token in `BEACON_TOKEN` |
+| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [Run a program](vault.md#vault-run) with a secret in its environment. It runs on any computer, after `beacon login` or with an agent's token |
+| `beacon vault run -file KEY="Deploy key" -- sh -c 'ssh -i "$KEY" web-1.example.com'` | The same with the secret in a temporary file |
 
 <CliHelp of="vault" />
 
 Formats: `bitwarden_json`, `bitwarden_csv`, `1password_1pux`, `1password_1pif`, `1password_csv`, `apple_csv`, `avira_csv`, `buttercup_csv`, `chrome_csv`, `codebook_csv`, `dashlane_csv`, `delinea_csv`, `enpass_json`, `firefox_csv`, `kaspersky_txt`, `keepass_xml`, `keepass1_xml`, `keepassxc_csv`, `keeper_csv`, `lastpass_csv`, `logmeonce_csv`, `msecure_csv`, `myki_csv`, `netwrix_csv`, `nordpass_csv`, `padlock_csv`, `passbolt_csv`, `passman_json`, `passwordboss_json`, `passworddepot_xml`, `protonpass_csv`, `protonpass_json`, `psono_json`, `pwsafe_xml`, `roboform_csv`, `safeincloud_xml`, `stickypassword_xml`, `truekey_csv`, `zohovault_csv`.
+
+## Sign in on another computer {#login}
+
+`beacon vault run` works away from Beacon's host, as an agent signed in there.
+
+| Command | What it does |
+| --- | --- |
+| `beacon login https://beacon.example.com` | Sign this computer's command line in as an agent. You choose the agent in the browser, and for how long |
+| `beacon login https://beacon.example.com -agent claude` | The same, with that agent chosen on the page |
+| `beacon login https://beacon.example.com -no-browser` | Print the page's address and open nothing |
+| `beacon logout` | End the sign-in. Give the address when there are several |
+
+With `BEACON_URL` and an agent's token in `BEACON_TOKEN`, that token is used instead.
+
+<CliHelp of="login logout" />
 
 ## Storage {#storage}
 

@@ -71,16 +71,16 @@ func idOK(id string) bool {
 
 // UploadSendFile stores a file Send's encrypted file, as it arrives, once: size is the length the
 // client announced (-1: none), and what arrives must be the file_size the Send was made with. Only its
-// owner uploads it; its link opens when it is whole.
+// owner, or an agent of theirs that may (sendsFor), uploads it; its link opens when it is whole.
 func (s *Service) UploadSendFile(ctx context.Context, p store.Principal, via, id string, size int64, body io.Reader) (Send, error) {
-	if err := personOnly(p); err != nil {
-		return Send{}, err
-	}
 	if p.Device() {
 		return Send{}, ErrDenied
 	}
 	var want int64
 	check := func(st *state, w who) (*sendRow, error) {
+		if err := st.sendsFor(w, true); err != nil {
+			return nil, err
+		}
 		r, ok := getSend(st.tx, id)
 		switch {
 		case !ok || st.bearer(r.Owner, r.Created, r.Updated) != w.user || !idOK(r.ID):

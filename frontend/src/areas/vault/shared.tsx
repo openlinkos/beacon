@@ -247,9 +247,11 @@ const grantModes: Record<GrantMode, Permission> = { use: 'view_without_secrets',
 export const modes = Object.keys(grantModes) as GrantMode[]
 
 // grantLabel names an agent's permission as a member's, but for the lowest: an agent is given that to use what it is
-// not shown. grantHelp says what it lets the agent do; place says whether it is on a collection.
+// not shown. grantHelp says what it lets the agent do: use has Beacon put the secret in place, read is for the content
+// itself; place says whether it is on a collection.
 export const grantLabel = (mode: GrantMode) => (mode === 'use' ? msg('Use only') : permissionLabels[grantModes[mode]])
-export const grantHelp = (mode: GrantMode, place?: 'collection') => (mode === 'use' ? msg('The agent can use it in requests, commands and files without being shown the value.')
+export const grantHelp = (mode: GrantMode, place?: 'collection') => (mode === 'use' ? msg('For signing in and running commands, with the value kept out of the conversation and records.')
+  : mode === 'read' ? msg('Also reads the content itself, such as recovery codes.')
   : mode === 'manage' && place !== 'collection' ? msg('Also deletes items for good and gives agents access.') : permissionHelp[grantModes[mode]])
 
 // capabilities are what each permission lets a person do; each gives what the one before it gives, and

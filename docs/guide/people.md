@@ -20,7 +20,7 @@ A role decides what a member can do, and each role includes everything in the ro
 | **Operator** | Also add machines and plan maintenance |
 | **Owner** | Also manage monitors, people and the system's settings |
 
-By default, a user can log in to every machine. Add [access rules](access.md) to limit that. Everyone has a vault of their own, whatever their role.
+By default, a user can log in to every machine. Add [access rules](access.md) to limit that. A member who needs more later can [request it](access-requests.md). Everyone has a vault of their own, whatever their role.
 
 ## Turn on two-factor sign-in {#two-step}
 

@@ -29,7 +29,7 @@ An agent can do only what both its role and its owner's role allow. Within that,
 | **Operator** | `operator` | An operator's, and `secrets:use` |
 | **Owner** | `owner` | An owner's |
 | **Auditor** | `auditor` | An auditor's. Its owner must be an owner or an auditor, who can also make it |
-| **Custom** | `custom` | Those listed for it, with `beacon agent add -scopes` or the API |
+| **Custom** | `custom` | Those listed for it, with `beacon agent add -scopes`, `beacon agent role -scopes` or the API |
 
 - With the role **Owner**, an owner's agent administers Beacon as its owner does: people, agents, collections, settings, **Core** machines. It is never chosen for you.
 - With `accounts:write`, a **Custom** agent manages people and agents, except where a [change](#changes) needs an owner.
@@ -39,6 +39,7 @@ An agent can do only what both its role and its owner's role allow. Within that,
 - A disabled agent is refused everywhere with `agent.disabled`: its tokens, SSH keys and sign-ins. What it has open closes, its [callback](webhooks.md#activity) is not called, and the jobs and self-healing rules it saved do not run. **Enable** gives everything back, so it needs what giving the agent a new token needs, a recent sign-in included; disabling needs only what managing the agent needs.
 - Agents and tokens that an agent made belong to their own owners, and keep working when it is disabled or deleted. The audit log lists what it made.
 - An agent's access is chosen on its page: all machines, clusters and databases, or the machines you name. [Access rules](#access-rules) can add more. It can never reach more than its owner can, and one with the role **Owner** is held to the same.
+- An agent or a person that lacks something can [request it](../guide/access-requests.md). Whoever could give it anyway grants it, never whoever asked.
 - The API takes and returns the role as `role`. `preset`, its earlier name, still works. `GET /api/v1/me` and `whoami` describe an agent's role, owner, access and end in one line, `summary`.
 
 ## Scopes {#scopes}
@@ -105,10 +106,11 @@ Nobody, person or agent, gives more than they have: no role, scope, machine or t
 | Access to all machines, clusters and databases, for an agent or a token | A person, or an agent that has it |
 | The role **Owner** or **Auditor**, or anything about an owner | An owner. An agent must also reach every machine with every account, every cluster and every database, as **All machines, clusters and databases** gives it |
 | A token, an SSH key, the role **Owner** or a new custom scope for an agent | A person must have signed in or entered their password within 10 minutes (`security.recent_sign_in`). This also applies to allowing a client the role **Owner** |
-| A token or an SSH key for an agent that someone let into their own vault | That person |
+| A token or an SSH key for an agent that someone let into their own vault | That person, or `beacon agent` on Beacon's host |
 | Someone's password reset, second factor or email address | `accounts:write`. An agent also needs the role **Owner** |
 | [Settings](config.md) | `config:write` and `accounts:write`. An agent also needs the role **Owner**, except for those under **Monitoring** |
-| The recipients of alerts, the keys of Feishu's callbacks, and buttons in a Telegram channel that has an API address of its own | An owner |
+| The recipients of alerts | An owner, or `beacon config recipients` on Beacon's host |
+| The keys of Feishu's callbacks, and buttons in a Telegram channel that has an API address of its own | An owner |
 | Ending an alert someone else raised | An owner |
 | Resuming access after a pause | An owner, or `beacon ssh resume` on Beacon's host |
 | An agent's [activity callback](webhooks.md#activity) | `config:write`, and what managing the agent needs. Removing it needs only the latter |

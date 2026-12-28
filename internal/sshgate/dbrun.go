@@ -107,10 +107,10 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 	d, ok := g.d.Store.Database(name)
 	p, known := g.livePrincipal(who)
 	if !ok || !known || !p.CoversDatabase(d) && !dbManager(p) && !p.Owner() {
-		return SQLResult{}, fmt.Errorf("%w called %q", ErrNoDatabase, name)
+		return SQLResult{}, fmt.Errorf("%w called %q%s", ErrNoDatabase, name, p.RequestHint())
 	}
 	if !p.Has("machines:ssh") {
-		return SQLResult{}, fmt.Errorf("%w: using a database requires the machines:ssh scope", ErrForbidden)
+		return SQLResult{}, fmt.Errorf("%w: using a database requires the machines:ssh scope%s", ErrForbidden, p.RequestHint())
 	}
 	account, err := g.dbAccount(who, d, in.Account)
 	if err != nil {

@@ -206,6 +206,9 @@ const wordings: [string, string[], Say][] = [
   ['api: input_request', ['{text}; asks {name}'], (v, w) => ({ name: v.text, detail: w.t('{name} is asked', v) })], // for a personal vault
   ['api: input_fill', ['{text} of {who}', '?; attempt {count}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.count && w.t('{count} attempts', v)) })],
   ['api: input_decline', ['{text} of {who}', '?; {what}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.what) })],
+  // of a request for access: what it asks for, which GET /audit names in the reader's language while the request is kept
+  ['api: access_request', ['{who}: {what}'], v => ({ name: v.what, detail: '' })],
+  ['api: access_request_grant access_request_refuse access_request_withdraw', ['{who}: {what}', '?; {note}'], (v, w) => ({ name: v.what, detail: wide(w.t('asked by {who}', v), v.note) })],
   ['bridge: push_token push_token_rotate', ['monitor {name}'], (v, w) => w.t('Monitor') + ' ' + v.name],
   ['bridge: agent_create', ['{owner} {preset} {access} until {time}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w), w.t('Until {when}', { when: v.time }))],
   ['bridge: agent_create', ['{owner} {preset} {access}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w))],
@@ -289,6 +292,8 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.item.clone', ['as {id}', '?, without secrets'], (v, w) => v.$1 ? w.t('without secrets') : ''],
   ['vault: vault.item.takeover', ['from {who}\'s vault to ', '{place}'], (v, w) => w.t('{who}\'s vault', v) + ' → ' + part('.place', v.place, w)],
   ['vault: vault.item.reveal vault.item.copy vault.item.fill', ['{field}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(field(v.field, w), v.who && w.t('emergency access to {who}\'s vault', v))],
+  ['vault: vault.item.use', ['{method} {address} with {fields} in the body'], (v, w) => wide(v.method + ' ' + v.address, w.t('In the body: {fields}', { fields: fields(v.fields, w) }))],
+  ['vault: vault.item.lend', ['{field} for {program} on {computer}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(w.t('Used the {field} for {program} on {machine}', { field: lower(v.field, w), program: v.program, machine: v.computer }), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(usedOn(v, w), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use_result', ['{method} {address}: {outcome}'], (v, w) => wide(v.method + ' ' + v.address, part('.answer', v.outcome, w))],
   ['vault: vault.item.link', ['{fields} to {at}'], (v, w) => wide(fields(v.fields, w), linkedTo(v.at, w))],
@@ -447,6 +452,9 @@ export const placeKinds: Record<string, string> = {
 
 const fields = (names: string, w: Words) => names.split(', ').map(f => field(f, w)).join(', ')
 
+// lower is fields inside a sentence.
+const lower = (names: string, w: Words) => names.split(', ').map(f => field(f, w).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())).join(', ')
+
 // linkedTo says a place that uses an item's value, "KIND NAME (DESTINATION)" in the record.
 function linkedTo(text: string, w: Words): string {
   const [, kind, name, address] = /^(\S+) ([\s\S]*?)(?: \(([^()]*)\))?$/.exec(text) ?? ['', '', text, '']
@@ -474,7 +482,7 @@ export function placeAddress(address: string, w: Pick<Words, 't'>): string {
 // usedOn says what of an item was used on a machine, for a command or for a file: and of which item, where what shows
 // it does not say so already.
 function usedOn(v: Values, w: Words, item?: string): string {
-  const vars = { machine: v.machine, item: item ?? '', field: v.field.split(', ').map(f => field(f, w).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())).join(', ') }
+  const vars = { machine: v.machine, item: item ?? '', field: lower(v.field, w) }
   if (v.what === 'a file') return item ? w.t('Used the {field} of {item} for a file on {machine}', vars) : w.t('Used the {field} for a file on {machine}', vars)
   return item ? w.t('Used the {field} of {item} for a command on {machine}', vars) : w.t('Used the {field} for a command on {machine}', vars)
 }

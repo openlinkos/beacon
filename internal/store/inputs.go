@@ -421,12 +421,16 @@ func (s *Store) KeepInputAnswer(id string, status int, answer []byte) (InputRequ
 	return r, err
 }
 
-// PruneInputs forgets the requests whose time is over.
+// PruneInputs forgets the input requests and the access requests whose time is over.
 func (s *Store) PruneInputs() (int, error) {
 	n := 0
 	err := s.db.Update(func(tx kv.Tx) error {
-		var err error
-		n, err = pruneInputs(tx, s.now())
+		inputs, err := pruneInputs(tx, s.now())
+		if err != nil {
+			return err
+		}
+		access, err := pruneAccessRequests(tx, s.now())
+		n = inputs + access
 		return err
 	})
 	return s.deleted(n, err)

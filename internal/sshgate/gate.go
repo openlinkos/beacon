@@ -522,9 +522,9 @@ func (g *Gate) mayPause(who Actor, resume bool) error {
 		return nil
 	}
 	if resume {
-		return ErrResumeForbidden
+		return fmt.Errorf("%w%s", ErrResumeForbidden, p.RequestHint())
 	}
-	return fmt.Errorf("%w: pausing SSH access requires the machines:write scope", ErrForbidden)
+	return fmt.Errorf("%w: pausing SSH access requires the machines:write scope%s", ErrForbidden, p.RequestHint())
 }
 
 // SetPaused pauses or resumes access, for who may (mayPause). Pausing closes every open client connection
@@ -598,14 +598,14 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 	}
 	t, ok := g.principal(who)
 	if !ok || !t.Has("machines:ssh") {
-		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: access requires the machines:ssh scope", ErrForbidden)
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: access requires the machines:ssh scope%s", ErrForbidden, t.RequestHint())
 	}
 	if who.Cred != "" && !g.d.Store.CredentialLive(who.Cred, t) {
 		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: the SSH credential is no longer valid", ErrForbidden)
 	}
 	m, found := g.d.Store.Machine(name)
 	if found && t.Reaches(name) && len(t.Grants(m)) == 0 { // reached, as none of its accounts
-		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: %s as any of its accounts (%s)", ErrDenied, m.Name, strings.Join(m.AccountNames(), ", "))
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w: %s as any of its accounts (%s)%s", ErrDenied, m.Name, strings.Join(m.AccountNames(), ", "), t.RequestHint())
 	}
 	if !found || !t.Reaches(name) {
 		list := strings.Join(g.reachable(t), ", ")
@@ -615,7 +615,7 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 		if !found {
 			return store.Machine{}, store.Principal{}, fmt.Errorf("%w called %q; machines you reach: %s", ErrNoMachine, name, list)
 		}
-		return store.Machine{}, store.Principal{}, fmt.Errorf("%w %s; machines you reach: %s", ErrForbidden, name, list)
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w %s; machines you reach: %s%s", ErrForbidden, name, list, t.RequestHint())
 	}
 	return m, t, nil
 }
@@ -655,7 +655,7 @@ func (g *Gate) admitAny(who Actor, name, account string) (store.Machine, error) 
 		return store.Machine{}, fmt.Errorf("%w: %s has no account %q; its accounts are %s", ErrDenied, m.Name, account, strings.Join(m.AccountNames(), ", "))
 	}
 	if !allowed(account) {
-		return store.Machine{}, fmt.Errorf("%w: %s as %s; you may use it as: %s", ErrDenied, m.Name, account, grantWords(p.Grants(m)))
+		return store.Machine{}, fmt.Errorf("%w: %s as %s; you may use it as: %s%s", ErrDenied, m.Name, account, grantWords(p.Grants(m)), p.RequestHint())
 	}
 	m.User = account
 	return m, nil

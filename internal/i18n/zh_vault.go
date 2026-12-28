@@ -50,7 +50,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	// the agent tools, as the console's API page describes them
 	"List the vault items granted to the caller, without their secrets.": "列出授权给调用方的密码库条目，不含密钥。",
 
-	"Send a request with a granted login's or API credential's secret, which the caller never sees.": "用已授权的登录或 API 凭据代为发送请求，调用方始终看不到密钥。",
+	"Send a request with a granted login's or API credential's secret in its header or body.": "发送请求，在请求头或内容里填入已授权的登录信息或 API 凭据。",
 
 	"Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit.": "凭查看授权读取密码库条目的密钥和当前 TOTP 验证码，并把原因写入操作日志。",
 
@@ -680,7 +680,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Remove API key":                   "移除 API 密钥",
 	"Size limits":                      "大小限制",
 	"Use only":                         "仅使用",
-	"The agent can use it in requests, commands and files without being shown the value.": "Agent 可以在请求、命令和文件里使用密钥，但看不到内容。",
+	"For signing in and running commands, with the value kept out of the conversation and records.": "用于登录和运行命令，密钥不写入对话和记录。",
 	"%s created vault item %s via %s":                     "%[1]s 经 %[3]s 新建了密码库条目 %[2]s",
 	"%s changed vault item %s via %s":                     "%[1]s 经 %[3]s 修改了密码库条目 %[2]s",
 	"%s cloned vault item %s via %s":                      "%[1]s 经 %[3]s 克隆了密码库条目 %[2]s",
@@ -706,6 +706,14 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"username":    "用户名",
 	"secret":      "密钥",
 	"private key": "私钥",
+
+	// what else a grant is for, and the records of its use
+	"Also reads the content itself, such as recovery codes.": "还能读取内容本身，例如恢复码。",
+	"Request sent without the secret":                        "发送请求（不含密钥）",
+	"Secret given to a program":                              "程序使用了密钥",
+	"In the body: {fields}":                                  "放在请求内容里：{fields}",
+	"Used the {field} for {program} on {machine}":            "在 {machine} 上运行 {program} 时使用了{field}",
+	"%s used the %s of vault item %s on its own computer":    "%[1]s 在自己的电脑上使用了密码库条目 %[3]s 的%[2]s",
 
 	// links, and the credentials Beacon keeps for its own use
 	"System credentials":                      "系统凭据",

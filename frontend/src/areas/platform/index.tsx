@@ -2,6 +2,7 @@
 // pages, one's own account, signing in and the pages one-time links open, all on the REST API.
 import { api } from '../../lib/api'
 import { href } from '../../lib/router'
+import { AccessRequestsPage } from './access-requests'
 import { AccountPage } from './account'
 import { ConnectedExtensionPage, ConnectExtensionPage } from './extension'
 import { AgentsPage } from './agents'
@@ -33,6 +34,7 @@ export const platform: Area = {
     { key: 'groups', label: msg('Groups'), path: '/groups', icon: 'group', scope: 'status:read' },
     { key: 'agents', label: msg('Agents'), path: '/agents', under: ['/inputs'], icon: 'bot' },
     { key: 'tokens', label: msg('Tokens'), path: '/tokens', icon: 'key-round' },
+    { key: 'access-requests', label: msg('Access requests'), path: '/access-requests', icon: 'shield' },
     { key: 'settings-general', label: msg('General'), path: '/settings/general', icon: 'settings', scope: 'config:write|accounts:write', when: me => me.features.settings && me.kind !== 'agent' },
     { key: 'settings-security', label: msg('Security'), path: '/settings/security', icon: 'shield', scope: 'config:write|accounts:write', when: me => me.features.settings && me.kind !== 'agent' },
     { key: 'settings-storage', label: msg('Storage'), path: '/settings/storage', icon: 'database', scope: 'config:write|accounts:write', when: me => me.features.settings && me.kind !== 'agent' },
@@ -55,6 +57,8 @@ export const platform: Area = {
     { path: '/agents', render: () => <AgentsPage /> },
     { path: '/agents/:name', render: ({ params }) => <AgentsPage selected={params.name} /> },
     { path: '/inputs/:id', render: ({ params }) => <><AgentsPage /><InputDialog key={params.id} id={params.id} /></> },
+    { path: '/access-requests', render: () => <AccessRequestsPage /> },
+    { path: '/access-requests/:id', render: ({ params }) => <AccessRequestsPage selected={params.id} /> },
     { path: '/tokens', render: () => <TokensPage /> },
     { path: '/tokens/:name', render: ({ params }) => <TokensPage selected={params.name} /> },
     { path: '/account', render: () => <AccountPage /> },

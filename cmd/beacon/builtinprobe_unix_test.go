@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,12 +74,12 @@ func TestBuiltinProbe(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&state)
 		return len(state.Locations) == 1 && state.Locations[0].Location == "beacon" && state.Locations[0].Status == "up"
 	})
-	vmMu.Lock()
-	defer vmMu.Unlock()
-	for _, b := range imported {
-		if strings.Contains(b, "extra_label=location%3Dbeacon") && strings.Contains(b, `probe_success{`) && strings.Contains(b, `instance="`+site.URL+`/"`) {
-			return
-		}
-	}
-	t.Errorf("VictoriaMetrics got no probe_success of location beacon: %q", imported)
+	// The gateway judges a result before it passes it on, so the verdict may be there first.
+	h.wait("VictoriaMetrics has probe_success of location beacon", func() bool {
+		vmMu.Lock()
+		defer vmMu.Unlock()
+		return slices.ContainsFunc(imported, func(b string) bool {
+			return strings.Contains(b, "extra_label=location%3Dbeacon") && strings.Contains(b, `probe_success{`) && strings.Contains(b, `instance="`+site.URL+`/"`)
+		})
+	})
 }

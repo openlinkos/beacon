@@ -179,6 +179,13 @@ const codes: Record<string, string> = {
   'input.no_target': msg('What this request changes is not there any more.'),
   'input.failed': msg('The call failed.'),
   'input.interrupted': msg('The call was interrupted. Check whether it took effect.'),
+  'access_request.not_found': msg('This access request is gone, or closed to you.'),
+  'access_request.closed': msg('This request is closed: it was answered or has expired.'),
+  'access_request.held': msg('You have this already.'),
+  'access_request.own': msg('Someone else has to answer your request.'),
+  'access_request.refused': msg('This was refused in the last 24 hours.'),
+  'access_request.role': msg('Your role does not use this. Request a role first.'),
+  'access_request.too_many': msg('Too many requests in 24 hours. Try again later.'),
   'agent.exists': msg('An agent with this name exists.'),
   'agent.changed': msg('Someone changed this meanwhile. Try again.'),
   'agent.disabled': msg('This agent is disabled.'),
@@ -913,6 +920,9 @@ function known(line: string): string | undefined {
   return undefined
 }
 
+// A refusal for lack of a role or access ends in how to ask for it (store.Principal.RequestHint).
+const hint = "; ask for it on the console's Access requests page"
+
 // say is a text of the server's in our words, line by line, and as it is where we have none.
 export function say(text: string): string {
   return text.split('\n').map(line => known(line.trim()) ?? line.replace(/^bad input: /, '')).join('\n')
@@ -920,6 +930,7 @@ export function say(text: string): string {
 
 // refusal is what a person reads for an error of the API.
 export function refusal(status: number, code: string, message: string): string {
+  if (message.endsWith(hint)) return join(refusal(status, code, message.slice(0, -hint.length)), speech.t(msg('You can request access.')))
   const lines = message.split('\n').map(line => line.trim()).filter(Boolean)
   const said = lines.map(known)
   if (said.some(Boolean)) { // the lines without words wait for the next try, unless they can be read

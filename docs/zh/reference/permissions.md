@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3bc1d2c9
+sourceHash: sha256-6dfe767b
 ---
 
 # 权限
@@ -33,7 +33,7 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 | **操作员** | `operator` | 与成员的操作员相同，加上 `secrets:use` |
 | **所有者** | `owner` | 与成员的所有者相同 |
 | **审计员** | `auditor` | 与成员的审计员相同。它的所有者必须是所有者或审计员，审计员也可以自己创建 |
-| **自定义** | `custom` | 单独列出，用 `beacon agent add -scopes` 或 API 设置 |
+| **自定义** | `custom` | 单独列出，用 `beacon agent add -scopes`、`beacon agent role -scopes` 或 API 设置 |
 
 - 角色选**所有者**后，所有者的 Agent 可以代为管理 Beacon：成员、Agent、集合、设置和标为**核心**的机器。这个角色不会默认选中，需要自己选择。
 - 角色为**自定义**的 Agent 有 `accounts:write` 时可以管理成员和 Agent，但[需要所有者的修改](#changes)除外。
@@ -43,6 +43,7 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 - Agent 停用后，它的令牌、SSH 密钥和登录在任何地方都会被拒绝，返回 `agent.disabled`。正在进行的连接会断开，不再调用它的[操作回调](webhooks.md#activity)，它保存的作业和自愈规则也不会执行。点**启用**即可恢复。停用只需要能管理这个 Agent；启用等于重新交给它凭据，要求与给它创建令牌相同，包括近期登录过。
 - 由 Agent 创建的其他 Agent 和令牌归各自的所有者，它停用或删除后仍然有效。操作日志里能查到它创建了哪些。
 - Agent 能使用什么在它的页面上选择：所有机器、集群和数据库，或者指定的机器。[授权规则](#access-rules)可以在此之外增加。Agent 能用的不会超出所有者能用的范围，角色为**所有者**的 Agent 也一样。
+- Agent 或成员缺少权限时可以提出[授权申请](../guide/access-requests.md)，由本来就有权授权的人处理，申请人不能给自己授权。
 - 在 API 中，角色的字段是 `role`，旧名 `preset` 仍然可用。`GET /api/v1/me` 和 `whoami` 的 `summary` 用一句话说明 Agent 的角色、所有者、访问范围和有效期。
 
 ## 作用域 {#scopes}
@@ -109,10 +110,11 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 | 让 Agent 或令牌访问全部机器、集群和数据库 | 成员，或自己有这项权限的 Agent |
 | **所有者**或**审计员**角色，或对所有者的任何修改 | 所有者。Agent 还要能用全部账号访问全部机器，并能访问全部集群和数据库，给它选择**全部机器、集群和数据库**即可 |
 | 给 Agent 添加令牌或 SSH 密钥，把角色改为**所有者**，增加自定义作用域 | 成员需要 10 分钟内登录过或输入过密码（`security.recent_sign_in`）。在授权页面上为客户端选择**所有者**时也一样 |
-| 给能打开某个成员个人密码库的 Agent 添加令牌或 SSH 密钥 | 这个成员本人 |
+| 给能打开某个成员个人密码库的 Agent 添加令牌或 SSH 密钥 | 这个成员本人，或在 Beacon 的主机上用 `beacon agent` |
 | 重设成员的密码或两步验证，修改成员的邮箱地址 | `accounts:write`。Agent 的角色还要是**所有者** |
 | [设置](config.md) | `config:write` 和 `accounts:write`。Agent 的角色还要是**所有者**，**监控**里的设置除外 |
-| 告警接收人，飞书回调的密钥，使用自定义 API 地址的 Telegram 渠道的聊天内操作 | 所有者 |
+| 告警接收人 | 所有者，或在 Beacon 的主机上用 `beacon config recipients` |
+| 飞书回调的密钥，使用自定义 API 地址的 Telegram 渠道的聊天内操作 | 所有者 |
 | 结束别人发出的告警 | 所有者 |
 | 暂停后恢复访问 | 所有者，或在 Beacon 的主机上用 `beacon ssh resume` |
 | Agent 的[操作回调](webhooks.md#activity) | `config:write`，并能管理这个 Agent。移除回调只需要能管理它 |

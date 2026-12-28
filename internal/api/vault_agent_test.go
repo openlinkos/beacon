@@ -96,7 +96,7 @@ func TestVaultAgentWrites(t *testing.T) {
 	grant("alice", personal, "own", http.StatusBadRequest, "bad_input")
 
 	// a person's own, whatever the grants
-	for _, path := range []string{"preferences", "sends", "emergency-access"} {
+	for _, path := range []string{"preferences", "emergency-access"} {
 		do(agent, "GET", "/api/v1/vault/"+path, "", http.StatusForbidden, "auth.person_required")
 	}
 }

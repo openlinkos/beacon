@@ -60,7 +60,7 @@ func (b *Bridge) CreateShareLink(ctx context.Context, who Actor, kind, id string
 	}
 	p, ok := b.caller(who)
 	if kind == "alert" && ok && p.Agent != "" && !p.Has("status:read") {
-		return SharedLink{}, fmt.Errorf("%w: sharing an alert needs status:read, which you do not hold", ErrForbidden)
+		return SharedLink{}, fmt.Errorf("%w: sharing an alert needs status:read, which you do not hold%s", ErrForbidden, p.RequestHint())
 	}
 	if kind == "session" && !cliActor(who) {
 		r, found := b.d.Store.Session(id)

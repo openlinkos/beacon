@@ -62,6 +62,7 @@ const pages: [string, RegExp][] = [
   ['sessions', /^\/(sessions|shared-sessions|share-links)/],
   ['command-records', /^\/commands/],
   ['file-transfers', /^\/file-transfers/],
+  ['access-requests', /^\/access-requests/],
   ['access-rules', /^\/(access-rules|access)/],
   ['ssh-access', /^\/ssh(\/|$)/],
   ['collections', /^\/vault\/(collections|grants)/],
@@ -292,9 +293,15 @@ export const details = (): { routes: Record<string, Detail>; types: Record<strin
 
 /** What the codes mean that the console has no words for, or says to a person at the screen and not to a program. */
 const more: Record<string, Words> = {
+  'access_request.held': { en: 'You have what you ask for already.', zh: '已经有申请的权限。' },
+  'access_request.own': { en: 'You asked for it, or your owner did, so somebody else answers it.', zh: '申请由你或你的所有者提出，需要由其他人处理。' },
+  'access_request.person_lacks': { en: "The agent's owner has not got it either. The owner asks for it first.", zh: 'Agent 的所有者也没有这项权限，需要所有者先申请。' },
+  'access_request.refused': { en: 'The same was refused within 24 hours. The message has the note.', zh: '同样的申请 24 小时内被拒绝过，error 里有备注。' },
+  'access_request.role': { en: 'Your role does not use this. Ask for a role that does first.', zh: '当前角色用不到这项权限，请先申请合适的角色。' },
+  'access_request.sign_in': { en: 'The sign-in you ask with would not cover it. The message says how to sign in instead.', zh: '当前的登录方式用不上这项权限，error 会说明该怎样登录。' },
   'auth.required': { en: 'The request has no token.', zh: '没有提供令牌。' },
   'auth.invalid': { en: 'The token is unknown, expired or revoked.', zh: '令牌不存在、已过期或已撤销。' },
-  'auth.scope': { en: 'The token lacks the scope of the route, or its owner’s role does not allow it.', zh: '令牌缺少接口需要的作用域，或所属成员的角色不允许。' },
+  'auth.scope': { en: 'The token lacks the scope of the route, or its owner’s role does not allow it. The message says how to ask for it.', zh: '令牌缺少接口需要的作用域，或所属成员的角色不允许。error 会说明怎样申请。' },
   bad_input: { en: 'The request is not what the route takes. The message says which part.', zh: '请求不符合接口要求，error 会说明是哪一处。' },
   upstream: { en: 'Something Beacon needs did not answer, such as VictoriaMetrics.', zh: 'Beacon 依赖的服务没有响应，例如 VictoriaMetrics。' },
   'config.invalid': { en: 'The configuration would not pass. The message says why.', zh: '配置未通过检查，error 会说明原因。' },
@@ -350,6 +357,9 @@ const more: Record<string, Words> = {
 /** The status of the codes whose handlers do not name the two together: those of a list's results, or of a call made
  * for somebody, have none. */
 const statuses: Record<string, string> = {
+  'access_request.held': '409',
+  'access_request.person_lacks': '409',
+  'access_request.role': '409',
   'alert.acknowledged': 'results',
   'alert.silenced': 'results',
   'input.failed': 'results',

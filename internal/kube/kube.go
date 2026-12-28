@@ -223,13 +223,13 @@ func (s *Service) mayManage(who sshgate.Actor, critical bool) error {
 // manages is mayManage for a principal as it is now.
 func manages(p store.Principal, critical bool) error {
 	if !p.Has("machines:write") {
-		return fmt.Errorf("%w: changing clusters requires the machines:write scope", ErrForbidden)
+		return fmt.Errorf("%w: changing clusters requires the machines:write scope%s", ErrForbidden, p.RequestHint())
 	}
 	if !p.IsAll() {
-		return fmt.Errorf("%w: changing clusters requires access to all machines, as changing machines does", ErrForbidden)
+		return fmt.Errorf("%w: changing clusters requires access to all machines, as changing machines does%s", ErrForbidden, p.RequestHint())
 	}
 	if critical && !p.Administers() {
-		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon kube on the host, marks a cluster critical or changes a critical one", ErrForbidden)
+		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon kube on the host, marks a cluster critical or changes a critical one%s", ErrForbidden, p.RequestHint())
 	}
 	return nil
 }

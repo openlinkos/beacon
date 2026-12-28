@@ -167,7 +167,7 @@ func TestCallAPI(t *testing.T) {
 		{"method": "GET", "path": "/api/v1/me/sessions"},
 		{"method": "POST", "path": "/api/v1/connection-tokens", "body": args{}},
 		{"method": "GET", "path": "/api/v1/machines/web/terminal"},
-		{"method": "PUT", "path": "/api/v1/vault/sends/x/file"},
+		{"method": "GET", "path": "/api/v1/vault/emergency-access"},
 	} {
 		if out, failed := do(root, in); !failed || out.Status != 403 || out.Code != "auth.person_required" {
 			t.Errorf("%v %v: %+v", in["method"], in["path"], out)
@@ -268,6 +268,7 @@ func TestCallAPILeavesFilesOut(t *testing.T) {
 		url, note    string
 	}{
 		{"POST", "/api/v1/vault/export", nil, "http://localhost:17001/api/v1/vault/export", "--data @BODY.json -o FILE"},
+		{"POST", "/api/v1/vault/items/x/lend", nil, "http://localhost:17001/api/v1/vault/items/x/lend", "--data @BODY.json -o FILE"},
 		{"POST", "/api/v1/vault/import", nil, "http://localhost:17001/api/v1/vault/import", "application/json' --data-binary @FILE"},
 		{"GET", "/api/v1/sessions/20261102-100000-abcdef-1/recording", nil, "http://localhost:17001/api/v1/sessions/20261102-100000-abcdef-1/recording", "-o FILE"},
 		{"PUT", "/api/v1/machines/web/files/content", args{"path": "/tmp/it's here"}, "http://localhost:17001/api/v1/machines/web/files/content?path=%2Ftmp%2Fit%27s+here", "--data-binary @FILE"},

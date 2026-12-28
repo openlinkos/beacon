@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -48,11 +49,21 @@ func TestMCPVaultTools(t *testing.T) {
 	}
 	const secret = "fixture-credential-api"
 	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "text/plain")
+		switch cookie := r.Header.Get("Cookie"); {
+		case r.URL.Path == "/v1/session" && string(sent) == `{"key":"`+secret+`"}` && r.Header.Get("Authorization") == "":
+			w.Header().Set("Set-Cookie", "session=s1")
+			_, _ = w.Write([]byte("signed in"))
+			return
+		case r.URL.Path == "/v1/orders" && cookie == "session=s1" && r.Header.Get("Authorization") == "":
+			_, _ = w.Write([]byte("3 orders"))
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer "+secret {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		w.Header().Set("Content-Type", "text/plain")
 		if r.URL.Path == "/v1/me" {
 			_, _ = w.Write([]byte("you sent " + secret))
 			return
@@ -73,7 +84,7 @@ func TestMCPVaultTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	item, err := v.CreateItem(ctx, owner, "console", vault.ItemInput{Type: vault.TypeAPI, Name: &name, CollectionIDs: &[]string{coll.ID},
-		Content: vault.Content{API: &vault.API{Endpoint: &ep, Secret: &sec}}})
+		Content: vault.Content{API: &vault.API{Endpoint: &ep, Secret: &sec, Methods: []string{"POST"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,9 +137,20 @@ func TestMCPVaultTools(t *testing.T) {
 			t.Errorf("an entry's run and reason: %+v", u)
 		}
 	}
+	// in the body where the agent marks it, as an object and as its text; the answer is a session to go on with
+	for _, body := range []any{map[string]any{"key": map[string]any{"$secret": "secret"}}, `{"key": {"$secret": "secret"}}`} {
+		if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "method": "POST", "path": "/session", "body": body}); answer.IsError ||
+			!strings.Contains(text, "signed in") || !strings.Contains(text, `"set_cookie":["session=s1"]`) || strings.Contains(text, secret) {
+			t.Fatalf("a sign-in: %v %s", answer.IsError, text)
+		}
+	}
+	if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/orders", "headers": map[string]any{"Cookie": "session=s1"}, "without_secret": true}); answer.IsError ||
+		!strings.Contains(text, "3 orders") {
+		t.Fatalf("with the session: %v %s", answer.IsError, text)
+	}
 	// a service that says the secret back
 	if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/me"}); answer.IsError || strings.Contains(text, "you sent") ||
-		!strings.Contains(text, `"note":"the answer held the secret that was sent`) {
+		!strings.Contains(text, `"note":"the answer held the secret, so only its status is given`) {
 		t.Fatalf("an answer with the secret: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "use_secret", in); !answer.IsError || !strings.Contains(text, "secret.reflected: ") {

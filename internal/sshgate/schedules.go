@@ -134,7 +134,7 @@ func (g *Gate) scheduleMaker(who Actor) (store.Principal, error) {
 	case !p.ActsForPerson():
 		return store.Principal{}, fmt.Errorf("%w: saved jobs are a person's or an agent's; a token of its own runs jobs only by hand", ErrForbidden)
 	case !p.Has("machines:ssh"):
-		return store.Principal{}, fmt.Errorf("%w: jobs require the machines:ssh scope", ErrForbidden)
+		return store.Principal{}, fmt.Errorf("%w: jobs require the machines:ssh scope%s", ErrForbidden, p.RequestHint())
 	}
 	return p, nil
 }

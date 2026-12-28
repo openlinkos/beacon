@@ -3,7 +3,9 @@
 //
 //	beacon serve [-data-dir path] [-listen :17001] [-gateway-listen :17006] [-ssh-listen :17002]
 //	beacon config import DIR [-dry-run] | config export DIR | config history | config revert VERSION | config rules-token [-rotate]
-//	beacon setup | user list|invite|disable|enable|role|reset | agent add|list|remove
+//	beacon config recipients list|set|remove
+//	beacon setup | user list|invite|withdraw|disable|enable|role|reset|sign-out|remove|group
+//	beacon agent add|list|role|machines|until|token|ssh-key|disable|enable|remove
 //	beacon token create NAME -scopes a,b [-expires 365d] [-ssh-key KEY|@FILE] [-machines all|a,b]
 //	beacon token list | token revoke NAME
 //	beacon token ssh-key NAME add KEY|@FILE | remove FINGERPRINT; token machines NAME a,b|all
@@ -13,6 +15,8 @@
 //	beacon silence list | silence expire ID
 //	beacon audit verify | storage check | storage migrate --to postgres
 //	beacon enroll probe|host|heartbeat|rules NAME [-rotate]
+//	beacon login URL [-agent NAME] | logout [URL]
+//	beacon vault run -env NAME=ITEM[:FIELD] [--] COMMAND [ARG...]
 //	beacon drill fail 15m | drill off | drill status
 //	beacon healthcheck [-url http://127.0.0.1:17001/livez]
 //	beacon version
@@ -89,18 +93,34 @@ func usage(w io.Writer) {
   beacon config export DIR                    write them there in the same layout
   beacon config history [-limit 20] | config revert VERSION [-note TEXT]
   beacon config rules-token [-rotate]         print or rotate the rule engine's bearer token
+  beacon config recipients list | config recipients remove NAME
+  beacon config recipients set NAME [-feishu OPEN_ID|-] [-telegram USER_ID|-] [-slack MEMBER_ID|-]
+                                              who is notified of alerts and may act on them in the chat; no
+                                              token may set it, and an ID may come before its chat is set up
   beacon setup                                print the one-time link that makes the first account, an owner
   beacon user list | user invite -role oncall [-note TEXT]
                                               people, and a one-time link that invites someone
+  beacon user withdraw ID                     take back an invitation, by its ID in user list
   beacon user disable NAME | user enable NAME | user role NAME ROLE
   beacon user reset NAME                      a link for a new password; it also removes their SSH keys,
                                               passkeys and security keys
   beacon user two-factor-reset NAME           for someone who lost their authenticator and recovery codes
+  beacon user sign-out NAME                   end their console sessions; they may sign in again
+  beacon user remove NAME                     delete someone for good, with their agents and their personal vault
+  beacon user group list | add NAME [-description TEXT] | remove NAME | put NAME USER… | take NAME USER…
+                                              the groups access rules and the vault's collections name
   beacon agent add NAME -owner USER [-role oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
+         [-until END]
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
+  beacon agent role NAME ROLE | agent role NAME -scopes a,b
+                                              give an agent another role, within its owner's; owner: it
+                                              administers Beacon as its owner does
   beacon agent machines NAME all|a,b|none     the machines an agent reaches; all: every machine, cluster
                                               and database its owner does, later ones included
+  beacon agent until NAME END|never           when an agent ends, with every credential it has (72h, 2026-12-31)
+  beacon agent token NAME [-expires 365d]     another token for it, when its own is lost or ends
+  beacon agent ssh-key NAME add KEY|@FILE | agent ssh-key NAME remove FINGERPRINT
   beacon agent disable NAME | agent enable NAME
                                               refuse every credential of an agent, and end what it has open
   beacon agent callback NAME -url URL         tell an agent what people and agents do, as it is recorded
@@ -168,10 +188,14 @@ func usage(w io.Writer) {
   beacon vault export -collection NAME -password-file FILE -out FILE
                                               a collection, without the console (password-protected)
   beacon vault purge                          delete what the trash held for 30 days and expired Sends now
-  beacon vault run -env NAME=ITEM[:FIELD] [-env ...] [--] COMMAND [ARG...]
-                                              run a command here with secrets of the vault in its environment,
-                                              taken out of what it prints: on any machine, with an agent's
-                                              token that may read them in BEACON_TOKEN and BEACON_URL
+  beacon vault run -env NAME=ITEM[:FIELD] [-file NAME=ITEM[:FIELD]] [...] [--] COMMAND [ARG...]
+                                              run a command here with secrets of the vault in its environment, or
+                                              in files the variables name, taken out of what it prints: on any
+                                              computer, as the agent signed in with beacon login, or the one whose
+                                              token is in BEACON_TOKEN, with BEACON_URL
+  beacon login https://BEACON [-agent NAME] [-no-browser]
+                                              sign this computer's command line in as an agent, in the browser
+  beacon logout [https://BEACON]              end that sign-in
   beacon audit verify [-data-dir DIR] [-from-seq N]
                                               check the audit log's hash chain from a checkpoint (default: all)
   beacon storage check [-data-dir DIR]        the database's health: integrity, buckets, audit chain
@@ -181,7 +205,7 @@ func usage(w io.Writer) {
   beacon drill fail 15m | drill off | drill status
   beacon healthcheck [-url URL]               exit 0 when the service answers (the image's health check)
   beacon version
-Commands other than serve and vault run reach the running service through the data directory: BEACON_DATA_DIR names it
+Commands other than serve, login, logout and vault run reach the running service through the data directory: BEACON_DATA_DIR names it
 (the -data-dir it was started with; /var/lib/beacon by default).
 Roles: `+strings.Join(store.Roles, ", ")+`; agents' presets: `+strings.Join(store.Presets, ", ")+`
 Scopes (for machines' tokens and experts): `+strings.Join(store.Scopes, ", ")+`
@@ -224,6 +248,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return silenceCmd(args[1:], stdout, stderr)
 	case "vault":
 		return vaultCmd(args[1:], stdout, stderr)
+	case "login":
+		return login(args[1:], os.Stdin, stdout, stderr, openBrowser)
+	case "logout":
+		return logout(args[1:], stdout, stderr)
 	case "audit":
 		return auditCmd(args[1:], stdout, stderr)
 	case "storage":
@@ -1027,14 +1055,14 @@ func serve(args []string, stderr io.Writer) int {
 		}
 		socket := http.NewServeMux()
 		socket.Handle("/v1/config/", ctl.ConfigHandler(cdb))
-		settingsMux := ctl.SettingsHandler(mgr)
+		settingsMux := ctl.SettingsHandler(mgr, br.AnnounceSettingsChange)
 		socket.Handle("/v1/settings", settingsMux)
 		socket.Handle("/v1/settings/", settingsMux)
 		silences := ctl.SilenceHandler(br)
 		socket.Handle("/v1/silences", silences)
 		socket.Handle("/v1/silences/", silences)
 		people := ctl.PeopleHandler(br)
-		for _, p := range []string{"/v1/setup", "/v1/users", "/v1/users/", "/v1/agents", "/v1/agents/", "/v1/claims"} {
+		for _, p := range ctl.PeoplePaths {
 			socket.Handle(p, people)
 		}
 		socket.Handle("/v1/drill", ctl.DrillHandler(st, br.RecordDrill))

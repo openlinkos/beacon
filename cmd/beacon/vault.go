@@ -17,7 +17,7 @@ import (
 var vaultUsage = `vault import -collection NAME -format FORMAT [-password-file FILE] FILE
 vault export -collection NAME -password-file FILE -out FILE
 vault purge
-vault run -env NAME=ITEM[:FIELD] [--] COMMAND [ARG...]
+vault run -env NAME=ITEM[:FIELD] [-file NAME=ITEM[:FIELD]] [--] COMMAND [ARG...]
 formats: ` + strings.Join(vault.ImportFormats, ", ")
 
 // vaultCmd handles what an operator needs of the vault without the console: import into and export a

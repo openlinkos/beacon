@@ -30,6 +30,8 @@ type Setup struct {
 	Steps []SetupStep `json:"steps"`
 	Left  int         `json:"left"` // how many are not done
 	New   bool        `json:"new"`  // Beacon is still being set up (stillNew)
+	// Lacks says that steps are left out, which the reader's role does not do, and how to ask for one that does.
+	Lacks string `json:"lacks,omitempty"`
 }
 
 // SetupStep is one thing Beacon needs, and whether it has it.
@@ -103,6 +105,9 @@ func (s *Server) Setup(p store.Principal) Setup {
 		}
 	}
 	configures, system := p.Has("config:write"), s.Settings != nil && maySettings(p, false)
+	if p.ActsForPerson() && (!configures || s.Settings != nil && !system) {
+		out.Lacks = "steps that your role does not do are left out; the owner role does them all" + p.RequestHint()
+	}
 
 	if s.Bridge != nil && (p.Person() || p.Has("accounts:write")) {
 		done, err := s.agentConnected(p)

@@ -2,8 +2,22 @@
 
 ## 未发布 {#unreleased}
 
+#### 新增
+
+- 在 Beacon 的主机上可以用 `beacon config recipients` 设置告警接收人，还没有接好聊天工具时也能设置，因此新装的 Beacon 可以全程用脚本完成设置。令牌仍然不能修改接收人。
+- `beacon agent role` 修改已有 Agent 的角色，不超过它的所有者。在主机上把 Agent 改为**所有者**，不再需要移除后重新创建。
+- `beacon agent until`、`beacon agent token` 和 `beacon agent ssh-key` 分别设置 Agent 的截止时间、再输出一个令牌、增减 SSH 密钥。`beacon agent add` 也可以加 `-until`。
+- `beacon user group` 在主机上管理用户组，`beacon user sign-out`、`withdraw` 和 `remove` 分别让成员退出登录、撤回邀请、删除账号。
+- Agent 或成员缺少角色、机器、集群、数据库或密码库内容的授权时，现在可以提出申请：在**用户管理 › 授权申请**页面，用 MCP 工具 `request_access`，或调用 `POST /api/v1/access-requests`。有权授权的人会在**待处理**和邮件里看到，点一下即可授权或拒绝。
+- 因权限不足被拒绝时，提示里现在会写明怎样申请，Agent 通过 MCP、REST、SSH 和 `kubectl` 操作时也一样。
+- 获得**我的密码库**授权的 Agent，现在可以通过 API 列出、创建、修改和删除你的 Send。内容由 Agent 自己加密，Beacon 仍然无法读取。
+- 有**仅使用**权限的 Agent，现在可以登录用表单或 JSON 提交密码的网站和 API，并在登录后的会话里继续操作。
+- 用 `beacon login` 可以让 Agent 的命令行通过浏览器登录，`beacon vault run` 不再需要在环境变量里放令牌。`BEACON_TOKEN` 仍然可用。
+- `beacon vault run` 现在有**仅使用**权限就能用，还可以把 SSH 密钥等放在临时文件里交给程序。
+
 #### 修复
 
+- 通过浏览器登录的 Agent 使用 Kubernetes 集群时，现在会提示这种登录方式不支持集群，需要改用令牌。此前提示的是缺少授权规则。
 - 在 Beacon 启动过程中修改设置，现在会全部生效。此前如果正好在这时更换规则引擎令牌，新令牌会被拒绝，旧令牌仍然可用，直到再次修改设置或重启。
 - 保存设置时如果 Beacon 正好在重新读取设置，保存的内容不再被覆盖。此前可能会暂时恢复成旧设置，下一次修改也会被拒绝。
 - 使用 SQLite 时，修改数据的过程中发生内部错误，不再导致后续修改全部卡住，Beacon 也可以正常停止。

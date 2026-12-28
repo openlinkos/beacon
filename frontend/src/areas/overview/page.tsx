@@ -142,9 +142,13 @@ const attentionKinds: Record<string, { icon: string; to: (a: Attention) => strin
   token: { icon: 'key-round', to: () => '/tokens' },
   maintenance: { icon: 'wrench', to: () => '/maintenance' },
   input: { icon: 'key-round', to: a => '/inputs/' + encodeURIComponent(a.id) },
+  access: { icon: 'shield', to: a => '/access-requests/' + encodeURIComponent(a.id) },
   unheard: { icon: 'bell', to: a => (a.status === 'monitor' ? '/monitors/' + encodeURIComponent(a.id) : '/notifications') },
   channel: { icon: 'bell', to: a => '/notifications/' + encodeURIComponent(a.id) },
 }
+
+// asks is whether someone asks for something: a value, or access. What they ask for is the row's name.
+const asks = (a: Attention) => a.kind === 'input' || a.kind === 'access'
 
 // ToHandle is what is wrong now, of all three functions, and what will be if nobody sees to it, the most urgent
 // first; the passwords at risk are one line each kind, and listed in the vault's report.
@@ -164,6 +168,7 @@ function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']
     if (a.kind === 'unheard') return a.status === 'monitor' ? t('Critical alerts reach nobody') : t('Reach nobody')
     if (a.kind === 'channel') return t('Keeps failing')
     if (a.kind === 'input') return t('{who} asks for a value', { who: a.name })
+    if (a.kind === 'access') return t('{who} requests access', { who: a.name })
     return t('Maintenance')
   }
   const now = (a: Attention) => a.kind === 'machine' || a.kind === 'location' || a.kind === 'job' || a.kind === 'rule' || a.kind === 'unheard' || a.kind === 'channel'
@@ -176,9 +181,9 @@ function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']
     ...alerts.filter(a => !isOwnAlert(a)).map(a => ({ key: 'a' + a.id, to: '/alerts/' + encodeURIComponent(a.id), icon: 'triangle-alert', name: a.title, text: t('Alerting'), tone: 'danger' as const, at: lasting(a.starts_at) })),
     // (a location's own alert says why it is silent)
     ...rows.filter(a => a.kind !== 'location' || !alerts.some(x => x.service === a.id || x.service === 'probe-' + a.id)).map(a => ({
-      key: a.kind + a.id, to: attentionKinds[a.kind]?.to(a) ?? '/', icon: attentionKinds[a.kind]?.icon ?? 'triangle-alert', name: a.kind === 'unheard' && a.status !== 'monitor' ? t('Critical alerts') : a.kind === 'input' ? a.status ?? '' : a.name, text: text(a),
-      tone: a.kind === 'maintenance' || a.kind === 'input' ? undefined : now(a) || (a.days ?? 99) < 7 ? 'danger' as const : 'warning' as const,
-      at: (a.kind === 'maintenance' || a.kind === 'input') && a.at ? format.relative(a.at) : undefined,
+      key: a.kind + a.id, to: attentionKinds[a.kind]?.to(a) ?? '/', icon: attentionKinds[a.kind]?.icon ?? 'triangle-alert', name: a.kind === 'unheard' && a.status !== 'monitor' ? t('Critical alerts') : asks(a) ? a.status ?? '' : a.name, text: text(a),
+      tone: a.kind === 'maintenance' || asks(a) ? undefined : now(a) || (a.days ?? 99) < 7 ? 'danger' as const : 'warning' as const,
+      at: (a.kind === 'maintenance' || asks(a)) && a.at ? format.relative(a.at) : undefined,
     })),
     ...(vault ? [
       ['exposed', t('Exposed'), vault.exposed?.length ?? 0], ['weak', t('Weak passwords'), vault.weak.length], ['reused', t('Reused'), vault.reused.reduce((n, g) => n + g.count, 0)],
