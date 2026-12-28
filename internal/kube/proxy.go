@@ -410,6 +410,9 @@ func (c *call) admit(name, credCluster string) *refusal {
 	if !ok {
 		return &refusal{http.StatusNotFound, "NotFound", "kube.no_cluster", "no cluster called " + name + "; clusters you may use: " + c.usable()}
 	}
+	if !c.p.UsesCluster(cl) && c.p.CoversCluster(cl) { // its access rules let it, and its sign-in does not go with clusters
+		return forbidden("kube.forbidden", "your OAuth sign-in goes with no cluster, though "+c.p.Name()+" may use "+name+": use kubectl with a token of the agent, which its person makes on the console's Agents page")
+	}
 	if !c.p.UsesCluster(cl) {
 		return forbidden("kube.forbidden", "no access rule lets "+c.p.Name()+" use cluster "+name+" (a rule that selects the cluster); clusters you may use: "+c.usable()+c.p.RequestHint())
 	}
