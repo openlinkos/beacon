@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e3ca6ac2
+sourceHash: sha256-84a8348c
 description: "Agent 在 Beacon 的 MCP 服务器上能用的工具，以及它们的参数和作用域。"
 pageClass: rf-page
 ---
@@ -27,7 +27,7 @@ Kubernetes 用 [kubectl](../guide/kubernetes.md)。
 
 调用 REST API 时，有的值不应由 Agent 看到，可以用 `request_input` 请成员[填写](api.md#input-requests)，Agent 只会读到调用是否成功。
 
-Agent 因缺少角色、机器或密码库条目被拒绝时，可以用 `request_access` 提出申请，由[有权授权的人](api.md#access-requests)处理。
+Agent 因缺少角色、机器或密码库条目被拒绝时，可以用 `request_access` 提出申请，由[有权授权的人](api.md#access-requests)处理。所有者[允许它查看名称](../guide/access-requests.md#agent)后，`list_secrets` 加上 `directory`，以及 `list_machines`，会在 `may_ask_for` 里列出可以申请的内容。
 
 ## 身份 {#identity}
 

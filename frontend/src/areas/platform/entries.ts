@@ -213,6 +213,7 @@ const wordings: [string, string[], Say][] = [
   ['bridge: agent_create', ['{owner} {preset} {access} until {time}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w), w.t('Until {when}', { when: v.time }))],
   ['bridge: agent_create', ['{owner} {preset} {access}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w))],
   ['bridge: agent_update', ['{a} -> {b}'], (v, w) => part('.agent', v.a, w) + ' → ' + part('.agent', v.b, w)],
+  ['bridge: .agent', ['{held}, with the directory'], (v, w) => wide(part('.agent', v.held, w), w.t('Names of everything its owner sees'))],
   ['bridge: .agent', ['{held} until {time}'], (v, w) => wide(part('.agent', v.held, w), w.t('Until {when}', { when: v.time }))],
   ['bridge: .agent', ['{preset} {scopes} {access}'], (v, w) => wide(w.role(v.preset), v.scopes.split(',').map(w.scope).join(', '), access(v.access, w))],
   ['bridge: .agent', ['{preset} {access}'], (v, w) => wide(w.role(v.preset), access(v.access, w))],

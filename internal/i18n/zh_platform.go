@@ -175,6 +175,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"vault item %s":                      "密码库条目 %s",
 	"a vault collection":                 "密码库集合",
 	"vault collection %s":                "密码库集合 %s",
+	"names of everything its owner sees": "所有者可见的全部名称",
 	"%s asks for access":                 "%s 申请授权",
 	"%s asks for access via %s: %s":      "%s 通过 %s 申请授权：%s",
 	"%s asks for access via %s: %s (%s)": "%s 通过 %s 申请授权：%s（%s）",
@@ -559,6 +560,12 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Use 2 to 40 lower-case letters, digits, dots, dashes or underscores in the name.": "名称请用 2 到 40 个小写字母、数字、点、短横线或下划线。",
 	"You have an agent called %s. Choose it in the list, or another name.":             "已有名为 %s 的 Agent。请在列表中选择它，或换一个名称。",
 	"Your role or your machines changed meanwhile. Try again.":                         "你的角色或可用机器刚刚发生变化，请重试。",
+
+	// what an agent is shown the names of
+	"Visibility":                         "可见范围",
+	"Only what it was given":             "仅已授权的内容",
+	"Names of everything its owner sees": "所有者可见的全部名称",
+	"Vault items, clusters and databases, for it to request. No secrets.": "包括密码库条目、集群和数据库，供它申请授权，不含密码和密钥。",
 
 	"New agent":         "新建 Agent",
 	"No OAuth sign-ins": "没有 OAuth 登录",

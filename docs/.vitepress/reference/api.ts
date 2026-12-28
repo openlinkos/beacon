@@ -333,6 +333,7 @@ const more: Record<string, Words> = {
   'token.not_renewable': { en: 'This token is not renewed: enrol the machine again, or refresh the sign-in.', zh: '这个令牌不能续期：重新登记机器，或刷新登录。' },
   'token.not_yours': { en: 'A token renews only itself.', zh: '令牌只能为自己续期。' },
   'token.too_soon': { en: 'Renewed less than 24 hours ago.', zh: '24 小时内已经续期过。' },
+  'vault.directory_off': { en: "The agent's owner does not show it the names of what they have. The message says how to ask for that.", zh: 'Agent 的所有者没有开放可见的名称，error 里有申请方法。' },
   // the gateway's, which machines meet
   'location.inactive': { en: 'The location is not in the configuration, or its server has expired.', zh: '配置里没有这个拨测节点，或它的服务器已到期。' },
   'import.too_large': { en: 'More than 200,000 samples or 64 MiB at once; 16 MiB for remote write; 100 samples from a job.', zh: '一次超过 20 万个样本或 64 MiB；remote write 超过 16 MiB；定时任务超过 100 个样本。' },

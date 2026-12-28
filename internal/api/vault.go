@@ -156,6 +156,7 @@ func VaultErrorOf(err error) (status int, code, msg string) {
 		vault.ErrNotFound:          {http.StatusNotFound, "vault.not_found"},
 		vault.ErrDenied:            {http.StatusForbidden, "vault.denied"},
 		vault.ErrUseOnly:           {http.StatusForbidden, "vault.use_only"},
+		vault.ErrDirectoryOff:      {http.StatusForbidden, "vault.directory_off"},
 		vault.ErrConflict:          {http.StatusConflict, "vault.conflict"},
 		vault.ErrReauth:            {http.StatusForbidden, "vault.reauth_required"},
 		vault.ErrPassword:          {http.StatusForbidden, "vault.password_wrong"},
@@ -285,7 +286,11 @@ func vaultListItems(w http.ResponseWriter, r *http.Request, p store.Principal, v
 	f := vault.Filter{Type: q.Get("type"), Folder: q.Get("folder"), Collection: q.Get("collection"), Nested: q.Get("nested") == "true", Search: q.Get("search"),
 		Favourite: q.Get("favourite") == "true", Archived: q.Get("archived") == "true", Trash: q.Get("trash") == "true", URI: q.Get("uri"), RPID: q.Get("rp_id")}
 	items, err := v.List(p, f)
-	vaultAnswer(w, http.StatusOK, map[string]any{"items": items}, err)
+	out := map[string]any{"items": items}
+	if err == nil && q.Get("directory") == "true" {
+		out["may_ask_for"], err = v.Directory(p, f)
+	}
+	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 func vaultCreateItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {

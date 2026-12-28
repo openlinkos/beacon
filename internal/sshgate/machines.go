@@ -153,6 +153,9 @@ type Machines struct {
 	// Databases are the databases Beacon keeps the logins of that the caller may use (MCP's
 	// list_machines; the API lists them at /api/v1/databases).
 	Databases []DatabaseView `json:"databases,omitempty"`
+	// MayAskFor are the clusters and databases the caller was not given and may ask for by name (MCP's
+	// list_machines), when it is an agent that is shown the directory.
+	MayAskFor *store.Directory `json:"may_ask_for,omitempty"`
 	// AnsibleInventory is an Ansible inventory of Machines, when MCP's list_machines is asked for one
 	// (ansible.go; the API answers it at /api/v1/machines?format=ansible).
 	AnsibleInventory string `json:"ansible_inventory,omitempty"`

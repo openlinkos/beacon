@@ -41,7 +41,7 @@ Choose **Another MCP client**. In the bot's settings, add an MCP server with the
 
 ## Change what it may do {#change}
 
-Open the agent under **User management › Agents**. **Basic** shows its role, machines, vault access and end, and each is changed there. A change takes effect on the agent's next request, without signing in again. An agent that needs more than it has can [request it](access-requests.md), and you grant it with one click.
+Open the agent under **User management › Agents**. **Basic** shows its role, machines, vault access, visibility and end, and each is changed there. A change takes effect on the agent's next request, without signing in again. An agent that needs more than it has can [request it](access-requests.md), and you grant it with one click.
 
 ![An agent's page with its role, machines and vault access](/media/guide/agent-page-en.webp)
 

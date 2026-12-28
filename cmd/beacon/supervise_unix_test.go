@@ -50,6 +50,14 @@ func supervising(t *testing.T, cli func(...string) (int, string, string), agent 
 	if code, out, errOut := cli("agent", "enable", agent); code != 0 || !strings.Contains(out, "is enabled") {
 		t.Fatalf("agent enable: %d %s %s", code, out, errOut)
 	}
+	for state, says := range map[string]string{"on": "the names of what", "off": "only what it was given"} {
+		if code, out, errOut := cli("agent", "directory", agent, state); code != 0 || !strings.Contains(out, says) {
+			t.Errorf("agent directory %s: %d %s %s", state, code, out, errOut)
+		}
+	}
+	if code, _, errOut := cli("agent", "directory", agent, "yes"); code != 2 || !strings.Contains(errOut, "on|off") {
+		t.Errorf("agent directory yes: %d %s", code, errOut)
+	}
 	told := ""
 	for end := time.After(30 * time.Second); !strings.Contains(told, "agent_disable") || !strings.Contains(told, "agent_enable"); {
 		select {

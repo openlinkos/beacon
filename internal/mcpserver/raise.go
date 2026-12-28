@@ -25,8 +25,8 @@ type raiseIn struct {
 func addRaiseTool(s *mcp.Server, b *bridge.Bridge) {
 	registerTool(s, &mcp.Tool{Name: "raise_alert", Title: "Raise an alert",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), IdempotentHint: true, OpenWorldHint: t(false)},
-		Description: "Tell the people who handle alerts of something you found that no monitor watches. It is grouped, silenced, sent by the notification " +
-			"rules and escalated as every alert is. Raised again under the same name, machine and labels, it stays one alert with the new text, severity and end. " +
+		Description: "Tell the people who handle alerts of something you found that no monitor watches. It is grouped, silenced, sent " +
+			"and escalated as every alert is. Raised again under the same name, machine and labels, it stays one alert with the new text, severity and end. " +
 			"At most 30 an hour. It ends after for, or when you send resolved: true with the same name. get_alert and add_note take its alert_id once people are told, " +
 			"after 30 seconds by default."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in raiseIn) (*mcp.CallToolResult, bridge.Raised, error) {

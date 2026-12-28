@@ -222,9 +222,9 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 	registerTool(s, &mcp.Tool{Name: "probe_now", Title: "Check again from every location, now",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(true)},
 		Description: "Have every location that checks an alert's targets, a monitor or a target check again at once, to verify a fix. Each location's answer: ok or the failure reason, " +
-			"duration, HTTP status, attempts, certificate expiry; missing are those that did not answer in time, and summary says it in one line. The fresh results also resolve " +
+			"duration, HTTP status, attempts, certificate expiry; missing are those that did not answer in time. The fresh results also resolve " +
 			"the alert sooner. Give one of alert_id, monitor and target. A target is probed at most every 15 seconds, " +
-			"and you have at most three requests in flight."},
+			"with at most three requests of yours in flight."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in probeNowIn) (*mcp.CallToolResult, bridge.ProbeNow, error) {
 			who, err := acting(ctx, in.runArgs, "alerts:write")
 			if err != nil {

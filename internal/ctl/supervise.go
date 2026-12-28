@@ -13,7 +13,12 @@ type DisabledRequest struct {
 	Disabled bool `json:"disabled"`
 }
 
-// superviseAgents serves `beacon agent disable`, `enable` and `callback`.
+// DirectoryRequest shows an agent the names of what its owner has and it was not given, or no longer.
+type DirectoryRequest struct {
+	Directory bool `json:"directory"`
+}
+
+// superviseAgents serves `beacon agent disable`, `enable`, `directory` and `callback`.
 func superviseAgents(mux *http.ServeMux, p People, who func(*http.Request) bridge.Actor, decode func(http.ResponseWriter, *http.Request, any) bool,
 	peopleFail func(http.ResponseWriter, error)) {
 	mux.HandleFunc("PUT /v1/agents/{name}/disabled", func(w http.ResponseWriter, r *http.Request) {
@@ -22,6 +27,18 @@ func superviseAgents(mux *http.ServeMux, p People, who func(*http.Request) bridg
 			return
 		}
 		out, err := p.UpdateAgent(r.Context(), who(r), r.PathValue("name"), bridge.AgentUpdate{Disabled: &in.Disabled})
+		if err != nil {
+			peopleFail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("PUT /v1/agents/{name}/directory", func(w http.ResponseWriter, r *http.Request) {
+		var in DirectoryRequest
+		if !decode(w, r, &in) {
+			return
+		}
+		out, err := p.UpdateAgent(r.Context(), who(r), r.PathValue("name"), bridge.AgentUpdate{Directory: &in.Directory})
 		if err != nil {
 			peopleFail(w, err)
 			return
@@ -63,6 +80,13 @@ func (c *Client) agent(name, rest string) string { return "/v1/agents/" + url.Pa
 func (c *Client) DisableAgent(ctx context.Context, name string, disabled bool) (bridge.AgentView, error) {
 	var out bridge.AgentView
 	err := c.do(ctx, http.MethodPut, c.agent(name, "/disabled"), DisabledRequest{Disabled: disabled}, &out)
+	return out, err
+}
+
+// ShowDirectory shows an agent the names of what its owner has and it was not given, or no longer.
+func (c *Client) ShowDirectory(ctx context.Context, name string, show bool) (bridge.AgentView, error) {
+	var out bridge.AgentView
+	err := c.do(ctx, http.MethodPut, c.agent(name, "/directory"), DirectoryRequest{Directory: show}, &out)
 	return out, err
 }
 

@@ -42,6 +42,7 @@ agent machines NAME all|a,b|none          (all: every machine, cluster and datab
 ` + agentTokenUsage + `
 ` + agentSSHKeyUsage + `
 agent disable NAME | agent enable NAME
+` + agentDirectoryUsage + `
 agent callback NAME -url URL [-kinds command,secret] [-secret-file FILE | -new-secret]
 agent callback NAME -test | -remove
 agent remove NAME`
@@ -369,6 +370,8 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		return agentSSHKey(args[1:], stdout, stderr)
 	case "disable", "enable":
 		return agentDisable(args[1:], args[0] == "disable", stdout, stderr)
+	case "directory":
+		return agentDirectory(args[1:], stdout, stderr)
 	case "callback":
 		return agentCallback(args[1:], stdout, stderr)
 	case "machines":

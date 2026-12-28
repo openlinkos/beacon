@@ -18,6 +18,7 @@ export type Agent = {
   ssh_keys?: Key[]; tokens?: AgentToken[]; grants?: SignIn[]; client?: string; created: string; created_by?: string
   until?: string // when it ends, with every credential of it
   version: number; disabled?: boolean; callback?: Callback
+  directory?: boolean // it is shown the names of what its owner has and it was not given
 }
 export type Person = { username: string; display_name: string; role: string }
 type Machine = { name: string; critical?: boolean }
@@ -62,6 +63,29 @@ export function AgentRoleField({ role, value, custom, onChange }: { role?: strin
           <label key={p} className="choice">
             <input type="radio" name="agent-role" value={p} checked={value === p} onChange={() => onChange(p)} />
             <span className="choice-text"><span>{name(p)}</span>{roleHelp[p] && <small className="field-help">{t(roleHelp[p])}</small>}</span>
+          </label>
+        ))}
+      </div>
+    </Field>
+  )
+}
+
+// visibilities are what an agent is shown the names of: what it was given, or, with the directory, all its owner sees.
+export const visibilities = [
+  { directory: false, name: msg('Only what it was given') },
+  { directory: true, name: msg('Names of everything its owner sees'), help: msg('Vault items, clusters and databases, for it to request. No secrets.') },
+]
+export const visibility = (directory?: boolean) => visibilities[directory ? 1 : 0].name
+
+export function VisibilityField({ value, onChange }: { value: boolean; onChange: (directory: boolean) => void }) {
+  const { t } = useI18n()
+  return (
+    <Field label={t('Visibility')}>
+      <div className="choice-list" role="radiogroup" aria-label={t('Visibility')}>
+        {visibilities.map(v => (
+          <label key={v.name} className="choice">
+            <input type="radio" name="agent-visibility" checked={value === v.directory} onChange={() => onChange(v.directory)} />
+            <span className="choice-text"><span>{t(v.name)}</span>{v.help && <small className="field-help">{t(v.help)}</small>}</span>
           </label>
         ))}
       </div>

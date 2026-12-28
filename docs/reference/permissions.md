@@ -40,6 +40,7 @@ An agent can do only what both its role and its owner's role allow. Within that,
 - Agents and tokens that an agent made belong to their own owners, and keep working when it is disabled or deleted. The audit log lists what it made.
 - An agent's access is chosen on its page: all machines, clusters and databases, or the machines you name. [Access rules](#access-rules) can add more. It can never reach more than its owner can, and one with the role **Owner** is held to the same.
 - An agent or a person that lacks something can [request it](../guide/access-requests.md). Whoever could give it anyway grants it, never whoever asked.
+- An agent sees the vault items, clusters and databases it was given, and the names of all machines. **Visibility** on its page adds the names of everything else its owner sees, so that it can request what it needs. It is off for a new agent and gives no access.
 - The API takes and returns the role as `role`. `preset`, its earlier name, still works. `GET /api/v1/me` and `whoami` describe an agent's role, owner, access and end in one line, `summary`.
 
 ## Scopes {#scopes}
@@ -106,7 +107,8 @@ Nobody, person or agent, gives more than they have: no role, scope, machine or t
 | Access to all machines, clusters and databases, for an agent or a token | A person, or an agent that has it |
 | The role **Owner** or **Auditor**, or anything about an owner | An owner. An agent must also reach every machine with every account, every cluster and every database, as **All machines, clusters and databases** gives it |
 | A token, an SSH key, the role **Owner** or a new custom scope for an agent | A person must have signed in or entered their password within 10 minutes (`security.recent_sign_in`). This also applies to allowing a client the role **Owner** |
-| A token or an SSH key for an agent that someone let into their own vault | That person, or `beacon agent` on Beacon's host |
+| A token or an SSH key for an agent that someone let into their own vault, or shows the names of everything they see | That person, or `beacon agent` on Beacon's host |
+| Showing an agent the names of everything its owner sees | Its owner, an agent of theirs that sees them, or `beacon agent directory` on Beacon's host. Whoever manages the agent can turn it off |
 | Someone's password reset, second factor or email address | `accounts:write`. An agent also needs the role **Owner** |
 | [Settings](config.md) | `config:write` and `accounts:write`. An agent also needs the role **Owner**, except for those under **Monitoring** |
 | The recipients of alerts | An owner, or `beacon config recipients` on Beacon's host |

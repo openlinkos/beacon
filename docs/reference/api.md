@@ -277,13 +277,14 @@ Whoever lacks a role, a machine, a cluster, a database or something in the vault
 | | |
 | --- | --- |
 | Who asks | An agent, or a person for themselves. A token without an owner cannot |
-| One thing at a time | A `role`; `scopes`, for a **Custom** agent; `machines`, `clusters` and `databases`, or `all` of them; or for an agent an `item`, a `collection` or the owner's `personal` vault, with a `mode` |
+| One thing at a time | A `role`; `scopes`, for a **Custom** agent; `machines`, `clusters` and `databases`, or `all` of them; or for an agent an `item`, a `collection` or the owner's `personal` vault, with a `mode`, or the `directory` |
+| What there is to ask for | `may_ask_for` in `GET /vault/items?directory=true`, `GET /databases` and `GET /kubernetes/clusters`: the names of what an agent's owner has and the agent was not given. It is there once the owner [shows it](permissions.md#presets) to the agent, which asks for that with `"directory": true` |
 | Who sees it | Whoever asked, an agent's owner, and those who may grant it |
 | Who may grant it | Whoever could make the same change themselves, with the same [rights](permissions.md#changes) and the same recent sign-in. An agent with those rights can too. Whoever asked never can |
 | Who may refuse it | Whoever may grant it, and an agent's owner |
 | What granting does | The change itself, in the name of whoever grants it: the agent's or the person's role, the agent's own machines, an [access rule](permissions.md#access-rules) or a vault grant. Its record names the request |
 | An agent's limit | Its owner's access. For what the owner lacks the answer is `access_request.person_lacks` |
-| The vault | A name is not checked when you ask, so the answer does not tell what the vault holds. The chat and the audit log do not name the item either |
+| The vault | A name is not checked when you ask, so the answer does not tell what the vault holds. An agent that sees the directory asks for one of the items in it. The chat and the audit log do not name the item either |
 | The outcome | `state`: `open`, `granted`, `refused`, `withdrawn` or `expired`, with `answered_by` and `note` |
 | Limits | Open for 7 days, 20 a day for each agent or person. What was refused can be asked for again after 24 hours |
 

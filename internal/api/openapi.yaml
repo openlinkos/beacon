@@ -110,7 +110,7 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.linked, vault.too_many_links, vault.place_moved, vault.place_changed, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
-            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported, secret.reflected, secret.too_short, secret.too_weak,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, vault.directory_off, secret.unsupported, secret.reflected, secret.too_short, secret.too_weak,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -128,7 +128,7 @@ components:
       type: object
       additionalProperties: false
       required: [reason]
-      description: "One thing at a time: role or scopes; machines, clusters and databases, or all; or one of item, collection and personal"
+      description: "One thing at a time: role or scopes; machines, clusters and databases, or all; one of item, collection and personal; or directory"
       properties:
         role: {type: string, description: "An agent: readonly, auditor, oncall, operator or owner, within its person's role. A person: viewer, auditor, oncall, operator or owner"}
         scopes: {type: array, items: {type: string}, description: "Of a custom agent: the scopes it lacks, which are added to those it has"}
@@ -138,19 +138,39 @@ components:
         databases: {type: array, items: {type: string}}
         accounts: {type: array, items: {type: string}, description: "The machines' accounts; every account when left out"}
         database_accounts: {type: array, items: {type: string}, description: "The databases' accounts; every account when left out"}
-        item: {type: string, maxLength: 200, description: "A vault item, by id or name. Whether there is one is not told to who asks"}
+        item: {type: string, maxLength: 200, description: "A vault item, by id or name. Whether there is one is not told to who asks; an agent that is shown the directory asks for one of those there"}
         collection: {type: string, maxLength: 200, description: "A vault collection, by id or name"}
         personal: {type: boolean, description: "The personal vault of the agent's own person"}
         mode: {type: string, enum: [use, read, edit, manage], default: use, description: "Of a vault grant"}
+        directory: {type: boolean, description: "An agent: to be shown the names of the vault items, clusters and databases its person has and it was not given (may_ask_for in GET /vault/items, /kubernetes/clusters and /databases), which it may then ask for. No secret, and no use of them"}
         days: {type: integer, minimum: 0, maximum: 365, description: "How long it lasts once it is given. Machines, clusters and databases: no end when left out. The vault: 30 when left out. A role has none"}
         reason: {type: string, maxLength: 500, description: "What it is needed for, in one line, for whoever gives it"}
+    Named:
+      type: object
+      required: [name]
+      description: "A cluster or a database an agent may ask for, and nothing more of it"
+      properties:
+        name: {type: string}
+        engine: {type: string, enum: [postgres, mysql, sqlserver, mongodb, redis], description: "A database's"}
+    VaultDirectoryEntry:
+      type: object
+      required: [id, type, name]
+      description: >-
+        A vault item an agent may ask for: this, and nothing else it holds. No username, note, field or attachment, and of an
+        address no path or query, which may hold one or a token.
+      properties:
+        id: {type: string}
+        type: {type: string, enum: [login, note, card, identity, ssh_key, api]}
+        name: {type: string}
+        addresses: {type: array, items: {type: string}, description: "The sites it is for, each as scheme and host", examples: [["https://grafana.example.com"]]}
+        collections: {type: array, items: {type: string}, description: "By name; left out when it is in the person's own vault"}
     AccessRequest:
       type: object
       required: [id, url, kind, summary, asked_by, reason, created, expires, state, own, may_grant, may_refuse]
       properties:
         id: {type: string}
         url: {type: string, description: "The page it is answered on. An agent gives this address to its person"}
-        kind: {type: string, enum: [role, access, vault], description: "access: machines, clusters and databases"}
+        kind: {type: string, enum: [role, access, vault, directory], description: "access: machines, clusters and databases. directory: the names of what the agent's person has"}
         role: {type: string}
         scopes: {type: array, items: {type: string}}
         all: {type: boolean}
@@ -3427,7 +3447,7 @@ components:
         actor: {type: string, examples: ["alice / ops-bot"], description: How the audit log and the chat name it}
         role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
         preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "The same as role, under its earlier name"}
-        version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes, the machines, the end or disabled change; 0 for a record from before versions, until it changes. Send it back as if_version"}
+        version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes, the machines, the end, disabled or directory change; 0 for a record from before versions, until it changes. Send it back as if_version"}
         until: {type: string, format: date-time, description: "When the agent ends: from then on none of its credentials work. Absent: it does not end"}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
@@ -3437,6 +3457,7 @@ components:
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
         disabled: {type: boolean, description: "Every credential it has is refused (agent.disabled) until it is enabled; scopes is what it may do then"}
+        directory: {type: boolean, description: "It is shown the names of the vault items, clusters and databases its owner has and it was not given, to ask for them; never a secret. Off for a new agent"}
         callback: {$ref: "#/components/schemas/AgentCallback"}
         ssh_keys: {type: array, items: {$ref: "#/components/schemas/SSHKey"}}
         tokens:
@@ -3996,12 +4017,17 @@ paths:
             a case-insensitive RE2 expression; never). The base domain comes from the Public Suffix
             List. Each item says whether it matches on the page's own host (same_host).
         - {name: rp_id, in: query, schema: {type: string}, description: "A relying party ID: only logins with a passkey for it"}
+        - {name: directory, in: query, schema: {type: boolean}, description: "An agent: also may_ask_for, the items its person sees and it was not given, by name. With type, search (in names, addresses and collections' names) and uri (compared by host) alone. vault.directory_off (403) while its person does not show it: ask with POST /access-requests and directory"}
       responses:
         "200":
           description: List items
           content:
             application/json:
-              schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/VaultItem"}}}}
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/VaultItem"}}
+                  may_ask_for: {type: array, items: {$ref: "#/components/schemas/VaultDirectoryEntry"}, description: "With directory: what the agent may ask for with POST /access-requests, by its id"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Governance]
@@ -5922,6 +5948,7 @@ paths:
                 type: object
                 properties:
                   databases: {type: array, items: {$ref: "#/components/schemas/Database"}}
+                  may_ask_for: {type: array, items: {$ref: "#/components/schemas/Named"}, description: "For an agent that is shown the directory: the databases its person uses and it does not, by name, to ask for with POST /access-requests. Left out when there is none"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Machines & SSH]
@@ -6093,6 +6120,7 @@ paths:
                 type: object
                 properties:
                   clusters: {type: array, items: {$ref: "#/components/schemas/Cluster"}}
+                  may_ask_for: {type: array, items: {$ref: "#/components/schemas/Named"}, description: "For an agent that is shown the directory: the clusters its person uses and it does not, by name, to ask for with POST /access-requests. Left out when there is none"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Machines & SSH]
@@ -8446,6 +8474,7 @@ paths:
                   token: {type: string, description: The token the caller came with}
                   subject: {type: string, description: "What a machine's or service's token writes as"}
                   preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "An agent's own role; role is its owner's"}
+                  directory: {type: boolean, description: "An agent that is shown the names of what its owner has and it was not given (may_ask_for); left out for any other"}
                   credential: {type: string, enum: [token, oauth, console], description: "What the caller came with; MCP's whoami gives this same view"}
                   client: {type: string, description: "The OAuth client's name, for an OAuth sign-in"}
                   role: {type: string, enum: [viewer, auditor, oncall, operator, owner], description: "The person's role; for an agent, its owner's"}
@@ -9784,6 +9813,9 @@ paths:
         The owner role, a custom scope the agent did not have, a later end, or enabling takes a recent sign-in
         from a person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
         its browser sign-ins alike. When a person moves the end, the tokens that end with the agent move with it.
+        directory shows the agent the names in its owner's personal vault among others, so its owner alone turns it on, or
+        an agent of theirs that has it; whoever may change the agent turns it off. While it is on, nobody else gives the
+        agent a credential.
         Audited (agent_update, with the role and scopes before and after; agent_disable, agent_enable) and
         echoed to the alert chat.
       parameters:
@@ -9805,6 +9837,7 @@ paths:
                 machine_access: {type: string, enum: [all, named], description: "all: every machine, cluster and database its owner reaches. With machines left out too, the machine access stays"}
                 machines: {type: array, items: {type: string}, description: "The machines named; empty names none"}
                 disabled: {type: boolean}
+                directory: {type: boolean, description: "Show it the names of the vault items, clusters and databases its owner has and it was not given, to ask for them (may_ask_for); never a secret"}
                 until: {type: string, description: "When the agent ends, such as 2027-01-31T00:00:00Z; empty: it does not end. Left out, its end stays"}
                 if_version: {type: integer, minimum: 0, description: "Refuse the change if the agent's version has changed (agent.changed); 0 is checked like any other"}
       responses:

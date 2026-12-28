@@ -123,6 +123,7 @@ func usage(w io.Writer) {
   beacon agent ssh-key NAME add KEY|@FILE | agent ssh-key NAME remove FINGERPRINT
   beacon agent disable NAME | agent enable NAME
                                               refuse every credential of an agent, and end what it has open
+  beacon agent directory NAME on|off          show an agent the names of what its owner has, to ask for them
   beacon agent callback NAME -url URL         tell an agent what people and agents do, as it is recorded
   beacon token claim NAME -owner USER [-agent NAME] [-role R]
                                               make a legacy token an agent of USER

@@ -99,6 +99,7 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('agent_create', 'bot', 'ana oncall named web-01 (until 2026-12-31 10:00Z), web-02 until 2027-01-31T10:00:00Z'), ['bot', 'Owner ana · User · web-01, until THEN, web-02 · Until THEN'])
   assert.deepEqual(says('agent_update', 'bot', 'oncall all until 2027-01-31T10:00:00Z -> oncall all'), ['bot', 'User · All machines · Until THEN → User · All machines'])
   assert.deepEqual(says('agent_update', 'bot', 'oncall none -> custom alerts:write,status:read named web-01 until 2027-01-31T10:00:00Z'), ['bot', 'User · No machines → custom · alerts:write, status:read · web-01 · Until THEN'])
+  assert.deepEqual(says('agent_update', 'bot', 'oncall all until 2027-01-31T10:00:00Z -> oncall all until 2027-01-31T10:00:00Z, with the directory'), ['bot', 'User · All machines · Until THEN → User · All machines · Until THEN · Names of everything its owner sees'])
   assert.deepEqual(says('machine_access_migrate', 'agent:bot', 'the sign-in of Claude Code follows its agent; it was allowed oncall all'), ['agent:bot', 'Claude Code · No longer kept to User · All machines'])
   assert.deepEqual(says('agent_token', 'bot', 'bot expires 2027-03-22'), ['bot', 'Until THAT DAY'])
   assert.deepEqual(says('machine_add', 'web-01', '192.0.2.7:22 SHA256:9ukEmFuGlPSLi03hJRg26PeP82jh7bTmE93aAy2NR9s'), ['web-01', '192.0.2.7:22'])

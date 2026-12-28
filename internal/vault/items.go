@@ -233,7 +233,7 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 	if f.URI != "" {
 		var ok bool
 		if pg, ok = parsePage(f.URI); !ok {
-			return nil, inputErr("uri is a web page's address of at most 4096 characters")
+			return nil, errPageURI
 		}
 	}
 	out := []Item{}

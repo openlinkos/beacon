@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/kv"
@@ -10,7 +11,8 @@ import (
 // What a request for a vault grant needs to know (package api, access_requests.go): who could give it, by the very
 // checks that giving it makes (CreateGrant), and whether the agent holds it already. An agent asks for an item or a
 // collection by its id or by its name, as its instructions have it, and is never told whether there is one: the name
-// is looked up among what whoever would give it manages, and only they are told.
+// is looked up among what whoever would give it manages, and only they are told. An agent that is shown the directory
+// (directory.go) hears at once of an item that is not in it, as it sees there what there is.
 
 // AskedGrant is a grant that p may give, with the id of what it is on and its name.
 type AskedGrant struct {
@@ -31,16 +33,62 @@ func (s *Service) MayGrant(p store.Principal, in GrantInput) (out AskedGrant, er
 	return out, err
 }
 
-// PersonMayGrant is MayGrant for a person who is not there to ask: whether they are to be told of a request.
-func (s *Service) PersonMayGrant(username string, in GrantInput) bool {
-	return in.check() == nil && s.glance(func(st *state) bool {
+// PersonMayGrant is MayGrant for a person who is not there to ask: whether they are to be told of a request, and by
+// which name.
+func (s *Service) PersonMayGrant(username string, in GrantInput) (out AskedGrant, may bool) {
+	may = in.check() == nil && s.glance(func(st *state) bool {
 		w, ok := s.personWho(st.tx, username)
 		if !ok {
 			return false
 		}
-		_, err := st.askedGrant(w, in)
+		var err error
+		out, err = st.askedGrant(w, in)
 		return err == nil
 	})
+	return out, may
+}
+
+// AskedItem is the id of the item p, an agent, asks for by its id or its name, when it is shown the directory: one of
+// those there, or one it holds and wants more of. ErrNotFound when none is, ErrInput when several are called that.
+// Without the directory it is item as p wrote it, whether there is one or not.
+func (s *Service) AskedItem(p store.Principal, item string) (string, error) {
+	id := item
+	err := s.read(p, func(st *state, w who) error {
+		if w.agent == nil || !w.agent.Directory {
+			return nil
+		}
+		var found []string
+		st.eachItem(func(it *itemRow) {
+			if (it.ID == item || strings.EqualFold(it.Name, item)) && it.Deleted.IsZero() && (st.visible(w, it) || st.inDirectory(w, it)) {
+				found = append(found, it.ID)
+			}
+		})
+		switch {
+		case slices.Contains(found, item):
+		case len(found) == 0:
+			return ErrNotFound
+		case len(found) > 1:
+			return inputErr("several items are called " + quoteName(item) + "; ask for one by its id")
+		default:
+			id = found[0]
+		}
+		return nil
+	})
+	return id, err
+}
+
+// AskedName is the name of what a grant asked for is on, for p who sees it, an agent by the directory too; "" for
+// anybody else.
+func (s *Service) AskedName(p store.Principal, in GrantInput) (name string) {
+	_ = s.read(p, func(st *state, w who) error {
+		if it := st.item(in.ItemID); it != nil && !st.borrowed(w, it) && (st.visible(w, it) || st.inDirectory(w, it)) {
+			name = it.Name
+		} else if c := st.colls[in.CollectionID]; c != nil && st.collAccess(w, in.CollectionID).sees() {
+			name = c.Name
+		}
+		return nil
+	})
+	return name
 }
 
 // AgentHolds reports whether in's agent holds already, for as long, what in would give it. It is Beacon's own look at an

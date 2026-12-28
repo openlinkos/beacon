@@ -31,7 +31,7 @@ var manySided = []string{"bad_input", "upstream", "config.invalid", "settings.in
 var notPeoples = []string{
 	"agent_run.conflict", "agent_run.not_found", "alert.not_raised", "alert.sender_full", "alert.takeover_denied", "auth.device_scope", "auth.forbidden", "device.code_invalid",
 	"access_request.person_lacks", "access_request.sign_in", "alerts.rate_limited", "edit.ambiguous", "edit.no_match", "input.ambiguous_key", "input.destination_blank", "input.not_secret_field", "input.too_many", "kube.spdy", "secret.unsupported", "settings.no_section", "settings.not_in_section",
-	"token.not_renewable", "token.not_yours", "token.too_soon",
+	"token.not_renewable", "token.not_yours", "token.too_soon", "vault.directory_off",
 }
 
 func refusalsSource(t *testing.T) string {

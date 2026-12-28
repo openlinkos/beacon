@@ -137,9 +137,11 @@ type Agent struct {
 	CreatedBy string    `json:"created_by,omitempty"`
 	// Disabled refuses every credential the agent has, on every door, until someone enables it again. What it
 	// was given stays as it is: its tokens, sign-ins, keys, rules and grants.
-	Disabled bool      `json:"disabled,omitempty"`
-	Ends     time.Time `json:"until,omitzero"`
-	Version  int64     `json:"version"` // moves with the preset, the scopes, the machines, the end and Disabled (versions.go)
+	Disabled bool `json:"disabled,omitempty"`
+	// Directory shows the agent the names of what its person has and it was not given (directory.go).
+	Directory bool      `json:"directory,omitempty"`
+	Ends      time.Time `json:"until,omitzero"`
+	Version   int64     `json:"version"` // moves with the preset, the scopes, the machines, the end, Disabled and Directory (versions.go)
 }
 
 // Ended reports whether the agent's end has come.
@@ -427,7 +429,7 @@ func (s *Store) updateAgent(name string, tokens bool, change func(*Agent) error,
 		if ends && a.Ended(s.now()) {
 			return errors.New("an agent ends in the future, or not at all")
 		}
-		if moved || ends || a.Preset != before.Preset || !slices.Equal(a.Scopes, before.Scopes) || a.Disabled != before.Disabled {
+		if moved || ends || a.Preset != before.Preset || !slices.Equal(a.Scopes, before.Scopes) || a.Disabled != before.Disabled || a.Directory != before.Directory {
 			a.Version++
 		}
 		if ends && tokens {

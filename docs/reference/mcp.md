@@ -26,7 +26,7 @@ For Kubernetes, use [kubectl](../guide/kubernetes.md).
 
 When a call of the REST API needs a value the agent should not see, `request_input` has a person [fill it in](api.md#input-requests). The agent then reads whether the call worked, never the value.
 
-An agent that is refused for lack of a role, a machine or a vault item asks for it with `request_access`, and [whoever may give it](api.md#access-requests) grants it.
+An agent that is refused for lack of a role, a machine or a vault item asks for it with `request_access`, and [whoever may give it](api.md#access-requests) grants it. Once its owner lets it [see the names](../guide/access-requests.md#agent), `list_secrets` with `directory` and `list_machines` list what it can ask for under `may_ask_for`.
 
 ## Identity {#identity}
 

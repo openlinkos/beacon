@@ -161,6 +161,7 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon agent token claude-code -expires 90d` | Print another token for an agent. Its earlier ones keep working |
 | `beacon agent ssh-key claude-code add @key.pub` | Let a key sign in to SSH as the agent. `remove FINGERPRINT` takes it away |
 | `beacon agent disable claude-code` | Refuse everything an agent holds until `beacon agent enable claude-code` |
+| `beacon agent directory claude-code on` | Let an agent see the [names of everything its owner sees](vault.md#agents), so that it can request it. `off` ends this |
 | `beacon agent callback supervisor -url https://agent.example.com:17007` | Set an agent's [activity callback](webhooks.md#activity) and print its signing secret. `-test` tries it, `-remove` removes it |
 | `beacon agent remove claude-code` | Remove an agent with its tokens and keys |
 

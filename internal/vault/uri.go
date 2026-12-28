@@ -34,6 +34,8 @@ import (
 // MaxPageURI is the longest page address a list matches.
 const MaxPageURI = 4096
 
+var errPageURI = inputErr("uri is a web page's address of at most 4096 characters")
+
 // page is a web page's address, as matching needs it.
 type page struct {
 	raw        string

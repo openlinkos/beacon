@@ -45,9 +45,10 @@ type Me struct {
 	Username    string `json:"username,omitempty"`     // the person; for an agent, the person it acts for
 	DisplayName string `json:"display_name,omitempty"` // the person's
 	Agent       string `json:"agent,omitempty"`
-	Preset      string `json:"preset,omitempty"`  // an agent's preset
-	Token       string `json:"token,omitempty"`   // the token the caller came with
-	Subject     string `json:"subject,omitempty"` // what a machine's or service's token writes as
+	Preset      string `json:"preset,omitempty"`    // an agent's preset
+	Directory   bool   `json:"directory,omitempty"` // the agent is shown the names of what it may ask for (store.Directory)
+	Token       string `json:"token,omitempty"`     // the token the caller came with
+	Subject     string `json:"subject,omitempty"`   // what a machine's or service's token writes as
 	// Credential is what the caller came with: a token, an OAuth sign-in (with its Client), or the
 	// console's session.
 	Credential   string   `json:"credential"`
@@ -161,6 +162,10 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 	switch {
 	case p.Agent != "":
 		out.Kind = "agent"
+		if s.Auth != nil {
+			a, _ := s.Auth.Store.Agent(p.Agent)
+			out.Directory = a.Directory
+		}
 	case p.User != "":
 		out.Kind = "person"
 	}
@@ -189,6 +194,9 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 		}
 	}
 	out.Summary = s.summaryOf(p, out.Role)
+	if out.Directory {
+		out.Summary += "; list_secrets with directory and list_machines name what else " + p.User + " has, to ask for with request_access"
+	}
 	out.Language = string(lang)
 	out.Links = MeLinks{Docs: siteURL, API: DocsURL, OpenAPI: "/api/v1/openapi.yaml", MCP: s.mcpURL(), Repo: buildinfo.Repo, Home: s.home()}
 	if lang == i18n.ZH {
