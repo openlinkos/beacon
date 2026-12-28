@@ -336,10 +336,10 @@ rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"
   jq -e '.result.serverInfo.name != null' >/dev/null
 # MCP offers the tools agents work with, named after what they already do, and nothing else.
 rpc '{"jsonrpc":"2.0","id":60,"method":"tools/list"}' |
-  jq -e '[.result.tools[].name] | length == 37 and (. as $tools | ["whoami", "list_alerts", "get_alert", "ack_alert",
+  jq -e '[.result.tools[].name] | length == 38 and (. as $tools | ["whoami", "list_alerts", "get_alert", "ack_alert",
     "add_note", "probe_now", "list_monitors", "get_monitor", "list_machines", "run_command", "search_files",
     "list_sessions", "get_session", "list_secrets", "use_secret", "save_secret", "delete_secret", "raise_alert",
-    "request_input", "get_setup", "search_api", "call_api"] | all(. as $t | $tools | index($t)))' >/dev/null
+    "request_input", "request_access", "get_setup", "search_api", "call_api"] | all(. as $t | $tools | index($t)))' >/dev/null
 
 curl -fsS -X POST -H "Authorization: Bearer $token" "$status_url/api/v1/machines/target/check" |
   jq -e '.machine == "target" and .route == "direct" and .status == "ready" and (.check_id | length > 0)' >/dev/null
