@@ -8,10 +8,11 @@ name: deploy
 # Then it installs Beacon as people do, always with the image built from the branch: from compose.yaml alone in an
 # empty directory (install), over an installation of an earlier release (upgrade), and behind HTTPS through an outage,
 # a handover, a backup and its restore (runtime). The commands of the documentation run as its pages give them (docs).
+#
+# Before a release is published (release.yml), and by hand at will; not on pull requests.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

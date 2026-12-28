@@ -1,9 +1,10 @@
 name: ci
 
+# What is run on the makers' machines before a commit, once more before a release is published (release.yml),
+# with what needs services they may not have: PostgreSQL and the databases. Not on pull requests; by hand at will.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # On Linux, where Beacon is run. The release snapshot below builds what is published for macOS.
+  # On Linux, where Beacon is run.
   test:
     name: test
     runs-on: ubuntu-latest
@@ -199,58 +200,3 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: build the site
         run: pnpm build
-
-  release-snapshot:
-    name: release (snapshot)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: frontend/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          version: v2.18.3
-          args: release --snapshot --clean --skip=sign
-      # The before hooks built the browser extension (type-checked, bundled for Chromium and Firefox,
-      # tested and zipped); a release attaches its zips, listed in SHA256SUMS as the snapshot's are.
-      - name: check the extension's zips and compose.yaml
-        run: |
-          grep -E ' compose\.yaml$' dist/SHA256SUMS
-          grep -E ' beacon-extension_[^ ]+_(chrome|firefox)\.zip$' dist/SHA256SUMS
-          test "$(grep -cE ' beacon-extension_[^ ]+_(chrome|firefox)\.zip$' dist/SHA256SUMS)" = 2
-          unzip -p contrib/browser-extension/dist/beacon-extension-chrome.zip manifest.json | grep '"version_name"'
-      - name: check the images
-        run: |
-          docker images ghcr.io/openlinkos/beacon
-          for arch in amd64 arm64; do
-            ref="$(docker images ghcr.io/openlinkos/beacon --format '{{.Repository}}:{{.Tag}}' | grep -- "-$arch\$" | head -n 1)"
-            [ -n "$ref" ] || { echo "No image for $arch"; exit 1; }
-            docker image inspect "$ref" --format "$arch {{.Os}}/{{.Architecture}}{{with .Variant}}/{{.}}{{end}} user={{.Config.User}}"
-          done
-          ref="$(docker images ghcr.io/openlinkos/beacon --format '{{.Repository}}:{{.Tag}}' | grep -- '-amd64$' | head -n 1)"
-          docker run --rm "$ref" version
-          container="$(docker run -d --rm -p 127.0.0.1::17001 -e BEACON_VM_URL=http://127.0.0.1:1 "$ref" serve)"
-          trap 'docker stop "$container" >/dev/null' EXIT
-          port="$(docker port "$container" 17001/tcp)"
-          curl --retry 12 --retry-all-errors --retry-delay 1 --max-time 2 -fsS "http://$port/livez" >/dev/null
-          html="$(curl -fsSL -H 'Accept: text/html' "http://$port/console")"
-          asset="$(printf '%s\n' "$html" | sed -n 's/.*src="\(\/workspace\/assets\/[^"]*\.js\)".*/\1/p')"
-          test -n "$asset"
-          curl -fsS "http://$port$asset" >/dev/null
-          test "$(curl -s -o /dev/null -w '%{http_code}' "http://$port/api/v1/me")" = 401

@@ -1,6 +1,6 @@
 name: release
 
-# Publishes a release when a v* tag is pushed: binaries, archives, SHA256SUMS (cosign keyless signature), SBOMs,
+# Publishes a release when a v* tag is pushed, after the tests (ci.yml) and the installations (deploy.yml) pass: binaries, archives, SHA256SUMS (cosign keyless signature), SBOMs,
 # a multi-platform image (signed), plus GitHub build provenance attestations for the binaries and the image;
 # finally pulls the image anonymously from GHCR, verifies its signature and runs it once.
 # See .goreleaser.yaml for the configuration.
@@ -15,7 +15,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # nothing is published unless the tests and the installations pass at the tag
+  tests:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+  installs:
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+
   release:
+    needs: [tests, installs]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

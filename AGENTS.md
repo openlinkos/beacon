@@ -21,7 +21,7 @@ agents ──▶ ssh, scp, sftp, rsync (port 17002) ──▶ SSH channel ──
 people, agents ──▶ kubectl (/k8s/CLUSTER, port 17001) ──▶ Kubernetes proxy ──▶ clusters (credentials Beacon keeps; every request audited, exec recorded)
 ```
 
-One process, `beacon serve`, holds the gateway (ports 17001 and 17006), the router, the bridge, the API, MCP and the Kubernetes proxy (port 17001) and the SSH channel (port 17002). State is one SQLite database (`beacon.db`, buckets of keys and values plus event tables; an older bbolt `status.db` is migrated into it on the first start); recordings of SSH sessions are files beside it. Port 17001 answers people, agents and machines, so that one address serves all; 17002 is SSH; 17006 answers machines alone, and the metrics queries of `metrics:read`. `deploy/compose.yaml` is the whole installation: Beacon and VictoriaMetrics, nothing beside the file but an optional `.env`, Caddy with its `https` profile. What it needs must stay in that one file, and `deploy/smoke-install.sh` installs it so on every pull request.
+One process, `beacon serve`, holds the gateway (ports 17001 and 17006), the router, the bridge, the API, MCP and the Kubernetes proxy (port 17001) and the SSH channel (port 17002). State is one SQLite database (`beacon.db`, buckets of keys and values plus event tables; an older bbolt `status.db` is migrated into it on the first start); recordings of SSH sessions are files beside it. Port 17001 answers people, agents and machines, so that one address serves all; 17002 is SSH; 17006 answers machines alone, and the metrics queries of `metrics:read`. `deploy/compose.yaml` is the whole installation: Beacon and VictoriaMetrics, nothing beside the file but an optional `.env`, Caddy with its `https` profile. What it needs must stay in that one file, and `deploy/smoke-install.sh` installs it so before every release.
 
 | Package | What it is |
 | --- | --- |
@@ -68,7 +68,7 @@ The catalogue and the monitors (`catalog/*.yaml`, `monitors/*.yaml`, as `beacon 
 
 ```bash
 sh scripts/build-workspace.sh  # build the React workspace bundle into internal/web/static/workspace
-go test ./...                  # unit tests; CI also runs -race
+go test -race ./...            # unit tests; no workflow runs them on a pull request, only before a release
 golangci-lint run ./...        # also with GOOS=linux: some files are Unix-only
 pnpm --dir docs build          # verify bilingual docs, reference parity and links
 node scripts/console-shots.mjs # every console page as a PNG (BEACON_USER, BEACON_PASSWORD; -theme, -lang, -width): compare before and after a change to the console
