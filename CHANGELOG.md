@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.69 (2026-12-28)
+
 #### New
 
 - `beacon config recipients` on Beacon's host sets who is notified of alerts, even before their chat is set up, so a script can now set up a new Beacon from start to finish. A token still cannot change the recipients.
@@ -21,8 +25,6 @@
 - A setting changed while Beacon is starting now takes effect everywhere. Before, a rule engine's token replaced at that moment was refused, and the old one accepted, until the next change or restart.
 - Settings saved at the very moment Beacon reads them again now stay in effect. Before, the earlier ones could come back for a while, and the next change was refused.
 - On SQLite, an internal error during a change to the database no longer blocks the changes after it, and Beacon still stops cleanly.
-
-## 0.3.0
 
 ### rc.68 (2026-12-27)
 
