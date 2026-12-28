@@ -46,6 +46,7 @@ type agentBody struct {
 	Machines      *[]string `json:"machines"`
 	Expires       string    `json:"expires"`
 	Disabled      *bool     `json:"disabled"`   // of a change
+	Directory     *bool     `json:"directory"`  // of a change
 	Until         *string   `json:"until"`      // when the agent ends, RFC 3339; "" for no end
 	SSHKeys       []string  `json:"ssh_keys"`   // of a new agent: authorized_keys lines
 	IfVersion     *int64    `json:"if_version"` // of a change: the version the agent was read at
@@ -142,6 +143,10 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		writeError(w, http.StatusBadRequest, "bad_input", "disabled is for an agent that exists; PATCH /api/v1/agents/{name} sets it")
 		return
 	}
+	if in.Directory != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", "directory is for an agent that exists; PATCH /api/v1/agents/{name} sets it")
+		return
+	}
 	role, err := oneRole(in.Role, in.Preset)
 	if err != nil {
 		s.agentError(w, err, "")
@@ -202,7 +207,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Disabled: in.Disabled, Preset: role, Scopes: in.Scopes, Machines: machines, Until: until, IfVersion: in.IfVersion})
+	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Disabled: in.Disabled, Directory: in.Directory, Preset: role, Scopes: in.Scopes, Machines: machines, Until: until, IfVersion: in.IfVersion})
 	if err != nil {
 		s.agentError(w, err, "agent.not_found")
 		return

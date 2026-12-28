@@ -66,7 +66,7 @@ func (n *auditNames) of(action, target string) string {
 		if !ok {
 			return ""
 		}
-		return bridge.WantTitle(n.p.Lang, r.Want, n.s.readsAccess(n.p, r)) // a vault item by its name only then
+		return bridge.WantTitle(n.p.Lang, n.s.wantAs(n.p, r), n.s.readsAccess(n.p, r)) // a vault item by its name only then
 	case "page":
 		if id, ok := strings.CutPrefix(target, "alert/"); ok {
 			return n.alert(id)

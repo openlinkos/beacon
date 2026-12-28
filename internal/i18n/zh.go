@@ -466,6 +466,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"%s chose a new password with a reset link":             "%s 用重设链接设置了新密码",
 	"%s made agent %s for %s (%s) via %s":                   "%[1]s 经%[5]s为 %[3]s 创建了 Agent %[2]s（%[4]s）",
 	"%s changed agent %s to %s, %s, via %s":                 "%[1]s 经%[5]s把 Agent %[2]s 改为%[3]s，%[4]s",
+	"%s set the visibility of agent %s to “%s” via %s":      "%[1]s 经%[4]s把 Agent %[2]s 的可见范围改为「%[3]s」",
 	"%s gave agent %s a token, expires %s, via %s":          "%[1]s 经%[4]s为 Agent %[2]s 签发了令牌，%[3]s 到期",
 	"%s deleted agent %s of %s via %s":                      "%[1]s 经%[4]s删除了 %[3]s 的 Agent %[2]s",
 	"%s revoked %s's sign-in to Beacon as agent %s via %s":  "%[1]s 经%[4]s吊销了 %[2]s 以 Agent %[3]s 身份的登录",

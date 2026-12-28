@@ -5,6 +5,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/sshgate"
+	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Databases Beacon keeps the logins of (sshgate's databases.go): PostgreSQL, MySQL, SQL Server, MongoDB
@@ -40,7 +41,15 @@ func (s *Server) listDatabases(w http.ResponseWriter, _ *http.Request, who bridg
 		s.gateError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"databases": list})
+	writeJSON(w, http.StatusOK, withNames(map[string]any{"databases": list}, s.Auth.Store.Directory(*who.As).Databases))
+}
+
+// withNames adds to the answer of a list what else an agent may ask for, when it is shown the directory (store.Directory).
+func withNames(out map[string]any, names []store.Named) map[string]any {
+	if len(names) > 0 {
+		out["may_ask_for"] = names
+	}
+	return out
 }
 
 func (s *Server) getDatabase(w http.ResponseWriter, r *http.Request, who bridge.Actor) {

@@ -121,6 +121,8 @@ type AgentView struct {
 	Client  string           `json:"client,omitempty"`
 	// Disabled is an agent whose every credential is refused until it is enabled; Scopes says what it may do then.
 	Disabled bool `json:"disabled,omitempty"`
+	// Directory says that the agent is shown the names of what its owner has and it was not given (store.Agent).
+	Directory bool `json:"directory"`
 	// Callback is where Beacon sends it what people and agents do (activity.go); nil: nowhere.
 	Callback  *CallbackView `json:"callback,omitempty"`
 	Created   time.Time     `json:"created"`
@@ -409,14 +411,20 @@ func (b *Bridge) withinEnd(p store.Principal, end time.Time) error {
 }
 
 // mayOpen reports whether who may have a credential of agent a as far as the vault goes: while the agent
-// holds a grant on its person's own vault, or on an item in it, that is that person, the agent itself, and
-// beacon on the host, which holds the vault's key anyway. It changes nothing.
+// holds a grant on its person's own vault, or on an item in it, or is shown the names in it (the directory), that
+// is that person, the agent itself, and beacon on the host, which holds the vault's key anyway. It changes nothing.
 func (b *Bridge) mayOpen(who Actor, a store.Agent) error {
-	holds := b.personal.Load()
-	if holds == nil || cliActor(who) {
+	if cliActor(who) {
 		return nil
 	}
 	if p, ok := b.caller(who); ok && (p.Person() && p.User == a.Owner || p.Agent == a.Name) {
+		return nil
+	}
+	if a.Directory {
+		return fmt.Errorf("%w: agent %s is shown the names in the personal vault of %s, which nobody else sees; only %s gives it a credential", ErrForbidden, a.Name, a.Owner, a.Owner)
+	}
+	holds := b.personal.Load()
+	if holds == nil {
 		return nil
 	}
 	switch personal, err := (*holds)(a); {
@@ -426,6 +434,30 @@ func (b *Bridge) mayOpen(who Actor, a store.Agent) error {
 		return fmt.Errorf("%w: agent %s opens the personal vault of %s, which nobody else may open; only %s gives it a credential", ErrForbidden, a.Name, a.Owner, a.Owner)
 	}
 	return nil
+}
+
+// mayShow reports whether who may show agent a the directory (store.Directory, vault.Directory): the names of what
+// its owner has, those in their own vault among them. Nobody else holds these, whatever they administer, so it is
+// that person, beacon on the host, or another agent of theirs that is shown it and manages agents. So no agent
+// shows it to itself, by way of another agent either. It changes nothing.
+func (b *Bridge) mayShow(who Actor, a store.Agent) error {
+	if cliActor(who) {
+		return nil
+	}
+	p, ok := b.caller(who)
+	if ok && p.User == a.Owner {
+		if p.Person() {
+			return nil
+		}
+		if own, found := b.d.Store.Agent(p.Agent); found && own.Directory {
+			return nil
+		}
+	}
+	hint := ""
+	if p.Agent != "" && p.User == a.Owner { // which asks to be shown it itself
+		hint = p.RequestHint()
+	}
+	return fmt.Errorf("%w: this shows the names in the personal vault of %s, who alone decides it, on the agent's page%s", ErrForbidden, a.Owner, hint)
 }
 
 // givesRules reports whether p may give what every access rule gives that names subject and is switched on,
@@ -850,7 +882,7 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 
 func (b *Bridge) agentView(a store.Agent) AgentView {
 	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Role: a.Preset, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
-		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Disabled: a.Disabled, Callback: b.callbackOf(a.Name), Created: a.Created, CreatedBy: a.CreatedBy, Ends: a.Ends, Version: a.Version}
+		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Disabled: a.Disabled, Directory: a.Directory, Callback: b.callbackOf(a.Name), Created: a.Created, CreatedBy: a.CreatedBy, Ends: a.Ends, Version: a.Version}
 	ends := func(t time.Time) time.Time { // a credential works no longer than its agent
 		if !a.Ends.IsZero() && a.Ends.Before(t) {
 			return a.Ends
@@ -995,14 +1027,16 @@ func (b *Bridge) Connection(name, secret string) Connection {
 // sets the custom scopes (and is refused when it is empty). Scopes are applied only when the result is
 // custom; a preset clears them. Machines is the new machine access; a machine it keeps keeps its end,
 // and Forever names the machines whose end, if they had one, goes. Until is when the agent ends, the zero
-// time when it no longer does. Disabled stops the agent, or lets it go on.
+// time when it no longer does. Disabled stops the agent, or lets it go on. Directory shows it the names of what
+// its owner has and it was not given, or no longer.
 type AgentUpdate struct {
-	Disabled *bool
-	Preset   *string
-	Machines *store.MachineAccess
-	Forever  []string
-	Scopes   []string
-	Until    *time.Time
+	Disabled  *bool
+	Directory *bool
+	Preset    *string
+	Machines  *store.MachineAccess
+	Forever   []string
+	Scopes    []string
+	Until     *time.Time
 	// IfVersion is the version the agent was read at (store.CheckVersion).
 	IfVersion *int64
 }
@@ -1021,7 +1055,8 @@ type AgentUpdate struct {
 // Disabling narrows: at once every credential of the agent is refused, what it has open ends and what it
 // saved no longer runs. Enabling gives back all of it, tokens and SSH keys included, so it is giving the agent
 // a credential: a person's recent sign-in (recently) and what a new token for the agent as it will be asks for
-// (mayEquip), which a later end asks for too, besides what a change that widens does.
+// (mayEquip), which a later end asks for too, besides what a change that widens does. Showing the agent the
+// directory is its owner's to do (mayShow), and whoever manages the agent stops it.
 func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up AgentUpdate) (AgentView, error) {
 	a, err := b.manageableAgent(who, name)
 	if err != nil {
@@ -1037,6 +1072,10 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	disabled := a.Disabled
 	if up.Disabled != nil {
 		disabled = *up.Disabled
+	}
+	directory := a.Directory
+	if up.Directory != nil {
+		directory = *up.Directory
 	}
 	preset := a.Preset
 	if up.Preset != nil && *up.Preset != "" {
@@ -1073,11 +1112,13 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	}
 	// Only a change that gives the agent something new is held to the caller. Narrowing, or leaving it
 	// as it is, stays allowed: the caller is not granting a scope or a machine.
-	widens := revives || b.grantWidens(who, a, preset, scopes, machines)
+	gives := revives || b.grantWidens(who, a, preset, scopes, machines)
+	shows := directory && !a.Directory
+	widens := gives || shows
 	// A change that widens is written with its audit entry, or not at all, and held to the caller in the same
 	// write; one that narrows is recorded afterwards, and goes ahead whatever the audit log says. The agent
 	// read above must be the one changed: one that changed meanwhile is refused, to be looked at again.
-	was, before := a.Disabled, agentChangeText(a)
+	was, shown, before := a.Disabled, a.Directory, agentChangeText(a)
 	entries := func(x store.Agent) (out []store.AuditEntry) {
 		e := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Target: name}
 		if after := agentChangeText(x); after != before {
@@ -1104,12 +1145,17 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 		if x.Disabled != was || agentChangeText(*x) != before {
 			return fmt.Errorf("agent %s changed meanwhile; look again and retry", name)
 		}
-		if widens {
+		if gives {
 			if err := b.withinCaller(who, preset, scopes, machines); err != nil {
 				return err
 			}
 		}
-		x.Preset, x.MachineAccess, x.Ends, x.Disabled = preset, machines, until, disabled
+		if shows {
+			if err := b.mayShow(who, *x); err != nil {
+				return err
+			}
+		}
+		x.Preset, x.MachineAccess, x.Ends, x.Disabled, x.Directory = preset, machines, until, disabled, directory
 		if preset == store.PresetCustom {
 			x.Scopes = scopes
 		} else {
@@ -1148,7 +1194,13 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 		case "agent_enable":
 			b.echo(ctx, b.t("%s enabled agent %s via %s", who.Name, name, b.viaName(who.Via)))
 		default:
-			b.echo(ctx, b.t("%s changed agent %s to %s, %s, via %s", who.Name, name, b.presetName(a.Preset), b.accessWords(a.MachineAccess), b.viaName(who.Via)))
+			if a.Directory != shown {
+				b.echo(ctx, b.t("%s set the visibility of agent %s to “%s” via %s", who.Name, name, b.visibility(a.Directory), b.viaName(who.Via)))
+			}
+			rest := a
+			if rest.Directory = shown; agentChangeText(rest) != before {
+				b.echo(ctx, b.t("%s changed agent %s to %s, %s, via %s", who.Name, name, b.presetName(a.Preset), b.accessWords(a.MachineAccess), b.viaName(who.Via)))
+			}
 		}
 	}
 	return b.agentView(a), nil
@@ -1160,13 +1212,26 @@ func gainsScope(a store.Agent, scopes []string) bool {
 	return slices.ContainsFunc(scopes, func(sc string) bool { return !slices.Contains(had, sc) })
 }
 
-// agentChangeText is an agent's preset, its custom scopes, its machines and its end, for the audit log.
+// agentChangeText is an agent's preset, its custom scopes, its machines, its end and whether it is shown the
+// directory, for the audit log.
 func agentChangeText(a store.Agent) string {
 	text := a.Preset
 	if a.Preset == store.PresetCustom && len(a.Scopes) > 0 {
 		text += " " + strings.Join(a.Scopes, ",")
 	}
-	return text + " " + a.String() + endText(a.Ends)
+	text += " " + a.String() + endText(a.Ends)
+	if a.Directory {
+		text += ", with the directory"
+	}
+	return text
+}
+
+// visibility is what an agent is shown the names of, with the directory or without, as the console says it.
+func (b *Bridge) visibility(directory bool) string {
+	if directory {
+		return b.t("Names of everything its owner sees")
+	}
+	return b.t("Only what it was given")
 }
 
 // endText is an agent's end in an audit entry's detail; nothing without one.

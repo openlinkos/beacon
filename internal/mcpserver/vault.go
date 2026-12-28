@@ -22,10 +22,14 @@ type listSecretsIn struct {
 	Search string `json:"search,omitempty" jsonschema:"text in the name, username or address"`
 	Type   string `json:"type,omitempty" jsonschema:"login, note, card, identity, ssh_key or api"`
 	URI    string `json:"uri,omitempty" jsonschema:"a web page's address: only logins that match it, as in a browser extension"`
+
+	Directory bool `json:"directory,omitempty" jsonschema:"also may_ask_for: what else your owner sees, by name; request_access takes its id"`
 }
 
 type secretsOut struct {
 	Secrets []vault.Item `json:"secrets"`
+	// MayAskFor are the items its person sees and it was not given, by name, when it asks for the directory.
+	MayAskFor []vault.DirectoryEntry `json:"may_ask_for,omitzero"`
 }
 
 type useSecretIn struct {
@@ -132,9 +136,9 @@ func vaultToolError(err error) error {
 }
 
 func addVaultTools(s *mcp.Server, v *vault.Service) {
-	registerTool(s, &mcp.Tool{Name: "list_secrets", Title: "List the secrets granted to you",
-		Description: "The vault items you were granted, without their secrets: type, username, addresses, an API credential's endpoint and method, collections, revision, and the mode and " +
-			"end of your grant. Each mode gives what the one before it gives, never more than your owner may do there: use (use_secret, secrets on run_command and " +
+	registerTool(s, &mcp.Tool{Name: "list_secrets", Title: "List secrets",
+		Description: "The vault items you were granted, without their secrets: type, username, addresses, an API credential's endpoint and method, collections, revision, and your grant's mode and " +
+			"end. Each mode includes the one before, within what your owner may do: use (use_secret, secrets on run_command and " +
 			"write_file, beacon vault run in your own shell), read (read_secret), edit (save_secret, delete_secret), manage (delete for good, change the collection, give other agents grants, over the REST API).",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listSecretsIn) (*mcp.CallToolResult, secretsOut, error) {
@@ -142,8 +146,13 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 				return nil, secretsOut{}, vaultToolError(vault.ErrState)
 			}
 			p, _ := principal(ctx)
-			list, err := v.List(p, vault.Filter{Search: in.Search, Type: in.Type, URI: in.URI})
-			return nil, secretsOut{Secrets: list}, vaultToolError(err)
+			f := vault.Filter{Search: in.Search, Type: in.Type, URI: in.URI}
+			var out secretsOut
+			var err error
+			if out.Secrets, err = v.List(p, f); err == nil && in.Directory {
+				out.MayAskFor, err = v.Directory(p, f)
+			}
+			return nil, out, vaultToolError(err)
 		})
 	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Send a request with a secret",
 		Description: "Send an HTTPS request with a secret that Beacon puts in: an API credential's in its header, to its endpoint; a login's as HTTP Basic, to one of its " +
@@ -163,8 +172,8 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			return nil, out, vaultToolError(err)
 		})
 	registerTool(s, &mcp.Tool{Name: "read_secret", Title: "Read a secret",
-		Description: "Read a vault item whole: password, TOTP secret and current code, card number, private key, API secret, hidden fields, password history. Needs a read grant or a " +
-			"stronger one, for the content itself, such as recovery codes. To sign in or run something, prefer use_secret, or secrets on run_command and write_file.",
+		Description: "Read a vault item whole: password, TOTP secret and current code, card number, private key, API secret, hidden fields, password history. Needs a read grant or " +
+			"stronger, for the content itself, such as recovery codes. To sign in or run something, prefer use_secret, or secrets on run_command and write_file.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in readSecretIn) (*mcp.CallToolResult, vault.Item, error) {
 			if v == nil {
@@ -178,7 +187,7 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			return nil, out, vaultToolError(err)
 		})
 	registerSecretTool(s, &mcp.Tool{Name: "save_secret", Title: "Add or change a secret",
-		Description: "Add a vault item, or with id and if_version change one, where what you leave out stays as it is. Needs an edit grant or a stronger one: on the item, on the " +
+		Description: "Add a vault item, or with id and if_version change one, where what you leave out stays as it is. Needs an edit grant or stronger: on the item, on the " +
 			"collections it joins or leaves, or on your owner's personal vault for an item in no collection. Answers the item as list_secrets shows it, never a secret. " +
 			"Many at once: send a file to POST /api/v1/vault/import, so that no secret passes through you.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), OpenWorldHint: t(false)}},
@@ -204,7 +213,7 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			return nil, out, vaultToolError(err)
 		})
 	registerTool(s, &mcp.Tool{Name: "delete_secret", Title: "Move a secret to the trash",
-		Description: "Move a vault item to the trash. Needs an edit grant or a stronger one. It can be restored for 30 days (POST /api/v1/vault/items/{id}/restore), then it is deleted " +
+		Description: "Move a vault item to the trash. Needs an edit grant or stronger. It can be restored for 30 days (POST /api/v1/vault/items/{id}/restore), then it is deleted " +
 			"for good.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in deleteSecretIn) (*mcp.CallToolResult, vault.Item, error) {

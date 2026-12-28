@@ -40,7 +40,9 @@ collections, settings), then call_api makes the request as you. auth.person_requ
 it: ask yours.
 
 When you lack something, a role (auth.scope), a machine, a cluster, a database or a secret, ask for it: request_access
-tells whoever may give it, and with its id says how it went. Give your person the address it answers.
+tells whoever may give it, and with its id says how it went. Give your person the address it answers. What there is
+to ask for, by name, is in list_secrets with directory and in list_machines, once your person shows it to you:
+request_access with directory asks them to.
 
 A value that has to come from a person, such as a bot's token or a password: do not ask for it in the conversation.
 request_input prepares the call with a blank for each such value and answers a page to give your person; once they
@@ -279,7 +281,7 @@ func clientOf(a *api.Auth, r *http.Request) string {
 // keeps them, as given. They take the place of the X-Beacon-Run and X-Beacon-Reason headers a client may
 // send with every request instead.
 type runArgs struct {
-	Run    string `json:"run,omitempty" jsonschema:"the agent run: ALERT/DELIVERY, or an id of your own"`
+	Run    string `json:"run,omitempty" jsonschema:"agent run: ALERT/DELIVERY, or an id of your own"`
 	Reason string `json:"reason,omitempty" jsonschema:"why, in one line"`
 }
 

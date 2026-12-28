@@ -21,7 +21,7 @@ import { AccessRequestTable, useAccessRequests } from './access-requests'
 import { KeyDialog } from './account'
 import { CallbackFact } from './activity-callback'
 import { ConnectAgent, ConnectClient, NewToken } from './agents-connect'
-import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneChosen, openPlace, useAgentRole, usePlaces } from './agents-parts'
+import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneChosen, openPlace, useAgentRole, usePlaces, visibility, VisibilityField } from './agents-parts'
 import type { Agent, Person, Reach, SignIn } from './agents-parts'
 import type { AuditEntry } from './entries'
 import { InputTable, useInputs } from './inputs'
@@ -110,9 +110,10 @@ export function AgentsPage({ selected }: { selected?: string }) {
   )
 }
 
-type Part = 'role' | 'machines' | 'until'
+const parts = ['role', 'machines', 'visibility', 'until'] as const
+type Part = typeof parts[number]
 
-// EditAgent changes one of an agent's role, within its owner's, the machines it uses and when it ends. It holds from
+// EditAgent changes one of an agent's role, within its owner's, the machines it uses, what it sees and when it ends. It holds from
 // the agent's next request, whatever it signed in with.
 function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n()
@@ -121,10 +122,10 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
   const role = agent.owner === me.username ? me.role : owner.data?.role
   const roleOf = useAgentRole()
   const draft = useDraft({
-    preset: agent.preset, until: localInput(agent.until),
+    preset: agent.preset, until: localInput(agent.until), directory: !!agent.directory,
     reach: { access: agent.everything ? 'all' : agent.machine_access === 'all' ? 'machines' : agent.machines?.length ? 'named' : 'none', machines: agent.machines ?? [] } as Reach,
   }, agent.version)
-  const { value: { preset, reach, until }, own, set } = draft
+  const { value: { preset, reach, until, directory }, own, set } = draft
   // an auditor signs in to no machine: one that becomes something else is given its machines with its role
   const reaches = part === 'machines' || (part === 'role' && agent.preset === 'auditor' && preset !== 'auditor')
   const [unchosen, setUnchosen] = useState(false) // saved with machines to choose and none chosen
@@ -139,7 +140,7 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
     setError('')
     try {
       await again.run(() => draft.save((_, version) => api.patch('/agents/' + encodeURIComponent(agent.name), {
-        if_version: version, preset: own.preset, ...(own.reach && accessBody(own.reach)),
+        if_version: version, preset: own.preset, directory: own.directory, ...(own.reach && accessBody(own.reach)),
         ...(own.until !== undefined && { until: own.until && new Date(own.until).toISOString() }),
       })))
       toast(t('Saved'))
@@ -164,6 +165,7 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
           preset: [t('Role'), roleOf],
           reach: [t('Machines'), r => (r.access === 'all' ? t('All machines, clusters and databases') : r.access === 'machines' ? t('All machines') : r.access === 'none' ? t('No machines') : r.machines.join(t(', ')))],
           until: [t('Valid until'), v => v.replace('T', ' ') || t('No end')],
+          directory: [t('Visibility'), v => t(visibility(v))],
         }} />
         {part === 'role' && <AgentRoleField role={role} value={preset} custom={agent.preset === 'custom'} onChange={p => set({ preset: p })} />}
         {reaches && (
@@ -171,6 +173,7 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
             <MachinesPicker value={reach} unchosen={unchosen} machinesOnly={agent.machine_access === 'all' && !agent.everything} onChange={r => { setUnchosen(false); set({ reach: r }) }} />
           </Field>
         )}
+        {part === 'visibility' && <VisibilityField value={directory} onChange={v => set({ directory: v })} />}
         {part === 'until' && (
           <Field label={t('Valid until')} htmlFor="agent-until" help={t('Leave empty for no end')}>
             <input id="agent-until" type="datetime-local" value={until} onChange={e => set({ until: e.target.value })} />
@@ -310,6 +313,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const roleOf = useAgentRole()
   const [confirm, confirmDialog] = useConfirm()
   const [form, toggleForm, closeForm] = useOpen<Part | 'vault' | 'connect' | 'token' | 'key' | 'enable'>()
+  const edited = parts.find(p => p === form)
   const path = '/agents/' + encodeURIComponent(agent.name)
   const others = useCan('machines:write') && me.kind === 'person' // who may ask what somebody else's access comes to
   const people = useCan('accounts:write') && me.kind !== 'agent'
@@ -358,6 +362,10 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           )}
         </SettingsGroup>
       )}
+      {/* the names in somebody's own vault are theirs to show; whoever manages the agent only ends it */}
+      <SettingsGroup title={t('Visibility')} actions={((me.kind === 'person' && agent.owner === me.username) || agent.directory) && change('visibility')}>
+        <p className="agent-fact">{t(visibility(agent.directory))}</p>
+      </SettingsGroup>
       <SettingsGroup title={t('Valid until')} actions={change('until')}>
         <p className="agent-fact">{agent.until ? <>{format.dateTime(agent.until)}{Date.parse(agent.until) <= Date.now() && <> <Ends at={agent.until} /></>}</> : t('No end')}</p>
       </SettingsGroup>
@@ -460,7 +468,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           { key: 'runs', label: t('Agent runs'), count: runs.length, hidden: runs.length === 0, render: () => <RunTable runs={runs} /> },
         ]}
       />
-      {(form === 'role' || form === 'machines' || form === 'until') && <EditAgent agent={agent} part={form} onClose={closeForm} onSaved={() => { closeForm(); onChanged(); void access.reload() }} />}
+      {edited && <EditAgent agent={agent} part={edited} onClose={closeForm} onSaved={() => { closeForm(); onChanged(); void access.reload() }} />}
       {form === 'vault' && <OpenVault agent={agent} onClose={closeForm} onOpened={() => { closeForm(); void vault.reload() }} />}
       {form === 'enable' && <EnableAgent agent={agent.name} onClose={closeForm} onEnabled={() => { closeForm(); onChanged() }} />}
       {form === 'connect' && <ConnectClient agent={agent.name} onClose={closeForm} onMade={onChanged} />}

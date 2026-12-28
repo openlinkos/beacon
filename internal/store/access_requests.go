@@ -48,11 +48,14 @@ const (
 	WantRole   = "role"
 	WantAccess = "access" // machines, clusters and databases
 	WantVault  = "vault"
+	// WantDirectory is the names of what an agent's person has and it was not given (directory.go): what there is to
+	// ask for. It is an agent's, and has no more to it.
+	WantDirectory = "directory"
 )
 
 // AccessWant is what is asked for, by its kind: a role, or for a custom agent scopes; machines, clusters and
-// databases, or all of them, as the accounts named or as every one; or a vault grant on an item, a collection or the
-// personal vault of the agent's own person. Days is how long it lasts from when it is given, 0 for no end.
+// databases, or all of them, as the accounts named or as every one; a vault grant on an item, a collection or the
+// personal vault of the agent's own person; or the directory. Days is how long it lasts from when it is given, 0 for no end.
 type AccessWant struct {
 	Kind             string   `json:"kind"`
 	Role             string   `json:"role,omitempty"`
@@ -63,7 +66,7 @@ type AccessWant struct {
 	Databases        []string `json:"databases,omitempty"`
 	Accounts         []string `json:"accounts,omitempty"`
 	DatabaseAccounts []string `json:"database_accounts,omitempty"`
-	Item             string   `json:"item,omitempty"`       // its id or its name, as whoever asks wrote it
+	Item             string   `json:"item,omitempty"`       // its id or its name, as whoever asks wrote it; its id from who sees it by name
 	Collection       string   `json:"collection,omitempty"` // likewise
 	Personal         bool     `json:"personal,omitempty"`
 	Mode             string   `json:"mode,omitempty"`

@@ -80,6 +80,8 @@ func WantWords(lang i18n.Lang, w store.AccessWant, named bool) string {
 			out = i18n.T(lang, "a vault collection")
 		}
 		out = i18n.T(lang, "%s (%s)", out, modeWord(lang, w.Mode))
+	case store.WantDirectory:
+		return i18n.T(lang, "names of everything its owner sees")
 	default:
 		var parts []string
 		if w.All {
@@ -200,6 +202,16 @@ func (b *Bridge) MayGiveAgent(who Actor, name, preset string, scopes []string, m
 		return nil
 	}
 	return b.withinCaller(who, preset, scopes, access)
+}
+
+// MayShowAgent reports whether who may show the agent called name the directory, as UpdateAgent would have it. It
+// changes nothing.
+func (b *Bridge) MayShowAgent(who Actor, name string) error {
+	a, err := b.manageableAgent(who, name)
+	if err != nil {
+		return err
+	}
+	return b.mayShow(who, a)
 }
 
 // MayGivePerson reports whether who may give a person role, as UpdateUser would have it. It changes nothing.

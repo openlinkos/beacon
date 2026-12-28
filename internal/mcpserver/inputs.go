@@ -98,6 +98,7 @@ type requestAccessIn struct {
 	Collection string   `json:"collection,omitempty" jsonschema:"likewise"`
 	Personal   bool     `json:"personal,omitempty" jsonschema:"your person's own vault"`
 	Mode       string   `json:"mode,omitempty" jsonschema:"in the vault: use, read, edit or manage"`
+	Directory  bool     `json:"directory,omitempty" jsonschema:"to be shown the names of all your person sees"`
 	Days       int      `json:"days,omitempty"`
 	Reason     string   `json:"reason,omitempty" jsonschema:"what for, in one line"`
 	Run        string   `json:"run,omitempty"`
@@ -105,7 +106,7 @@ type requestAccessIn struct {
 
 func (in requestAccessIn) ask() api.AccessAsk {
 	return api.AccessAsk{Role: in.Role, Scopes: in.Scopes, All: in.All, Machines: in.Machines, Clusters: in.Clusters, Databases: in.Databases, Accounts: in.Accounts,
-		Item: in.Item, Collection: in.Collection, Personal: in.Personal, Mode: in.Mode, Days: in.Days, Reason: in.Reason}
+		Item: in.Item, Collection: in.Collection, Personal: in.Personal, Mode: in.Mode, Directory: in.Directory, Days: in.Days, Reason: in.Reason}
 }
 
 func addAccessTool(s *mcp.Server, inputs Inputs) {

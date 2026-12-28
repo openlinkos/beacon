@@ -255,7 +255,7 @@ func (s *Server) listClusters(w http.ResponseWriter, _ *http.Request, p store.Pr
 	if !s.kubeReady(w) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"clusters": s.Kube.Clusters(p)})
+	writeJSON(w, http.StatusOK, withNames(map[string]any{"clusters": s.Kube.Clusters(p)}, s.Auth.Store.Directory(p).Clusters))
 }
 
 func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, p store.Principal) {

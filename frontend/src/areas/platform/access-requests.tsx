@@ -19,7 +19,7 @@ import { useSignInAgain } from './twofactor'
 
 type State = 'open' | 'granted' | 'refused' | 'withdrawn' | 'expired'
 export type AccessRequest = {
-  id: string; kind: 'role' | 'access' | 'vault'; summary: string; asked_by: string; agent?: string; person?: string; current_role?: string
+  id: string; kind: 'role' | 'access' | 'vault' | 'directory'; summary: string; asked_by: string; agent?: string; person?: string; current_role?: string
   reason: string; created: string; expires: string; state: State; answered_by?: string; answered_at?: string; note?: string
   own: boolean; may_grant: boolean; may_refuse: boolean
 }

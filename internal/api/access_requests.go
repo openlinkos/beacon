@@ -22,7 +22,8 @@ import (
 // A request says what is wanted and holds no call. What there is to ask for is one table, accessKinds: how each is
 // checked as it is asked for, whether the asker has it already, who may give it, and the operation that gives it, which
 // is the one there was for it before, with the giver's own authority: a role by the change of an agent or a person,
-// machines, clusters and databases by the agent's own access or an access rule, secrets by a grant of the vault. So
+// machines, clusters and databases by the agent's own access or an access rule, secrets by a grant of the vault, and
+// the directory, which names what there is to ask for, by the change of an agent too. So
 // nobody gives here what they could not give on its page, an agent that administers gives as a person does, and
 // nobody answers their own. Giving access is authorisation; nothing that is done waits for it.
 
@@ -48,7 +49,8 @@ const (
 	maxAccessNames   = 50
 )
 
-// AccessAsk is what is asked for, one of a role (or scopes), of machines, clusters and databases, and of a vault grant.
+// AccessAsk is what is asked for, one of a role (or scopes), of machines, clusters and databases, of a vault grant and
+// of the directory.
 type AccessAsk struct {
 	Role             string   `json:"role,omitempty"`
 	Scopes           []string `json:"scopes,omitempty"`
@@ -62,6 +64,7 @@ type AccessAsk struct {
 	Collection       string   `json:"collection,omitempty"` // likewise
 	Personal         bool     `json:"personal,omitempty"`   // the agent's own person's vault
 	Mode             string   `json:"mode,omitempty"`
+	Directory        bool     `json:"directory,omitempty"` // an agent's: the names of what its person has and it was not given
 	Days             int      `json:"days,omitempty"`
 	Reason           string   `json:"reason"`
 }
@@ -161,6 +164,8 @@ var accessKinds = map[string]accessKind{
 	store.WantRole:   {cleanRole, holdsRole, mayGiveRole, giveRole, failRole},
 	store.WantAccess: {cleanReach, holdsReach, mayGiveReach, giveReach, failReach},
 	store.WantVault:  {cleanGrant, holdsGrant, mayGiveGrant, giveGrant, failGrant},
+	// what there is to ask for
+	store.WantDirectory: {cleanDirectory, holdsDirectory, mayGiveDirectory, giveDirectory, failRole},
 }
 
 // wantOf reads what is asked for: one thing, of one kind.
@@ -178,9 +183,12 @@ func wantOf(in AccessAsk) (store.AccessWant, error) {
 	if w.Item != "" || w.Collection != "" || w.Personal {
 		kinds = append(kinds, store.WantVault)
 	}
+	if in.Directory {
+		kinds = append(kinds, store.WantDirectory)
+	}
 	switch {
 	case len(kinds) != 1:
-		return w, badAsk("ask for one thing at a time: a role, access to machines, clusters and databases (or all), or an item, a collection or personal of the vault")
+		return w, badAsk("ask for one thing at a time: a role, access to machines, clusters and databases (or all), an item, a collection or personal of the vault, or directory")
 	case w.Days < 0 || w.Days > maxAccessDays:
 		return w, badAsk("days is at most %d", maxAccessDays)
 	case kinds[0] != store.WantAccess && len(w.Accounts)+len(w.DatabaseAccounts) > 0:
@@ -375,7 +383,7 @@ func cleanReach(s *Server, p store.Principal, w *store.AccessWant) error {
 	}
 	for _, n := range w.Clusters {
 		if _, ok := st.Cluster(n); !ok {
-			return badAsk("no cluster is called %s", store.CleanText(n, 60, false))
+			return badAsk("no cluster is called %s%s", store.CleanText(n, 60, false), s.namesHint(p))
 		}
 	}
 	for _, n := range w.Databases { // whether there is one is told only to who may use it, so not here
@@ -393,7 +401,11 @@ func cleanReach(s *Server, p store.Principal, w *store.AccessWant) error {
 	reach, soon := st.Reach(person), s.Auth.now().Add(time.Minute)
 	lacks := func(what, name string, r store.AccessRule) error {
 		if r.ValidUntil = soon; reach.Gives(r) != nil {
-			return beyondPerson(p.User, "%s has no access to %s %s, or not as these accounts", p.User, what, name)
+			hint := ""
+			if what != "machine" { // every machine is in the list there is
+				hint = s.namesHint(p)
+			}
+			return beyondPerson(p.User, "%s has no access to %s %s, or not as these accounts%s", p.User, what, name, hint)
 		}
 		return nil
 	}
@@ -409,13 +421,24 @@ func cleanReach(s *Server, p store.Principal, w *store.AccessWant) error {
 	}
 	for _, n := range w.Databases {
 		if _, ok := st.Database(n); !ok { // as one that the person has no access to
-			return beyondPerson(p.User, "%s has no access to database %s, or not as these accounts", p.User, n)
+			return beyondPerson(p.User, "%s has no access to database %s, or not as these accounts%s", p.User, n, s.namesHint(p))
 		}
 		if err := lacks("database", n, store.AccessRule{Databases: store.MachineSelector{Names: []string{n}}, DatabaseAccounts: w.DatabaseAccounts}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// namesHint tells an agent, in a refusal of a name, where the clusters and databases it may ask for are named.
+func (s *Server) namesHint(p store.Principal) string {
+	switch a, ok := s.Auth.Store.Agent(p.Agent); {
+	case !ok:
+		return ""
+	case a.Directory:
+		return " (may_ask_for in list_machines names those there are to ask for)"
+	}
+	return " (ask with directory for the names of those there are to ask for)"
 }
 
 // ruleOf is the access rule that gives what r asks for from now on, named after who asked for what.
@@ -520,7 +543,18 @@ func cleanGrant(s *Server, p store.Principal, w *store.AccessWant) error {
 	case !slices.Contains(vault.Modes, w.Mode):
 		return badAsk("mode is one of %s", strings.Join(vault.Modes, ", "))
 	}
-	return s.hasRole(p, store.VaultScope, "secret of the vault")
+	if err := s.hasRole(p, store.VaultScope, "secret of the vault"); err != nil || w.Item == "" {
+		return err
+	}
+	switch id, err := s.Vault.AskedItem(p, w.Item); {
+	case errors.Is(err, vault.ErrNotFound):
+		return askRefused("person_lacks", "%q is not among the vault items you may ask for: list_secrets with directory lists them (may_ask_for), those %s sees", w.Item, p.User)
+	case errors.Is(err, vault.ErrInput):
+		return badAsk("%s", err)
+	case err == nil:
+		w.Item = id
+	}
+	return nil // a credential that opens no vault asks for the role that does (hasRole)
 }
 
 // grantOf is the vault grant r asks for, from now on.
@@ -539,15 +573,27 @@ func mayGiveGrant(s *Server, p store.Principal, r store.AccessRequest) (store.Ac
 	}
 	g, err := s.Vault.MayGrant(p, s.grantOf(r))
 	if err != nil {
-		return r.Want, err
+		return s.wantAs(p, r), err
 	}
-	shown := r.Want
-	if shown.Item != "" {
-		shown.Item = g.Name
-	} else if shown.Collection != "" {
-		shown.Collection = g.Name
+	return byName(r.Want, g.Name), nil
+}
+
+// wantAs is what r asks for as p reads it: a vault item that was asked for by its id by its name, where p sees it.
+func (s *Server) wantAs(p store.Principal, r store.AccessRequest) store.AccessWant {
+	if r.Want.Kind != store.WantVault || s.Vault == nil {
+		return r.Want
 	}
-	return shown, nil
+	return byName(r.Want, s.Vault.AskedName(p, s.grantOf(r)))
+}
+
+// byName is w, a vault grant, with the name of what it is on in place of its id, for who is told it.
+func byName(w store.AccessWant, name string) store.AccessWant {
+	if name != "" && w.Item != "" {
+		w.Item = name
+	} else if name != "" && w.Collection != "" {
+		w.Collection = name
+	}
+	return w
 }
 
 func giveGrant(ctx context.Context, s *Server, p store.Principal, who bridge.Actor, r store.AccessRequest) error {
@@ -564,6 +610,33 @@ func giveGrant(ctx context.Context, s *Server, p store.Principal, who bridge.Act
 
 func failGrant(_ *Server, w http.ResponseWriter, _ store.AccessRequest, err error) {
 	vaultError(w, err)
+}
+
+// ---- the directory
+
+func cleanDirectory(_ *Server, p store.Principal, w *store.AccessWant) error {
+	switch {
+	case p.Agent == "":
+		return badAsk("the directory is an agent's: it names what its person has")
+	case w.Days != 0:
+		return badAsk("the directory has no end: leave days out")
+	}
+	return nil
+}
+
+func holdsDirectory(s *Server, r store.AccessRequest) bool {
+	a, _ := s.Auth.Store.Agent(r.Agent())
+	return a.Directory
+}
+
+func mayGiveDirectory(s *Server, p store.Principal, r store.AccessRequest) (store.AccessWant, error) {
+	return r.Want, s.Bridge.MayShowAgent(bridge.ActorOf(p, ""), r.Agent())
+}
+
+func giveDirectory(ctx context.Context, s *Server, _ store.Principal, who bridge.Actor, r store.AccessRequest) error {
+	show := true
+	_, err := s.Bridge.UpdateAgent(ctx, who, r.Agent(), bridge.AgentUpdate{Directory: &show})
+	return err
 }
 
 // ---- asking
@@ -602,7 +675,10 @@ func (s *Server) AskAccess(ctx context.Context, p store.Principal, who bridge.Ac
 		return v, false, err
 	}
 	if !again {
-		s.Bridge.AccessAsked(ctx, who, r, s.accessGivers(r))
+		to, want := s.accessGivers(r)
+		told := r
+		told.Want = want
+		s.Bridge.AccessAsked(ctx, who, told, to)
 	}
 	return s.accessView(p, r), again, nil
 }
@@ -620,27 +696,35 @@ func accessEntry(who bridge.Actor, r store.AccessRequest, action string, at time
 	return store.AuditEntry{Run: who.Run, Reason: reason, Time: at, Actor: who.Name, Via: who.Via, Action: action, Target: r.ID, Detail: detail}
 }
 
-// accessGivers are the people to tell of r: the agent's own person when they may give it, and else everyone who may.
-func (s *Server) accessGivers(r store.AccessRequest) (out []string) {
+// accessGivers are the people to tell of r: the agent's own person when they may give it, and else everyone who may;
+// and what it asks for as they read it, a vault item by its name.
+func (s *Server) accessGivers(r store.AccessRequest) (out []string, want store.AccessWant) {
+	want = r.Want
 	for _, a := range s.Auth.Store.Accounts() {
 		p, ok := s.Auth.Store.AccountPrincipal(a.Username)
 		if !ok || r.AskedBy(p) {
 			continue
 		}
 		if r.Want.Kind == store.WantVault { // which nobody opens without a session of theirs
-			ok = s.Vault != nil && s.Vault.PersonMayGrant(a.Username, s.grantOf(r))
+			var g vault.AskedGrant
+			if ok = false; s.Vault != nil {
+				g, ok = s.Vault.PersonMayGrant(a.Username, s.grantOf(r))
+			}
+			if ok {
+				want = byName(r.Want, g.Name)
+			}
 		} else {
 			_, err := s.mayGiveAccess(p, r)
 			ok = err == nil
 		}
 		if ok && a.Username == r.Person {
-			return []string{a.Username}
+			return []string{a.Username}, want
 		}
 		if ok {
 			out = append(out, a.Username)
 		}
 	}
-	return out
+	return out, want
 }
 
 // ---- reading
@@ -651,7 +735,7 @@ var errOwnAccess = &AccessProblem{http.StatusForbidden, "access_request.own", "n
 // nor an agent of the person who asked.
 func (s *Server) mayGiveAccess(p store.Principal, r store.AccessRequest) (store.AccessWant, error) {
 	if s.ownAccessRequest(p, r) {
-		return r.Want, errOwnAccess
+		return s.wantAs(p, r), errOwnAccess
 	}
 	return accessKinds[r.Want.Kind].may(s, p, r)
 }

@@ -183,17 +183,19 @@ type Refusal struct {
 func (r Refusal) Error() string        { return r.Text }
 func (r Refusal) Is(target error) bool { return target == r.Kind }
 
-// notGranted answers an agent that names an item no live grant gives it, the same whether the item
-// exists or not.
-var notGranted = Refusal{Kind: ErrNotFound, Text: "no item with this id is granted to you: list_secrets (GET /api/v1/vault/items) " +
-	"lists the items you may use or read; ask for another, by its id or its name, with request_access (POST /api/v1/access-requests)"}
-
-// notFound is how w is told that an item is not there for it: an agent, with how to get a grant.
+// notFound is how w is told that an item is not there for it: an agent, with how to get a grant, the same whether
+// the item exists or not.
 func (w who) notFound() error {
-	if w.agent != nil {
-		return notGranted
+	if w.agent == nil {
+		return ErrNotFound
 	}
-	return ErrNotFound
+	text := "no item with this id is granted to you: list_secrets (GET /api/v1/vault/items) lists the items you may use or read"
+	if w.agent.Directory {
+		text += ", and with directory those to ask for, by id, with request_access (POST /api/v1/access-requests)"
+	} else {
+		text += "; ask for another, by its id or its name, with request_access (POST /api/v1/access-requests), or with directory for the names of what " + w.user + " has"
+	}
+	return Refusal{Kind: ErrNotFound, Text: text}
 }
 
 // lacks refuses w, who holds less than perm on what they asked to change: an agent hears which grant

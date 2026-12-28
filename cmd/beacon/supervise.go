@@ -12,7 +12,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 )
 
-// The commands that stop an agent, and that tell one what the others do.
+// The commands that stop an agent, that show one what it may ask for, and that tell one what the others do.
 
 func agentDisable(args []string, disabled bool, stdout, stderr io.Writer) int {
 	verb := map[bool]string{true: "disable", false: "enable"}[disabled]
@@ -33,6 +33,30 @@ func agentDisable(args []string, disabled bool, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "agent %s is disabled: its credentials are refused, and what it had open has ended\n", a.Actor)
 	} else {
 		fmt.Fprintf(stdout, "agent %s is enabled, with the credentials and access it had\n", a.Actor)
+	}
+	return 0
+}
+
+const agentDirectoryUsage = "agent directory NAME on|off        (on: it sees the names of what its owner has, to ask for them; never a secret)"
+
+func agentDirectory(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 2 || args[1] != "on" && args[1] != "off" {
+		fmt.Fprintln(stderr, agentDirectoryUsage)
+		return 2
+	}
+	c, ok := dial(stderr)
+	if !ok {
+		return 1
+	}
+	a, err := c.ShowDirectory(context.Background(), args[0], args[1] == "on")
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if a.Directory {
+		fmt.Fprintf(stdout, "agent %s sees the names of what %s has, and no secret\n", a.Actor, a.Owner)
+	} else {
+		fmt.Fprintf(stdout, "agent %s sees only what it was given\n", a.Actor)
 	}
 	return 0
 }
