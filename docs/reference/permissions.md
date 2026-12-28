@@ -39,6 +39,7 @@ An agent can do only what both its role and its owner's role allow. Within that,
 - A disabled agent is refused everywhere with `agent.disabled`: its tokens, SSH keys and sign-ins. What it has open closes, its [callback](webhooks.md#activity) is not called, and the jobs and self-healing rules it saved do not run. **Enable** gives everything back, so it needs what giving the agent a new token needs, a recent sign-in included; disabling needs only what managing the agent needs.
 - Agents and tokens that an agent made belong to their own owners, and keep working when it is disabled or deleted. The audit log lists what it made.
 - An agent's access is chosen on its page: all machines, clusters and databases, or the machines you name. [Access rules](#access-rules) can add more. It can never reach more than its owner can, and one with the role **Owner** is held to the same.
+- An agent or a person that lacks something can [request it](../guide/access-requests.md). Whoever could give it anyway grants it, never whoever asked.
 - The API takes and returns the role as `role`. `preset`, its earlier name, still works. `GET /api/v1/me` and `whoami` describe an agent's role, owner, access and end in one line, `summary`.
 
 ## Scopes {#scopes}

@@ -96,6 +96,7 @@ const parts = (zh: boolean): Part[] => {
           'Administration',
           '管理',
           p('/guide/people', 'People', '成员'),
+          p('/guide/access-requests', 'Access requests', '授权申请'),
           p('/guide/https', 'Set up HTTPS', '配置 HTTPS'),
           p('/guide/upgrade', 'Upgrade', '升级'),
           p('/guide/backup', 'Back up', '备份'),

@@ -404,7 +404,7 @@ func (b *Bridge) TimelineRecords(ctx context.Context, p store.Principal, q Timel
 		return TimelinePage{}, err
 	}
 	if s.group != nil && !s.status {
-		return TimelinePage{}, fmt.Errorf("%w: an alert's timeline needs status:read", ErrForbidden)
+		return TimelinePage{}, fmt.Errorf("%w: an alert's timeline needs status:read%s", ErrForbidden, p.RequestHint())
 	}
 	return b.page(ctx, s, q.Cursor)
 }

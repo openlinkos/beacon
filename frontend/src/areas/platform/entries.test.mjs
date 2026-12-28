@@ -59,6 +59,8 @@ test('a name in the detail is the object', () => {
   assert.deepEqual(says('end_alert', '52a765f932ed', 'UnusualCommands: builder reads /etc'), ['builder reads /etc', 'UnusualCommands'])
   assert.deepEqual(says('agent_callback_set', 'watcher', 'https://agent.example.com:8443: command, secret'), ['watcher', 'https://agent.example.com:8443 · Commands, Vault'])
   assert.deepEqual(says('input_request', 'mZbU2IPaj5WD-dR2dlmhc6Oz', 'POST /api/v1/notification-channels: token; asks ana', 'Add a notification channel'), ['Add a notification channel', 'ana is asked'])
+  assert.deepEqual(says('access_request', 'hT3xU2IPaj5WD-dR2dlmhc6O', 'ana / bot: Operator role'), ['Operator role', ''])
+  assert.deepEqual(says('access_request_refuse', 'hT3xU2IPaj5WD-dR2dlmhc6O', 'ana / bot: machines web-1 for 7 days; use web-2', 'machines web-1 for 7 days'), ['machines web-1 for 7 days', 'asked by ana / bot · use web-2'])
   assert.deepEqual(says('input_request', 'mZbU2IPaj5WD-dR2dlmhc6Oz', 'POST /api/v1/vault/items; asks ana'), ['POST /api/v1/vault/items', 'ana is asked'])
   assert.deepEqual(says('input_fill', 'mZbU2IPaj5WD-dR2dlmhc6Oz', 'POST /api/v1/notification-channels of ana / bot; attempt 2', 'Add a notification channel'), ['Add a notification channel', 'asked by ana / bot · 2 attempts'])
   assert.deepEqual(says('input_decline', 'mZbU2IPaj5WD-dR2dlmhc6Oz', 'POST /api/v1/notification-channels of ana / bot; use the old one', 'Add a notification channel'), ['Add a notification channel', 'asked by ana / bot · use the old one'])

@@ -38,9 +38,9 @@ func (s *Server) registerSettings(mux *http.ServeMux) {
 func mayChange(w http.ResponseWriter, p store.Principal, monitoring bool) bool {
 	switch {
 	case !p.Has("accounts:write") || !p.Has("config:write"):
-		writeError(w, http.StatusForbidden, "auth.scope", "changing or testing settings requires accounts:write and config:write")
+		writeError(w, http.StatusForbidden, "auth.scope", "changing or testing settings requires accounts:write and config:write"+p.RequestHint())
 	case !maySettings(p, monitoring):
-		writeError(w, http.StatusForbidden, "auth.scope", "the system's settings are changed by an owner, or by an owner's agent with the owner role; with your scopes you may change the sections alerting and probe")
+		writeError(w, http.StatusForbidden, "auth.scope", "the system's settings are changed by an owner, or by an owner's agent with the owner role; with your scopes you may change the sections alerting and probe"+p.RequestHint())
 	default:
 		return true
 	}
@@ -160,7 +160,7 @@ func (s *Server) rotateRulesToken(w http.ResponseWriter, r *http.Request, p stor
 
 func (s *Server) enrollNode(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	if !p.Has("config:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "enrolling gateway nodes requires machines:write and config:write")
+		writeError(w, http.StatusForbidden, "auth.scope", "enrolling gateway nodes requires machines:write and config:write"+p.RequestHint())
 		return
 	}
 	var in struct {

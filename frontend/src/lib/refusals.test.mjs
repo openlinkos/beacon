@@ -67,3 +67,10 @@ test('what the vault refuses of a grant, a collection or a Send is said in words
     ['the upload was cut off before it ended', '<The upload was cut off. Try again.>'],
   ]) assert.equal(refusal(400, 'bad_input', message), words, message)
 })
+
+test('what someone lacks can be asked for, and the refusal says so', () => {
+  speak(marked)
+  const hint = "; ask for it on the console's Access requests page"
+  assert.equal(refusal(403, 'machine.forbidden', 'the machine is outside your scope db-1; machines you reach: web-1' + hint), '<You do not have the right to do this.> <You can request access.>')
+  assert.equal(refusal(403, 'auth.scope', 'changing people needs accounts:write, which an owner has, and an agent or a token that was given it' + hint), '<Only an owner can do this.> <You can request access.>')
+})

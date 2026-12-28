@@ -265,6 +265,48 @@ func (s *Service) InputAsked(a store.Account, r InputRequest) error {
 		Footer: sentBy(set, lang)})
 }
 
+// AccessRequest is a request for access: who asks, for what (in the reader's language), why, its page and until when
+// it is open; and once it was answered, by whom, how and with what note.
+type AccessRequest struct {
+	From, Reason, URL string
+	What              func(i18n.Lang) string
+	Expires           time.Time
+	By, Note          string
+	Granted           bool
+}
+
+// AccessAsked tells a person who may give what someone asks for, at their confirmed address.
+func (s *Service) AccessAsked(a store.Account, r AccessRequest) error {
+	if !s.Enabled() || a.Disabled || !Confirmed(a) {
+		return nil
+	}
+	set := s.settings()
+	lang := language(a, set)
+	return s.queue("access", a.Email, letter{Lang: lang, Subject: i18n.T(lang, "%s asks for access", r.From),
+		Facts:  []fact{{i18n.T(lang, "Access"), r.What(lang)}, {i18n.T(lang, "Reason"), r.Reason}},
+		Action: &action{Label: i18n.T(lang, "Open the access request"), URL: absolute(set, r.URL)},
+		After:  []string{i18n.T(lang, "The request is open until %s.", when(r.Expires, set.Location))},
+		Footer: sentBy(set, lang)})
+}
+
+// AccessAnswered tells the person who asked for access what became of it.
+func (s *Service) AccessAnswered(a store.Account, r AccessRequest) error {
+	if !s.Enabled() || a.Disabled || !Confirmed(a) {
+		return nil
+	}
+	set := s.settings()
+	lang := language(a, set)
+	l := letter{Lang: lang, Subject: i18n.T(lang, "%s refused the access you asked for", r.By), Facts: []fact{{i18n.T(lang, "Access"), r.What(lang)}},
+		Action: &action{Label: i18n.T(lang, "Open the access request"), URL: absolute(set, r.URL)}, Footer: sentBy(set, lang)}
+	if r.Granted {
+		l.Subject = i18n.T(lang, "%s granted the access you asked for", r.By)
+	}
+	if r.Note != "" {
+		l.Facts = append(l.Facts, fact{i18n.T(lang, "Note"), r.Note})
+	}
+	return s.queue("access", a.Email, l)
+}
+
 // Verification queues the link that confirms a person's address, to that address.
 func (s *Service) Verification(a store.Account, url string, expires time.Time) error {
 	if !s.Enabled() {

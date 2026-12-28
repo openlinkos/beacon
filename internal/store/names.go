@@ -201,6 +201,9 @@ func forgetPerson(tx kv.Tx, username string) (jobs, stars int, err error) {
 	if err := forgetInputs(tx, username); err != nil {
 		return 0, 0, err
 	}
+	if _, err := deleteAccessRequests(tx, func(r AccessRequest) bool { return r.Asker == "user:"+username }); err != nil {
+		return 0, 0, err
+	}
 	stars = len(favourites(tx, username))
 	if err := tx.Delete(bucketFavouriteMachines, []byte(username)); err != nil {
 		return 0, 0, err
@@ -255,7 +258,7 @@ func disownJobs(tx kv.Tx, key string) (int, error) {
 const noCreator = "removed"
 
 // forgetAgent takes an agent's credentials out of the store: its tokens, its OAuth grants and their access
-// tokens, the links it made and its input requests. It returns the hashes of the secrets that went.
+// tokens, the links it made, its input requests and its access requests. It returns the hashes of the secrets that went.
 func forgetAgent(tx kv.Tx, name string, now, until time.Time) ([]string, error) {
 	var names, hashes []string
 	tx.Range(bucketTokens, kv.Range{}, func(_, v []byte) bool {
@@ -278,6 +281,9 @@ func forgetAgent(tx kv.Tx, name string, now, until time.Time) ([]string, error) 
 		return nil, err
 	}
 	if _, err := deleteInputs(tx, func(r InputRequest) bool { return r.Asker == "agent:"+name }); err != nil {
+		return nil, err
+	}
+	if _, err := deleteAccessRequests(tx, func(r AccessRequest) bool { return r.Asker == "agent:"+name }); err != nil {
 		return nil, err
 	}
 	return hashes, deleteGrants(tx, now, func(g Grant) bool { return g.Agent == name })

@@ -17,6 +17,7 @@ import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Modal, Moment,
 import type { Column } from '../../ui'
 import { grantHelp, grantLabel, modes, usePassword } from '../vault/shared'
 import type { Grant, GrantMode } from '../vault/shared'
+import { AccessRequestTable, useAccessRequests } from './access-requests'
 import { KeyDialog } from './account'
 import { CallbackFact } from './activity-callback'
 import { ConnectAgent, ConnectClient, NewToken } from './agents-connect'
@@ -317,6 +318,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const vault = useResource<{ grants: Held[] }>(me.features.vault && me.kind === 'person' ? '/vault/grants' : null, { query: { agent: agent.name } })
   const runs = useRuns(agent.actor)
   const inputs = useInputs(agent.name)
+  const requests = useAccessRequests(agent.name)
 
   async function run(fn: () => Promise<unknown>, done: string) {
     try { await fn(); toast(done); onChanged() } catch (err) { toast(errorText(err), 'danger') }
@@ -454,6 +456,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           { key: 'machines', label: t('Authorised machines'), count: access.data?.machines.length, hidden: !others || audits, render: () => <AuthorisedMachines access={access.data} loading={access.loading} error={access.problem} /> },
           { key: 'credentials', label: t('Credentials'), count: (agent.tokens?.length ?? 0) + (agent.grants?.length ?? 0) + (agent.ssh_keys?.length ?? 0), render: () => credentials },
           { key: 'inputs', label: t('Input requests'), count: inputs.length, hidden: inputs.length === 0, render: () => <InputTable inputs={inputs} /> },
+          { key: 'access-requests', label: t('Access requests'), count: requests.length, hidden: requests.length === 0, render: () => <AccessRequestTable requests={requests} /> },
           { key: 'runs', label: t('Agent runs'), count: runs.length, hidden: runs.length === 0, render: () => <RunTable runs={runs} /> },
         ]}
       />

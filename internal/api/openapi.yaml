@@ -105,6 +105,8 @@ components:
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, user.changed, group.not_found, group.exists, group.changed, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
             agent.not_found, agent.exists, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
             input.not_secret_field, input.destination_blank, input.ambiguous_key, input.no_target, input.changed, input.failed, input.interrupted,
+            access_request.not_found, access_request.closed, access_request.too_many, access_request.refused, access_request.held, access_request.own,
+            access_request.person_lacks, access_request.role, access_request.sign_in,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.linked, vault.too_many_links, vault.place_moved, vault.place_changed, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
@@ -122,6 +124,63 @@ components:
           type: string
           format: uri
           description: "On a 401 (auth.required, auth.invalid): the API's reference, which says how to get a token"
+    AccessAsk:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      description: "One thing at a time: role or scopes; machines, clusters and databases, or all; or one of item, collection and personal"
+      properties:
+        role: {type: string, description: "An agent: readonly, auditor, oncall, operator or owner, within its person's role. A person: viewer, auditor, oncall, operator or owner"}
+        scopes: {type: array, items: {type: string}, description: "Of a custom agent: the scopes it lacks, which are added to those it has"}
+        all: {type: boolean, description: "All machines, clusters and databases, those added later included; for an agent, all that its person has"}
+        machines: {type: array, items: {type: string}, description: "By name; with clusters and databases at most 50"}
+        clusters: {type: array, items: {type: string}}
+        databases: {type: array, items: {type: string}}
+        accounts: {type: array, items: {type: string}, description: "The machines' accounts; every account when left out"}
+        database_accounts: {type: array, items: {type: string}, description: "The databases' accounts; every account when left out"}
+        item: {type: string, maxLength: 200, description: "A vault item, by id or name. Whether there is one is not told to who asks"}
+        collection: {type: string, maxLength: 200, description: "A vault collection, by id or name"}
+        personal: {type: boolean, description: "The personal vault of the agent's own person"}
+        mode: {type: string, enum: [use, read, edit, manage], default: use, description: "Of a vault grant"}
+        days: {type: integer, minimum: 0, maximum: 365, description: "How long it lasts once it is given. Machines, clusters and databases: no end when left out. The vault: 30 when left out. A role has none"}
+        reason: {type: string, maxLength: 500, description: "What it is needed for, in one line, for whoever gives it"}
+    AccessRequest:
+      type: object
+      required: [id, url, kind, summary, asked_by, reason, created, expires, state, own, may_grant, may_refuse]
+      properties:
+        id: {type: string}
+        url: {type: string, description: "The page it is answered on. An agent gives this address to its person"}
+        kind: {type: string, enum: [role, access, vault], description: "access: machines, clusters and databases"}
+        role: {type: string}
+        scopes: {type: array, items: {type: string}}
+        all: {type: boolean}
+        machines: {type: array, items: {type: string}}
+        clusters: {type: array, items: {type: string}}
+        databases: {type: array, items: {type: string}}
+        accounts: {type: array, items: {type: string}}
+        database_accounts: {type: array, items: {type: string}}
+        item: {type: string, description: "As who asked wrote it"}
+        collection: {type: string, description: "As who asked wrote it"}
+        personal: {type: boolean}
+        mode: {type: string, enum: [use, read, edit, manage]}
+        days: {type: integer, description: "How long it lasts from when it is given; left out for no end"}
+        summary: {type: string, description: "What is asked for, in the reader's language; for whoever may give it, a vault item by its name", examples: ["Machines web-1, web-2 for 7 days"]}
+        asked_by: {type: string, description: "Who asks, as the operation log names them"}
+        agent: {type: string, description: "The agent that asks; left out for a person"}
+        person: {type: string, description: "The person who asks, or whose agent does"}
+        current_role: {type: string, description: "Of a request for a role, while it is open: the role it would replace"}
+        reason: {type: string}
+        run: {type: string, description: "The agent run it was asked in"}
+        created: {type: string, format: date-time}
+        expires: {type: string, format: date-time}
+        state: {type: string, enum: [open, granted, refused, withdrawn, expired], description: "granted: it was given, here or on its own page meanwhile. expired: nobody answered within 7 days, or who asked was removed or disabled. It can be read for 7 days more"}
+        answered_by: {type: string}
+        answered_at: {type: string, format: date-time}
+        note: {type: string, description: "Why it was refused"}
+        own: {type: boolean, description: "The caller asked"}
+        may_grant: {type: boolean, description: "It is open and the caller may give what it asks for"}
+        may_refuse: {type: boolean, description: "It is open and the caller may refuse it: whoever may give it, and the person whose agent asks"}
+        problem: {type: string, description: "For the person whose agent asks, when they cannot give it: why"}
     InputRequest:
       type: object
       required: [id, url, state, asker, method, path, inputs, reason, created, expires]
@@ -593,7 +652,7 @@ components:
     VaultSendInput:
       type: object
       additionalProperties: false
-      description: "The browser encrypts the text (UTF-8 JSON {\"text\": ...}) with AES-256-GCM under a random 32-byte key and a random 12-byte IV, no additional data; ciphertext (with its 16-byte tag) and iv are base64url without padding. The key goes only in the link's fragment. A file Send (type file) encrypts the file's name, type and size the same way ({\"file\": {\"name\", \"type\", \"size\"}}), gives the length of its encrypted file (file_size: a fresh 12-byte IV, then the AES-256-GCM ciphertext and tag of the file under the same key), and sends that file with PUT /vault/sends/{id}/file. Type, file_size and a file Send's ciphertext do not change."
+      description: "The browser, or the agent that makes it, encrypts the text (UTF-8 JSON {\"text\": ...}) with AES-256-GCM under a random 32-byte key and a random 12-byte IV, no additional data; ciphertext (with its 16-byte tag) and iv are base64url without padding. The key goes only in the link's fragment. A file Send (type file) encrypts the file's name, type and size the same way ({\"file\": {\"name\", \"type\", \"size\"}}), gives the length of its encrypted file (file_size: a fresh 12-byte IV, then the AES-256-GCM ciphertext and tag of the file under the same key), and sends that file with PUT /vault/sends/{id}/file. Type, file_size and a file Send's ciphertext do not change."
       properties:
         type: {type: string, enum: [text, file], description: "When made; text when left out"}
         file_size: {type: integer, description: "type file: the encrypted file's length, at most credentials.send_file_max_mib (100 MiB unless set) plus 28 bytes (send.file_too_large), within the person's room (vault.storage_full)"}
@@ -950,8 +1009,8 @@ components:
             type: object
             required: [kind, id, name, at]
             properties:
-              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel, input], description: "input: an agent or a token asks for a value the caller may fill in (/inputs), status is its reason. unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
-              id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical; the input request's"}
+              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel, input, access], description: "input: an agent or a token asks for a value the caller may fill in (/inputs), status is its reason. access: someone asks for access the caller may give (/access-requests), status is what they ask for. unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
+              id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical; the input request's or the access request's"}
               name: {type: string}
               status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run; a rule's: why it cannot run, or failing; a location's: expired"}
               at: {type: string, format: date-time, description: "When it expires or starts; for a machine its last check, for a location its last result or, when it expired, the end of its last day, for a job when the run ended or was refused, for a channel and a failing rule the first of its failures"}
@@ -4824,8 +4883,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's Sends
-      x-person-only: true
-      description: "A person, each Send with its link_key."
+      description: "A person their own, each Send with its link_key; an agent its person's, with a read grant on their personal vault."
       responses:
         "200":
           description: The caller's Sends
@@ -4835,9 +4893,11 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Governance]
-      summary: Store a Send the browser encrypted
-      x-person-only: true
-      description: "A person."
+      summary: Share a text or a file by link
+      description: >-
+        A person, or an agent with an edit grant on its person's personal vault, for whom it is made. The content is encrypted
+        before it is sent, by the browser or by the agent itself, as VaultSendInput says: Beacon never has the key. The link is
+        PUBLIC_URL/send/ID#KEY, the key in base64url without padding. Recorded.
       requestBody:
         required: true
         content:
@@ -4845,7 +4905,7 @@ paths:
             schema: {$ref: "#/components/schemas/VaultSendInput"}
       responses:
         "201":
-          description: Store a Send the browser encrypted
+          description: The Send
           content:
             application/json:
               schema: {$ref: "#/components/schemas/VaultSend"}
@@ -4854,8 +4914,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change a Send
-      x-person-only: true
-      description: "Its owner, with the revision last seen: its name, deletion date, expiry, password (set, changed, or removed with an empty one), most views, hidden sender, disabled and link_key; what is left out stays, and its content need not be sent again. Recorded."
+      description: "Its owner, or an agent with an edit grant on their personal vault, with the revision last seen: its name, deletion date, expiry, password (set, changed, or removed with an empty one), most views, hidden sender, disabled and link_key; what is left out stays, and its content need not be sent again. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4873,8 +4932,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a Send
-      x-person-only: true
-      description: "Its owner. The link stops working at once."
+      description: "Its owner, or an agent with an edit grant on their personal vault. The link stops working at once."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4884,8 +4942,7 @@ paths:
     put:
       tags: [Governance]
       summary: Upload a file Send's encrypted file
-      x-person-only: true
-      description: "Its owner, once: the body is the encrypted file, exactly file_size bytes as the Send was made with, written as it arrives. The Send's link opens once it is whole. Recorded."
+      description: "Its owner, or an agent with an edit grant on their personal vault, once: the body is the encrypted file, exactly file_size bytes as the Send was made with, written as it arrives. The Send's link opens once it is whole. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -7274,6 +7331,7 @@ paths:
                             page: {type: string, description: "The console's page for it, under /workspace, with its form open where it has one"}
                             person: {type: boolean, description: "It takes a value that a person has to give, such as an address or a secret: an agent asks for it with POST /inputs"}
                   left: {type: integer, description: How many steps are not done}
+                  lacks: {type: string, description: "Steps are left out that the caller's role does not do, and how to ask for one that does; left out itself when there are none"}
                   new: {type: boolean, description: "Whether Beacon is still being set up: its first account is less than a week old, or it has neither a machine nor a monitor"}
         default: {$ref: "#/components/responses/Error"}
   /timeline:
@@ -10072,6 +10130,125 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/InputRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /access-requests:
+    get:
+      tags: [Identity & Agents]
+      summary: Access requests
+      description: "Those the caller asked, those of their agents, and those whose access they may give, the newest first."
+      parameters:
+        - {name: state, in: query, schema: {type: string, enum: [open, granted, refused, withdrawn, expired]}}
+        - {name: agent, in: query, schema: {type: string}, description: Those of one agent}
+      responses:
+        "200":
+          description: The requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_requests]
+                properties:
+                  access_requests: {type: array, items: {$ref: "#/components/schemas/AccessRequest"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Ask for access
+      description: >-
+        For an agent or a person that lacks a role, a machine, a cluster, a database or a secret: asks whoever may give it.
+        They are told in the overview, in the alert chat and by email, and give it with one action, or refuse it. An agent
+        never gets more than its person has (access_request.person_lacks, 409), and what the caller has already is
+        access_request.held (409). The same request made again while it is open is answered with 200, and nobody is told
+        twice; what was refused within the last day is access_request.refused (409). At most 20 in 24 hours
+        (access_request.too_many, 429). An OAuth sign-in that would not reach what is asked for is access_request.sign_in
+        (409). A token of its own asks for nothing. A request ends by itself after 7 days. No command or change waits for
+        one: it gives access, never leave for an action. Audited (access_request).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AccessAsk"}
+      responses:
+        "200":
+          description: The same request, which is open already
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRequest"}
+        "201":
+          description: The request, with the address for the person
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /access-requests/{id}:
+    get:
+      tags: [Identity & Agents]
+      summary: Read an access request
+      description: "Who asked, with any credential of theirs; the person whose agent asked; and whoever may give it. Anyone else gets access_request.not_found (404)."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The request as it stands
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /access-requests/{id}/grant:
+    post:
+      tags: [Identity & Agents]
+      summary: Grant an access request
+      description: >-
+        Gives what is asked for, as the caller and within what the caller may give, by the operation there is for it: a role
+        by PATCH /agents/{name} or PATCH /users/{name}; machines by the agent's own access, or as clusters, databases and
+        chosen accounts are by a new access rule named after the request; a secret by POST /vault/grants. What that operation
+        refuses is answered as it answers, and the request stays open: a person's password may be asked again
+        (auth.recent_sign_in, vault.reauth_required, 403). Nobody grants what they, or for an agent its person, asked for
+        (access_request.own, 403). An answered or expired request is access_request.closed (409). Audited
+        (access_request_grant), besides the entry of the operation, whose reason names the request; echoed to the alert chat.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The request, granted
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /access-requests/{id}/refuse:
+    post:
+      tags: [Identity & Agents]
+      summary: Refuse an access request
+      description: "Whoever may give it, and the person whose agent asks; never who asked (access_request.own, 403). Nothing is given, and who asked reads the note. Audited (access_request_refuse) and echoed to the alert chat."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: {type: string, maxLength: 500, description: "What who asked should know"}
+      responses:
+        "200":
+          description: The request, refused
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /access-requests/{id}/withdraw:
+    post:
+      tags: [Identity & Agents]
+      summary: Withdraw an access request
+      description: "Only who asked. Audited (access_request_withdraw) and echoed to the alert chat."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The request, withdrawn
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccessRequest"}
         default: {$ref: "#/components/responses/Error"}
   /users:
     get:

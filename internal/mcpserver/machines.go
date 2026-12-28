@@ -60,7 +60,7 @@ type (
 		Query        string `json:"query,omitempty" jsonschema:"text in the name, address or note"`
 		Account      string `json:"account,omitempty" jsonschema:"only machines you may use as this account; ansible then signs in as it"`
 		Connectivity string `json:"connectivity,omitempty" jsonschema:"only machines whose last check is ok, failed or unchecked; or account_failed: failed as any of its accounts"`
-		Ansible      bool   `json:"ansible,omitempty" jsonschema:"also answer ansible_inventory, a YAML inventory for your own ansible-playbook -i FILE, every task a recorded session"`
+		Ansible      bool   `json:"ansible,omitempty" jsonschema:"also answer ansible_inventory, a YAML inventory for your own ansible-playbook -i FILE"`
 		Users        string `json:"users,omitempty" jsonschema:"a machine's name: also answer users, those that exist on it, read in a recorded session. save_machine (machines, add_accounts) adds those to use"`
 	}
 	runIn struct {
@@ -179,7 +179,7 @@ type (
 		Address      string                   `json:"address,omitempty" jsonschema:"of a new machine: host or host:port (22 by default) as Beacon connects to it, or connector"`
 		Gateway      *string                  `json:"gateway,omitempty" jsonschema:"the machine Beacon reaches this one through, as ssh -J does; address is as seen from there. Empty for none"`
 		Replace      bool                     `json:"replace,omitempty" jsonschema:"add it again, pinning its host key again after a reinstall"`
-		Protocol     string                   `json:"protocol,omitempty" jsonschema:"of a new machine: ssh (the default) or telnet, for a network device (port 23, no files), whose login is given with PUT /api/v1/machines/{name}/accounts/{account}/login"`
+		Protocol     string                   `json:"protocol,omitempty" jsonschema:"of a new machine: ssh (the default) or telnet, for a network device (port 23, no files); its login: PUT /api/v1/machines/{name}/accounts/{account}/login"`
 		User         *string                  `json:"user,omitempty" jsonschema:"the default account; beacon for a new machine"`
 		Accounts     *[]store.MachineAccount  `json:"accounts,omitempty" jsonschema:"all of them, each with a note on what it may do"`
 		Platform     *string                  `json:"platform,omitempty" jsonschema:"linux or other"`
@@ -192,13 +192,13 @@ type (
 		HostKey      string                   `json:"host_key,omitempty" jsonschema:"behind NAT: its sshd host key; left out, learnt when it first connects"`
 		IfVersion    *int64                   `json:"if_version,omitempty" jsonschema:"of a change: the version you last saw, refused when it changed since"`
 		// Several machines at once, instead of name: groups, labels and accounts added or taken away, a note.
-		Machines       []string               `json:"machines,omitempty" jsonschema:"several machines to change, at most 500, with the fields below or note"`
-		AddGroups      []string               `json:"add_groups,omitempty" jsonschema:"with machines: group IDs"`
-		RemoveGroups   []string               `json:"remove_groups,omitempty" jsonschema:"with machines: group IDs"`
-		SetLabels      map[string]string      `json:"set_labels,omitempty" jsonschema:"with machines: their other labels stay"`
-		RemoveLabels   []string               `json:"remove_labels,omitempty" jsonschema:"with machines: label keys"`
-		AddAccounts    []store.MachineAccount `json:"add_accounts,omitempty" jsonschema:"with machines: one a machine has already stays as it is"`
-		RemoveAccounts []string               `json:"remove_accounts,omitempty" jsonschema:"with machines: account names; a machine keeps at least one"`
+		Machines       []string               `json:"machines,omitempty" jsonschema:"several machines to change, at most 500, with note and the add_, remove_ and set_ fields"`
+		AddGroups      []string               `json:"add_groups,omitempty" jsonschema:"group IDs"`
+		RemoveGroups   []string               `json:"remove_groups,omitempty" jsonschema:"group IDs"`
+		SetLabels      map[string]string      `json:"set_labels,omitempty" jsonschema:"their other labels stay"`
+		RemoveLabels   []string               `json:"remove_labels,omitempty" jsonschema:"label keys"`
+		AddAccounts    []store.MachineAccount `json:"add_accounts,omitempty" jsonschema:"one a machine has already stays as it is"`
+		RemoveAccounts []string               `json:"remove_accounts,omitempty" jsonschema:"account names; a machine keeps at least one"`
 		runArgs
 	}
 	// saveMachineOut is a machine added or changed, or what came of each of several machines changed.
@@ -523,8 +523,8 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(true)},
 		Description: "Add a machine (give its address; Beacon pins its host key) or change one: a field left out stays. A new machine must trust Beacon's certificate authority: run the " +
 			"answer's setup on it as root. Behind NAT, its address is connector, with the connector_key it connects out with, and the answer's connector.script is its whole " +
-			"setup. In a network Beacon cannot reach, it has a gateway. With machines instead of name, several are changed at once, and results says what came of each. Changing " +
-			"machines takes machines:write and access to all machines."},
+			"setup. In a network Beacon cannot reach, it has a gateway. With machines instead of name, several are changed at once, and results says what came of each. It takes " +
+			"machines:write and access to all machines."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMachineIn) (*mcp.CallToolResult, saveMachineOut, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:write")
 			if err != nil {

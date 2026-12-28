@@ -71,7 +71,7 @@ func TestCallIsItsCallers(t *testing.T) {
 	r.Header.Set(CSRFHeader, alice.csrf)
 	r.Header.Set("Upgrade", "websocket")
 	for _, p := range []struct{ method, path string }{{"GET", "/api/v1/me/sessions"}, {"PUT", "/api/v1/me/password"}, {"POST", "/api/v1/connection-tokens"},
-		{"GET", "/api/v1/machines/web/terminal"}, {"GET", "/api/v1/kubernetes/clusters/prod/proxy/version"}, {"GET", "/api/v1/vault/sends"}} {
+		{"GET", "/api/v1/machines/web/terminal"}, {"GET", "/api/v1/kubernetes/clusters/prod/proxy/version"}, {"GET", "/api/v1/vault/emergency-access"}} {
 		a, err := s.Call(t.Context(), Call{Method: p.method, Path: p.path, Body: []byte("{}"), From: r, Via: "mcp"})
 		if code, out := answered(t, a, err); code != 403 || out["code"] != "auth.person_required" {
 			t.Errorf("%s %s: %d %v", p.method, p.path, code, out)

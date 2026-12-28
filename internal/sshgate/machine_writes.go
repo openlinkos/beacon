@@ -100,7 +100,7 @@ func (g *Gate) mayChange(who Actor, c machineChange) error {
 	}
 	p, ok := g.principal(who)
 	if !ok || !p.Has("machines:write") {
-		return fmt.Errorf("%w: changing machines requires the machines:write scope", ErrForbidden)
+		return fmt.Errorf("%w: changing machines requires the machines:write scope%s", ErrForbidden, p.RequestHint())
 	}
 	if who.Cred != "" && !g.d.Store.CredentialLive(who.Cred, p) {
 		return fmt.Errorf("%w: the credential is no longer valid", ErrForbidden)
@@ -110,10 +110,10 @@ func (g *Gate) mayChange(who Actor, c machineChange) error {
 		if reach == "" {
 			reach = "none"
 		}
-		return fmt.Errorf("%w: changing machines requires access to all machines; this credential reaches only the machines it names (%s)", ErrForbidden, reach)
+		return fmt.Errorf("%w: changing machines requires access to all machines; this credential reaches only the machines it names (%s)%s", ErrForbidden, reach, p.RequestHint())
 	}
 	if c.critical && !p.Administers() {
-		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon machine on the host, marks a machine critical or changes a critical one", ErrForbidden)
+		return fmt.Errorf("%w: only an owner, their agent with the owner role, or beacon machine on the host, marks a machine critical or changes a critical one%s", ErrForbidden, p.RequestHint())
 	}
 	if c.root {
 		return fmt.Errorf("%w: only beacon machine on the host has Beacon sign in to a machine as root", ErrForbidden)

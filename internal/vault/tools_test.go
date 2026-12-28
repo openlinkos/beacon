@@ -187,7 +187,7 @@ func TestSends(t *testing.T) {
 		t.Fatal(snd, err)
 	}
 	_, err = e.v.CreateSend(e.ctx, e.agent, "mcp", in)
-	want(t, err, ErrDenied, "agents make no Sends")
+	want(t, err, ErrDenied, "an agent without a grant on the personal vault")
 	_, err = e.v.AccessSend(e.ctx, snd.ID, "", "192.0.2.1")
 	want(t, err, ErrSendPassword, "no password")
 	_, err = e.v.AccessSend(e.ctx, snd.ID, "wrong", "192.0.2.1")

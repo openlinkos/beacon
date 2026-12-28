@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8a0f0d35
+sourceHash: sha256-b5c89be6
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page
@@ -238,7 +238,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 </ApiPart>
 
-<ApiPart of="people groups agents input-requests tokens">
+<ApiPart of="people groups agents access-requests input-requests tokens">
 
 ## 用户管理 {#user-management}
 
@@ -257,6 +257,36 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="agents">
 
 ### Agent {#agents}
+
+</ApiRoutes>
+
+<ApiRoutes name="access-requests">
+
+### 授权申请 {#access-requests}
+
+缺少角色、机器、集群、数据库或密码库内容的授权时，可以提出申请，由有权授权的人处理。因权限不足返回的错误里会写明申请方法。[MCP](mcp.md) 的 `request_access` 与 `POST /api/v1/access-requests` 相同。
+
+```json
+{
+  "machines": ["web-1"],
+  "accounts": ["deploy"],
+  "days": 7,
+  "reason": "The disk of web-1 fills up"
+}
+```
+
+| | |
+| --- | --- |
+| 谁可以申请 | Agent，或成员为自己申请。没有所有者的令牌不能申请 |
+| 每次申请一项 | `role`；**自定义**角色的 Agent 用 `scopes`；`machines`、`clusters` 和 `databases`，或用 `all` 表示全部；Agent 还可以申请 `item`、`collection` 或所有者的个人密码库 `personal`，并用 `mode` 指定权限 |
+| 谁能看到 | 申请人、Agent 的所有者，以及有权授权的人 |
+| 谁可以授权 | 自己就能做同样修改的人，要求的[权限](permissions.md#changes)和近期登录也相同。有这些权限的 Agent 也可以。申请人不能给自己授权 |
+| 谁可以拒绝 | 有权授权的人，以及 Agent 的所有者 |
+| 授权的效果 | 以授权人的名义完成对应的修改：Agent 或成员的角色、Agent 自己的机器、[授权规则](permissions.md#access-rules)或密码库授权。操作日志里会注明是哪个申请 |
+| Agent 的上限 | 所有者的权限。所有者也没有时返回 `access_request.person_lacks` |
+| 密码库 | 申请时不检查名称是否存在，避免透露密码库里有什么。聊天消息和操作日志里也不写条目名称 |
+| 结果 | `state` 为 `open`、`granted`、`refused`、`withdrawn` 或 `expired`，并有 `answered_by` 和 `note` |
+| 限制 | 7 天内有效，每个 Agent 或成员每天最多 20 个。被拒绝的内容 24 小时后才能再次申请 |
 
 </ApiRoutes>
 

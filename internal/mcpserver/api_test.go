@@ -167,7 +167,7 @@ func TestCallAPI(t *testing.T) {
 		{"method": "GET", "path": "/api/v1/me/sessions"},
 		{"method": "POST", "path": "/api/v1/connection-tokens", "body": args{}},
 		{"method": "GET", "path": "/api/v1/machines/web/terminal"},
-		{"method": "PUT", "path": "/api/v1/vault/sends/x/file"},
+		{"method": "GET", "path": "/api/v1/vault/emergency-access"},
 	} {
 		if out, failed := do(root, in); !failed || out.Status != 403 || out.Code != "auth.person_required" {
 			t.Errorf("%v %v: %+v", in["method"], in["path"], out)

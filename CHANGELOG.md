@@ -8,9 +8,13 @@
 - `beacon agent role` changes the role of an existing agent, up to its owner's. On the host, you can now give an agent the role **Owner** without removing it and making it again.
 - `beacon agent until`, `beacon agent token` and `beacon agent ssh-key` set when an agent ends, print another token for it and change its SSH keys. `beacon agent add` takes `-until` too.
 - `beacon user group` manages user groups on the host, and `beacon user sign-out`, `withdraw` and `remove` sign someone out, take back an invitation and delete an account.
+- An agent or a member that lacks a role, a machine, a cluster, a database or something in the vault can now request it, on the page **User management › Access requests**, with the MCP tool `request_access` or with `POST /api/v1/access-requests`. Whoever may give that access sees the request under **To handle** and by email, and grants or refuses it with one click.
+- When Beacon refuses something for lack of access, the message now says how to request it, for agents over MCP, REST, SSH and `kubectl` too.
+- An agent with access to **My vault** can now list, make, change and delete your Sends over the API. It encrypts them itself, so Beacon still cannot read them.
 
 #### Fixed
 
+- An agent signed in through the browser that uses a Kubernetes cluster is now told that such a sign-in cannot, and to use a token. Before, the message said that an access rule was missing.
 - A setting changed while Beacon is starting now takes effect everywhere. Before, a rule engine's token replaced at that moment was refused, and the old one accepted, until the next change or restart.
 - Settings saved at the very moment Beacon reads them again now stay in effect. Before, the earlier ones could come back for a while, and the next change was refused.
 - On SQLite, an internal error during a change to the database no longer blocks the changes after it, and Beacon still stops cleanly.

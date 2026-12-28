@@ -25,6 +25,7 @@ const choose = async (p, command) => {
 }
 // supervisor is the token of an agent that supervises the others, made the first time it is asked for.
 const supervisor = async world => world.supervisor ??= (await (await world.owner()).post('/agents', { name: 'supervisor', preset: 'auditor', expires: '90d' })).secret
+const accessReason = { zh: '添加 Telegram 通知渠道，需要修改设置', en: 'To add the Telegram channel you asked for, which changes the settings' }
 const raisedAlert = {
   zh: { summary: 'deploy-bot 在 web-1 上读取了所有用户的 SSH 私钥', details: '3 分钟内执行了 41 条命令，与它的任务无关。请先查看会话回放。' },
   en: { summary: 'deploy-bot read every user’s SSH private key on web-1', details: '41 commands in 3 minutes that have nothing to do with its task. Replay the session first.' },
@@ -256,6 +257,11 @@ clusters:
     if (!(await owner.get('/agents')).agents.length) await owner.post('/agents', { name: 'claude-code', preset: 'operator', machine_access: 'named', machines: ['web-1', 'web-2'] })
     await p.go(await consent(world))
   }, cut: '.ol-auth-card', pad: 24 },
+  { name: 'access-request', fresh: true, height: 1000, cut: dialog, async steps(p, { world, open }) {
+    const { secret } = await (await world.owner()).post('/agents', { name: 'ops-bot', preset: 'operator', machine_access: 'all', expires: '90d' })
+    const { id } = await fetch(world.url + '/api/v1/access-requests', { method: 'POST', headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'owner', reason: accessReason[world.lang] }) }).then(r => r.json())
+    await open('/access-requests/' + id)
+  } },
   { name: 'agent-auditor', fresh: true, path: '/agents?connect=1', height: 1000, cut: dialog, async steps(p) {
     await p.set('#agent-client', 'shell')
     await p.type('#agent-name', 'supervisor')

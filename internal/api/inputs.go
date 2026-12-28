@@ -196,7 +196,7 @@ var (
 	errCallMethod   = errors.New("method is POST, PUT or PATCH: a value goes into a JSON body")
 	errCallPath     = errors.New("path is a path of this API under /api/v1/, percent-encoded, without a host, a fragment or dot segments")
 	errCallRoute    = errors.New("this API has no such route that an agent or a token calls with JSON; GET /api/v1/openapi.yaml lists them")
-	errCallInputs   = errors.New("an input request cannot ask for, fill in or decline another")
+	errCallInputs   = errors.New("an input request cannot ask for, fill in or decline another, nor ask for or give access")
 	errCallMachines = errors.New("a command, a statement or a file cannot take a value this way: what is run or written on a machine is recorded with it")
 )
 
@@ -220,7 +220,7 @@ func (s *Server) inputRoute(method, target string) (*Operation, error) {
 	switch {
 	case err != nil:
 		return nil, errCallRoute
-	case o.Path == prefix+"inputs", strings.HasPrefix(o.Path, prefix+"inputs/"):
+	case o.Path == prefix+"inputs", strings.HasPrefix(o.Path, prefix+"inputs/"), strings.HasPrefix(o.Path, accessPath):
 		return nil, errCallInputs
 	case onMachines[o.Name()]:
 		return nil, errCallMachines

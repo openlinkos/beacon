@@ -327,6 +327,11 @@ func (e *env) grantsOf(agent string) []GrantView {
 	return gs
 }
 
+// sealed is a Send called name, encrypted by whoever makes it: Beacon does not look inside.
+func sealed(name string) SendInput {
+	return SendInput{Name: s(name), Ciphertext: s(strings.Repeat("A", 40)), IV: s(strings.Repeat("A", 16))}
+}
+
 // inVault are the operations in a personal vault, with the least mode each needs.
 var inVault = []struct {
 	name, mode string
@@ -408,6 +413,51 @@ var inVault = []struct {
 		if err == nil && (out.Imported != 1 || len(out.Folders) != 1) {
 			return errors.New("not imported with its folder")
 		}
+		return err
+	}},
+	{"list the Sends", ModeRead, func(e *env, p store.Principal, _ Item, _ Folder) error {
+		made, err := e.v.CreateSend(e.ctx, e.bob, "console", sealed("Listed"))
+		if err != nil {
+			return errors.New("bob makes no Send")
+		}
+		list, err := e.v.Sends(p)
+		if err == nil && !slices.ContainsFunc(list, func(x Send) bool { return x.ID == made.ID }) {
+			return errors.New("not its owner's")
+		}
+		return err
+	}},
+	{"make a Send", ModeEdit, func(e *env, p store.Principal, _ Item, _ Folder) error {
+		made, err := e.v.CreateSend(e.ctx, p, "api", sealed("Made"))
+		if err != nil {
+			return err
+		}
+		if list, _ := e.v.Sends(e.bob); p.User == "bob" && !slices.ContainsFunc(list, func(x Send) bool { return x.ID == made.ID }) {
+			return errors.New("not its owner's")
+		}
+		return nil
+	}},
+	{"change and end a Send", ModeEdit, func(e *env, p store.Principal, _ Item, _ Folder) error {
+		made, err := e.v.CreateSend(e.ctx, e.bob, "console", sealed("Changed"))
+		if err != nil {
+			return errors.New("bob makes no Send")
+		}
+		if _, err := e.v.UpdateSend(e.ctx, p, "api", made.ID, SendInput{Revision: made.Revision, Disabled: b(true)}); err != nil {
+			if ended := e.v.DeleteSend(e.ctx, p, "api", made.ID); ended == nil {
+				return errors.New("ended by one who may not change it")
+			}
+			return err
+		}
+		return e.v.DeleteSend(e.ctx, p, "api", made.ID)
+	}},
+	{"send a file", ModeEdit, func(e *env, p store.Principal, _ Item, _ Folder) error {
+		in, blob := sealed("File"), "0123456789ab and the ciphertext with its tag"
+		in.Type, in.FileSize = SendFile, new(int64)
+		*in.FileSize = int64(len(blob))
+		made, err := e.v.CreateSend(e.ctx, e.bob, "console", in)
+		if err != nil {
+			return errors.New("bob makes no Send")
+		}
+		_, err = e.v.UploadSendFile(e.ctx, p, "api", made.ID, int64(len(blob)), strings.NewReader(blob))
 		return err
 	}},
 	{"purge", ModeManage, func(e *env, p store.Principal, it Item, _ Folder) error {
@@ -1029,13 +1079,6 @@ func TestPersonOnly(t *testing.T) {
 		"changing preferences": func() error { _, err := e.v.SetPreferences(e.ctx, admin, "api", PreferencesInput{}); return err },
 		"an email alias": func() error {
 			_, err := e.v.GenerateFor(e.ctx, admin, "api", GeneratorInput{Type: "username", UsernameType: "forwarded", Forwarder: "addy_io"})
-			return err
-		},
-		"the Sends":     func() error { _, err := e.v.Sends(admin); return err },
-		"a Send":        func() error { _, err := e.v.CreateSend(e.ctx, admin, "api", SendInput{}); return err },
-		"ending a Send": func() error { return e.v.DeleteSend(e.ctx, admin, "api", id) },
-		"a Send's file": func() error {
-			_, err := e.v.UploadSendFile(e.ctx, admin, "api", id, 1, strings.NewReader("x"))
 			return err
 		},
 		"the emergency contacts": func() error { _, err := e.v.EmergencyAccessList(admin); return err },

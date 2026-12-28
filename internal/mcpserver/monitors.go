@@ -236,8 +236,8 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 
 	registerTool(s, &mcp.Tool{Name: "schedule_maintenance", Title: "Plan maintenance",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
-		Description: "Plan work on monitors: once (at most 7 days, starting within 90), until ended (manual), or recurring. The public status pages show it ahead of time and while it " +
-			"lasts, and a person's quiets the monitors meanwhile. What an agent or a standalone token plans is announced but quiets nothing: people are still paged. With id, " +
+		Description: "Plan work on monitors: once (at most 7 days, starting within 90), until ended (manual), or recurring. The public status pages show it, and a person's quiets the " +
+			"monitors meanwhile. What an agent or a standalone token plans is announced but quiets nothing: people are still paged. With id, " +
 			"change that maintenance: one in force keeps its start unless a later one is given, and a monitor taken out alerts again. What a person planned stays quiet when you " +
 			"change it, and what you add to it is announced only; a standalone token does not change a person's. With end alone, end one now, or call it off."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, store.Maintenance, error) {

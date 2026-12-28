@@ -506,6 +506,40 @@ func TestProxyAuthentication(t *testing.T) {
 	}
 }
 
+// TestRefusalsSayWhatToDo: an agent without the scope or a rule is told how to ask for it; one whose OAuth sign-in goes
+// with no cluster, though a rule lets it use this one, that a token of its own does.
+func TestRefusalsSayWhatToDo(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	path := "/k8s/prod/api/v1/namespaces/default/pods"
+	for name, preset := range map[string]string{"reader": "readonly", "codex": "oncall"} {
+		if _, err := e.st.CreateAgent(store.Agent{Name: name, Owner: "olivia", Preset: preset}); err != nil {
+			t.Fatal(err)
+		}
+		token, _, err := e.st.CreateAgentToken(name, 24*time.Hour, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, b := e.do(t, "GET", path, token, "")
+		if _, msg, _ := status(t, b); resp.StatusCode != http.StatusForbidden || !strings.HasSuffix(msg, "; ask for it with request_access (POST /api/v1/access-requests)") {
+			t.Errorf("%s: %d %s", name, resp.StatusCode, b)
+		}
+	}
+
+	in, err := e.st.CreateGrant(store.Grant{Agent: "claude", Client: "lbc_x", ClientName: "Client", MachineAccess: store.AllMachines(), Expires: time.Now().Add(24 * time.Hour)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := e.st.CreateAgentTokenRecorded("claude", 12*time.Hour, "olivia / claude", "grant:"+in.Grant.ID, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, b := e.do(t, "GET", path, token, "")
+	if _, msg, code := status(t, b); resp.StatusCode != http.StatusForbidden || code != "kube.forbidden" || !strings.Contains(msg, "your OAuth sign-in goes with no cluster") || strings.Contains(msg, "request_access") {
+		t.Errorf("a sign-in's token: %d %s", resp.StatusCode, b)
+	}
+}
+
 // TestProxyHeaders: the cluster gets Beacon's credential, never the caller's, and no Impersonate-*
 // header the caller sent; a cluster that impersonates names who acts.
 func TestProxyHeaders(t *testing.T) {

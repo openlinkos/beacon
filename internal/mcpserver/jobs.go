@@ -16,7 +16,7 @@ import (
 type (
 	runJobIn struct {
 		Job      string   `json:"job,omitempty" jsonschema:"the saved job's id or name"`
-		AlertID  string   `json:"alert_id,omitempty" jsonschema:"the alert group it is for: its commands get the alert as JSON on standard input (a Telnet device gets none), and the alert shows the run"`
+		AlertID  string   `json:"alert_id,omitempty" jsonschema:"the alert group it is for: its commands get the alert as JSON on standard input, and the alert shows the run"`
 		Machines []string `json:"machines,omitempty" jsonschema:"run it on these instead of the job's own"`
 		Episode  *string  `json:"expected_episode,omitempty" jsonschema:"the episode from get_alert: a newer one is refused"`
 		Wait     int      `json:"wait,omitempty" jsonschema:"seconds to wait for it to end, at most 60"`

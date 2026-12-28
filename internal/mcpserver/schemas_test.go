@@ -73,8 +73,8 @@ func TestToolSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Tools) != 37 {
-		t.Errorf("%d tools: this test is to see all 37 of them", len(listed.Tools))
+	if len(listed.Tools) != 38 {
+		t.Errorf("%d tools: this test is to see all 38 of them", len(listed.Tools))
 	}
 	list, err := json.Marshal(listed)
 	if err != nil {

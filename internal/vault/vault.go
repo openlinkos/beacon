@@ -186,7 +186,7 @@ func (r Refusal) Is(target error) bool { return target == r.Kind }
 // notGranted answers an agent that names an item no live grant gives it, the same whether the item
 // exists or not.
 var notGranted = Refusal{Kind: ErrNotFound, Text: "no item with this id is granted to you: list_secrets (GET /api/v1/vault/items) " +
-	"lists the items you may use or read; for another, ask a person who manages it to grant it to you"}
+	"lists the items you may use or read; ask for another, by its id or its name, with request_access (POST /api/v1/access-requests)"}
 
 // notFound is how w is told that an item is not there for it: an agent, with how to get a grant.
 func (w who) notFound() error {
@@ -203,7 +203,7 @@ func (w who) lacks(perm string) error {
 		return ErrDenied
 	}
 	return Refusal{Kind: ErrDenied, Text: "this needs " + modeArticle[perm] + " grant there, from whoever manages it, and that your owner, " +
-		w.user + ", may do as much there themselves"}
+		w.user + ", may do as much there themselves" + w.p.RequestHint()}
 }
 
 // lacksVault refuses w, who holds less than perm in the personal vault it takes: an agent hears that its
@@ -213,7 +213,7 @@ func (w who) lacksVault(perm string) error {
 		return ErrDenied
 	}
 	return Refusal{Kind: ErrDenied, Text: "this is in the personal vault of your owner, " + w.user + ", its folders and archive included, and needs " +
-		modeArticle[perm] + " grant on that vault, from them; an item for a collection you may edit names it in collection_ids"}
+		modeArticle[perm] + " grant on that vault, from them; an item for a collection you may edit names it in collection_ids" + w.p.RequestHint()}
 }
 
 var modeArticle = map[string]string{PermViewWithoutSecrets: "a use", PermView: "a read", PermEdit: "an edit", PermManage: "a manage"}
@@ -240,9 +240,9 @@ func (st *state) unreadable(w who, it *itemRow) error {
 	}
 	if owner := st.ownerOf(w.agent); owner != nil && !st.itemAccess(*owner, it).canSecrets() {
 		return Refusal{Kind: ErrUseOnly, Text: text + "; reading its secrets needs your owner, " + w.user +
-			", to see them in the vault, and a read grant from a person who manages the item"}
+			", to see them in the vault, and a read grant from a person who manages the item" + w.p.RequestHint()}
 	}
-	return Refusal{Kind: ErrUseOnly, Text: text + "; reading its secrets needs a read grant from a person who manages the item"}
+	return Refusal{Kind: ErrUseOnly, Text: text + "; reading its secrets needs a read grant from a person who manages the item" + w.p.RequestHint()}
 }
 
 // Bot echoes vault actions to the alert chat.
@@ -556,7 +556,7 @@ func (s *Service) resolve(tx kv.Tx, p store.Principal) (who, error) {
 	}
 	if !current.Has(UseScope) || !p.Has(UseScope) {
 		return who{}, Refusal{Kind: ErrDenied, Text: "your credential does not hold the secrets:use scope, which the vault needs: " +
-			"every role but auditor gives it, a custom agent has it when its owner chooses it, and an OAuth sign-in when its consent includes it"}
+			"every role but auditor gives it, a custom agent has it when its owner chooses it, and an OAuth sign-in when its consent includes it" + current.RequestHint()}
 	}
 	return who{p: current, user: current.User, agent: &a, owner: s.administers(current, s.groupsOf(tx, current.User))}, nil
 }

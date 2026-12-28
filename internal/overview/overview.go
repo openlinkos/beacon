@@ -65,7 +65,9 @@ type Service struct {
 	Channels *channels.Service // nil: nothing is said of them
 	// Inputs are the open input requests that ask p (package api); nil: nothing is said of them.
 	Inputs func(p store.Principal) []store.InputRequest
-	Now    func() time.Time
+	// AccessRequests are the open access requests p may give what is asked for (package api); nil: nothing is said of them.
+	AccessRequests func(p store.Principal) []store.AccessRequest
+	Now            func() time.Time
 }
 
 // Figure is one number over the range, the same over the time just before it, and its course. Nil is no
@@ -151,6 +153,7 @@ const (
 	KindUnheard     = "unheard" // critical alerts that reach nobody
 	KindChannel     = "channel" // a notification channel that fails again and again
 	KindInput       = "input"   // a call an agent prepared that waits for a value from the caller
+	KindAccess      = "access"  // access someone asks for that the caller may give
 )
 
 // JobRefused is the status of a job that did not run at all: its row leads to the saved job, not to a run.

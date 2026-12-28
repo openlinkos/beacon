@@ -90,6 +90,16 @@ func PresetWithin(preset, role string) bool {
 	return ValidPreset(preset) && RoleWithin(presetRoles[preset], role)
 }
 
+// WeakestPreset is the least of the presets that gives scope; "" when none does.
+func WeakestPreset(scope string) string {
+	for _, p := range Presets {
+		if slices.Contains(AgentScopes(p, nil), scope) {
+			return p
+		}
+	}
+	return ""
+}
+
 // ClosestPreset is the preset with exactly these scopes, or PresetCustom: claiming a token never widens
 // what it may do. It is never PresetOwner, which gives more than its scopes (Principal.Administers).
 func ClosestPreset(scopes []string) string {
