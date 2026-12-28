@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+#### New
+
+- `beacon config recipients` on Beacon's host sets who is notified of alerts, even before their chat is set up, so a script can now set up a new Beacon from start to finish. A token still cannot change the recipients.
+- `beacon agent role` changes the role of an existing agent, up to its owner's. On the host, you can now give an agent the role **Owner** without removing it and making it again.
+- `beacon agent until`, `beacon agent token` and `beacon agent ssh-key` set when an agent ends, print another token for it and change its SSH keys. `beacon agent add` takes `-until` too.
+- `beacon user group` manages user groups on the host, and `beacon user sign-out`, `withdraw` and `remove` sign someone out, take back an invitation and delete an account.
+
 #### Fixed
 
 - A setting changed while Beacon is starting now takes effect everywhere. Before, a rule engine's token replaced at that moment was refused, and the old one accepted, until the next change or restart.

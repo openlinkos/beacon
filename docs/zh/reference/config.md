@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d1cc8b21
+sourceHash: sha256-1daffa2b
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -81,7 +81,7 @@ import "../../.vitepress/reference/ref.css"
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
-| **接收人**<br>`feishu.on_call.name` |  |  | 卡片上显示的名字。只有接收人能在聊天里点按钮 |
+| **接收人**<br>`feishu.on_call.name` |  |  | 卡片上显示的名字。只有接收人能在聊天里点按钮，因此只有所有者可以修改接收人，也可以在 Beacon 的主机上用 `beacon config recipients` 修改 |
 | **飞书 open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | 有飞书应用后才能填写，至少要有一人填写 |
 | **Telegram 用户 ID**<br>`feishu.on_call.telegram_id` |  | 数字 | 有 Telegram 渠道后才能填写 |
 | **Slack 成员 ID**<br>`feishu.on_call.slack_id` |  | `U…`、`W…` | 有 Slack 渠道后才能填写 |

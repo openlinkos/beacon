@@ -2,6 +2,13 @@
 
 ## 未发布 {#unreleased}
 
+#### 新增
+
+- 在 Beacon 的主机上可以用 `beacon config recipients` 设置告警接收人，还没有接好聊天工具时也能设置，因此新装的 Beacon 可以全程用脚本完成设置。令牌仍然不能修改接收人。
+- `beacon agent role` 修改已有 Agent 的角色，不超过它的所有者。在主机上把 Agent 改为**所有者**，不再需要移除后重新创建。
+- `beacon agent until`、`beacon agent token` 和 `beacon agent ssh-key` 分别设置 Agent 的截止时间、再输出一个令牌、增减 SSH 密钥。`beacon agent add` 也可以加 `-until`。
+- `beacon user group` 在主机上管理用户组，`beacon user sign-out`、`withdraw` 和 `remove` 分别让成员退出登录、撤回邀请、删除账号。
+
 #### 修复
 
 - 在 Beacon 启动过程中修改设置，现在会全部生效。此前如果正好在这时更换规则引擎令牌，新令牌会被拒绝，旧令牌仍然可用，直到再次修改设置或重启。
