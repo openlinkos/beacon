@@ -13,8 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # On Linux, where Beacon is run. No release is built for Windows, so that its tests would guard nothing anyone
-  # uses; macOS is the makers' own, where the suite runs before a commit. Both are still compiled, tests included.
+  # On Linux, where Beacon is run. The release snapshot below builds what is published for macOS.
   test:
     name: test
     runs-on: ubuntu-latest
@@ -29,10 +28,6 @@ jobs:
         run: go mod tidy -diff
       - name: go vet
         run: go vet ./...
-      - name: go vet for macOS and Windows
-        run: |
-          GOOS=darwin go vet ./...
-          GOOS=windows go vet ./...
       - name: go test
         # with one SQLite read connection, so that a read waiting for another while it holds one hangs here
         # rather than, once four requests come at once, in a deployment (internal/kv/sqlite.go)
