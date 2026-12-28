@@ -330,6 +330,41 @@ func TestConsentChoosesTheWaitingAgent(t *testing.T) {
 	}
 }
 
+// TestConsentChoosesTheAgentNamed: a program on the person's computer says which of their agents it is (beacon login
+// -agent), and the page has that one chosen, though another client signed in as it, and keeps the name through the form.
+// It chooses nobody else's agent, none with the role owner, none that is disabled, and nothing for a website.
+func TestConsentChoosesTheAgentNamed(t *testing.T) {
+	b := start(t)
+	alice := b.browser()
+	alice.signIn("alice")
+	for name, preset := range map[string]string{"claude": "operator", "off": "readonly", "boss": store.PresetOwner} {
+		b.agent(bridge.AgentInput{Name: name, Owner: "alice", Preset: preset, Machines: store.AllAccess()})
+	}
+	b.agent(bridge.AgentInput{Name: "bobs", Owner: "bob", Preset: "readonly"})
+	b.update("off", bridge.AgentUpdate{Disabled: new(true)})
+	newClient(t, b, "Claude Code", "http://127.0.0.1:41000/callback").signIn(alice, url.Values{"as": {"claude"}})
+	asks := func(redirect, agent string) *client {
+		c := newClient(t, b, "beacon on laptop", redirect)
+		c.ask += "&login_hint=" + url.QueryEscape(agent)
+		return c
+	}
+	const local = "http://127.0.0.1:42000/callback"
+	if page := alice.page(t, asks(local, "claude")); chosen(page) != "claude" || !strings.Contains(page, `name="login_hint" value="claude"`) {
+		t.Errorf("the agent named is not chosen: %q", chosen(page))
+	}
+	if got := chosen(alice.page(t, asks(local, "boss"))); got != "" {
+		t.Errorf("an agent with the role owner is chosen: %q", got)
+	}
+	for _, name := range []string{"bobs", "off", "nobody"} {
+		if got := chosen(alice.page(t, asks(local, name))); got == name {
+			t.Errorf("named %q, chosen %q", name, got)
+		}
+	}
+	if got := chosen(alice.page(t, asks("https://chat.example.com/callback", "claude"))); got != "+" {
+		t.Errorf("a website gets %q", got)
+	}
+}
+
 // TestConsentIsForTheAgentAsShown: a person allows the agent they read about on the page. One that got another role,
 // other scopes, a wider reach or a later end while they read, was disabled and enabled, or was made again under its
 // name, is given no client: the page comes back with what the agent may do now, and nothing chosen.

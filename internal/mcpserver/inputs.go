@@ -34,7 +34,7 @@ type requestInputIn struct {
 	Inputs []api.InputAskFor `json:"inputs,omitempty" jsonschema:"the values to fill in, at most 10"`
 	Reason string            `json:"reason,omitempty" jsonschema:"why, in one line of at most 200 characters; the person reads it"`
 	To     string            `json:"to,omitempty" jsonschema:"the username of the one person who may fill it in: your owner by default, or a person with the owner role"`
-	Run    string            `json:"run,omitempty" jsonschema:"as the other tools take it"`
+	Run    string            `json:"run,omitempty" jsonschema:"as other tools take it"`
 }
 
 func addInputTool(s *mcp.Server, inputs Inputs) {

@@ -53,6 +53,7 @@ var vaultRoutes = []vaultRoute{
 	{"GET " + vaultPath + "/items/{id}/history", vaultItemHistory},
 	{"POST " + vaultPath + "/items/{id}/use", vaultUseItem},
 	{"POST " + vaultPath + "/items/{id}/use/resume", vaultResumeUse},
+	{"POST " + vaultPath + "/items/{id}/lend", vaultLendItem},
 	{"GET " + vaultPath + "/items/{id}/attachments", vaultAttachments},
 	{"POST " + vaultPath + "/items/{id}/attachments", vaultUploadAttachment},
 	{"POST " + vaultPath + "/items/{id}/attachments/{attachment}/download", vaultDownloadAttachment},
@@ -476,6 +477,16 @@ func vaultUseItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *
 	}
 	res, err := v.Use(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, res, err)
+}
+
+// vaultLendItem gives fields of an item to a program on the caller's own computer: beacon vault run is its client.
+func vaultLendItem(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
+	var in vault.ProgramInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := v.LendProgram(r.Context(), p, viaOf(r), r.PathValue("id"), in)
+	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 func vaultResumeUse(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {

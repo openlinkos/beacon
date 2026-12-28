@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3e974509
+sourceHash: sha256-4581fdca
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -227,11 +227,27 @@ docker compose exec beacon beacon machine list
 | `beacon vault import -collection Ops -format bitwarden_json export.json` | 把文件导入集合 |
 | `beacon vault export -collection Ops -password-file password -out ops.json` | 导出集合，用密码加密 |
 | `beacon vault purge` | 立即删除回收站里满 30 天的条目和过期的 Send |
-| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [运行程序](vault.md#vault-run)，密钥放在环境变量里。可以在任何电脑上运行，需要设置 `BEACON_URL`，并把 Agent 的令牌放在 `BEACON_TOKEN` 里 |
+| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [运行程序](vault.md#vault-run)，密钥放在环境变量里。可以在任何电脑上运行，先用 `beacon login` 登录，或者使用 Agent 的令牌 |
+| `beacon vault run -file KEY="Deploy key" -- sh -c 'ssh -i "$KEY" web-1.example.com'` | 同上，密钥放在临时文件里 |
 
 <CliHelp of="vault" />
 
 格式：`bitwarden_json`、`bitwarden_csv`、`1password_1pux`、`1password_1pif`、`1password_csv`、`apple_csv`、`avira_csv`、`buttercup_csv`、`chrome_csv`、`codebook_csv`、`dashlane_csv`、`delinea_csv`、`enpass_json`、`firefox_csv`、`kaspersky_txt`、`keepass_xml`、`keepass1_xml`、`keepassxc_csv`、`keeper_csv`、`lastpass_csv`、`logmeonce_csv`、`msecure_csv`、`myki_csv`、`netwrix_csv`、`nordpass_csv`、`padlock_csv`、`passbolt_csv`、`passman_json`、`passwordboss_json`、`passworddepot_xml`、`protonpass_csv`、`protonpass_json`、`psono_json`、`pwsafe_xml`、`roboform_csv`、`safeincloud_xml`、`stickypassword_xml`、`truekey_csv`、`zohovault_csv`。
+
+## 在其他电脑上登录 {#login}
+
+`beacon vault run` 不需要在 Beacon 的主机上运行，以登录的 Agent 身份使用密码库。
+
+| 命令 | 作用 |
+| --- | --- |
+| `beacon login https://beacon.example.com` | 让这台电脑的命令行以 Agent 身份登录。在浏览器里选择 Agent 和有效期 |
+| `beacon login https://beacon.example.com -agent claude` | 同上，页面上已选好这个 Agent |
+| `beacon login https://beacon.example.com -no-browser` | 只显示页面地址，不打开浏览器 |
+| `beacon logout` | 结束登录。登录了多个 Beacon 时，后面写上地址 |
+
+设置了 `BEACON_URL`，并把 Agent 的令牌放在 `BEACON_TOKEN` 里时，使用这个令牌。
+
+<CliHelp of="login logout" />
 
 ## 存储 {#storage}
 

@@ -62,14 +62,24 @@ func didManyWords(lang i18n.Lang, action, name string, n int, via, list string) 
 
 // lentWords says that name used fields of the item called what for a command, or a file, on a machine.
 func lentWords(lang i18n.Lang, name string, fields []string, what string, to Place) string {
+	if to.For == "a file" {
+		return i18n.T(lang, "%s used the %s of vault item %s for a file on %s", name, fieldWords(lang, fields), what, to.Machine)
+	}
+	return i18n.T(lang, "%s used the %s of vault item %s for a command on %s", name, fieldWords(lang, fields), what, to.Machine)
+}
+
+// lentProgramWords says that name used fields of the item called what for a program on a computer of its own. What it
+// calls the two stands in the log alone.
+func lentProgramWords(lang i18n.Lang, name string, fields []string, what string) string {
+	return i18n.T(lang, "%s used the %s of vault item %s on its own computer", name, fieldWords(lang, fields), what)
+}
+
+func fieldWords(lang i18n.Lang, fields []string) string {
 	words := make([]string, len(fields))
 	for i, f := range fields {
 		words[i] = fieldWord(lang, f)
 	}
-	if to.For == "a file" {
-		return i18n.T(lang, "%s used the %s of vault item %s for a file on %s", name, strings.Join(words, ", "), what, to.Machine)
-	}
-	return i18n.T(lang, "%s used the %s of vault item %s for a command on %s", name, strings.Join(words, ", "), what, to.Machine)
+	return strings.Join(words, ", ")
 }
 
 // fieldWord is a field of an item as a person reads it; one the item's people named keeps their name.

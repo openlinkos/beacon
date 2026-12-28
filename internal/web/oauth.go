@@ -147,7 +147,7 @@ func (s *Server) allowedBefore(v *viewer, clientID string) bool {
 // signing in and coming back to the question.
 func authorizeParams(f url.Values) url.Values {
 	out := url.Values{}
-	for _, k := range []string{"response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource"} {
+	for _, k := range []string{"response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource", "login_hint"} {
 		if v := f.Get(k); v != "" {
 			out.Set(k, v)
 		}
@@ -218,15 +218,18 @@ func (s *Server) consentDefaults(v *viewer, q oauth.Request) consentChoice {
 }
 
 // expectedAgent is the agent of the person's that a client asking to sign in is taken to be: the one it
-// signed in as before, the one named after it first. A program on the person's own computer may also be the one
-// they just made for it: an agent no credential of which works, named after the client, or else the last one
-// made within the hour that no client signed in as. A website gets no such guess, since its name is its own say.
+// signed in as before, the one named after it first. A program on the person's own computer may also say which it is
+// (Request.Hint, as beacon login does for an agent that has its sign-in elsewhere), or be the one they just made for
+// it: an agent no credential of which works, named after the client, or else the last one made within the hour that no
+// client signed in as. A website gets no such guess, since its name is its own say.
 func (s *Server) expectedAgent(v *viewer, q oauth.Request) (store.Agent, bool) {
 	now, named := s.now(), store.AgentName(q.ClientName)
 	var before, waiting []store.Agent
 	for _, a := range s.Store.Agents(v.Account.Username) {
 		switch {
 		case a.Ended(now) || a.Disabled:
+		case q.RedirectLocal() && a.Name == q.Hint:
+			return a, true
 		case a.Client == q.ClientID:
 			before = append(before, a)
 		case q.RedirectLocal() && (a.Name == named || a.Client == "" && now.Sub(a.Created) < time.Hour) && !s.credentialed(a.Name, now):

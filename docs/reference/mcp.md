@@ -54,7 +54,7 @@ An agent that is refused for lack of a role, a machine or a vault item asks for 
 
 ## Vault {#vault}
 
-To use a secret in a request, a command or a file without reading it, see [Vault](vault.md#use).
+To use a secret in a request, a sign-in, a command or a file without reading it, see [Vault](vault.md#use). For a program in the agent's own shell, it uses [`beacon vault run`](vault.md#vault-run).
 
 <McpTools area="vault" />
 

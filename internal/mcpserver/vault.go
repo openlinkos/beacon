@@ -30,30 +30,31 @@ type secretsOut struct {
 
 type useSecretIn struct {
 	ID          string            `json:"id" jsonschema:"from list_secrets: an API credential, or a login with an https:// address"`
-	Method      string            `json:"method,omitempty" jsonschema:"GET, HEAD, POST, PUT, PATCH or DELETE; of an API credential, one it allows, its own when left out"`
-	URI         string            `json:"uri,omitempty" jsonschema:"of a login with several addresses, the one to ask; the first https:// one when left out"`
+	Method      string            `json:"method,omitempty" jsonschema:"of an API credential, one it allows, its own when left out"`
+	URI         string            `json:"uri,omitempty" jsonschema:"of a login with several addresses, the one to ask; left out, the first https:// one"`
 	Path        string            `json:"path,omitempty" jsonschema:"starting with /: under the credential's endpoint, or on the login's host"`
 	Query       string            `json:"query,omitempty" jsonschema:"without ?"`
-	Headers     map[string]string `json:"headers,omitempty" jsonschema:"others, such as Accept; not the one the secret goes in"`
-	Body        string            `json:"body,omitempty"`
-	ContentType string            `json:"content_type,omitempty" jsonschema:"the body's media type"`
+	Headers     map[string]string `json:"headers,omitempty" jsonschema:"others, such as Accept or Cookie; not the one the secret goes in"`
+	Body        any               `json:"body,omitempty" jsonschema:"a text, or a JSON object with {\"$secret\": \"password\"} where the password goes; so username, totp, secret or a custom field"`
+	ContentType string            `json:"content_type,omitempty" jsonschema:"the body's; application/x-www-form-urlencoded sends the object as a form"`
+	Without     bool              `json:"without_secret,omitempty" jsonschema:"send no secret, only your own headers"`
 	runArgs
 }
 
 type readSecretIn struct {
 	ID     string `json:"id" jsonschema:"from list_secrets"`
 	Reason string `json:"reason" jsonschema:"why you need it now, on record before it is unsealed"`
-	Run    string `json:"run,omitempty" jsonschema:"as the other tools take it"`
+	Run    string `json:"run,omitempty" jsonschema:"as other tools take it"`
 }
 
 // saveSecretIn is a new item, or a change of one: vault.ItemInput without what is a person's own (favourite,
 // their password) and what the vault keeps by itself (passkeys, the password history).
 type saveSecretIn struct {
 	ID            string          `json:"id,omitempty" jsonschema:"the item to change, from list_secrets"`
-	IfVersion     int64           `json:"if_version,omitempty" jsonschema:"required with id: the item's revision as you last read it; refused with vault.conflict when it changed since"`
-	Type          string          `json:"type,omitempty" jsonschema:"of a new item, for good: login, note, card, identity, ssh_key or api (a service's secret with the HTTPS request use_secret sends)"`
+	IfVersion     int64           `json:"if_version,omitempty" jsonschema:"required with id: the item's revision as you last read it"`
+	Type          string          `json:"type,omitempty" jsonschema:"of a new item, for good: login, note, card, identity, ssh_key or api (a service's secret, for use_secret)"`
 	Name          *string         `json:"name,omitempty" jsonschema:"what lists call it, never a secret; required for a new item"`
-	CollectionIDs *[]string       `json:"collection_ids,omitempty" jsonschema:"all its collections (GET /api/v1/vault/collections lists yours); a new item without them goes to your owner's personal vault"`
+	CollectionIDs *[]string       `json:"collection_ids,omitempty" jsonschema:"all its collections (GET /api/v1/vault/collections); a new item without them goes to your owner's personal vault"`
 	FolderID      *string         `json:"folder_id,omitempty" jsonschema:"your owner's folder for it, empty for none"`
 	Notes         *string         `json:"notes,omitempty" jsonschema:"free text, and a note's content; whoever sees the item reads it"`
 	Login         *secretLogin    `json:"login,omitempty"`
@@ -133,8 +134,8 @@ func vaultToolError(err error) error {
 func addVaultTools(s *mcp.Server, v *vault.Service) {
 	registerTool(s, &mcp.Tool{Name: "list_secrets", Title: "List the secrets granted to you",
 		Description: "The vault items you were granted, without their secrets: type, username, addresses, an API credential's endpoint and method, collections, revision, and the mode and " +
-			"end of your grant. Each mode gives what the one before it gives, never more than your owner may do there: use (use_secret, and secrets on run_command and " +
-			"write_file), read (read_secret), edit (save_secret, delete_secret), manage (delete for good, change the collection, give other agents grants, over the REST API).",
+			"end of your grant. Each mode gives what the one before it gives, never more than your owner may do there: use (use_secret, secrets on run_command and " +
+			"write_file, beacon vault run in your own shell), read (read_secret), edit (save_secret, delete_secret), manage (delete for good, change the collection, give other agents grants, over the REST API).",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listSecretsIn) (*mcp.CallToolResult, secretsOut, error) {
 			if v == nil {
@@ -144,10 +145,11 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			list, err := v.List(p, vault.Filter{Search: in.Search, Type: in.Type, URI: in.URI})
 			return nil, secretsOut{Secrets: list}, vaultToolError(err)
 		})
-	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Use a secret in a request without seeing it",
-		Description: "Send an HTTPS request with a secret you never see: an API credential's in its header, to its endpoint; a login's username and password as HTTP Basic, to one of its " +
-			"own addresses. It goes nowhere else. Answers the status, the headers to go on from (Link, Location, Retry-After, rate limits) and the text. An answer that holds the " +
-			"secret is withheld, and people are told: from then on whoever may use the item and not read it is refused, until whoever manages it resumes its use. Any grant on the item is enough. For a command or a file on a machine, use secrets on run_command and write_file.",
+	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Send a request with a secret",
+		Description: "Send an HTTPS request with a secret that Beacon puts in: an API credential's in its header, to its endpoint; a login's as HTTP Basic, to one of its " +
+			"own addresses; or in the body where you mark it, as a sign-in takes it. It goes nowhere else. Answers the status, headers, set_cookie and the text. " +
+			"To go on after a sign-in, send its cookie or token in headers with without_secret. An answer that holds the secret is withheld and people are told: " +
+			"who may only use the item is then refused until its manager resumes it. Any grant is enough. On a machine: secrets on run_command and write_file.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), OpenWorldHint: t(true)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in useSecretIn) (*mcp.CallToolResult, vault.UseResult, error) {
 			if v == nil {
@@ -157,12 +159,12 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			if err != nil {
 				return nil, vault.UseResult{}, err
 			}
-			out, err := v.Use(ctx, p, "mcp", in.ID, vault.UseInput{Method: in.Method, URI: in.URI, Path: in.Path, Query: in.Query, Headers: in.Headers, Body: in.Body, ContentType: in.ContentType})
+			out, err := v.Use(ctx, p, "mcp", in.ID, vault.UseInput{Method: in.Method, URI: in.URI, Path: in.Path, Query: in.Query, Headers: in.Headers, Body: in.Body, ContentType: in.ContentType, WithoutSecret: in.Without})
 			return nil, out, vaultToolError(err)
 		})
 	registerTool(s, &mcp.Tool{Name: "read_secret", Title: "Read a secret",
 		Description: "Read a vault item whole: password, TOTP secret and current code, card number, private key, API secret, hidden fields, password history. Needs a read grant or a " +
-			"stronger one. Prefer use_secret, or secrets on run_command and write_file: with them the secret never passes through you.",
+			"stronger one, for the content itself, such as recovery codes. To sign in or run something, prefer use_secret, or secrets on run_command and write_file.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in readSecretIn) (*mcp.CallToolResult, vault.Item, error) {
 			if v == nil {
@@ -177,8 +179,8 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 		})
 	registerSecretTool(s, &mcp.Tool{Name: "save_secret", Title: "Add or change a secret",
 		Description: "Add a vault item, or with id and if_version change one, where what you leave out stays as it is. Needs an edit grant or a stronger one: on the item, on the " +
-			"collections it joins or leaves, or on your owner's personal vault for an item in no collection. Answers the item as list_secrets shows it, never a secret. To bring " +
-			"in many, send a file from disk to POST /api/v1/vault/import, so that its secrets do not pass through you.",
+			"collections it joins or leaves, or on your owner's personal vault for an item in no collection. Answers the item as list_secrets shows it, never a secret. " +
+			"Many at once: send a file to POST /api/v1/vault/import, so that no secret passes through you.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveSecretIn) (*mcp.CallToolResult, vault.Item, error) {
 			if v == nil {

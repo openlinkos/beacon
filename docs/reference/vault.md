@@ -45,11 +45,12 @@ You can give an agent an item, a collection or your own vault, for 1 to 365 days
 
 | Permission | In the API | The agent may |
 | --- | --- | --- |
-| **Use only** | `use` | See the items, and [use](#use) them in requests, commands and files. Beacon puts the secret in and takes it out of the result |
-| **View** | `read` | Also read the secrets, giving a reason that is recorded, download attachments, and [export](#export) what it can read |
+| **Use only** | `use` | See the items with their notes, and [use](#use) them. Beacon puts the secret where the agent says, without the plain value entering the conversation or a record |
+| **View** | `read` | Also read the content itself, such as recovery codes in a hidden field, giving a reason that is recorded, download attachments, and [export](#export) what it can read |
 | **Edit** | `edit` | Also add, change, trash and restore items, add attachments, and [import](#import-formats) a file |
 | **Manage** | `manage` | Also delete items for good, change the collection's name and members, and give other agents access |
 
+- **Use only** covers signing in, calling an API and running programs, and each use is recorded with the agent, the item and the place. It does not guarantee that the agent can never [obtain the value](#masking), so give an agent only items you would trust it with.
 - An item or a collection is given by someone with **Manage** on it. Your own vault opens to your own agents only: click the edit button beside **My vault**. While an agent has access to it, nobody but you can give that agent a token or an SSH key.
 - The agent needs the scope `secrets:use`, which every role but **Custom** has. It can never do more with an item than its owner can, and loses the access when its owner does.
 - An agent that gives another agent access gives no more than its own permission, and for no longer.
@@ -60,14 +61,14 @@ You can give an agent an item, a collection or your own vault, for 1 to 365 days
 
 ## Use a secret without reading it {#use}
 
-An agent that needs a password or a key for a task can have Beacon put it where it belongs. The agent names the item and gets the result, with `[secret:ITEM]` wherever the machine's output or a file has the value. **Use only** is enough for this.
+An agent that needs a password or a key for a task can have Beacon put it where it belongs. The agent names the item and gets the result, with `[secret:ITEM]` wherever a program's output or a file has the value. **Use only** is enough for this.
 
 | Where it goes | MCP | REST |
 | --- | --- | --- |
 | [A request](#use-request) | `use_secret` | `POST /api/v1/vault/items/{id}/use` |
 | [A command](#use-command) | `run_command` with `secrets` | `POST /api/v1/machines/{name}/run`, `POST /api/v1/jobs` |
 | [A file](#use-file) | `write_file` with `secrets` | `PUT /api/v1/machines/{name}/files/text` |
-| [A program on its own computer](#vault-run), with **View** | `beacon vault run` in its shell | |
+| [A program on its own computer](#vault-run) | `beacon vault run` in its shell | |
 
 Each use is in the item's activity and the audit log before the value is taken out, with the machine and session, and the agent's [run and reason](ssh.md#run). The command record names the items a command was given.
 
@@ -78,20 +79,51 @@ Each use is in the item's activity and the audit log before the value is taken o
 | API credential | Its endpoint, and paths under it | The secret in its header. The method is its own, or one of its **Other methods** |
 | Login | One of its own `https://` addresses, as far as its [match](#matching) goes: with **Exactly** or **Starts with**, only what matches, otherwise any path on its host. Addresses with **Never match** or **Regular expression** are not used. `uri` chooses between several | The username and password as HTTP Basic, with any method |
 
-- The answer holds the status, the text up to 64 KiB, and the headers for going on: `Link`, `Location`, `Content-Type`, `ETag`, `Last-Modified`, `Retry-After`, `X-Total-Count`, `X-Request-Id` and the rate limits. A redirect is answered, not followed.
-- An answer that holds the secret this request sent is withheld: only its status and a `note` are returned. Some services repeat what they are sent, and whoever sends guesses to one could learn the secret from what is missing in the answer. Each time is recorded and raises the [alert](metrics.md#security-alerts) `SecretReflected`.
+- The answer holds the status, the text up to 64 KiB, the cookies, and the headers for going on: `Link`, `Location`, `Content-Type`, `ETag`, `Last-Modified`, `Retry-After`, `X-Total-Count`, `X-Request-Id`, the rate limits and the session headers `Authorization`, `X-Auth-Token`, `X-Subject-Token` and `X-CSRF-Token`. A redirect is answered, not followed.
+- An answer that holds the secret is withheld: only its status and a `note` are returned. Some services repeat what they are sent, and whoever sends guesses to one could learn the secret from what is missing in the answer. Each time is recorded and raises the [alert](metrics.md#security-alerts) `SecretReflected`.
 - After such an answer, whoever got it, the item is locked for everyone who may use it but not read it, as failed sign-ins lock an account. They get `secret.reflected`. Whoever may read the secret can still use it. When you know why the service returned the secret, someone with **Manage** ends the lock with **Resume use** on the item's page, or an agent with `POST /api/v1/vault/items/{id}/use/resume`. `use_suspended_at` on the item says since when it is locked.
 - Agents, tokens and people who may not see the secret can only use one of at least 8 characters. A shorter one could be guessed in this way and answers `secret.too_short`.
 - Whoever may not read the secret cannot use a weak one either and gets `secret.too_weak`. The secret has to reach 3 on the scale from 0 to 4 of the report [Weak passwords](#reports), which is about 2^45 guesses. What the generator makes by default reaches 4.
-- What the caller sends is recorded as it was sent: the address with its path, the run and the reason. Beacon looks in the answer only, for what this request sent: the secret of an API credential, or the password of a login, plain or encoded. The item's hidden fields, TOTP secret and earlier passwords are not looked for, because the service never received them.
+- What the caller sends is recorded as it was sent: the address with its path, the run and the reason. Beacon looks in the answer only, for the secret of the API credential or the password of the login, plain or encoded, and for the hidden fields the body marks. Other hidden fields, the TOTP secret and earlier passwords are not looked for, because the service never received them. A TOTP code is replaced by `[secret:ITEM]`.
 - An answer that is not UTF-8 text comes without its body, because the secret cannot be looked for in it.
-- A request takes up to 20 headers of its own. Refused are the header the secret goes in, `Authorization`, and those that change where a request goes or how it is read, such as `Host`, `X-Forwarded-*`, `Content-Encoding`, `Transfer-Encoding`, `Accept-Encoding`, `Accept-Charset`, `Range` and the headers that name another method, such as `X-HTTP-Method-Override`. So are a field `_method` in the query or the body, and a path that leaves the address or is percent-encoded twice.
+- A request takes up to 20 headers of its own. Refused are the header the secret goes in and `Authorization`, unless the secret is [in the body](#use-sign-in) or left out, and those that change where a request goes or how it is read, such as `Host`, `X-Forwarded-*`, `Content-Encoding`, `Transfer-Encoding`, `Accept-Encoding`, `Accept-Charset`, `Range` and the headers that name another method, such as `X-HTTP-Method-Override`. So are a field `_method` in the query or the body, and a path that leaves the address or is percent-encoded twice.
 - An item with **Ask for my password each time** does not go into a person's own requests.
 - The address must be public, also when its name leads to a private one. To use a service in your own network, an owner adds its host to **Allowed API hosts** (`credentials.allowed_hosts`). With hosts in that list, all others are refused.
 
 ::: warning
 Give **Use only** and **View without secrets** on items with generated secrets. If a service returns what it is sent, one request can try thousands of values, and the lock comes with the one that holds the right value. For a secret that follows a pattern, such as a word and a number, that request narrows it down to a few thousand candidates, even where the secret is not rated weak.
 :::
+
+### In a sign-in {#use-sign-in}
+
+A website or an API takes the username and password in the body of the sign-in. Write `{"$secret": "FIELD"}` where each belongs, with the same fields as in [a command](#use-command):
+
+```json
+{
+  "path": "/api/session",
+  "body": {
+    "email": {"$secret": "username"},
+    "password": {"$secret": "password"},
+    "code": {"$secret": "totp"}
+  }
+}
+```
+
+The body goes out as JSON, or as a form with `"content_type": "application/x-www-form-urlencoded"`, by `POST` to one of the item's own addresses. It works for an API credential in the same way. The secret is then in the body alone, not in a header as well.
+
+The answer has the session: cookies in `set_cookie`, a token in the body or a header. The agent continues by sending it in `headers`, as `Cookie` or `Authorization`, with `without_secret`:
+
+```json
+{
+  "path": "/api/orders",
+  "headers": {"Cookie": "session=…"},
+  "without_secret": true
+}
+```
+
+- `without_secret` leaves the secret out of a request to the item's addresses. Use it too for the sign-in page, when the form has a hidden CSRF field to send back.
+- Whoever has the cookie or token has the session until it ends, and it is part of the conversation.
+- A website that signs in on another host, or builds its form with scripts, needs [a browser](#use-browser).
 
 ### In a command {#use-command}
 
@@ -156,17 +188,45 @@ A command or a file takes no value shorter than 4 characters, because it cannot 
 
 ### On the agent's own computer {#vault-run}
 
+Sign the command line in once, as the agent that was given the item:
+
 ```bash
-export BEACON_URL=https://beacon.example.com BEACON_TOKEN=…
-beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:username" -- psql -h db.example.com shop
+beacon login https://beacon.example.com -agent claude
 ```
 
-`beacon vault run` reads the items, starts the program with the values in its environment, and takes them out of what the program prints. An item is named by its id or name, and a field follows after a colon.
+Beacon opens in the browser. Check the agent, choose for how long and click **Allow**. From then on the agent starts programs with secrets:
 
-- The value leaves Beacon, so this needs **View** (`read`). It is recorded as a read with the reason `vault run`.
-- `BEACON_TOKEN` is the agent's token. With `BEACON_RUN` and `BEACON_REASON` set, the record has them too.
+```bash
+beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:username" -- psql -h db.example.com shop
+beacon vault run -file KEY="Deploy key" -- sh -c 'ssh -i "$KEY" deploy@web-1.example.com uptime'
+```
+
+`beacon vault run` starts the program with the values in its environment, and takes them out of what the program prints. An item is named by its id or name, and a field follows after a colon. With `-file`, the variable holds the path of a temporary file with the value, which only you can read and which is deleted when the program ends.
+
+- The value goes to the computer the program runs on. This is recorded with the fields, the program and the computer, and counts towards the [alert](metrics.md#security-alerts) `SecretReadsUnusual`.
+- The sign-in is kept in `beacon/sign-ins.json` in your configuration folder (`~/.config` on Linux, `~/Library/Application Support` on macOS), where only your account can read it. `beacon logout` ends it, and so does **Revoke** under **OAuth sign-ins** on the agent's page.
+- If the browser is on another computer, open the address that `beacon login` prints. The browser ends on a page that does not load: paste its address into the terminal.
+- In a script or a container, set `BEACON_URL` and the agent's token in `BEACON_TOKEN` instead. With `BEACON_RUN` and `BEACON_REASON` set, the record has them too.
 - The program's exit status is returned. Its output does not go to a terminal directly, so a program with a full screen of its own does not work.
 - `beacon` for Linux and macOS is on the [releases page](https://github.com/openlinkos/beacon/releases).
+
+### Sign in with a browser {#use-browser}
+
+For a website that needs a real browser, the agent writes a script that drives one, and starts it with the username and password in its environment:
+
+```bash
+beacon vault run -env SITE_USER="Shop admin:username" -env SITE_PASSWORD="Shop admin" -- node sign-in.mjs
+```
+
+```js
+await page.fill('#email', process.env.SITE_USER)
+await page.fill('#password', process.env.SITE_PASSWORD)
+await page.click('button[type=submit]')
+```
+
+- Use a script for this, not the browser tools an agent calls over MCP: those type what the model writes, and the password would be in the conversation.
+- A TOTP code (`-env SITE_CODE="Shop admin:totp"`) is the one valid when the script starts, so let the script enter it within half a minute.
+- Take no screenshot while the password can be seen on the page. A picture is not searched for secrets.
 
 ## System credentials {#links}
 

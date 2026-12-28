@@ -37,6 +37,8 @@ export const vaultActionWords: Record<string, string> = {
   'vault.item.fill': msg('Login filled in'),
   'vault.item.read': msg('Secrets read'),
   'vault.item.use': msg('Secret used'),
+  'vault.item.request': msg('Request sent without the secret'),
+  'vault.item.lend': msg('Secret given to a program'),
   'vault.item.use_result': msg('Request ended'),
   'vault.item.use_reflected': msg('Answer held the secret'),
   'vault.item.link': msg('Item linked'),

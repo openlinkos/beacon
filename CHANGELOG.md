@@ -11,6 +11,9 @@
 - An agent or a member that lacks a role, a machine, a cluster, a database or something in the vault can now request it, on the page **User management › Access requests**, with the MCP tool `request_access` or with `POST /api/v1/access-requests`. Whoever may give that access sees the request under **To handle** and by email, and grants or refuses it with one click.
 - When Beacon refuses something for lack of access, the message now says how to request it, for agents over MCP, REST, SSH and `kubectl` too.
 - An agent with access to **My vault** can now list, make, change and delete your Sends over the API. It encrypts them itself, so Beacon still cannot read them.
+- With **Use only**, an agent can now sign in to websites and APIs that take the password in a form or in JSON, and go on with the session it gets.
+- With `beacon login`, an agent's command line signs in through the browser, and `beacon vault run` needs no token in the environment any more. `BEACON_TOKEN` still works.
+- **Use only** is now enough for `beacon vault run`, which can also hand a program a secret as a temporary file, such as an SSH key.
 
 #### Fixed
 

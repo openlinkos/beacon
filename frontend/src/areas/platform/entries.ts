@@ -292,6 +292,8 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.item.clone', ['as {id}', '?, without secrets'], (v, w) => v.$1 ? w.t('without secrets') : ''],
   ['vault: vault.item.takeover', ['from {who}\'s vault to ', '{place}'], (v, w) => w.t('{who}\'s vault', v) + ' → ' + part('.place', v.place, w)],
   ['vault: vault.item.reveal vault.item.copy vault.item.fill', ['{field}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(field(v.field, w), v.who && w.t('emergency access to {who}\'s vault', v))],
+  ['vault: vault.item.use', ['{method} {address} with {fields} in the body'], (v, w) => wide(v.method + ' ' + v.address, w.t('In the body: {fields}', { fields: fields(v.fields, w) }))],
+  ['vault: vault.item.lend', ['{field} for {program} on {computer}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(w.t('Used the {field} for {program} on {machine}', { field: lower(v.field, w), program: v.program, machine: v.computer }), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(usedOn(v, w), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use_result', ['{method} {address}: {outcome}'], (v, w) => wide(v.method + ' ' + v.address, part('.answer', v.outcome, w))],
   ['vault: vault.item.link', ['{fields} to {at}'], (v, w) => wide(fields(v.fields, w), linkedTo(v.at, w))],
@@ -450,6 +452,9 @@ export const placeKinds: Record<string, string> = {
 
 const fields = (names: string, w: Words) => names.split(', ').map(f => field(f, w)).join(', ')
 
+// lower is fields inside a sentence.
+const lower = (names: string, w: Words) => names.split(', ').map(f => field(f, w).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())).join(', ')
+
 // linkedTo says a place that uses an item's value, "KIND NAME (DESTINATION)" in the record.
 function linkedTo(text: string, w: Words): string {
   const [, kind, name, address] = /^(\S+) ([\s\S]*?)(?: \(([^()]*)\))?$/.exec(text) ?? ['', '', text, '']
@@ -477,7 +482,7 @@ export function placeAddress(address: string, w: Pick<Words, 't'>): string {
 // usedOn says what of an item was used on a machine, for a command or for a file: and of which item, where what shows
 // it does not say so already.
 function usedOn(v: Values, w: Words, item?: string): string {
-  const vars = { machine: v.machine, item: item ?? '', field: v.field.split(', ').map(f => field(f, w).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())).join(', ') }
+  const vars = { machine: v.machine, item: item ?? '', field: lower(v.field, w) }
   if (v.what === 'a file') return item ? w.t('Used the {field} of {item} for a file on {machine}', vars) : w.t('Used the {field} for a file on {machine}', vars)
   return item ? w.t('Used the {field} of {item} for a command on {machine}', vars) : w.t('Used the {field} for a command on {machine}', vars)
 }

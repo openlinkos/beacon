@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c10a5a51
+sourceHash: sha256-ee1e4980
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -158,7 +158,7 @@ vmalert '-rule=/etc/vmalert/rules/*.yml' -datasource.url=http://victoriametrics:
 | --- | --- | --- |
 | `OwnerRoleGiven` | 授予这个角色时，立即收回也会触发。第一个所有者、升级前已有的所有者，以及所有者授予自己的 Agent 时除外 | 24 小时后，或角色被收回时，但至少持续 1 小时 |
 | `SignInFailures` | 10 分钟内输错密码、验证码或通行密钥验证失败共 10 次。每个地址和每个账号分别计数，IPv6 地址按 /64 计算，被拒绝的 SSH 密钥不计入 | 最后一次达到这个次数的 30 分钟后 |
-| `SecretReadsUnusual` | 同一个 Agent 10 分钟内读取或[关联](vault.md#links) 10 个不同条目，或导出密码库。使用但不查看密钥不计入，成员的读取也不计入 | 最后一次达到这个数量的 30 分钟后 |
+| `SecretReadsUnusual` | 同一个 Agent 10 分钟内读取或[关联](vault.md#links) 10 个不同条目，或导出密码库。`beacon vault run` 交给程序的密钥也计入。用在请求里，以及机器上的命令和文件里的不计入，成员的读取也不计入 | 最后一次达到这个数量的 30 分钟后 |
 | `SecretReflected` | 每次[使用密钥的请求](vault.md#use-request)在响应中含有密钥时。这个响应不会返回，条目对无权查看它的人锁定，直到有人[恢复使用](vault.md#use-request) | 1 小时后 |
 
 告警页面和飞书卡片上有相关成员或 Agent 的链接，API 里是 `about`。`SignInFailures` 只说明涉及多少个地址和账号，具体是哪些，只有可以查看登录日志的人（`audit:read` 或 `accounts:write`）能看到。

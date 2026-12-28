@@ -16,7 +16,7 @@ import (
 
 type (
 	listAlertsIn struct {
-		State    string `json:"state,omitempty" jsonschema:"firing (the default), unacknowledged (firing, taken by nobody, not silenced), silenced, resolved (the history, in pages) or all"`
+		State    string `json:"state,omitempty" jsonschema:"firing (the default), unacknowledged (taken by nobody, not silenced), silenced, resolved (in pages) or all"`
 		Severity string `json:"severity,omitempty" jsonschema:"critical, warning or info"`
 		Service  string `json:"service,omitempty" jsonschema:"only this monitor's alerts, by its id"`
 		Machine  string `json:"machine,omitempty" jsonschema:"only alerts about this machine"`
