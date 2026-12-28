@@ -37,7 +37,7 @@ docker compose exec beacon beacon setup    # prints the link for setting up your
 
 **Bastion.** People and agents all log in to machines, Kubernetes clusters and databases through Beacon, in the browser or with their own `ssh`, `kubectl` and `psql`. Nobody's key has to be kept on a machine. Access rules decide, for each person and each agent, which machines they can log in to, as which account, and until when. Every session can be replayed.
 
-**Vault.** Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared with the people who need them and filled in by the browser extension when they sign in to a site. When an agent has to call an API, you can let it use one API credential until a date you set, and the key stays in the vault.
+**Vault.** Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared with the people who need them and filled in by the browser extension when they sign in to a site. When an agent has to sign in to a site or call an API, you can let it use that one credential until a date you set, and Beacon fills in the secret for it.
 
 **Connecting an agent.** Claude Code, Codex and any other MCP client connect with one command:
 

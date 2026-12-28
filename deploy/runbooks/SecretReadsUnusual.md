@@ -2,7 +2,7 @@
 
 ## What it means
 
-One agent read at least 10 different secrets within 10 minutes, or exported a vault. Reading is what gives the agent the value: revealing or copying a field, filling a form, a one-time code, an attachment. Using a secret through Beacon without seeing it does not count. The alert ends 30 minutes after the last time there were as many.
+One agent read at least 10 different secrets within 10 minutes, or exported a vault. Reading is what gives the agent the value: revealing or copying a field, filling a form, a one-time code, an attachment, or having `beacon vault run` give it to a program on the agent's own computer. A request, a command or a file on a machine that Beacon puts a secret into does not count. The alert ends 30 minutes after the last time there were as many.
 
 ## What to check
 

@@ -207,11 +207,27 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon vault import -collection Ops -format bitwarden_json export.json` | Import a file into a collection |
 | `beacon vault export -collection Ops -password-file password -out ops.json` | Export a collection, sealed with a password |
 | `beacon vault purge` | Delete now what has been in the trash for 30 days, and expired Sends |
-| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [Run a program](vault.md#vault-run) with a secret in its environment. It runs on any computer, with `BEACON_URL` and an agent's token in `BEACON_TOKEN` |
+| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [Run a program](vault.md#vault-run) with a secret in its environment. It runs on any computer, after `beacon login` or with an agent's token |
+| `beacon vault run -file KEY="Deploy key" -- sh -c 'ssh -i "$KEY" web-1.example.com'` | The same with the secret in a temporary file |
 
 <CliHelp of="vault" />
 
 Formats: `bitwarden_json`, `bitwarden_csv`, `1password_1pux`, `1password_1pif`, `1password_csv`, `apple_csv`, `avira_csv`, `buttercup_csv`, `chrome_csv`, `codebook_csv`, `dashlane_csv`, `delinea_csv`, `enpass_json`, `firefox_csv`, `kaspersky_txt`, `keepass_xml`, `keepass1_xml`, `keepassxc_csv`, `keeper_csv`, `lastpass_csv`, `logmeonce_csv`, `msecure_csv`, `myki_csv`, `netwrix_csv`, `nordpass_csv`, `padlock_csv`, `passbolt_csv`, `passman_json`, `passwordboss_json`, `passworddepot_xml`, `protonpass_csv`, `protonpass_json`, `psono_json`, `pwsafe_xml`, `roboform_csv`, `safeincloud_xml`, `stickypassword_xml`, `truekey_csv`, `zohovault_csv`.
+
+## Sign in on another computer {#login}
+
+`beacon vault run` works away from Beacon's host, as an agent signed in there.
+
+| Command | What it does |
+| --- | --- |
+| `beacon login https://beacon.example.com` | Sign this computer's command line in as an agent. You choose the agent in the browser, and for how long |
+| `beacon login https://beacon.example.com -agent claude` | The same, with that agent chosen on the page |
+| `beacon login https://beacon.example.com -no-browser` | Print the page's address and open nothing |
+| `beacon logout` | End the sign-in. Give the address when there are several |
+
+With `BEACON_URL` and an agent's token in `BEACON_TOKEN`, that token is used instead.
+
+<CliHelp of="login logout" />
 
 ## Storage {#storage}
 

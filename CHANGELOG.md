@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+#### New
+
+- With **Use only**, an agent can now sign in to websites and APIs that take the password in a form or in JSON, and go on with the session it gets.
+- With `beacon login`, an agent's command line signs in through the browser, and `beacon vault run` needs no token in the environment any more. `BEACON_TOKEN` still works.
+- **Use only** is now enough for `beacon vault run`, which can also hand a program a secret as a temporary file, such as an SSH key.
+
 #### Fixed
 
 - A setting changed while Beacon is starting now takes effect everywhere. Before, a rule engine's token replaced at that moment was refused, and the old one accepted, until the next change or restart.

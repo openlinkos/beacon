@@ -29,13 +29,23 @@ The content is encrypted in your browser and the key is only in the link, so wha
 
 ## Let an agent use a secret {#agent}
 
-When an agent has to call a service's API, grant it the use of that service's API credential. The secret itself stays in the vault.
+When an agent has to call a service's API, grant it the use of that service's API credential. Beacon then puts the secret into the agent's requests, and you never have to paste it into the conversation.
 
 Add an item of the type **API credential** and enter its **Endpoint**, such as `https://api.example.com`, and its **Secret**. Then open the item, open **Access**, enter the agent's name under **Agent**, choose **Use only** and how long it lasts, and click **Give access**.
 
 ![An item's Access with an agent about to be given it](/media/guide/agent-secret-en.webp)
 
 From then on, Beacon adds the secret to each request the agent makes and hands it the response, and every use is recorded. Each agent is granted access on its own, and the grant ends when its time is up. For items of other types, see [Authorise an agent](agents.md#secrets).
+
+## Let an agent sign in to a website {#agent-sign-in}
+
+An agent can also work on a website for you with a login from the vault.
+
+1. Check that the login has the website's address, starting with `https://`. The password is sent to that address only.
+2. In the login's **Access**, give the agent **Use only**.
+3. Ask the agent, for example: "Sign in to shop.example.com with the login Shop admin from Beacon, and list this week's orders."
+
+The agent has Beacon send the sign-in with the password filled in, and works in the session that opens. A website that only works in a real browser takes [a script on the agent's computer](../reference/vault.md#use-browser).
 
 ## Next {#next}
 

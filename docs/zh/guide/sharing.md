@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cd4b18fa
+sourceHash: sha256-5c88aa16
 ---
 
 # 共享密码
@@ -33,13 +33,23 @@ sourceHash: sha256-cd4b18fa
 
 ## 让 Agent 使用密钥 {#agent}
 
-Agent 需要调用某个服务的 API 时，把这个服务的 API 凭据授权给它使用，密钥仍然留在密码库里。
+Agent 需要调用某个服务的 API 时，把这个服务的 API 凭据授权给它使用。密钥由 Beacon 填进 Agent 的请求，不用粘贴到对话里。
 
 新建一个条目，类型选 **API 凭据**，填上**端点**（比如 `https://api.example.com`）和**密钥**。然后打开这个条目，展开**访问权限**，在 **Agent** 一栏填 Agent 的名称，选**仅使用**和有效期，点**授权**。
 
 ![条目的访问权限，正在授权一个 Agent](/media/guide/agent-secret-zh.webp)
 
 之后 Agent 的请求由 Beacon 附上密钥发出，Agent 得到的是请求的结果，每次使用都有记录。授权按 Agent 逐个设置，过了有效期就收回。其他类型的条目如何授权，见[授权 Agent](agents.md#secrets)。
+
+## 让 Agent 登录网站 {#agent-sign-in}
+
+Agent 也可以用密码库里的登录信息，登录网站替你办事。
+
+1. 确认登录信息里有这个网站的地址，以 `https://` 开头。密码只会发到这个地址。
+2. 在这个条目的**访问权限**里，授权 Agent **仅使用**。
+3. 把任务交给 Agent，例如：「用 Beacon 里的登录信息 Shop admin 登录 shop.example.com，列出本周的订单。」
+
+登录请求里的密码由 Beacon 填好，Agent 在登录后的会话里继续操作。只能用真实浏览器登录的网站，要[在 Agent 的电脑上用脚本登录](../reference/vault.md#use-browser)。
 
 ## 接下来 {#next}
 
