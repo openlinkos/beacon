@@ -666,6 +666,11 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		return Transcript{}
 	}
 	s.finished = true
+	// One that ends without an exit of its own while Beacon stops was closed by the stop, also when it had begun
+	// so lately that it was not yet among those the stop marks (Gate.interrupt).
+	if s.stopped == "" && exit == nil && s.g.filing.closed() {
+		s.stopped = store.StoppedInterrupted
+	}
 	if s.sent != nil {
 		s.sentCommands(s.sent.end())
 	}
