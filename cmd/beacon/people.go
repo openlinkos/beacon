@@ -24,15 +24,23 @@ import (
 
 const userUsage = `user list
 user invite -role viewer|auditor|oncall|operator|owner [-note TEXT]
+user withdraw ID                    (an invitation, by its ID in user list)
 user disable NAME | user enable NAME
 user role NAME viewer|auditor|oncall|operator|owner
 user reset NAME                     (a link for a new password; it also removes their SSH keys, passkeys and security keys)
-user two-factor-reset NAME          (for someone who lost their authenticator and recovery codes)`
+user two-factor-reset NAME          (for someone who lost their authenticator and recovery codes)
+user sign-out NAME                  (their console sessions end; they may sign in again)
+user remove NAME                    (for good, with their agents and their personal vault)
+` + userGroupUsage
 
-const agentUsage = `agent add NAME -owner USER [-role readonly|auditor|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
+const agentUsage = `agent add NAME -owner USER [-role readonly|auditor|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE] [-until END]
 agent add NAME -owner USER -scopes a,b    (custom scopes, still within USER's role)
 agent list
+` + agentRoleUsage + `
 agent machines NAME all|a,b|none          (all: every machine, cluster and database its owner reaches; name@72h, name@2026-12-31 or name@never: when its access to a machine ends)
+` + agentUntilUsage + `
+` + agentTokenUsage + `
+` + agentSSHKeyUsage + `
 agent disable NAME | agent enable NAME
 agent callback NAME -url URL [-kinds command,secret] [-secret-file FILE | -new-secret]
 agent callback NAME -test | -remove
@@ -113,13 +121,17 @@ const connectOwnersAgent = `
 Then connect your agent. In the console: User management › Agents › Connect agent. Or here, with the username you chose:
   beacon agent add claude-code -owner USERNAME -machines all
 which prints what to paste into Claude Code, Codex, Cursor or another MCP client.
-Add -role owner for an agent that is to set Beacon up and look after it as you do.
+Add -role owner for an agent that is to set Beacon up and look after it as you do, or give it later:
+  beacon agent role claude-code owner
 `
 
 func userCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, userUsage)
 		return 2
+	}
+	if args[0] == "group" {
+		return userGroupCmd(args[1:], stdout, stderr)
 	}
 	ctx := context.Background()
 	c, ok := dial(stderr)
@@ -169,6 +181,46 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stderr, "An invitation to join as %s, until %s. Send the link to that person only; it works once:\n", l.Role, l.Expires.Local().Format(time.DateTime))
 		fmt.Fprintln(stdout, l.URL)
+		return 0
+	case "withdraw":
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "user withdraw ID: an invitation's ID, as user list has it")
+			return 2
+		}
+		l, err := c.WithdrawInvitation(ctx, args[1])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "%s is withdrawn: its link works no longer\n", l.ID)
+		return 0
+	case "sign-out":
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "user sign-out NAME")
+			return 2
+		}
+		out, err := c.SignOutUser(ctx, args[1])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "%s is signed out: %d console sessions ended\n", args[1], out.Sessions)
+		return 0
+	case "remove":
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "user remove NAME\ndeletes the account for good, with their agents and their personal vault; user disable keeps all of it")
+			return 2
+		}
+		out, err := c.RemoveUser(ctx, args[1])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		with := ""
+		if len(out.Agents) > 0 {
+			with = ", with their agents " + strings.Join(out.Agents, ", ")
+		}
+		fmt.Fprintf(stdout, "%s is removed%s\n", args[1], with)
 		return 0
 	case "disable", "enable":
 		if len(args) != 2 {
@@ -241,12 +293,13 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		machines := fs.String("machines", "", "the machines it reaches: all (clusters and databases too), or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
 		expires := fs.String("expires", "365d", "its token's lifetime, such as 90d or 720h")
 		sshKey := fs.String("ssh-key", "", "a public key for the SSH channel (an authorized_keys line), or @FILE")
+		until := fs.String("until", "", "when the agent ends, with every credential it has: 72h, 90d, 2026-12-31 or an RFC 3339 time; it does not when empty")
 		pos, ok := positional(fs, args[1:])
 		if !ok || len(pos) != 1 || *owner == "" {
 			fmt.Fprintln(stderr, agentUsage)
 			return 2
 		}
-		req := ctl.AgentRequest{Name: pos[0], Owner: *owner, Preset: *preset, TTL: *expires}
+		req := ctl.AgentRequest{Name: pos[0], Owner: *owner, Preset: *preset, TTL: *expires, Until: *until}
 		if *scopes != "" {
 			if *preset != "" && *preset != store.PresetCustom {
 				fmt.Fprintln(stderr, "give -role or -scopes, not both")
@@ -275,7 +328,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stderr, "agent %s (%s, may do %s) made; its token %s expires %s. The secret is shown only now:\n",
-			out.Agent.Actor, out.Agent.Preset, strings.Join(out.Agent.Scopes, ","), out.Token.Name, out.Token.Expires.Local().Format(time.DateOnly))
+			out.Agent.Actor, out.Agent.Preset, strings.Join(out.Agent.Scopes, ","), out.Token.Name, tokenEnd(out).Local().Format(time.DateOnly))
 		fmt.Fprintln(stdout, out.Secret)
 		printConnect(stderr, out)
 		return 0
@@ -306,6 +359,14 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		_ = tw.Flush()
 		return 0
+	case "role":
+		return agentRole(args[1:], stdout, stderr)
+	case "until":
+		return agentUntil(args[1:], stdout, stderr)
+	case "token":
+		return agentToken(args[1:], stdout, stderr)
+	case "ssh-key":
+		return agentSSHKey(args[1:], stdout, stderr)
 	case "disable", "enable":
 		return agentDisable(args[1:], args[0] == "disable", stdout, stderr)
 	case "callback":
@@ -344,6 +405,14 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stderr, agentUsage)
 	return 2
+}
+
+// tokenEnd is when an agent's new token stops working: with the agent, at the latest.
+func tokenEnd(out bridge.AgentCreated) time.Time {
+	if end := out.Agent.Ends; !end.IsZero() && end.Before(out.Token.Expires) {
+		return end
+	}
+	return out.Token.Expires
 }
 
 // printConnect prints what connects an agent just made, for each kind of client: the lines the console's

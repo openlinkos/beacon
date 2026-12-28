@@ -11,7 +11,7 @@ A person or an agent was given the role Owner. An owner reads and changes everyt
 
 ## How to fix
 
-It was meant: end the alert on its page, as an owner, or acknowledge it. It was not: change the role back on the person's or the agent's page (`beacon user role NAME oncall`; `beacon agent disable NAME`), then look at whoever gave it, whose account or agent did it: disable it too until you know.
+It was meant: end the alert on its page, as an owner, or acknowledge it. It was not: change the role back on the person's or the agent's page (on the host, `beacon user role NAME oncall` or `beacon agent role NAME oncall`; `beacon agent disable NAME` stops an agent altogether), then look at whoever gave it, whose account or agent did it: disable it too until you know.
 
 ## How to verify
 

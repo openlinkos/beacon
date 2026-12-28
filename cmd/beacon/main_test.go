@@ -48,7 +48,8 @@ func TestOpenConfigMigratesOnce(t *testing.T) {
 
 func TestConfigCommand(t *testing.T) {
 	var out, errb bytes.Buffer
-	for _, args := range [][]string{{"config"}, {"config", "import"}, {"config", "export"}, {"config", "revert", "x"}, {"config", "sideways"}, {"config", "history", "extra"}} {
+	for _, args := range [][]string{{"config"}, {"config", "import"}, {"config", "export"}, {"config", "revert", "x"}, {"config", "sideways"}, {"config", "history", "extra"},
+		{"config", "recipients"}, {"config", "recipients", "set", "Alice"}, {"config", "recipients", "set", "-feishu", "ou_1"}, {"config", "recipients", "remove"}, {"config", "recipients", "list", "x"}} {
 		if code := run(args, &out, &errb); code != 2 {
 			t.Errorf("%v: %d", args, code)
 		}
@@ -77,5 +78,19 @@ func TestUsageAndRemovedCheckConfig(t *testing.T) {
 	}
 	if run([]string{"drill", "sideways"}, &out, &errb) != 2 || run([]string{"token", "create"}, &out, &errb) != 2 {
 		t.Error("bad subcommands exit 2")
+	}
+}
+
+// TestAgentAndUserForms: what these commands do not understand is refused with their forms before the service is asked.
+func TestAgentAndUserForms(t *testing.T) {
+	for _, args := range [][]string{
+		{"agent", "role"}, {"agent", "role", "helper"}, {"agent", "role", "helper", "king"}, {"agent", "role", "helper", "custom"}, {"agent", "role", "helper", "owner", "-scopes", "status:read"},
+		{"agent", "until", "helper"}, {"agent", "token"}, {"agent", "ssh-key", "helper", "add"}, {"agent", "ssh-key", "helper", "drop", "x"},
+		{"user", "group"}, {"user", "group", "add"}, {"user", "group", "put", "dba"}, {"user", "group", "rename", "a", "b"},
+	} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb); code != 2 || !strings.Contains(errb.String(), args[0]+" "+args[1]) {
+			t.Errorf("%v: %d %s", args, code, errb.String())
+		}
 	}
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7ad839e4
+sourceHash: sha256-3e974509
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -134,11 +134,19 @@ docker compose exec beacon beacon machine list
 | `beacon setup` | 输出创建第一个账号的链接 |
 | `beacon user invite -role oncall` | 输出邀请链接 |
 | `beacon user list` | 列出成员和未使用的邀请 |
+| `beacon user withdraw ID` | 撤回邀请，ID 在上面的列表里 |
 | `beacon user role alice operator` | 修改角色 |
 | `beacon user disable alice` | 禁止登录 |
 | `beacon user enable alice` | 恢复登录 |
 | `beacon user reset alice` | 输出重设密码的链接 |
 | `beacon user two-factor-reset alice` | 为丢失验证器的人关闭两步验证 |
+| `beacon user sign-out alice` | 让成员退出控制台，之后可以重新登录 |
+| `beacon user remove alice` | 永久删除账号，连同他的 Agent 和个人密码库。需要保留时用 `disable` |
+| `beacon user group add dba -description "数据库"` | 添加用户组，用于授权规则和集合 |
+| `beacon user group put dba alice bob` | 把成员加入用户组 |
+| `beacon user group take dba bob` | 把成员移出用户组 |
+| `beacon user group list` | 列出用户组和成员 |
+| `beacon user group remove dba` | 移除用户组，成员保留 |
 
 <CliHelp of="setup user" />
 
@@ -148,7 +156,11 @@ docker compose exec beacon beacon machine list
 | --- | --- |
 | `beacon agent add claude-code -owner alice -role oncall -machines all` | 创建 Agent，输出令牌和每种客户端要用的内容。`-machines all` 开放 alice 能用的全部机器、集群和数据库，不写 `-machines` 时不能访问任何机器 |
 | `beacon agent list` | 列出 Agent |
+| `beacon agent role claude-code owner` | 修改 Agent 的[角色](permissions.md#presets)，不能超过它的所有者。改为 `owner` 后，它可以代你管理 Beacon。用 `-scopes a,b` 代替角色，就只授予这些作用域 |
 | `beacon agent machines claude-code web-1,web-2@72h` | 设置 Agent 能使用的机器，可以带截止时间 |
+| `beacon agent until claude-code 90d` | 设置 Agent 的截止时间，到期后它的凭据全部失效。`never` 取消截止时间 |
+| `beacon agent token claude-code -expires 90d` | 为 Agent 再输出一个令牌，原有的令牌仍然可用 |
+| `beacon agent ssh-key claude-code add @key.pub` | 允许用这个公钥以 Agent 的身份登录 SSH，`remove FINGERPRINT` 取消 |
 | `beacon agent disable claude-code` | 停用 Agent，它的凭据全部被拒绝，用 `beacon agent enable claude-code` 恢复 |
 | `beacon agent callback supervisor -url https://agent.example.com:17007` | 设置 Agent 的[操作回调](webhooks.md#activity)并输出签名密钥。`-test` 发送测试，`-remove` 移除 |
 | `beacon agent remove claude-code` | 移除 Agent 和它的令牌、密钥 |
@@ -188,8 +200,15 @@ docker compose exec beacon beacon machine list
 | `beacon config history` | 列出每次改动和版本号 |
 | `beacon config revert 41` | 恢复到某个版本 |
 | `beacon config rules-token` | 输出规则引擎令牌。`-rotate` 换成新的 |
+| `beacon config recipients set Alice -feishu ou_…` | 添加告警[接收人](config.md)，或修改他的 ID：`-feishu`、`-telegram`、`-slack`。`-` 表示清空 |
+| `beacon config recipients list` | 列出接收人 |
+| `beacon config recipients remove Alice` | 移除接收人 |
 
 <CliHelp of="config" />
+
+### 用脚本完成设置 {#config-script}
+
+令牌不能指定接收人，所以先用上面的命令设置，这时还没有接好聊天工具也可以。之后用作用域为 `config:write` 和 `accounts:write` 的令牌，通过 [REST API](api.md) 修改其他[设置](config.md)、添加通知渠道。
 
 ## 静默 {#silence}
 

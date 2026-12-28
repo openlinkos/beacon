@@ -35,7 +35,7 @@ const (
 var ErrSettingsConflict = errors.New("settings changed since if_version")
 
 // ErrRecipients refuses a change of who people are in the chat to whoever does not administer.
-var ErrRecipients = errors.New("the recipients, and the keys Feishu's callbacks are checked with, say who acts on an alert in the chat: only an owner, or an owner's agent with the owner role, changes them")
+var ErrRecipients = errors.New("the recipients, and the keys Feishu's callbacks are checked with, say who acts on an alert in the chat: only an owner, or an owner's agent with the owner role, changes them; on the host, beacon config recipients sets who they are")
 
 type storedSecrets struct {
 	RulesToken              string                 `json:"rules_token,omitempty"`
@@ -155,6 +155,10 @@ type SettingsInput struct {
 	// administer (store.Principal.Administers). A recipient's press on a card or a message acts as that person,
 	// so whoever chose the recipients, or the keys the presses are checked with, would act as anyone.
 	SamePeople bool `json:"-"`
+	// ChatsLater lets a recipient have an ID for a chat that is not there yet (knownChats). Only beacon config
+	// recipients on the host says so, and tells of each (Chatless): whoever then sets the chat up with a token may
+	// not choose the recipients, and the Feishu app is refused without one.
+	ChatsLater bool `json:"-"`
 	// Linked are the secrets that come from items of the vault in place of typed ones, by their place (LinkInputs).
 	// pushed says that the vault brings one by itself, which changes nothing else, nor whose the rules are.
 	Linked map[string]vault.LinkValue `json:"-"`
@@ -652,7 +656,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 	if err == nil {
 		err = m.staysPut(compiled, &nextSec, in.Linked)
 	}
-	if err == nil {
+	if err == nil && !in.ChatsLater {
 		err = m.knownChats(nextCfg.Feishu.OnCall, nextSec)
 	}
 	for _, check := range m.checks {
@@ -750,13 +754,42 @@ func ruleKey(rules []Agent, key string) string {
 // knownChats holds a recipient's new ID to the chats there are: one for a chat with no channel does nothing, and
 // whoever gives it takes themselves for told. An ID they had before stays when its channel goes.
 func (m *Manager) knownChats(people []OnCaller, sec Secrets) error {
+	for _, l := range m.chatless(people, sec) {
+		if !slices.ContainsFunc(m.raw.Feishu.OnCall, func(p OnCaller) bool { return l.id(p) == l.id(l.who) }) {
+			return fmt.Errorf("feishu.on_call: %s of %q needs %s, and there is none yet", l.field, l.who.Name, l.needs)
+		}
+	}
+	return nil
+}
+
+// Chatless says which IDs of the recipients in force are for a chat that is not there yet, and so do nothing.
+func (m *Manager) Chatless() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []string
+	for _, l := range m.chatless(m.raw.Feishu.OnCall, m.sec) {
+		out = append(out, l.String())
+	}
+	return out
+}
+
+// chatlessID is a recipient's ID for a chat that is not there: field names the ID, needs what brings the chat.
+type chatlessID struct {
+	who          OnCaller
+	field, needs string
+	id           func(OnCaller) string
+}
+
+func (l chatlessID) String() string {
+	return fmt.Sprintf("%s of %q waits for %s", l.field, l.who.Name, l.needs)
+}
+
+func (m *Manager) chatless(people []OnCaller, sec Secrets) []chatlessID {
 	kinds := map[string]bool{}
 	for _, c := range m.store.Channels() {
 		kinds[c.Type] = true
 	}
-	had := func(id func(OnCaller) string, v string) bool {
-		return slices.ContainsFunc(m.raw.Feishu.OnCall, func(p OnCaller) bool { return id(p) == v })
-	}
+	var out []chatlessID
 	for _, chat := range []struct {
 		field, needs string
 		there        bool
@@ -770,12 +803,12 @@ func (m *Manager) knownChats(people []OnCaller, sec Secrets) error {
 			continue
 		}
 		for _, p := range people {
-			if v := chat.id(p); v != "" && !had(chat.id, v) {
-				return fmt.Errorf("feishu.on_call: %s of %q needs %s, and there is none yet", chat.field, p.Name, chat.needs)
+			if chat.id(p) != "" {
+				out = append(out, chatlessID{who: p, field: chat.field, needs: chat.needs, id: chat.id})
 			}
 		}
 	}
-	return nil
+	return out
 }
 
 // ownRules says of each rule in next who saved it (SavedBy, SavedCred), with whose rights one of the kind job

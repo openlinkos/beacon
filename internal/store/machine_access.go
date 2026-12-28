@@ -320,7 +320,7 @@ func ParseMachineList(text string, now time.Time) (access MachineAccess, forever
 			forever = append(forever, name)
 			continue
 		}
-		until, err := parseEnd(end, now)
+		until, err := ParseEnd(end, now)
 		if err != nil {
 			return MachineAccess{}, nil, fmt.Errorf("machine %s: %w", name, err)
 		}
@@ -332,8 +332,9 @@ func ParseMachineList(text string, now time.Time) (access MachineAccess, forever
 	return access.normal(), compactNames(forever), nil
 }
 
-// parseEnd reads when a named machine's access ends: a duration from now, a date or a time.
-func parseEnd(text string, now time.Time) (time.Time, error) {
+// ParseEnd reads when a named machine's access, or an agent, ends, as the command line writes it: a duration
+// from now, a date or a time.
+func ParseEnd(text string, now time.Time) (time.Time, error) {
 	if d, ok := strings.CutSuffix(text, "d"); ok {
 		if n, err := strconv.Atoi(d); err == nil && n > 0 {
 			return now.Add(time.Duration(n) * 24 * time.Hour).UTC(), nil
@@ -353,7 +354,7 @@ func parseEnd(text string, now time.Time) (time.Time, error) {
 			return t.UTC(), nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("@%s: write the end as a duration (72h, 30d), a date (2026-12-31), a time (RFC 3339) or never", text)
+	return time.Time{}, fmt.Errorf("%s: write the end as a duration (72h, 30d), a date (2026-12-31), a time (RFC 3339) or never", text)
 }
 
 // KeepEnds gives every machine named in a and in before the end it had in before, unless a gives it
