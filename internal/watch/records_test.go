@@ -411,6 +411,12 @@ func TestSecretReadsUnusual(t *testing.T) {
 	e.reads("alice / other", "vault.export", "collection-1")
 	e.run(10 * time.Second)
 	e.want("an export", "+"+secretsRead)
+	e.run(41 * time.Minute)
+	e.want("it ends too", "+"+secretsRead, "-"+secretsRead)
+	e.reads("alice / runner", "vault.item.lend", items(10)...) // to programs on its own computer
+	e.reads("alice / runner", "vault.item.request", items(40)...)
+	e.run(10 * time.Second)
+	e.want("ten given to programs", "+"+secretsRead)
 }
 
 // What is switched off is told to nobody, nor made up for when it is on again.

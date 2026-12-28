@@ -51,8 +51,9 @@ const (
 const AboutAnnotation = "beacon_about"
 
 // secretReads are the actions by which the value of a secret goes to whoever does them, or where they say
-// (vault.item.link). Using one without seeing it (vault.item.use) is none.
-var secretReads = []string{"vault.item.read", "vault.item.reveal", "vault.item.copy", "vault.item.fill", "vault.item.totp", "vault.item.link", "vault.attachment.download", "vault.export"}
+// (vault.item.link), or to a program on a computer of theirs (vault.item.lend). A use that Beacon itself makes
+// (vault.item.use) is none.
+var secretReads = []string{"vault.item.read", "vault.item.reveal", "vault.item.copy", "vault.item.fill", "vault.item.totp", "vault.item.link", "vault.item.lend", "vault.attachment.download", "vault.export"}
 
 const reflectedAction = "vault.item.use_reflected"
 

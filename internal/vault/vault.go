@@ -233,10 +233,10 @@ func (st *state) unreadable(w who, it *itemRow) error {
 		return ErrDenied
 	}
 	text := "this item is granted to you for use only: run_command and write_file put its secrets into a command or a file on a machine " +
-		"with secrets, and you never see them"
+		"with secrets, and beacon vault run into a program on your own computer"
 	if it.usable() {
-		text = "this item is granted to you for use only: use_secret (POST /api/v1/vault/items/" + it.ID + "/use) sends a request with it, " +
-			"run_command and write_file put it into a command or a file on a machine with secrets, and you never see it"
+		text = "this item is granted to you for use only: use_secret (POST /api/v1/vault/items/" + it.ID + "/use) sends a request with it, also in the body of a sign-in, " +
+			"run_command and write_file put it into a command or a file on a machine with secrets, and beacon vault run into a program on your own computer"
 	}
 	if owner := st.ownerOf(w.agent); owner != nil && !st.itemAccess(*owner, it).canSecrets() {
 		return Refusal{Kind: ErrUseOnly, Text: text + "; reading its secrets needs your owner, " + w.user +

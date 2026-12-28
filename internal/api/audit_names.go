@@ -19,7 +19,7 @@ var auditNamed = map[string]string{
 	"expire_silence":   "silence",
 	"job_stop":         "job",
 	"create_page_link": "page", "revoke_page_links": "page",
-	"vault.item.read": "item", "vault.item.copy": "item", "vault.item.reveal": "item", "vault.item.fill": "item", "vault.item.totp": "item", "vault.item.use": "item", "vault.item.use_result": "item", "vault.item.use_reflected": "item", "vault.item.use_resumed": "item",
+	"vault.item.read": "item", "vault.item.copy": "item", "vault.item.reveal": "item", "vault.item.fill": "item", "vault.item.totp": "item", "vault.item.use": "item", "vault.item.request": "item", "vault.item.lend": "item", "vault.item.use_result": "item", "vault.item.use_reflected": "item", "vault.item.use_resumed": "item",
 	"vault.item.link": "item", "vault.item.unlink": "item", "vault.item.push": "item", "vault.item.push_result": "item",
 	"vault.attachment.upload": "item", "vault.attachment.download": "item", "vault.attachment.delete": "item",
 	"vault.send.upload": "send", "vault.send.access": "send",

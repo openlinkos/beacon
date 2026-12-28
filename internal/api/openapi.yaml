@@ -4325,7 +4325,7 @@ paths:
     post:
       tags: [Governance]
       summary: Send a request with an item's secret
-      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). An API credential goes to its endpoint (plus path and query) with the secret in its header; a login to one of its own https:// addresses, with its username and password as HTTP Basic: anywhere on the host, or for an address matched by exact or starts_with only where it matches. Nowhere else, and a redirect is answered, not followed. The address must be public, whatever its name resolves to, unless an owner allows the host (credentials.allowed_hosts). The answer has the status, the headers a caller goes on from and the body (64 KiB at most, UTF-8 text only). An answer that holds the secret that was sent is withheld: status and note alone. It is recorded as vault.item.use_reflected, raises SecretReflected and, whoever got it, suspends the item's use in requests for everybody who may use the item and not read it (use_suspended_at). They get secret.reflected until whoever may manage the item resumes it (POST /vault/items/{id}/use/resume). A secret shorter than 8 characters is refused to an agent, a token and a person who may not see it (secret.too_short); a weak one, rated 2 or less of 4 (fewer than about 2^45 guesses), to whoever may not read it (secret.too_weak); an item that asks for a person's password each time, to a person (bad_input). Two entries on the audit log: vault.item.use before it is sent, vault.item.use_result with the status. They have the address as the caller wrote it: the secret is looked for in what the service sends, never in what the caller sent. No other value of the item is looked for, such as a hidden field or an earlier password."
+      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). An API credential goes to its endpoint (plus path and query) with the secret in its header; a login to one of its own https:// addresses, with its username and password as HTTP Basic: anywhere on the host, or for an address matched by exact or starts_with only where it matches. A body marks the place of a field with {\"$secret\": \"FIELD\"}, as a sign-in form or route takes it: the values go there alone, not in a header. With without_secret a request to the same addresses goes without the secret: for the page before a sign-in, or after it with the cookie or token the sign-in answered, in headers. Nowhere else, and a redirect is answered, not followed. The address must be public, whatever its name resolves to, unless an owner allows the host (credentials.allowed_hosts). The answer has the status, the headers a caller goes on from, the cookies as the service set them and the body (64 KiB at most, UTF-8 text only). An answer that holds the item's password or secret, or a field the body marked, is withheld: status and note alone. A TOTP code is replaced instead. It is recorded as vault.item.use_reflected, raises SecretReflected and, whoever got it, suspends the item's use in requests for everybody who may use the item and not read it (use_suspended_at). They get secret.reflected until whoever may manage the item resumes it (POST /vault/items/{id}/use/resume). A secret shorter than 8 characters is refused to an agent, a token and a person who may not see it (secret.too_short); a weak one, rated 2 or less of 4 (fewer than about 2^45 guesses), to whoever may not read it (secret.too_weak); an item that asks for a person's password each time, to a person (bad_input). Two entries on the audit log: vault.item.use, or vault.item.request without the secret, before it is sent, and vault.item.use_result with the status. The first names the fields the body marked. They have the address as the caller wrote it: the secret is looked for in what the service sends, never in what the caller sent. No other value of the item is looked for, such as a hidden field the body did not mark or an earlier password."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4336,19 +4336,40 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "For an API credential one the item allows, its own when left out; for a login any, GET when left out"}
+                method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "For an API credential one the item allows, its own when left out; for a login any, when left out POST with a body and GET without"}
                 uri: {type: string, description: "A login with several addresses: which of them, as the item has it; the first https:// one when left out"}
                 path: {type: string, description: "Appended under an API credential's endpoint, or the path on a login's host, by default / or the address matched by exact or starts_with; starts with /, no .., nothing percent-encoded twice"}
                 query: {type: string, description: "Refused, as in a form or a JSON body: a field that names another method (_method)"}
-                headers: {type: object, additionalProperties: {type: string}, maxProperties: 20, description: "Other headers. Refused (bad_input): the header the secret goes in, Authorization, and those that say where a request goes, how it is framed or compressed or that it is another method (Host, Transfer-Encoding, Content-Encoding, X-Forwarded-*, X-HTTP-Method-Override and the like), and those that change how the answer is written (Accept-Encoding, Accept-Charset, a charset in Accept, Range, A-IM). Written with _ or another sign for -, a name is the same"}
-                body: {type: string, maxLength: 65536}
-                content_type: {type: string}
+                headers: {type: object, additionalProperties: {type: string}, maxProperties: 20, description: "Other headers. Refused (bad_input): the header the secret goes in and Authorization, unless the body marks the secret's place or without_secret is set, and those that say where a request goes, how it is framed or compressed or that it is another method (Host, Transfer-Encoding, Content-Encoding, X-Forwarded-*, X-HTTP-Method-Override and the like), and those that change how the answer is written (Accept-Encoding, Accept-Charset, a charset in Accept, Range, A-IM). Written with _ or another sign for -, a name is the same"}
+                body: {description: "Text, sent as it is, or a JSON object or list, sent as JSON; with content_type application/x-www-form-urlencoded an object is sent as a form. {\"$secret\": \"FIELD\"} in it is replaced by the item's field: password, username, totp (the current code), secret or a custom field's name; \"\" is the password or secret. At most 64 KiB", oneOf: [{type: string, maxLength: 65536}, {type: object, additionalProperties: true}, {type: array, items: {}}]}
+                content_type: {type: string, description: "The body's media type; application/json for an object or a list when left out"}
+                without_secret: {type: boolean, description: "Send the request without the secret, with the caller's own headers"}
       responses:
         "200":
           description: What the service answered
           content:
             application/json:
-              schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, headers: {type: object, additionalProperties: {type: string}, description: "Those a caller goes on from: Content-Type, Link, Location, ETag, Last-Modified, Retry-After, the rate limit's and the request's id"}, body: {type: string}, truncated: {type: boolean, description: "The body is longer, is no text, or could not be read (note)"}, note: {type: string, description: "Why the answer, or its body, is left out: it held the secret, or is not UTF-8"}}}
+              schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, headers: {type: object, additionalProperties: {type: string}, description: "Those a caller goes on from: Content-Type, Link, Location, ETag, Last-Modified, Retry-After, the rate limit's, the request's id, and the session a sign-in answers in Authorization, X-Auth-Token, X-Subject-Token or X-CSRF-Token"}, set_cookie: {type: array, items: {type: string}, description: "The cookies, each as the service set it"}, body: {type: string}, truncated: {type: boolean, description: "The body is longer, is no text, or could not be read (note)"}, note: {type: string, description: "Why the answer, or its body, is left out: it held the secret, or is not UTF-8"}}}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/lend:
+    post:
+      tags: [Governance]
+      summary: Give an item's fields to a program on the caller's computer
+      x-file: answer
+      description: "What beacon vault run asks for: it puts the values into the environment or a file of a program it starts, and takes them out of what the program prints. An agent with any grant that covers the item; a person with view, whose item does not ask for a password each time. The answer holds the plain values, so it is for a program, not for a conversation. Recorded as vault.item.lend with the fields, the program and the computer, before the values are unsealed. Limited to 60 in 10 minutes, together with reveals."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [fields, program, computer], properties: {fields: {type: array, minItems: 1, maxItems: 20, items: {type: string}, description: "password, username, totp (the current code), private_key, secret or a custom field's name; an empty one is the item's main secret"}, program: {type: string, maxLength: 100, description: "What the program is called, for the record"}, computer: {type: string, maxLength: 100, description: "What the computer is called, for the record"}}}
+      responses:
+        "200":
+          description: The values
+          content:
+            application/json:
+              schema: {type: object, required: [values, hide], properties: {values: {type: array, items: {type: string}, description: "Of the fields, in their order"}, hide: {type: array, items: {type: string}, description: "What to take out of what the program prints"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/use/resume:
     post:

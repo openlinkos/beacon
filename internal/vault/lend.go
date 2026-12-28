@@ -12,7 +12,8 @@ import (
 )
 
 // Secrets for a command or a file on a machine: the vault gives their values to the bastion, never to the
-// caller, with what to take out of everything the command prints. A use grant is enough, as for Use.
+// caller, with what to take out of everything the command prints. A use grant is enough, as for Use, and as for a
+// program on the caller's own computer (LendProgram).
 
 type runKey struct{}
 
@@ -107,7 +108,7 @@ func (st *state) lendable(w who, want []SecretField) ([]itemRow, error) {
 			return nil, w.notFound()
 		}
 		if it.Reprompt && w.agent == nil { // as gate: their password again, which a command has no place for
-			return nil, inputErr("this item asks for your password each time, so it cannot be put into a command or a file")
+			return nil, inputErr("this item asks for your password each time, so it cannot be given to a command, a program or a file")
 		}
 		rows = append(rows, *it)
 	}
@@ -172,7 +173,7 @@ func (s *Service) lend(rows []itemRow, want []SecretField) ([]Lent, []mask.Secre
 		if err != nil {
 			return nil, nil, err
 		}
-		v, err := fieldOf(it.Type, &c, f.Field, func() (string, error) { code, err := s.totpNow(str(c.Login.TOTP)); return code.Code, err })
+		v, err := s.fieldNow(it.Type, &c, f.Field)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -195,30 +196,98 @@ func (s *Service) lend(rows []itemRow, want []SecretField) ([]Lent, []mask.Secre
 	return out, masks, nil
 }
 
-// Take is a field of a revealed item, named as a command names it, for a command its reader runs on their
-// own machine, with what to take out of what that prints.
-func (it Item) Take(field string) (string, []mask.Secret, error) {
-	if it.Content == nil {
-		return "", nil, inputErr("the item has no field to use")
+// ProgramInput asks for fields of an item for a program on the caller's own computer: which, as a command names them, and
+// for the record what the program and the computer are called.
+type ProgramInput struct {
+	Fields   []string `json:"fields"`
+	Program  string   `json:"program"`
+	Computer string   `json:"computer"`
+}
+
+// ProgramSecrets are the values of the fields asked for, in their order, and what of them to keep out of what the
+// program prints.
+type ProgramSecrets struct {
+	Values []string `json:"values"`
+	Hide   []string `json:"hide"`
+}
+
+// LendProgram gives fields of an item to a program that runs where the caller is: what `beacon vault run` asks for, a
+// client that puts the values into the program's environment or a file and takes them out of what it prints. A use grant
+// is enough for an agent, as for a command on a machine. But the values leave Beacon, so its record is one of its own,
+// which counts as a read where secrets that were read are counted (package watch) and limited. A person gets what they
+// may see.
+func (s *Service) LendProgram(ctx context.Context, p store.Principal, via, id string, in ProgramInput) (ProgramSecrets, error) {
+	want := make([]SecretField, len(in.Fields))
+	for i, f := range in.Fields {
+		want[i] = SecretField{Item: id, Field: f}
 	}
-	v, err := fieldOf(it.Type, it.Content, field, func() (string, error) {
-		if it.TOTP == nil {
-			return "", inputErr("the item's TOTP secret gives no code")
+	if err := lendInput(p, want); err != nil {
+		return ProgramSecrets{}, err
+	}
+	for _, name := range []string{in.Program, in.Computer} {
+		if strings.TrimSpace(name) == "" || !lineOK(name, 100) {
+			return ProgramSecrets{}, inputErr("program and computer say in at most 100 characters what gets the values, and where: they are recorded")
 		}
-		return it.TOTP.Code, nil
+	}
+	if err := s.limits.take("reveal:"+p.Key(), 60, 10*time.Minute); err != nil {
+		return ProgramSecrets{}, err
+	}
+	if err := s.prove(p, false, ""); err != nil { // an item that asks for the password each time is refused below
+		return ProgramSecrets{}, err
+	}
+	var rows []itemRow
+	err := s.write(ctx, &p, func(st *state, w who) error {
+		var err error
+		if rows, err = st.lendable(w, want); err != nil {
+			return err
+		}
+		it := &rows[0]
+		if w.agent == nil && !st.itemAccess(w, it).canSecrets() {
+			return ErrDenied
+		}
+		var fields []string
+		for _, f := range in.Fields {
+			if name := fieldName(it.Type, f); !slices.Contains(fields, name) {
+				fields = append(fields, name)
+			}
+		}
+		st.uses = true
+		st.record(w.innerEvent(via, "vault.item.lend", it, strings.Join(fields, ", ")+" for "+in.Program+" on "+in.Computer+st.borrowedNote(w, it)))
+		if w.agent != nil && it.Owner == "" { // as echo: nothing of a personal item
+			st.tell(lentProgramWords(st.lang, w.name(), fields, it.Name))
+		}
+		return nil
 	})
 	if err != nil {
-		return "", nil, err
+		return ProgramSecrets{}, err
 	}
-	label := "[secret:" + it.Name + "]"
-	masks := maskOf(label, it.Content)
-	if v.secret {
-		if err := v.long(); err != nil {
-			return "", nil, err
+	c, err := s.unseal(&rows[0])
+	if err != nil {
+		return ProgramSecrets{}, err
+	}
+	out := ProgramSecrets{Values: []string{}, Hide: []string{}}
+	for _, f := range in.Fields {
+		v, err := s.fieldNow(rows[0].Type, &c, f)
+		if err == nil && v.secret {
+			err = v.long()
 		}
-		masks = append(masks, mask.Secret{Value: v.value, Label: label})
+		if err != nil {
+			return ProgramSecrets{}, err
+		}
+		out.Values = append(out.Values, v.value)
+		if v.secret {
+			out.Hide = append(out.Hide, v.value)
+		}
+		if v.name == "password" && !v.custom { // as HTTP Basic sends it: the username is no secret
+			out.Hide = append(out.Hide, basicOf(c.Login))
+		}
 	}
-	return v.value, masks, nil
+	return out, nil
+}
+
+// fieldNow is fieldOf with a login's TOTP code of this moment.
+func (s *Service) fieldNow(typ string, c *Content, field string) (fieldValue, error) {
+	return fieldOf(typ, c, field, func() (string, error) { code, err := s.totpNow(str(c.Login.TOTP)); return code.Code, err })
 }
 
 // labelOf is what stands in the place of an item's secrets. The records it stands in have readers who may
@@ -238,12 +307,17 @@ func maskOf(label string, c *Content) []mask.Secret {
 		out = append(out, mask.Secret{Value: v, Label: label})
 	}
 	if c.Login != nil && str(c.Login.Password) != "" {
-		out = append(out, mask.Secret{Value: base64.StdEncoding.EncodeToString([]byte(str(c.Login.Username) + ":" + str(c.Login.Password))), Label: label})
+		out = append(out, mask.Secret{Value: basicOf(c.Login), Label: label})
 	}
 	for _, h := range c.PasswordHistory {
 		out = append(out, mask.Secret{Value: h.Password, Label: strings.TrimSuffix(label, "]") + ", earlier]"})
 	}
 	return out
+}
+
+// basicOf is a login's username and password as HTTP Basic sends them.
+func basicOf(l *Login) string {
+	return base64.StdEncoding.EncodeToString([]byte(str(l.Username) + ":" + str(l.Password)))
 }
 
 // fieldName is the field a request names, or for none the item's own secret; "" for an item without one.

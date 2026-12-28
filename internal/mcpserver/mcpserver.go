@@ -58,9 +58,10 @@ client works too, through ssh -L (each database's forward): Beacon signs in, and
 
 Kubernetes: kubectl, with your Beacon token and a kubeconfig from GET /api/v1/kubernetes/clusters/CLUSTER/kubeconfig.
 
-Vault: list_secrets shows what you were granted. Use a secret without seeing it: secrets on run_command gives it to
-the command (as a variable, a file or its input), secrets on write_file puts it into the file, and use_secret sends a
-request with it. Output shows [secret:NAME] in its place. read_secret reads one, where the grant allows it;
+Vault: list_secrets shows what you were granted. To use a secret, have Beacon put it in place: use_secret sends a
+request with it, a sign-in too; secrets on run_command gives it to the command (as a variable, a file or its input),
+secrets on write_file puts it into the file. For a program in your own shell, such as a script that drives a browser:
+beacon vault run, after beacon login ADDRESS -agent NAME (whoami has yours). Output shows [secret:NAME] in its place. read_secret reads one, where the grant allows it;
 save_secret keeps one, delete_secret moves one to the trash.
 
 What happened: get_timeline, by machine, database, cluster, actor, agent run or alert; get_session reads a command's

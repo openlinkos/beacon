@@ -34,9 +34,10 @@ type useSecretIn struct {
 	URI         string            `json:"uri,omitempty" jsonschema:"of a login with several addresses, the one to ask; the first https:// one when left out"`
 	Path        string            `json:"path,omitempty" jsonschema:"starting with /: under the credential's endpoint, or on the login's host"`
 	Query       string            `json:"query,omitempty" jsonschema:"without ?"`
-	Headers     map[string]string `json:"headers,omitempty" jsonschema:"others, such as Accept; not the one the secret goes in"`
-	Body        string            `json:"body,omitempty"`
-	ContentType string            `json:"content_type,omitempty" jsonschema:"the body's media type"`
+	Headers     map[string]string `json:"headers,omitempty" jsonschema:"others, such as Accept or Cookie; not the one the secret goes in"`
+	Body        any               `json:"body,omitempty" jsonschema:"a text, or a JSON object in which {\"$secret\": \"password\"} is the place of the password; so of username, totp (the current code), secret or a custom field"`
+	ContentType string            `json:"content_type,omitempty" jsonschema:"the body's; application/x-www-form-urlencoded sends the object as a form"`
+	Without     bool              `json:"without_secret,omitempty" jsonschema:"send it without the secret, with your own headers"`
 	runArgs
 }
 
@@ -133,8 +134,8 @@ func vaultToolError(err error) error {
 func addVaultTools(s *mcp.Server, v *vault.Service) {
 	registerTool(s, &mcp.Tool{Name: "list_secrets", Title: "List the secrets granted to you",
 		Description: "The vault items you were granted, without their secrets: type, username, addresses, an API credential's endpoint and method, collections, revision, and the mode and " +
-			"end of your grant. Each mode gives what the one before it gives, never more than your owner may do there: use (use_secret, and secrets on run_command and " +
-			"write_file), read (read_secret), edit (save_secret, delete_secret), manage (delete for good, change the collection, give other agents grants, over the REST API).",
+			"end of your grant. Each mode gives what the one before it gives, never more than your owner may do there: use (use_secret, secrets on run_command and " +
+			"write_file, beacon vault run in your own shell), read (read_secret), edit (save_secret, delete_secret), manage (delete for good, change the collection, give other agents grants, over the REST API).",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listSecretsIn) (*mcp.CallToolResult, secretsOut, error) {
 			if v == nil {
@@ -144,10 +145,12 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			list, err := v.List(p, vault.Filter{Search: in.Search, Type: in.Type, URI: in.URI})
 			return nil, secretsOut{Secrets: list}, vaultToolError(err)
 		})
-	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Use a secret in a request without seeing it",
-		Description: "Send an HTTPS request with a secret you never see: an API credential's in its header, to its endpoint; a login's username and password as HTTP Basic, to one of its " +
-			"own addresses. It goes nowhere else. Answers the status, the headers to go on from (Link, Location, Retry-After, rate limits) and the text. An answer that holds the " +
-			"secret is withheld, and people are told: from then on whoever may use the item and not read it is refused, until whoever manages it resumes its use. Any grant on the item is enough. For a command or a file on a machine, use secrets on run_command and write_file.",
+	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Send a request with a secret",
+		Description: "Send an HTTPS request with a secret that Beacon puts in: an API credential's in its header, to its endpoint; a login's username and password as HTTP Basic, to one of its " +
+			"own addresses; or either in the body where you mark it, as a sign-in takes it. It goes nowhere else. Answers the status, the headers to go on from, set_cookie and the text. " +
+			"To go on after a sign-in, send its cookie or token in headers with without_secret. An answer that holds the " +
+			"secret is withheld, and people are told: from then on whoever may use the item and not read it is refused, until whoever manages it resumes its use. Any grant on the item is enough. " +
+			"For a command or a file on a machine, use secrets on run_command and write_file.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), OpenWorldHint: t(true)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in useSecretIn) (*mcp.CallToolResult, vault.UseResult, error) {
 			if v == nil {
@@ -157,12 +160,12 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			if err != nil {
 				return nil, vault.UseResult{}, err
 			}
-			out, err := v.Use(ctx, p, "mcp", in.ID, vault.UseInput{Method: in.Method, URI: in.URI, Path: in.Path, Query: in.Query, Headers: in.Headers, Body: in.Body, ContentType: in.ContentType})
+			out, err := v.Use(ctx, p, "mcp", in.ID, vault.UseInput{Method: in.Method, URI: in.URI, Path: in.Path, Query: in.Query, Headers: in.Headers, Body: in.Body, ContentType: in.ContentType, WithoutSecret: in.Without})
 			return nil, out, vaultToolError(err)
 		})
 	registerTool(s, &mcp.Tool{Name: "read_secret", Title: "Read a secret",
 		Description: "Read a vault item whole: password, TOTP secret and current code, card number, private key, API secret, hidden fields, password history. Needs a read grant or a " +
-			"stronger one. Prefer use_secret, or secrets on run_command and write_file: with them the secret never passes through you.",
+			"stronger one. For when you need the content itself, such as recovery codes: to sign in or run something, use_secret and secrets on run_command and write_file put it in place for you.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in readSecretIn) (*mcp.CallToolResult, vault.Item, error) {
 			if v == nil {
