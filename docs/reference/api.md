@@ -237,7 +237,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 </ApiPart>
 
-<ApiPart of="people groups agents input-requests tokens">
+<ApiPart of="people groups agents access-requests input-requests tokens">
 
 ## User management {#user-management}
 
@@ -256,6 +256,36 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="agents">
 
 ### Agents {#agents}
+
+</ApiRoutes>
+
+<ApiRoutes name="access-requests">
+
+### Access requests {#access-requests}
+
+Whoever lacks a role, a machine, a cluster, a database or something in the vault asks for it, and whoever may give it answers. An error for lack of access says so, and `request_access` of [MCP](mcp.md) is the same as `POST /api/v1/access-requests`.
+
+```json
+{
+  "machines": ["web-1"],
+  "accounts": ["deploy"],
+  "days": 7,
+  "reason": "The disk of web-1 fills up"
+}
+```
+
+| | |
+| --- | --- |
+| Who asks | An agent, or a person for themselves. A token without an owner cannot |
+| One thing at a time | A `role`; `scopes`, for a **Custom** agent; `machines`, `clusters` and `databases`, or `all` of them; or for an agent an `item`, a `collection` or the owner's `personal` vault, with a `mode` |
+| Who sees it | Whoever asked, an agent's owner, and those who may grant it |
+| Who may grant it | Whoever could make the same change themselves, with the same [rights](permissions.md#changes) and the same recent sign-in. An agent with those rights can too. Whoever asked never can |
+| Who may refuse it | Whoever may grant it, and an agent's owner |
+| What granting does | The change itself, in the name of whoever grants it: the agent's or the person's role, the agent's own machines, an [access rule](permissions.md#access-rules) or a vault grant. Its record names the request |
+| An agent's limit | Its owner's access. For what the owner lacks the answer is `access_request.person_lacks` |
+| The vault | A name is not checked when you ask, so the answer does not tell what the vault holds. The chat and the audit log do not name the item either |
+| The outcome | `state`: `open`, `granted`, `refused`, `withdrawn` or `expired`, with `answered_by` and `note` |
+| Limits | Open for 7 days, 20 a day for each agent or person. What was refused can be asked for again after 24 hours |
 
 </ApiRoutes>
 
