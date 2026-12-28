@@ -24,9 +24,6 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
-      attestations: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,29 +124,6 @@ jobs:
       - name: Phone cancellation across a restart
         timeout-minutes: 4
         run: python3 deploy/smoke-notification-webhook.py "$RUNNER_TEMP/beacon" --pushover-cancellation
-
-      - name: Signed notification delivery with the released binary
-        timeout-minutes: 5
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          repo=openlinkos/beacon
-          release=$(sed -n 's/.*BEACON_VERSION:-\(v[^}]*\)}.*/\1/p' deploy/compose.yaml)
-          test -n "$release"
-          if ! gh release view "$release" --repo "$repo" >/dev/null 2>&1; then
-            echo "::notice::$release is not published yet: the steps above tested this checkout's beacon"
-            exit 0
-          fi
-          archive="beacon_${release#v}_linux_amd64.tar.gz"
-          work=$(mktemp -d "$RUNNER_TEMP/beacon-release.XXXXXX")
-          gh release download "$release" --repo "$repo" --pattern "$archive" --pattern SHA256SUMS --dir "$work"
-          (cd "$work" && awk -v file="$archive" '$2==file' SHA256SUMS | sha256sum --check)
-          gh attestation verify "$work/$archive" --repo "$repo" \
-            --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$release"
-          tar -xzf "$work/$archive" -C "$work" beacon
-          python3 deploy/smoke-notification-webhook.py "$work/beacon"
-          python3 deploy/smoke-notification-webhook.py "$work/beacon" --pushover-cancellation
 
       - name: Shell scripts
         run: |

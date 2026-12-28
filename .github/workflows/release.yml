@@ -97,10 +97,40 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
           docker run --rm "ghcr.io/openlinkos/beacon:$TAG" version
 
+  # the binary people download, as it was published: its checksum, where it was built, and a notification
+  # delivered and a phone call cancelled across a restart
+  binary:
+    name: verify the published binary
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: download, verify and run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          archive="beacon_${TAG#v}_linux_amd64.tar.gz"
+          work=$(mktemp -d "$RUNNER_TEMP/beacon-release.XXXXXX")
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern SHA256SUMS --dir "$work"
+          (cd "$work" && awk -v file="$archive" '$2==file' SHA256SUMS | sha256sum --check)
+          gh attestation verify "$work/$archive" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/$TAG"
+          tar -xzf "$work/$archive" -C "$work" beacon
+          python3 deploy/smoke-notification-webhook.py "$work/beacon"
+          python3 deploy/smoke-notification-webhook.py "$work/beacon" --pushover-cancellation
+
   # the site serves the newest release's compose.yaml: build it again with this one's
   site:
     name: publish the site again
-    needs: verify
+    needs: [verify, binary]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
