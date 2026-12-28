@@ -5,8 +5,8 @@ name: site
 # own, at <branch>.<project>.pages.dev, linked in a comment on the pull request and kept up to date with each
 # push. (Cloudflare names the project's address after the project, with a suffix when the name is taken.)
 # The build is VitePress on @openlinkos/vitepress-theme, and fails when a Chinese page falls behind its English
-# page or when the reference misses a route, an error code, a scope or an MCP tool (the ci workflow runs the same
-# build on every pull request, forks included: secrets never reach a fork's pull request, so it gets no preview).
+# page or when the reference misses a route, an error code, a scope or an MCP tool (secrets never reach a
+# fork's pull request, so it gets no preview).
 # After each deployment the smoke test (docs/smoke.sh) reads what was deployed: pages, languages, redirects,
 # 404s, headers and the theme's files.
 #
