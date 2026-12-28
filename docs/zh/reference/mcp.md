@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6c45b743
+sourceHash: sha256-e3ca6ac2
 description: "Agent 在 Beacon 的 MCP 服务器上能用的工具，以及它们的参数和作用域。"
 pageClass: rf-page
 ---

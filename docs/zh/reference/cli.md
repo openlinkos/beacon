@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4581fdca
+sourceHash: sha256-efa7894b
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
