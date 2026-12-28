@@ -68,7 +68,7 @@ The catalogue and the monitors (`catalog/*.yaml`, `monitors/*.yaml`, as `beacon 
 
 ```bash
 sh scripts/build-workspace.sh  # build the React workspace bundle into internal/web/static/workspace
-go test ./...                  # unit tests; CI also runs -race and Windows
+go test ./...                  # unit tests; CI also runs -race
 golangci-lint run ./...        # also with GOOS=linux: some files are Unix-only
 pnpm --dir docs build          # verify bilingual docs, reference parity and links
 node scripts/console-shots.mjs # every console page as a PNG (BEACON_USER, BEACON_PASSWORD; -theme, -lang, -width): compare before and after a change to the console

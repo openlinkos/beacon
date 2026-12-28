@@ -17,7 +17,7 @@ Go, at the version `go.mod` names; no cgo (Node.js is used to build the React co
 ```bash
 sh scripts/build-workspace.sh                    # builds frontend/ into internal/web/static/workspace
 go build ./cmd/beacon ./cmd/beacon-probe ./cmd/beacon-oncall
-go test ./...                                    # CI also runs with -race, and on Windows
+go test ./...                                    # CI also runs with -race
 golangci-lint run ./...                          # v2.15 (.golangci.yml); and again with
 GOOS=linux golangci-lint run ./...               # some files are Unix-only
 ```
@@ -81,7 +81,7 @@ Nobody reads a long page. [Machines](docs/guide/machines.md) is the model.
 
 [Conventional Commits](https://www.conventionalcommits.org) in English: `<type>(<scope>): <summary>`, with the types `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `ci` and `chore`. The body says why, when the summary does not. No attribution trailers (`Co-Authored-By` and the like). Run the tests and both lints before every commit.
 
-A pull request does one thing; [the template](.github/pull_request_template.md) has the checklist. CI runs the tests on Linux and Windows, the linter, `govulncheck`, `actionlint` and `zizmor` on the workflows, a release snapshot (the binaries, the image and the browser extension), the documentation site's build, and the deployment checks; all of it must pass.
+A pull request does one thing; [the template](.github/pull_request_template.md) has the checklist. CI runs the tests on Linux, the linter, `govulncheck`, `actionlint` and `zizmor` on the workflows, a release snapshot (the binaries, the image and the browser extension), the documentation site's build, and the deployment checks; all of it must pass.
 
 No sign-off (Developer Certificate of Origin) and no contributor licence agreement is asked for: by contributing, you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), as its section 5 says.
 
