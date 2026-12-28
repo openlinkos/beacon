@@ -54,7 +54,8 @@ You can give an agent an item, a collection or your own vault, for 1 to 365 days
 - The agent needs the scope `secrets:use`, which every role but **Custom** has. It can never do more with an item than its owner can, and loses the access when its owner does.
 - An agent that gives another agent access gives no more than its own permission, and for no longer.
 - An agent exports a collection only when its owner manages it. Its files leave out passkeys.
-- Emergency access, Sends, favourites, and making or using passkeys stay with people.
+- With access to your own vault, your agent also has your Sends: **View** lists them, **Edit** makes, changes and deletes them.
+- Emergency access, favourites, and making or using passkeys stay with people.
 - An item's **Access** shows when each agent last used it. `GET /api/v1/vault/grants?agent=NAME` lists what one agent was given, with `last_used`.
 
 ## Use a secret without reading it {#use}

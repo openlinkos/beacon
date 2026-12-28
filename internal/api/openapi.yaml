@@ -593,7 +593,7 @@ components:
     VaultSendInput:
       type: object
       additionalProperties: false
-      description: "The browser encrypts the text (UTF-8 JSON {\"text\": ...}) with AES-256-GCM under a random 32-byte key and a random 12-byte IV, no additional data; ciphertext (with its 16-byte tag) and iv are base64url without padding. The key goes only in the link's fragment. A file Send (type file) encrypts the file's name, type and size the same way ({\"file\": {\"name\", \"type\", \"size\"}}), gives the length of its encrypted file (file_size: a fresh 12-byte IV, then the AES-256-GCM ciphertext and tag of the file under the same key), and sends that file with PUT /vault/sends/{id}/file. Type, file_size and a file Send's ciphertext do not change."
+      description: "The browser, or the agent that makes it, encrypts the text (UTF-8 JSON {\"text\": ...}) with AES-256-GCM under a random 32-byte key and a random 12-byte IV, no additional data; ciphertext (with its 16-byte tag) and iv are base64url without padding. The key goes only in the link's fragment. A file Send (type file) encrypts the file's name, type and size the same way ({\"file\": {\"name\", \"type\", \"size\"}}), gives the length of its encrypted file (file_size: a fresh 12-byte IV, then the AES-256-GCM ciphertext and tag of the file under the same key), and sends that file with PUT /vault/sends/{id}/file. Type, file_size and a file Send's ciphertext do not change."
       properties:
         type: {type: string, enum: [text, file], description: "When made; text when left out"}
         file_size: {type: integer, description: "type file: the encrypted file's length, at most credentials.send_file_max_mib (100 MiB unless set) plus 28 bytes (send.file_too_large), within the person's room (vault.storage_full)"}
@@ -4824,8 +4824,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's Sends
-      x-person-only: true
-      description: "A person, each Send with its link_key."
+      description: "A person their own, each Send with its link_key; an agent its person's, with a read grant on their personal vault."
       responses:
         "200":
           description: The caller's Sends
@@ -4835,9 +4834,11 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Governance]
-      summary: Store a Send the browser encrypted
-      x-person-only: true
-      description: "A person."
+      summary: Share a text or a file by link
+      description: >-
+        A person, or an agent with an edit grant on its person's personal vault, for whom it is made. The content is encrypted
+        before it is sent, by the browser or by the agent itself, as VaultSendInput says: Beacon never has the key. The link is
+        PUBLIC_URL/send/ID#KEY, the key in base64url without padding. Recorded.
       requestBody:
         required: true
         content:
@@ -4845,7 +4846,7 @@ paths:
             schema: {$ref: "#/components/schemas/VaultSendInput"}
       responses:
         "201":
-          description: Store a Send the browser encrypted
+          description: The Send
           content:
             application/json:
               schema: {$ref: "#/components/schemas/VaultSend"}
@@ -4854,8 +4855,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change a Send
-      x-person-only: true
-      description: "Its owner, with the revision last seen: its name, deletion date, expiry, password (set, changed, or removed with an empty one), most views, hidden sender, disabled and link_key; what is left out stays, and its content need not be sent again. Recorded."
+      description: "Its owner, or an agent with an edit grant on their personal vault, with the revision last seen: its name, deletion date, expiry, password (set, changed, or removed with an empty one), most views, hidden sender, disabled and link_key; what is left out stays, and its content need not be sent again. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4873,8 +4873,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a Send
-      x-person-only: true
-      description: "Its owner. The link stops working at once."
+      description: "Its owner, or an agent with an edit grant on their personal vault. The link stops working at once."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4884,8 +4883,7 @@ paths:
     put:
       tags: [Governance]
       summary: Upload a file Send's encrypted file
-      x-person-only: true
-      description: "Its owner, once: the body is the encrypted file, exactly file_size bytes as the Send was made with, written as it arrives. The Send's link opens once it is whole. Recorded."
+      description: "Its owner, or an agent with an edit grant on their personal vault, once: the body is the encrypted file, exactly file_size bytes as the Send was made with, written as it arrives. The Send's link opens once it is whole. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
