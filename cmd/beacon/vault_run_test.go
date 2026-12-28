@@ -5,21 +5,29 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/events"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/mask"
+	"github.com/openlinkos/beacon/internal/metrics"
+	"github.com/openlinkos/beacon/internal/oauth"
+	"github.com/openlinkos/beacon/internal/server"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vault"
+	"github.com/openlinkos/beacon/internal/web"
+	"github.com/openlinkos/beacon/internal/web/link"
 )
 
 const runSecret = "Zz-4 'run\" value&"
@@ -70,18 +78,24 @@ func vaultRunSetup(t *testing.T) (s *store.Store, v *vault.Service, alice store.
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux := http.NewServeMux()
-	(&api.Server{Bridge: e.Bridge, Auth: &api.Auth{Store: e.Store}, Log: slog.New(slog.DiscardHandler), Vault: v}).Register(mux)
 	hits = &[]string{}
+	var mu sync.Mutex
+	var service http.Handler
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, r)
+		service.ServeHTTP(rec, r)
+		mu.Lock()
 		*hits = append(*hits, rec.Body.String())
-		w.Header().Set("Content-Type", "application/json")
+		mu.Unlock()
+		maps.Copy(w.Header(), rec.Header())
 		w.WriteHeader(rec.Code)
 		_, _ = w.Write(rec.Body.Bytes())
 	}))
 	t.Cleanup(srv.Close)
+	log, auth := slog.New(slog.DiscardHandler), &api.Auth{Store: e.Store}
+	signIns := &oauth.Server{Store: e.Store, Bridge: e.Bridge, Auth: auth, PublicURL: srv.URL, Log: log}
+	service = server.Handler(server.Deps{Bridge: e.Bridge, API: &api.Server{Bridge: e.Bridge, Auth: auth, Log: log, Vault: v}, MCP: http.NotFoundHandler(), Metrics: metrics.New("test"), Log: log, OAuth: signIns,
+		Web: &web.Server{Bridge: e.Bridge, Auth: auth, Pages: &link.Pages{PublicURL: srv.URL}, Lang: i18n.EN, Location: time.UTC, Store: e.Store, OAuth: signIns}})
 	t.Setenv("BEACON_URL", srv.URL+"/")
 	t.Setenv("BEACON_TOKEN", token)
 	t.Setenv(store.RunEnv, "alert-1/delivery-1")
@@ -103,16 +117,16 @@ func runVault(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), errs.String()
 }
 
-// TestVaultRunNeedsTheReadGrant: with a use grant the command does not start, and neither Beacon's answers
-// nor the client's words have the value.
-func TestVaultRunNeedsTheReadGrant(t *testing.T) {
-	_, v, alice, item, hits := vaultRunSetup(t)
+// TestVaultRunNeedsAGrant: without a grant that covers the item, or after it ended, the command does not start, and
+// neither Beacon's answers nor the client's words have the value.
+func TestVaultRunNeedsAGrant(t *testing.T) {
+	s, v, alice, item, hits := vaultRunSetup(t)
 	ran := filepath.Join(t.TempDir(), "ran")
-	refused := func(what, code string) {
+	refused := func(what string) {
 		t.Helper()
 		for _, ref := range []string{item, "db: backup", "db: backup:password", item + ":username"} {
 			status, out, errs := runVault(t, "-env", "PW="+ref, "--", "sh", "-c", "echo $PW > "+ran)
-			if status != 1 || !strings.Contains(errs, code) {
+			if status != 1 || !strings.Contains(errs, "is granted to you") {
 				t.Errorf("%s, %s: exit %d: %s", what, ref, status, errs)
 			}
 			if _, err := os.Stat(ran); err == nil {
@@ -126,16 +140,26 @@ func TestVaultRunNeedsTheReadGrant(t *testing.T) {
 			}
 		}
 	}
-	refused("no grant", "is granted to you")
+	refused("no grant")
 	grantRunner(t, v, alice, item, vault.ModeUse)
-	refused("a use grant", "vault.use_only: ")
+	grants, err := v.Grants(alice, vault.GrantFilter{Agent: "runner"})
+	if err != nil || len(grants) != 1 {
+		t.Fatal(grants, err)
+	}
+	if err := v.RevokeGrant(t.Context(), alice, "console", grants[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	refused("a grant that ended")
+	if given, err := s.AuditWhere(events.Filter{Actions: []string{"vault.item.lend"}, Limit: 10}); err != nil || len(given) != 0 {
+		t.Errorf("on record as given: %+v %v", given, err)
+	}
 }
 
-// TestVaultRun: with a read grant the command has the values and the rest of the environment, what it
-// prints has not the secrets, its exit status is the client's, and each item is one read on record.
+// TestVaultRun: with a use grant the command has the values and the rest of the environment, what it prints has not the
+// secrets, its exit status is the client's, and each item is on record once, with what it was for.
 func TestVaultRun(t *testing.T) {
 	s, v, alice, item, _ := vaultRunSetup(t)
-	grantRunner(t, v, alice, item, vault.ModeRead)
+	grantRunner(t, v, alice, item, vault.ModeUse)
 	got := filepath.Join(t.TempDir(), "got")
 	t.Setenv("KEPT", "kept")
 	status, out, errs := runVault(t, "-env", "PW=db: backup", "-env", "PGUSER=db: backup:username", "--", "sh", "-c",
@@ -149,12 +173,14 @@ func TestVaultRun(t *testing.T) {
 	if out != "pw is [secret:db: backup], user backup\n" || errs != "[secret:db: backup]\n" {
 		t.Errorf("printed %q and %q", out, errs)
 	}
-	reads, err := s.AuditWhere(events.Filter{Actions: []string{"vault.item.read"}, Limit: 10})
-	if err != nil || len(reads) != 1 {
-		t.Fatalf("%d reads on record: %v", len(reads), err)
+	given, err := s.AuditWhere(events.Filter{Actions: []string{"vault.item.lend", "vault.item.read"}, Limit: 10})
+	if err != nil || len(given) != 1 {
+		t.Fatalf("%d entries on record: %v", len(given), err)
 	}
-	if r := reads[0]; r.Target != item || r.Detail != "vault run" || r.Run != "alert-1/delivery-1" || r.Reason != "nightly dump" || r.Actor != "alice / runner" {
-		t.Errorf("the read's entry: %+v", r)
+	host, _ := os.Hostname()
+	if r := given[0]; r.Action != "vault.item.lend" || r.Target != item || r.Detail != "password, username for sh on "+host || r.Run != "alert-1/delivery-1" ||
+		r.Reason != "nightly dump" || r.Actor != "alice / runner" {
+		t.Errorf("the entry: %+v", r)
 	}
 
 	if status, _, errs := runVault(t, "-env", "PW="+item, "/nowhere/to-be-found"); status != 127 {
@@ -171,6 +197,30 @@ func TestVaultRun(t *testing.T) {
 		if status, _, _ := runVault(t, args...); status != 2 {
 			t.Errorf("%q: exit %d", args, status)
 		}
+	}
+}
+
+// TestVaultRunFile: with -file the command finds the value in a file its account alone can read, and the file is gone
+// when it ends, however it ends.
+func TestVaultRunFile(t *testing.T) {
+	_, v, alice, item, _ := vaultRunSetup(t)
+	grantRunner(t, v, alice, item, vault.ModeUse)
+	for _, runtimeDir := range []string{"", t.TempDir(), filepath.Join(t.TempDir(), "not-there")} {
+		t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+		note := filepath.Join(t.TempDir(), "note")
+		status, out, errs := runVault(t, "-file", "PW="+item, "-env", "WHO="+item+":username", "--", "sh", "-c",
+			`printf '%s\n' "$PW" > `+note+`; ls -l "$PW"; cat "$PW"; echo " of $WHO"; kill -TERM $$`)
+		if status != 128+15 || !strings.HasPrefix(out, "-rw-------") || !strings.HasSuffix(out, "[secret:db: backup] of backup\n") {
+			t.Errorf("exit %d, %q %q", status, out, errs)
+		}
+		b, _ := os.ReadFile(note)
+		path := strings.TrimSpace(string(b))
+		if _, err := os.Stat(filepath.Dir(path)); path == "" || !os.IsNotExist(err) {
+			t.Errorf("%q is left: %v", path, err)
+		}
+	}
+	if status, _, _ := runVault(t, "-file", "PW="+item, "-env", "PW="+item, "true"); status != 2 {
+		t.Errorf("one variable for two: exit %d", status)
 	}
 }
 
@@ -221,9 +271,9 @@ func TestVaultRunGoesNowhereElse(t *testing.T) {
 func TestItemNamed(t *testing.T) {
 	items := []vault.Item{{ID: "id1", Name: "db"}, {ID: "id2", Name: "db:password"}, {ID: "id3", Name: "twin"}, {ID: "id4", Name: "twin"}, {ID: "id5", Name: "id1"}}
 	for ref, want := range map[string]string{"db": "id1 ", "db:username": "id1 username", "db:password": "id2 ", "db:password:totp": "id2 totp", "id1": "id1 ", "id3:username": "id3 username"} {
-		id, field, err := itemNamed(items, ref)
-		if err != nil || id+" "+field != want {
-			t.Errorf("%s is %s %s, %v", ref, id, field, err)
+		it, field, err := itemNamed(items, ref)
+		if err != nil || it.ID+" "+field != want {
+			t.Errorf("%s is %s %s, %v", ref, it.ID, field, err)
 		}
 	}
 	for ref, want := range map[string]string{"twin": "id3 or id4", "none": "no item called", ":password": "no item called"} {

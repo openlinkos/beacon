@@ -13,6 +13,8 @@
 //	beacon silence list | silence expire ID
 //	beacon audit verify | storage check | storage migrate --to postgres
 //	beacon enroll probe|host|heartbeat|rules NAME [-rotate]
+//	beacon login URL [-agent NAME] | logout [URL]
+//	beacon vault run -env NAME=ITEM[:FIELD] [--] COMMAND [ARG...]
 //	beacon drill fail 15m | drill off | drill status
 //	beacon healthcheck [-url http://127.0.0.1:17001/livez]
 //	beacon version
@@ -168,10 +170,14 @@ func usage(w io.Writer) {
   beacon vault export -collection NAME -password-file FILE -out FILE
                                               a collection, without the console (password-protected)
   beacon vault purge                          delete what the trash held for 30 days and expired Sends now
-  beacon vault run -env NAME=ITEM[:FIELD] [-env ...] [--] COMMAND [ARG...]
-                                              run a command here with secrets of the vault in its environment,
-                                              taken out of what it prints: on any machine, with an agent's
-                                              token that may read them in BEACON_TOKEN and BEACON_URL
+  beacon vault run -env NAME=ITEM[:FIELD] [-file NAME=ITEM[:FIELD]] [...] [--] COMMAND [ARG...]
+                                              run a command here with secrets of the vault in its environment, or
+                                              in files the variables name, taken out of what it prints: on any
+                                              computer, as the agent signed in with beacon login, or the one whose
+                                              token is in BEACON_TOKEN, with BEACON_URL
+  beacon login https://BEACON [-agent NAME] [-no-browser]
+                                              sign this computer's command line in as an agent, in the browser
+  beacon logout [https://BEACON]              end that sign-in
   beacon audit verify [-data-dir DIR] [-from-seq N]
                                               check the audit log's hash chain from a checkpoint (default: all)
   beacon storage check [-data-dir DIR]        the database's health: integrity, buckets, audit chain
@@ -181,7 +187,7 @@ func usage(w io.Writer) {
   beacon drill fail 15m | drill off | drill status
   beacon healthcheck [-url URL]               exit 0 when the service answers (the image's health check)
   beacon version
-Commands other than serve and vault run reach the running service through the data directory: BEACON_DATA_DIR names it
+Commands other than serve, login, logout and vault run reach the running service through the data directory: BEACON_DATA_DIR names it
 (the -data-dir it was started with; /var/lib/beacon by default).
 Roles: `+strings.Join(store.Roles, ", ")+`; agents' presets: `+strings.Join(store.Presets, ", ")+`
 Scopes (for machines' tokens and experts): `+strings.Join(store.Scopes, ", ")+`
@@ -224,6 +230,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return silenceCmd(args[1:], stdout, stderr)
 	case "vault":
 		return vaultCmd(args[1:], stdout, stderr)
+	case "login":
+		return login(args[1:], os.Stdin, stdout, stderr, openBrowser)
+	case "logout":
+		return logout(args[1:], stdout, stderr)
 	case "audit":
 		return auditCmd(args[1:], stdout, stderr)
 	case "storage":

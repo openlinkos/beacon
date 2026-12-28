@@ -477,6 +477,9 @@ type Request struct {
 	Scopes        []string
 	Resource      string
 	Offline       bool
+	// Hint is the agent the client says it is (login_hint, as OpenID Connect names it), for the consent page to have
+	// chosen: the person decides.
+	Hint string
 }
 
 // Presets are the presets the request asks for (none: let the person choose).
@@ -535,7 +538,7 @@ func (s *Server) resolveClient(ctx context.Context, id string) (store.OAuthClien
 // Parse checks an authorization request (its query, or the consent form's fields, which carry it on).
 func (s *Server) Parse(r *http.Request, v url.Values) (Request, *Problem) {
 	q := Request{ClientID: v.Get("client_id"), RedirectURI: v.Get("redirect_uri"), State: v.Get("state"),
-		Challenge: v.Get("code_challenge"), Resource: v.Get("resource")}
+		Challenge: v.Get("code_challenge"), Resource: v.Get("resource"), Hint: v.Get("login_hint")}
 	if q.ClientID == "" || len(q.ClientID) > maxURL {
 		return q, &Problem{Code: "invalid_request", Description: "client_id is missing"}
 	}
@@ -620,6 +623,9 @@ func (q Request) Fields() url.Values {
 	}
 	if q.Resource != "" {
 		v.Set("resource", q.Resource)
+	}
+	if q.Hint != "" {
+		v.Set("login_hint", q.Hint)
 	}
 	return v
 }
