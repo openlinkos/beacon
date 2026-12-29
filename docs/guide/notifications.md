@@ -39,7 +39,7 @@ Alert messages from the Feishu app, Slack and Telegram can carry **Acknowledge**
 
 2. Once the channel is saved, open **Monitoring › Notification rules**, click **Add recipient** and enter the person's ID in that chat. The buttons work only for recipients.
 
-To create the bot and find the IDs, see [Slack](../reference/channels.md#slack), [Telegram](../reference/channels.md#telegram) and [Feishu](../reference/channels.md#feishu-app).
+The [Feishu app](../reference/channels.md#feishu-app) is created by scanning a QR code. To create a bot and find the IDs, see [Slack](../reference/channels.md#slack) and [Telegram](../reference/channels.md#telegram).
 
 ## Escalate when nobody acknowledges {#escalate}
 

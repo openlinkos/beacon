@@ -64,7 +64,7 @@ func setupTool(operation string, person bool) string {
 	switch tool := ToolOf(operation); {
 	case tool != "":
 		return tool
-	case person && !strings.HasSuffix(operation, "/test"):
+	case person && !strings.HasSuffix(operation, "/test") && !strings.HasSuffix(operation, "/feishu-app"): // its person confirms at Feishu
 		return "request_input"
 	}
 	return "call_api"
@@ -131,7 +131,7 @@ func (s *Server) Setup(p store.Principal) Setup {
 		page := "/notifications/" + url.PathEscape(consoleChannel(cmp.Or(h.Proven, h.Kept), h.Rule))
 		switch {
 		case h.Kept == "":
-			step("channel", i18n.T(p.Lang, "Add a notification channel"), "/notifications?add=1", true, false, err, "POST notification-channels", "POST notification-channels/{id}/test")
+			step("channel", i18n.T(p.Lang, "Add a notification channel"), "/notifications?add=1", true, false, err, "POST notification-channels", "POST notification-channels/{id}/test", "POST settings/alerting/feishu-app")
 		case h.Takes != "":
 			step("channel", i18n.T(p.Lang, "Critical alerts reach someone"), "/notifications", false, true, err, "POST notification-channels/{id}/test", "POST settings/alerting/test")
 		case h.Proven == "":

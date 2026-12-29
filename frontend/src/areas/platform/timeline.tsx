@@ -149,6 +149,7 @@ const auditWords: Record<string, string> = {
   create_page_link: msg('Share link made'), revoke_page_links: msg('Share links revoked'),
   channel_add: msg('Notification channel added'), channel_change: msg('Notification channel changed'),
   channel_remove: msg('Notification channel removed'), channel_test: msg('Notification channel tested'),
+  feishu_app_start: msg('Feishu app creation started'), feishu_app_stop: msg('Feishu app creation ended'),
   channel_give_up: msg('Notification given up'), mail_give_up: msg('Email given up'),
   // agents and apps
   agent_create: msg('Agent made'), agent_update: msg('Agent changed'), agent_delete: msg('Agent removed'),

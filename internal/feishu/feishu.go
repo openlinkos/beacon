@@ -134,6 +134,41 @@ func (c *Client) UrgentApp(ctx context.Context, messageID string, openIDs []stri
 	return nil
 }
 
+// Granter says what the app is allowed, for whoever checks its set-up. The Client is one.
+type Granter interface {
+	// Granted answers the permissions the app asks for as the app itself, and whether its organisation granted each;
+	// ErrNotInstalled while the organisation has not taken the app in.
+	Granted(ctx context.Context) (map[string]bool, error)
+}
+
+// ErrNotInstalled means the organisation has not taken the app in yet: no version of it is published and approved.
+var ErrNotInstalled = errors.New("the app has no approved version yet")
+
+// notInstalled is Feishu's code for it.
+const notInstalled = 212100
+
+// Granted implements Granter. Feishu asks for no permission for this call.
+func (c *Client) Granted(ctx context.Context) (map[string]bool, error) {
+	c.count()
+	resp, err := c.c.Application.Scope.List(ctx)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("feishu permissions: %w", err)
+	case resp.Code == notInstalled:
+		return nil, ErrNotInstalled
+	case !resp.Success() || resp.Data == nil:
+		return nil, fmt.Errorf("feishu permissions: code %d: %s", resp.Code, resp.Msg)
+	}
+	out := map[string]bool{}
+	for _, s := range resp.Data.Scopes {
+		if s == nil || s.ScopeName == nil || s.ScopeType != nil && *s.ScopeType == "user" {
+			continue
+		}
+		out[*s.ScopeName] = s.GrantStatus != nil && *s.GrantStatus == 1
+	}
+	return out, nil
+}
+
 // ---- Callbacks
 
 // Action is a click on a card button (or a form submission).

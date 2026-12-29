@@ -355,6 +355,7 @@ func TestSearchAPI(t *testing.T) {
 		"add a notification channel":                    "POST /api/v1/notification-channels",
 		"test notification channel":                     "POST /api/v1/notification-channels/{id}/test",
 		"telegram":                                      "POST /api/v1/notification-channels",
+		"connect the feishu app":                        "POST /api/v1/settings/alerting/feishu-app",
 		"add an access rule":                            "POST /api/v1/access-rules",
 		"delete a machine":                              "DELETE /api/v1/machines/{name}",
 		"add a database":                                "POST /api/v1/databases",
@@ -465,7 +466,7 @@ func TestSetupTool(t *testing.T) {
 		}
 		if preset == store.PresetOwner && !reflect.DeepEqual(used, map[string]string{"agents": "call_api", "settings/general": "request_input", "config/locations/{id}": "call_api",
 			"enrolments": "call_api", "settings/probe": "call_api", "monitors": "save_monitor", "notification-channels": "request_input", "notification-channels/{id}/test": "call_api",
-			"machines": "save_machine", "vault/items": "save_secret", "settings/email": "request_input", "settings/email/test": "call_api", "config/status_pages/{name}": "call_api"}) {
+			"settings/alerting/feishu-app": "call_api", "machines": "save_machine", "vault/items": "save_secret", "settings/email": "request_input", "settings/email/test": "call_api", "config/status_pages/{name}": "call_api"}) {
 			t.Errorf("the tools of the steps: %v", used)
 		}
 		if n := len(tool.(map[string]any)["steps"].([]any)); n != map[string]int{store.PresetOwner: 9, "operator": 1}[preset] {

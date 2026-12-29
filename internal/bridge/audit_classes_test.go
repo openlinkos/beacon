@@ -27,7 +27,7 @@ var plainDetails = []string{
 	"config_revert", "connection_token_create", "connection_token_revoke", "connection_token_use", "console_sign_in",
 	"console_sign_out", "create_token", "database_add", "database_check", "database_login_clear",
 	"database_login_set", "database_remove", "database_replace", "database_update", "drill", "end_maintenance",
-	"end_alert", "enroll", "enroll_rotate", "expire_silence", "extension_connect", "extension_disconnect", "group_create",
+	"end_alert", "enroll", "enroll_rotate", "expire_silence", "extension_connect", "extension_disconnect", "feishu_app_start", "feishu_app_stop", "group_create",
 	"group_delete", "group_member_add", "group_member_remove", "group_update", "healing_not_run", "input_decline", "input_fill", "input_request",
 	"machine_access_end", "machine_access_migrate", "machine_add", "machine_connector", "machine_group_add",
 	"machine_group_remove", "machine_group_update", "machine_host_key", "machine_host_key_refused", "machine_import",

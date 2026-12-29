@@ -4,7 +4,7 @@
 // template), previewed as they are typed. REST: /notification-channels (with the providers and their fields),
 // /notification-channels/test (a form) and /{id}/test (a saved channel as it is), /notification-channels/preview.
 // What the notification rules send with (the Feishu app, its group bot, Pushover, Bark) is among them
-// (rule-channels.ts).
+// (rule-channels.ts); the Feishu app is created by scanning, or its credentials are typed (feishu-app.tsx).
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -22,8 +22,9 @@ import type { ItemType, VaultLink } from '../vault/shared'
 import { LimitsFields, limitsBody, limitsOf, limitsProblem, limitsText } from './channel-limits'
 import type { ChannelHours } from './channel-limits'
 import { idle } from './channel-use'
+import { AppPage, AppSteps, useAppCreation } from './feishu-app'
 import { Check } from './monitor-form'
-import { hasFeishuRecipient, isLastRuleChannel, removeRuleChannel, ruleChannels, ruleChannelsOf, saveRuleChannel, settingsProblem, testRuleChannel, twins } from './rule-channels'
+import { hasFeishuRecipient, isLastRuleChannel, recipientNames, removeRuleChannel, ruleChannels, ruleChannelsOf, saveRuleChannel, settingsProblem, testRuleChannel, twins } from './rule-channels'
 import { ChannelMark, channelFieldWord, channelGroups, providerWords, RowName, severityWords } from './shared'
 
 export type ProviderField = {
@@ -400,6 +401,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   onChanged: () => unknown // something of the channel changed, and the form stays
 }) {
   const { t, format, language } = useI18n()
+  const me = useMe()
   const [type, setType] = useState(channel?.type ?? (language === 'zh' ? 'feishu' : 'slack'))
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const from = useSecretSources()
@@ -421,6 +423,13 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   const [confirm, confirmDialog] = useConfirm()
   const { cover, covering } = useCover(onSaved)
   const rule = ruleChannels[type]
+  // the Feishu app is created by scanning, unless its credentials are typed; one that is there may be replaced so
+  const [byHand, setByHand] = useState(false)
+  const [replacing, setReplacing] = useState(false)
+  const creating = type === 'feishu_app' && (replacing || (!channel && !byHand))
+  const app = useAppCreation(creating, onChanged)
+  const [person, setPerson] = useState(me.display_name || me.username || '')
+  const [checked, setChecked] = useState<ReturnType<typeof useAppCreation>['now']>()
   // the kind in the list: a channel of the notification rules is of the kind monitors send with, told of something else
   const kind = Object.keys(twins).find(k => twins[k] === type) ?? type
   const firstRecipient = type === 'feishu_app' && !channel && !!rules && !hasFeishuRecipient(rules)
@@ -480,6 +489,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (creating) return app.start({ domain: settings.domain || 'feishu', recipient: person.trim(), replace: replacing || undefined })
     setProblem('')
     setTest(null)
     if (!complete(e.currentTarget)) return
@@ -565,6 +575,26 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     }
   }
 
+  // checkApp asks what the Feishu app that is there still needs in Feishu.
+  async function checkApp() {
+    setBusy(true)
+    setProblem('')
+    try {
+      setChecked(await api.post('/settings/alerting/feishu-app/check'))
+    } catch (err) {
+      setProblem(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const replaceApp = () => confirm({
+    title: t('Replace the Feishu app?'),
+    consequence: [t('Cards already sent stop changing, and their buttons stop working.'), t('Other recipients need new open IDs.')].join(language === 'zh' ? '' : ' '),
+    confirmLabel: t('Replace app'),
+    run: () => { setChecked(undefined); setTest(null); setProblem(''); setReplacing(true); return Promise.resolve() },
+  })
+
   const last = rule ? !!needsRecipients && !!rules && isLastRuleChannel(rules, type) : !!channel?.last_for?.length
   const remove = () => confirm({
     title: t('Remove the channel {name}?', { name: channel!.name }),
@@ -593,13 +623,33 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     severities: [t('Severities'), list => list.map(s => t(severityWords[s] ?? s)).join(t(', '))], hours: [t('Hours'), list => list.map(h => h.start_time + '–' + h.end_time).join(t(', '))],
     title_template: t('Title'), body_template: t('Body'),
   }
+  // what of the app that is there or being created is shown
+  const steps = creating ? app.now?.steps : checked?.steps
+  const foot = !creating ? undefined
+    : app.connected ? (
+      <>
+        <button type="button" className="button" disabled={app.busy || !!app.now?.checking} onClick={() => void app.check()}>{t('Check again')}</button>
+        <button type="button" className="button primary" onClick={() => void onSaved()}>{t('Done')}</button>
+      </>
+    ) : app.waiting ? (
+      <>
+        <button type="button" className="button dialog-foot-start" disabled={app.busy} onClick={() => void app.stop()}>{t('Stop creation')}</button>
+        <button type="button" className="button" onClick={() => shut(onClose)}>{t('Close')}</button>
+      </>
+    ) : (
+      <>
+        {app.other && <button type="button" className="button dialog-foot-start" disabled={app.busy} onClick={() => void app.stop()}>{t('Stop creation')}</button>}
+        <button type="button" className="button" onClick={() => shut(onClose)} disabled={app.busy}>{t('Cancel')}</button>
+        <button type="submit" form="channel-form" className="button primary" disabled={app.busy || !!app.other || !person.trim()}>{app.busy ? t('Asking Feishu…') : t('Create app')}</button>
+      </>
+    )
   return (
     <Dialog
       open
       title={channel ? channel.name : t('Add channel')}
       subtitle={rule ? undefined : channel ? t(providerWords[channel.type] ?? channel.type) + ' · ' + t('Updated {when} by {who}', { when: format.dateTime(channel.updated), who: channel.by || '–' }) : undefined}
       onClose={onClose}
-      footer={editable && (
+      footer={editable && (foot ??
         <>
           {channel && <button type="button" className="button danger dialog-foot-start" onClick={remove} disabled={busy}><Icon name="trash" size="xs" /><span>{t('Remove channel')}</span></button>}
           <button type="button" form="channel-form" className="button" disabled={busy || from.chosen || !from.ready}
@@ -616,7 +666,14 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
             {editable && <button type="button" className="button btn-sm" disabled={busy || covering || changed} onClick={() => void cover(channel)}>{t('Cover every monitor')}</button>}
           </div>
         )}
-        <fieldset disabled={!editable} className="mon-fieldset">
+        {creating && app.waiting && <AppPage now={app.waiting} />}
+        {creating && app.connected && (
+          <p className="callout callout-success" role="status">
+            <Icon name="check-circle" size="xs" />{' '}{t('Feishu app connected, with {name} as a recipient.', { name: app.now?.recipient ?? '' })}
+          </p>
+        )}
+        {creating && app.now?.checking && <p className="muted-text" role="status">{t('Checking the app…')}</p>}
+        <fieldset disabled={!editable || (creating && app.busy)} className="mon-fieldset" hidden={creating && (!!app.waiting || app.connected)}>
           {!channel && (
             <Field label={t('Kind')} htmlFor="channel-type" help={type === 'feishu_app' && t('Notification rules send with it, for every monitor.')}>
               <span className="channel-kind">
@@ -631,12 +688,20 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
               </span>
             </Field>
           )}
+          {type === 'feishu_app' && !channel && (
+            <Field label={t('App')} htmlFor="channel-app">
+              <select id="channel-app" value={byHand ? 'hand' : 'scan'} onChange={e => { setByHand(e.target.value === 'hand'); setErrors({}); setProblem(''); setTest(null) }}>
+                <option value="scan">{t('One-click creation')}</option>
+                <option value="hand">{t('Existing app')}</option>
+              </select>
+            </Field>
+          )}
           {!rule && (
             <Field label={t('Name')} htmlFor="channel-name" help={fallbackName ? t('{name} when left empty.', { name: fallbackName }) : undefined}>
               <input id="channel-name" required={!fallbackName} maxLength={100} value={name} placeholder={fallbackName} onChange={e => setFields({ name: e.target.value })} />
             </Field>
           )}
-          {fields.map(f => {
+          {fields.filter(f => !creating || f.name === 'domain').map(f => {
             const id = 'channel-' + f.name
             const need = needed(type, f, settings) || (type === 'email' && f.name === 'password' && again(f) && !!settings.username)
             const field = labelOf(f.name)
@@ -689,7 +754,13 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
               </Field>
             )
           })}
-          {firstRecipient && (
+          {creating && (
+            <Field label={t('Recipient')} htmlFor="channel-person" help={t('Whoever confirms in Feishu becomes this recipient.')}>
+              <input id="channel-person" maxLength={100} value={person} list="channel-people" onChange={e => setPerson(e.target.value)} />
+              <datalist id="channel-people">{(rules ? recipientNames(rules) : []).map(n => <option key={n} value={n} />)}</datalist>
+            </Field>
+          )}
+          {firstRecipient && !creating && (
             <>
               <Field label={t('Recipient')} htmlFor="channel-recipient" error={errors.recipient || undefined} help={t('Only recipients can use the buttons on its cards.')}>
                 <input id="channel-recipient" value={recipient.name} onChange={e => { setErrors({}); setRecipient({ ...recipient, name: e.target.value }) }} />
@@ -720,6 +791,15 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
             </fieldset>
           </Fold>
         )}
+        {channel && type === 'feishu_app' && !creating && editable && (
+          <div className="channel-app">
+            <button type="button" className="button btn-sm" disabled={busy || changed} onClick={() => void checkApp()}>{t('Check setup')}</button>
+            <button type="button" className="button btn-sm" disabled={busy || changed} onClick={replaceApp}>{t('Replace app')}</button>
+          </div>
+        )}
+        {creating && app.other && <p className="callout callout-warning" role="status">{t('{who} is creating a Feishu app.', { who: app.other })}</p>}
+        {creating && app.problem && <p className="operation-error" role="alert">{app.problem}</p>}
+        {steps && <AppSteps steps={steps} />}
         {channel?.last_error && <p className="operation-error">{t('Last delivery failed: {error}', { error: channel.last_error })}</p>}
         {channel?.actions_error && <p className="operation-error">{t('Presses in the chat are not received: {error}', { error: channel.actions_error })}</p>}
         {test && (

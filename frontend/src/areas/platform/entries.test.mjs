@@ -147,6 +147,12 @@ test('a change of the settings names its healing rules', () => {
   assert.deepEqual(says('settings.update', 'system', 'settings; secrets(vm_token)'), ['', ''])
 })
 
+test('a Feishu app created by scanning is named by its ID and its recipient', () => {
+  assert.deepEqual(says('feishu_app_start', 'feishu', 'recipient Alice'), ['Feishu app', 'Recipient Alice'])
+  assert.deepEqual(says('feishu_app_stop', 'lark', 'started by alice / codex'), ['Feishu app', 'Started by alice / codex'])
+  assert.deepEqual(says('settings.update', 'system', 'settings; secrets(feishu_app_id,feishu_app_secret): connected the Feishu app cli_a1 with "Alice; ops" as a recipient'), ['', 'Feishu app cli_a1 connected, with the recipient Alice; ops'])
+})
+
 test('a healing rule that did not run says why and where', () => {
   assert.deepEqual(says('healing_not_run', 'g1', '"restart": skipped (job.running) web-1, web-2', 'web-1 down'), ['web-1 down', 'restart · job.running · web-1, web-2'])
   assert.deepEqual(says('healing_not_run', 'g1', '"restart": refused (alert.no_machine)', 'web-1 down'), ['web-1 down', 'restart · alert.no_machine'])

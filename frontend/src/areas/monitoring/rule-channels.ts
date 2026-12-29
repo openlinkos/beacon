@@ -104,6 +104,11 @@ export function isLastRuleChannel(s: Section, type: string): boolean {
   return !Object.entries(ruleChannels).some(([id, r]) => id !== type && s.configured_secrets?.[r.set] && r.uses(rest))
 }
 
+// recipientNames are the recipients there are, by name.
+export function recipientNames(s: Section): string[] {
+  return (s.settings.feishu as { on_call?: { name?: string }[] | null } | undefined)?.on_call?.flatMap(p => p.name || []) ?? []
+}
+
 // hasFeishuRecipient reports whether an alert's card in Feishu has anybody who may act on it.
 export function hasFeishuRecipient(s: Section): boolean {
   const people = (s.settings.feishu as { on_call?: { open_id?: string }[] | null } | undefined)?.on_call

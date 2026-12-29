@@ -566,4 +566,11 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"This address is Beacon itself. Give the server’s LAN or public address.":                            "这个地址指向 Beacon 自身，请填写这台服务器的内网地址或公网地址。",
 	"The service gave the secret back. Whoever manages the item can resume its use.":                     "服务返回了这个密钥，已暂停使用，有管理权限的人可以恢复。",
 	"The secret is too easy to guess. Give the item a generated one.":                                    "密钥太容易猜到，请换成随机生成的密钥。",
+	"A Feishu app is connected already.":                                                                 "已有连接中的飞书应用。",
+	"Someone is creating a Feishu app already. Try again later.":                                         "已有人正在创建飞书应用，请稍后再试。",
+	"No Feishu app is connected.":                                                                        "尚未连接飞书应用。",
+	"{host} cannot be reached. Try again later.":                                                         "无法访问 {host}，请稍后再试。",
+	"Feishu gave an unexpected answer ({why}). Create the app by hand.":                                  "飞书返回了无法识别的内容（{why}），请手动创建应用。",
+	"Whoever started it can no longer choose recipients, so the app was not connected.":                  "发起人已无权修改接收人，应用未连接。",
+	"Another Feishu app was connected meanwhile, so this one was not.":                                   "期间已连接其他飞书应用，此应用未连接。",
 }

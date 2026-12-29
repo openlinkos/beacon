@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-91b8784a
+sourceHash: sha256-baa4dd4c
 ---
 
 # 告警通知
@@ -43,7 +43,7 @@ sourceHash: sha256-91b8784a
 
 2. 渠道保存后，打开**监控 › 通知规则**，点**添加接收人**，填写这个人在聊天工具里的 ID。只有接收人点按钮才有效。
 
-创建机器人和查找 ID 的方法见[飞书](../reference/channels.md#feishu-app)、[Slack](../reference/channels.md#slack) 和 [Telegram](../reference/channels.md#telegram)。
+[飞书应用](../reference/channels.md#feishu-app)可以扫码创建。创建机器人和查找 ID 的方法见 [Slack](../reference/channels.md#slack) 和 [Telegram](../reference/channels.md#telegram)。
 
 ## 没人认领时升级 {#escalate}
 

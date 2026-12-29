@@ -4,13 +4,12 @@
 // drawn here, from the otpauth URI the API gives, so the secret never leaves the browser for a picture.
 // SecondFactorCode is the code every form that asks for the password again takes: the authenticator's,
 // a recovery code, or one sent by email for this session (POST /sign-in/confirm/email).
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { encode, svgPath } from '../../lib/qr'
-import { copyText, Field, Modal, toast } from '../../ui'
+import { copyText, Field, Modal, QRCode as Code, toast } from '../../ui'
 import { SettingRow } from './parts'
 
 export type TwoFactorStatus = {
@@ -32,13 +31,9 @@ export function needsCode(s?: TwoFactorStatus | null): boolean {
 
 export function QRCode({ text, secret }: { text: string; secret?: string }) {
   const { t } = useI18n()
-  const qr = useMemo(() => svgPath(encode(text)), [text])
   return (
     <div className="qr-block">
-      <svg className="qr-code" viewBox={`0 0 ${qr.size} ${qr.size}`} role="img" aria-label={t('QR code for an authenticator app')} shapeRendering="crispEdges">
-        <rect width={qr.size} height={qr.size} fill="#fff" />
-        <path d={qr.path} fill="#000" />
-      </svg>
+      <Code text={text} label={t('QR code for an authenticator app')} />
       {secret && (
         <div className="qr-secret">
           <small>{t('Or type this key into the app')}</small>
