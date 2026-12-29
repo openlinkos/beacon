@@ -34,6 +34,7 @@ type fakeJobs struct {
 	own   []string          // the job's own machines
 	state map[string]string // how each machine's run ends: ok when not said
 	hold  bool              // jobs stay running
+	waits int               // how often the end of a running job was waited for
 	check error
 
 	checked Actor // whose rights CheckJob was last asked of
@@ -105,6 +106,9 @@ func (f *fakeJobs) FindJob(delivery string, _ time.Time) (store.Job, bool) {
 func (f *fakeJobs) JobEnd(_ context.Context, id string, d time.Duration) (store.Job, bool) {
 	f.mu.Lock()
 	j, ok := f.jobs[id]
+	if ok && j.State == store.JobRunning && d > 0 {
+		f.waits++
+	}
 	f.mu.Unlock()
 	if ok && j.State == store.JobRunning && d > 0 {
 		time.Sleep(time.Millisecond)
@@ -646,7 +650,12 @@ func TestRunOfAnEarlierIncident(t *testing.T) {
 	running := func() bool {
 		e.b.mu.Lock()
 		defer e.b.mu.Unlock()
-		return e.st.Groups()[0].Agents[0].Status == store.CallRunning
+		if e.st.Groups()[0].Agents[0].Status != store.CallRunning {
+			return false
+		}
+		f.mu.Lock() // it waits for the job only once the call is recorded and told, which reads the clock
+		defer f.mu.Unlock()
+		return f.waits > 0
 	}
 	for limit := time.Now().Add(30 * time.Second); !running(); time.Sleep(time.Millisecond) {
 		if time.Now().After(limit) {
