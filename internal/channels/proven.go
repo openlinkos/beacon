@@ -13,6 +13,10 @@ import (
 // unsavedForm begins the record of a test sent with a form before it was saved.
 const unsavedForm = "the form, unsaved: "
 
+// toEach is in the record of a test by the Feishu app without an alert chat, which went to each recipient. It proves
+// nothing of an alert chat, nor does the chat's of them.
+const toEach = "to each recipient: "
+
 // Heard says how far critical alerts are from reaching someone. A channel is known by its id, one of the
 // notification rules' own by its name (RuleChannels).
 type Heard struct {
@@ -54,8 +58,14 @@ func (s *Service) Heard(cfg *config.Config) (Heard, error) {
 		return out, err
 	}
 	for _, c := range all {
+		if c.rule && c.id == feishuApp && s.d.Bridge != nil {
+			if _, all := s.d.Bridge.Unreached(); all { // whatever a test said once
+				continue
+			}
+		}
 		if !slices.ContainsFunc(tests, func(e store.AuditEntry) bool {
-			return !strings.Contains(e.Detail, "failed: ") && strings.HasSuffix(e.Detail, "ok") && (e.Target == c.id || c.form != "" && e.Detail == c.form)
+			return !strings.Contains(e.Detail, "failed: ") && strings.HasSuffix(e.Detail, "ok") &&
+				(!c.rule || c.id != feishuApp || strings.Contains(e.Detail, toEach) == (cfg.Feishu.ChatID == "")) && (e.Target == c.id || c.form != "" && e.Detail == c.form)
 		}) {
 			continue
 		}

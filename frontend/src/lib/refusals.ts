@@ -450,6 +450,7 @@ const texts: [string, string][] = [
   ['status pages {names} are all marked default; one is served at /status', msg('Only one status page is the default.')],
   // notification channels
   ['give the channel a name of at most 100 characters', msg('Give a name of at most 100 characters.')],
+  ['{type} needs chat_id, or a recipient with an open_id', msg('Add at least one recipient.')],
   ['{type} needs {fields}', msg('Fill in the required fields.')],
   ['{field} is an http:// or https:// address without credentials or a fragment', msg('Give a web address, such as https://example.com, without a password in it.')],
   ['{field} is a number', msg('Give a number.')],
@@ -503,7 +504,6 @@ const texts: [string, string][] = [
   ['victoriametrics.username may not contain a colon or a line break', msg('The username has no colon.')],
   ['victoriametrics.url must be an http(s) address without embedded credentials', msg('Give a web address without a password in it.')],
   ['feishu app_id and app_secret go together', msg('Give both the App ID and the App Secret.')],
-  ['feishu.chat_id is required with the Feishu app: it names the group receiving alert cards', msg('Give the chat that receives alert cards.')],
   ['feishu.on_call needs at least one person: only they may act on cards and receive buzz escalations', msg('Add at least one recipient.')],
   ['feishu.on_call: {name} needs a Feishu open_id, a Telegram user id or a Slack member id', msg('{name} needs a Feishu, Telegram or Slack ID.')],
   ['feishu.on_call: open_id of {name} needs the Feishu app, and there is none yet', msg('Add the Feishu app first.')],

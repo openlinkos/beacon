@@ -77,6 +77,7 @@ type Group struct {
 	ChannelAt            time.Time                    `json:"channel_at,omitzero"`  // acceptance of the first chat notification
 	CardAt               time.Time                    `json:"card_at,omitzero"`
 	CardHash             string                       `json:"card_hash,omitempty"`
+	Cards                []Card                       `json:"cards,omitempty"` // the recipients' own, without an alert chat; MessageID and Card… are the alert chat's one
 	Ack                  *Ack                         `json:"ack,omitempty"`
 	PriorAcks            []Ack                        `json:"prior_acks,omitempty"`
 	Rises                []Rise                       `json:"rises,omitempty"`         // of this episode
@@ -127,6 +128,20 @@ type PushoverCancellation struct {
 	RetryAt   time.Time `json:"retry_at,omitzero"`
 }
 
+// Card is a group's Feishu card in one recipient's own chat with the app.
+type Card struct {
+	To          string    `json:"to"`                   // the recipient's open_id
+	MessageID   string    `json:"message_id,omitempty"` // empty: none of this episode reached them
+	RouteID     string    `json:"route_id,omitempty"`   // the app that sent it
+	Told        time.Time `json:"told,omitzero"`        // the Group.NotifiedAt it told them of
+	At          time.Time `json:"at,omitzero"`          // it was drawn last
+	Hash        string    `json:"hash,omitempty"`
+	SessionHash string    `json:"session_hash,omitempty"`
+	Buzzed      time.Time `json:"buzzed,omitzero"`
+	Failed      int       `json:"failed,omitempty"` // tries at sending it, or at buzzing them, that failed in a row
+	RetryAt     time.Time `json:"retry_at,omitzero"`
+}
+
 // ChatRecovery holds the original Feishu destination and content for a resolved episode.
 type ChatRecovery struct {
 	At        time.Time       `json:"at"`
@@ -134,6 +149,8 @@ type ChatRecovery struct {
 	Episode   string          `json:"episode,omitempty"`
 	Channel   string          `json:"channel"`
 	RouteID   string          `json:"route_id"`
+	To        string          `json:"to,omitempty"`     // the open_id of the recipient whose own card it is
+	Failed    int             `json:"failed,omitempty"` // of such a card: tries that failed in a row
 	MessageID string          `json:"message_id,omitempty"`
 	Card      json.RawMessage `json:"card,omitempty"`
 	Text      string          `json:"text,omitempty"`

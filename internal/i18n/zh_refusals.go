@@ -338,7 +338,6 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"The username has no colon.":                                                                         "用户名不能有冒号。",
 	"Give a web address without a password in it.":                                                       "请填写网址，不要带密码。",
 	"Give both the App ID and the App Secret.":                                                           "请同时填写 App ID 和 App Secret。",
-	"Give the chat that receives alert cards.":                                                           "请填写接收告警卡片的群。",
 	"Add at least one recipient.":                                                                        "请至少添加一位接收人。",
 	"{name} needs a Feishu, Telegram or Slack ID.":                                                       "{name} 需要填写飞书、Telegram 或 Slack 的 ID。",
 	"Give every recipient a name.":                                                                       "请为每位接收人填写名称。",

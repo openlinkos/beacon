@@ -141,16 +141,18 @@ func (s *Service) lastFor() map[string][]string {
 	return out
 }
 
-// Failing is a channel that fails again and again, since when nothing arrived.
+// Failing is a channel that fails again and again, since when nothing arrived. When it is the notification rules'
+// Feishu app, Name is the recipients whom it does not reach in their own chats.
 type Failing struct {
-	ID, Name string
-	Since    time.Time
+	ID, Name   string
+	Since      time.Time
+	Recipients bool
 }
 
 // failsAgain is how many sends in a row fail before a channel is said to fail again and again.
 const failsAgain = 2
 
-// Failing lists the channels that fail again and again, by name.
+// Failing lists the channels that fail again and again, by name, and the recipients the Feishu app does not reach.
 func (s *Service) Failing() []Failing {
 	failures := s.d.Store.ChannelFailures()
 	var out []Failing
@@ -158,6 +160,22 @@ func (s *Service) Failing() []Failing {
 		if f := failures[c.ID]; f.Tries >= failsAgain {
 			out = append(out, Failing{ID: c.ID, Name: c.Name, Since: f.Since})
 		}
+	}
+	if s.d.Bridge == nil {
+		return out
+	}
+	if who, _ := s.d.Bridge.Unreached(); len(who) > 0 {
+		f := Failing{ID: feishuApp, Since: who[0].Since, Recipients: true}
+		for i, u := range who {
+			if i > 0 {
+				f.Name += ", "
+			}
+			f.Name += u.Name
+			if u.Since.Before(f.Since) {
+				f.Since = u.Since
+			}
+		}
+		out = append(out, f)
 	}
 	return out
 }

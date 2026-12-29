@@ -1,9 +1,9 @@
 // Package bridge closes the loop between the alerts and the people who handle them.
 //
 // The router hands each alert group to the bridge. A new group becomes a Feishu card in the alert
-// chat (or a plain message from the group's custom bot, for low severities or when the app's API
-// quota runs low). Buttons on the card acknowledge the alert or silence it; the card
-// changes in place, and turns green when the alert resolves. A critical alert nobody acknowledges is
+// chat, or without one in each recipient's own chat with the app (or a plain message from the group's
+// custom bot, for low severities or when the app's API quota runs low). Buttons on the card
+// acknowledge the alert or silence it; the card changes in place, and turns green when the alert resolves. A critical alert nobody acknowledges is
 // escalated: a buzz in the Feishu app, then a Pushover emergency alert that repeats on the phone until
 // someone acknowledges it there (which also counts as an acknowledgement here).
 //
@@ -337,16 +337,17 @@ func (b *Bridge) appAllowed(severity string) bool {
 	return true
 }
 
-// patchAllowed says whether a card may be updated by an API call (clicks update it for free).
-func (b *Bridge) patchAllowed(g *store.Group, resolving bool) bool {
-	if b.rt().Feishu == nil || g.Channel != "app" || g.MessageID == "" {
+// patchAllowed says whether a card may be updated by an API call (a click updates the clicker's for free). What cannot
+// wait, the alert's end and to the other recipients that one of them has it, may use the last of the budget.
+func (b *Bridge) patchAllowed(g *store.Group, urgent bool) bool {
+	if b.rt().Feishu == nil || g.Channel != "app" || len(cardsOf(g)) == 0 {
 		return false
 	}
 	q := b.quota()
-	if resolving {
+	if urgent {
 		return q < 1
 	}
-	return q < 0.9 && !hasCurrentChatRecovery(g)
+	return q < 0.9 && len(b.patchable(g)) > 0
 }
 
 func (b *Bridge) feishuResult(err error) {
@@ -434,7 +435,7 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 		g.Status = "resolved"
 		g.ResolvedAt = b.now()
 		b.queuePushoverCancellation(&g)
-		queuedRecovery := b.queueChatRecovery(ctx, &g)
+		queuedRecovery := b.queueChatRecovery(ctx, &g, cardsOf(&g))
 		b.wake(&g, "resolved")
 		b.transition(&g, "resolved")
 		if err := b.keep(g, b.outcome(g, b.now(), time.Time{})); err != nil {
@@ -480,16 +481,21 @@ func (b *Bridge) undelivered(g *store.Group) {
 	}
 }
 
-// tryChat has the chat told by the first of the Feishu routes that is due, the app and then the group bot;
+// tryChat has the chat, or each recipient in their own, told by the first of the Feishu routes that is due, the app and then the group bot;
 // when it refuses the message, the next one takes its turn (chatRefused). The same group and delivery
 // identity are retained on retry, and NotifiedAt continues to govern scheduled phone escalation. It reports
 // whether anything is to be tried.
 func (b *Bridge) tryChat(g *store.Group, pol config.Policy) bool {
-	if pol.Channel == "app" && b.appAllowed(g.Severity) && notificationDue(g, "app", b.now()) {
+	if b.appDue(g, pol, b.now()) {
 		b.dispatch(g, delivery{lane: laneApp, what: "app", make: b.makeCard})
 		return true
 	}
 	return b.tryBot(g) || b.phoneFallback(g)
+}
+
+// appDue reports whether the Feishu app is to try and tell the chat, or a recipient, of g.
+func (b *Bridge) appDue(g *store.Group, pol config.Policy, now time.Time) bool {
+	return pol.Channel == "app" && b.appAllowed(g.Severity) && notificationDue(g, "app", now) && len(b.cardsDue(g, now)) > 0
 }
 
 func (b *Bridge) tryBot(g *store.Group) bool {
@@ -508,63 +514,11 @@ func (b *Bridge) phoneFallback(g *store.Group) bool {
 	return true
 }
 
-func (b *Bridge) makeCard(ctx context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
-	api := b.d.Feishu
-	if api == nil || !d.tells(g) {
-		return nil, nil
-	}
-	key := g.Episode
-	if key == "" {
-		key = g.StartsAt.UTC().Format("20060102T150405")
-	}
-	if g.Telling != "" { // Feishu drops a second message with the key of the first
-		key += fmt.Sprintf("-%d", g.NotifiedAt.Unix())
-	}
-	sessions, hash, firing := b.sessionSummary(g), cardHash(g), g.Firing()
-	card, chat, route, id := b.cardWithSessions(ctx, g, sessions), b.d.Config.Feishu.ChatID, b.deliveryRoutes["app"], ""
-	call := func(ctx context.Context) (err error) {
-		id, err = api.SendCard(ctx, chat, card, d.group+"-"+key)
-		if err == nil && id == "" {
-			err = errors.New("feishu send: response did not confirm acceptance")
-		}
-		return err
-	}
-	return call, func(g *store.Group, err error) bool {
-		b.feishuResult(err)
-		b.recordDelivery(d, g, route, err)
-		if err != nil {
-			b.count("feishu", "error")
-			b.d.Log.Error("feishu card failed; falling back", "group", g.ID, "err", err)
-			if d.tells(g) && g.Firing() {
-				phone := b.phoneFallback(g)
-				if !b.tryBot(g) && !phone {
-					b.undelivered(g)
-				}
-			}
-			return true
-		}
-		b.count("feishu", "ok")
-		if d.episode != g.Episode || !d.tells(g) && g.ChannelAt.After(d.notified) {
-			b.outdateCard(g, id, route) // people have a newer message already
-			return true
-		}
-		earlier, was := g.MessageID, chatRoute(g)
-		g.Channel, g.MessageID, g.CardAt, g.CardHash = "app", id, b.now(), hash
-		g.ChannelAt, g.ChatRouteID, g.CardSessionHash = g.CardAt, route, sessions.fingerprint()
-		if !d.tells(g) {
-			g.ChannelAt = d.notified // the message of what they are told now is still to come
-		}
-		b.outdateCard(g, earlier, was)
-		b.catchUp(d, g, firing)
-		return true
-	}
-}
-
-// catchUp has a message that was just sent show what became of g meanwhile.
-func (b *Bridge) catchUp(d *delivery, g *store.Group, firing bool) {
+// catchUp has a message that was just sent, cards when they are cards, show what became of g meanwhile.
+func (b *Bridge) catchUp(d *delivery, g *store.Group, cards []store.Card, firing bool) {
 	switch {
 	case firing && !g.Firing():
-		if b.queueChatRecovery(context.Background(), g) {
+		if b.queueChatRecovery(context.Background(), g, cards) {
 			b.sendChatRecovery(g, g.ChatRecoveries[len(g.ChatRecoveries)-1], b.now())
 		}
 	case d.again:
@@ -596,61 +550,38 @@ func (b *Bridge) makePlain(_ context.Context, d *delivery, g *store.Group) (func
 			}
 			at = d.notified
 		}
-		if g.MessageID != "" {
-			b.outdateCard(g, g.MessageID, chatRoute(g))
-			g.MessageID, g.CardHash = "", ""
+		for _, c := range cardsOf(g) {
+			b.outdateCard(g, c)
 		}
+		g.MessageID, g.CardHash, g.Cards = "", "", nil
 		g.Channel, g.ChannelAt, g.ChatRouteID = "webhook", at, route
-		b.catchUp(d, g, true)
+		b.catchUp(d, g, nil, true)
 		return true
 	}
 }
 
 func (b *Bridge) chatRetryDue(g *store.Group, pol config.Policy, now time.Time) bool {
-	if chatTold(g) || pol.InitialPushover || g.NotifiedAt.IsZero() ||
+	if pol.InitialPushover || g.NotifiedAt.IsZero() ||
 		now.Sub(g.NotifiedAt) < notificationRetry || (pol.Channel != "app" && pol.Channel != "webhook") {
 		return false
 	}
-	return (pol.Channel == "app" && b.appAllowed(g.Severity) && notificationDue(g, "app", now)) ||
-		(b.d.Bot != nil && notificationDue(g, "webhook", now))
-}
-
-// refresh updates the card when the alerts in the group changed, at most every five minutes.
-func (b *Bridge) refresh(g *store.Group) {
-	h := cardHash(g)
-	if h == g.CardHash || b.now().Sub(g.CardAt) < patchEvery || !b.patchAllowed(g, false) {
-		return
+	if chatTold(g) { // a recipient whose own card did not arrive is tried again
+		return g.Channel == "app" && len(g.Cards) > 0 && b.appDue(g, pol, now)
 	}
-	b.drawCard(g)
+	return b.appDue(g, pol, now) || (b.d.Bot != nil && notificationDue(g, "webhook", now))
 }
 
-// drawCard has the alert's card changed to what the alert is by then.
+// refresh updates the cards when the alerts in the group changed, each at most every five minutes.
+func (b *Bridge) refresh(g *store.Group) {
+	h, now := cardHash(g), b.now()
+	if slices.ContainsFunc(cardsOf(g), func(c store.Card) bool { return c.Hash != h && now.Sub(c.At) >= patchEvery }) && b.patchAllowed(g, false) {
+		b.drawCard(g)
+	}
+}
+
+// drawCard has the alert's cards changed to what the alert is by then.
 func (b *Bridge) drawCard(g *store.Group) {
 	b.dispatch(g, delivery{lane: laneApp, what: "card", later: true, within: upkeepWithin, make: b.makePatch})
-}
-
-func (b *Bridge) makePatch(ctx context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
-	api := b.d.Feishu
-	if api == nil || g.Channel != "app" || g.MessageID == "" || hasCurrentChatRecovery(g) {
-		return nil, nil
-	}
-	sessions, hash, id := b.sessionSummary(g), cardHash(g), g.MessageID
-	card := b.cardWithSessions(ctx, g, sessions)
-	return func(ctx context.Context) error { return api.PatchCard(ctx, id, card) }, func(g *store.Group, err error) bool {
-		b.feishuResult(err)
-		if err != nil {
-			b.count("feishu-patch", "error")
-			b.d.Log.Warn("feishu card update failed", "group", g.ID, "err", err)
-			return false
-		}
-		b.count("feishu-patch", "ok")
-		if g.MessageID != id {
-			return false
-		}
-		g.CardAt, g.CardHash, g.CardSessionHash = b.now(), hash, sessions.fingerprint()
-		b.catchUp(d, g, false)
-		return true
-	}
 }
 
 // push has the phone ring for g, unless it was tried just now or is about to.
@@ -696,29 +627,6 @@ func (b *Bridge) makePage(_ context.Context, d *delivery, g *store.Group) (func(
 		if !rings(g) { // somebody took it on, or it ended, while the page was on its way
 			b.queuePushoverCancellation(g)
 			b.submitNewPushoverCancellation(g)
-		}
-		return true
-	}
-}
-
-func (b *Bridge) makeBuzz(_ context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
-	api, id := b.d.Feishu, g.MessageID
-	if api == nil || id == "" || !d.tells(g) || !rings(g) {
-		return nil, nil
-	}
-	people, route := b.onCallIDs(), b.deliveryRoutes["feishu-buzz"]
-	return func(ctx context.Context) error { return api.UrgentApp(ctx, id, people) }, func(g *store.Group, err error) bool {
-		b.recordDelivery(d, g, route, err)
-		b.feishuResult(err)
-		if err != nil {
-			b.count("feishu-buzz", "error")
-			b.d.Log.Warn("feishu buzz failed", "group", g.ID, "err", err)
-			return true
-		}
-		b.count("feishu-buzz", "ok")
-		if d.tells(g) {
-			g.Buzzed = b.now()
-			b.showCard(g)
 		}
 		return true
 	}
@@ -836,8 +744,14 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 	}
 	sessions := b.sessionSummary(&g)
 	card := b.cardWithSessions(ctx, &g, sessions)
-	g.CardAt, g.CardHash = b.now(), cardHash(&g)
-	g.CardSessionHash = sessions.fingerprint()
+	if c := ownCard(&g, a.OpenID); c != nil && c.MessageID != "" {
+		b.drawn(&g, c.To, c.MessageID, cardHash(&g), sessions.fingerprint())
+		if b.patchAllowed(&g, true) {
+			b.drawCard(&g) // the other recipients'
+		}
+	} else {
+		g.CardAt, g.CardHash, g.CardSessionHash = b.now(), cardHash(&g), sessions.fingerprint()
+	}
 	b.drawAgain(&g)
 	if err := b.d.Store.PutGroup(g); err != nil {
 		b.d.Log.Error("save group", "err", err)
@@ -1079,7 +993,7 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 			if !g.EscalatesFrom.IsZero() {
 				since = now.Sub(g.EscalatesFrom)
 			}
-			if pol.Buzz > 0 && g.Buzzed.IsZero() && g.MessageID != "" && b.d.Feishu != nil && since >= pol.Buzz.D() && b.quota() < 1 &&
+			if pol.Buzz > 0 && b.d.Feishu != nil && len(b.toBuzz(&g, now)) > 0 && since >= pol.Buzz.D() && b.quota() < 1 &&
 				notificationDue(&g, "feishu-buzz", now) && b.onItsWay(&g, "feishu-buzz") == nil {
 				b.dispatch(&g, delivery{lane: laneApp, what: "feishu-buzz", make: b.makeBuzz})
 			}
@@ -1129,7 +1043,7 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 
 // chatWaits reports whether a critical alert has waited too long for the chat to take its message.
 func (b *Bridge) chatWaits(g *store.Group, now time.Time) bool {
-	if g.Severity != "critical" {
+	if g.Severity != "critical" || chatTold(g) { // what is on its way then is one recipient's, whom it did not reach
 		return false
 	}
 	for _, what := range []string{"app", "webhook"} {
@@ -1386,6 +1300,8 @@ type Summary struct {
 	FeishuCalls  int64          `json:"feishu_api_calls_this_month"`
 	FeishuBudget int            `json:"feishu_api_budget"`
 	Delivery     DeliverySetup  `json:"delivery"`
+	// Unreached names the recipients whose last cards the Feishu app could not deliver to their own chats.
+	Unreached []string `json:"recipients_unreached,omitempty"`
 }
 
 // DeliverySetup describes configuration, independently of Watchdog and of any delivery attempt.
@@ -1466,6 +1382,8 @@ func (b *Bridge) Summarize() Summary {
 	rt := b.rt()
 	s := Summary{Ready: ok, NotReady: why, Firing: map[string]int{}, FeishuCalls: b.d.Store.Counter(b.quotaKey()),
 		FeishuBudget: rt.Config.Feishu.MonthlyBudget, Delivery: b.Delivery()}
+	unreached, _ := b.Unreached()
+	s.Unreached = names(unreached)
 	for _, sev := range config.Severities {
 		s.Firing[sev] = 0
 	}

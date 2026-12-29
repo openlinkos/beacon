@@ -1,6 +1,10 @@
 package bridge
 
-import "github.com/openlinkos/beacon/internal/config"
+import (
+	"time"
+
+	"github.com/openlinkos/beacon/internal/config"
+)
 
 // TellsRecipients reports whether an alert of a severity reaches the notification rules' recipients with
 // some settings: in a chat, or by phone when nobody acknowledges it.
@@ -48,4 +52,53 @@ func tellsRecipients(p config.Policy, has providers) bool {
 	chat := p.Channel == "app" || p.Channel == "webhook"
 	return p.Channel == "app" && has.app || chat && has.bot ||
 		has.pushover && (p.Pushover > 0 || p.InitialPushover || chat) || has.bark && p.Bark > 0
+}
+
+// Unreached is a recipient whom the Feishu app does not reach in their own chat, since when, and why.
+type Unreached struct {
+	Name  string
+	Since time.Time
+	Error string
+}
+
+// unreachedAfter is how many cards in a row fail before a recipient is said not to be reached.
+const unreachedAfter = 2
+
+// recipientKey is what a recipient's failures are counted under: another app has failed at none.
+func (b *Bridge) recipientKey(openID string) string {
+	return "feishu_app/" + b.deliveryRoutes["app"][:min(16, len(b.deliveryRoutes["app"]))] + "/" + openID
+}
+
+// Unreached lists the recipients whose last cards all failed, where each has a card in their own chat; all
+// reports whether that is everyone the app would tell.
+func (b *Bridge) Unreached() (out []Unreached, all bool) {
+	failures := b.d.Store.ChannelFailures()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.d.Feishu == nil || b.d.Config.Feishu.ChatID != "" {
+		return nil, false
+	}
+	places := b.cardPlaces()
+	for _, p := range places {
+		if f := failures[b.recipientKey(p.to)]; f.Tries >= unreachedAfter {
+			out = append(out, Unreached{Name: p.name, Since: f.Since, Error: f.Error})
+		}
+	}
+	return out, len(out) > 0 && len(out) == len(places)
+}
+
+// Reached forgets the failures of a recipient whom a test by the app in force has reached.
+func (b *Bridge) Reached(openID string) error {
+	b.mu.Lock()
+	key := b.recipientKey(openID)
+	b.mu.Unlock()
+	return b.d.Store.ClearChannelFailure(key)
+}
+
+func names(who []Unreached) []string {
+	var out []string
+	for _, u := range who {
+		out = append(out, u.Name)
+	}
+	return out
 }

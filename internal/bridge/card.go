@@ -379,9 +379,9 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 }
 
 // currentCardAction binds an action to an episode, or to its message for cards sent before episode
-// binding. An SDK message ID, when present, must always name the current card.
+// binding. An SDK message ID, when present, must always name a current card.
 func currentCardAction(g *store.Group, a feishu.Action) bool {
-	if a.MessageID != "" && a.MessageID != g.MessageID {
+	if a.MessageID != "" && !slices.ContainsFunc(cardsOf(g), func(c store.Card) bool { return c.MessageID == a.MessageID }) {
 		return false
 	}
 	if raw, ok := a.Value["e"]; ok {

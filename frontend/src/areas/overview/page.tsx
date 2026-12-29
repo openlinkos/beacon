@@ -166,7 +166,7 @@ function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']
     if (a.kind === 'rule') return a.status === 'failing' ? t('Runs keep failing') : t('Cannot run')
     if (a.kind === 'location') return a.status === 'expired' ? t('Machine expired') : t('Probe offline')
     if (a.kind === 'unheard') return a.status === 'monitor' ? t('Critical alerts reach nobody') : t('Reach nobody')
-    if (a.kind === 'channel') return t('Keeps failing')
+    if (a.kind === 'channel') return a.status === 'recipients' ? t('Not reached in Feishu') : t('Keeps failing')
     if (a.kind === 'input') return t('{who} asks for a value', { who: a.name })
     if (a.kind === 'access') return t('{who} requests access', { who: a.name })
     return t('Maintenance')

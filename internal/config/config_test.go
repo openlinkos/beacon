@@ -116,9 +116,13 @@ func TestValidationNeverLeaksSecrets(t *testing.T) {
 		"short rules token": func(_ *Config, s *Secrets) {
 			s.RulesToken = "abc"
 		},
-		"app without chat": func(c *Config, s *Secrets) {
+		"app without a recipient": func(c *Config, s *Secrets) {
 			s.FeishuAppID, s.FeishuAppSecret = marker, marker
-			c.Feishu.OnCall = []OnCaller{{OpenID: "ou_a", Name: "A"}}
+			c.Feishu.ChatID = "oc_1"
+		},
+		"app without a recipient in Feishu": func(c *Config, s *Secrets) {
+			s.FeishuAppID, s.FeishuAppSecret = marker, marker
+			c.Feishu.OnCall = []OnCaller{{TelegramID: "1", Name: "A"}}
 		},
 		"bad open id": func(c *Config, s *Secrets) {
 			s.FeishuAppID, s.FeishuAppSecret = marker, marker
@@ -162,6 +166,20 @@ func TestValidationNeverLeaksSecrets(t *testing.T) {
 		} else if strings.Contains(err.Error(), marker) {
 			t.Errorf("%s: error leaked secret: %v", name, err)
 		}
+	}
+}
+
+// TestAppWithoutAlertChat: the Feishu app needs somebody to tell, not a group.
+func TestAppWithoutAlertChat(t *testing.T) {
+	raw, sec := fullConfig()
+	raw.Feishu.ChatID = ""
+	raw.Escalation = nil
+	c, err := Compile(raw, sec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := c.Policy("critical"); p.Channel != "app" || p.Buzz == 0 {
+		t.Errorf("critical alerts: %+v", p)
 	}
 }
 

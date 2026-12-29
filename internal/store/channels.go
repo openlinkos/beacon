@@ -323,7 +323,18 @@ func countFailure(tx kv.Tx, channel string, row NotificationRecord) error {
 	return tx.Put(bucketChannelFailed, []byte(channel), b)
 }
 
-// ChannelFailures are the failures of the channels that have any, by the channel's id.
+// PutTried writes a row of the record of notifications, and counts the try among the failures of whomever key
+// names, as FinishNotice does a channel's: a recipient told in their own chat (bridge.Unreached).
+func (s *Store) PutTried(key string, row NotificationRecord) error {
+	return s.keep(func(tx kv.Tx) error {
+		if err := putNotice(tx, row); err != nil {
+			return err
+		}
+		return countFailure(tx, key, row)
+	})
+}
+
+// ChannelFailures are the failures of the channels that have any, by the channel's id, and of the keys of PutTried.
 func (s *Store) ChannelFailures() map[string]ChannelFailure {
 	out := map[string]ChannelFailure{}
 	_ = s.view(func(tx kv.Tx) error {

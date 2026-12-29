@@ -3,6 +3,7 @@ package channels
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
@@ -253,5 +255,75 @@ func TestFailingChannel(t *testing.T) {
 	s.Deliver(ctx)
 	if v := view(); len(failing()) != 0 || v.Failures != 0 || v.LastError != "" || v.Pending != 0 {
 		t.Errorf("delivered: %+v", v)
+	}
+}
+
+// TestRecipientsNotReached: the recipients whom the Feishu app does not reach in their own chats are named for as long
+// as nothing arrives, a test by the saved app that arrives ends it, and critical alerts that reach nobody by the app
+// are not said to reach someone, whatever a test said before.
+func TestRecipientsNotReached(t *testing.T) {
+	app, now := &fakeFeishu{away: []string{"ou_b"}}, time.Now()
+	var cfg *config.Config
+	e := testutil.NewWith(t, func(d *bridge.Deps) {
+		cfg = d.Config
+		cfg.Secrets = config.Secrets{FeishuAppID: "cli_1", FeishuAppSecret: "secret-1"}
+		cfg.Escalation = map[string]config.Policy{"critical": {Channel: "app"}}
+		cfg.Feishu.OnCall = []config.OnCaller{{OpenID: "ou_a", Name: "Alice"}, {OpenID: "ou_b", Name: "Bob"}}
+		cfg.OnCallByID = map[string]config.OnCaller{"ou_a": cfg.Feishu.OnCall[0], "ou_b": cfg.Feishu.OnCall[1]}
+		d.Feishu, d.Bot, d.Now = app, nil, func() time.Time { return now }
+	})
+	s, err := New(Deps{Store: e.Store, Bridge: e.Bridge, Key: make([]byte, 32), Feishu: func(string, string, string) feishu.API { return app }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
+	failing := func() string {
+		var out []string
+		for _, f := range s.Failing() {
+			out = append(out, fmt.Sprintf("%s %s %v", f.ID, f.Name, f.Recipients))
+		}
+		return strings.Join(out, "; ")
+	}
+	takes := func() string {
+		t.Helper()
+		h, err := s.Heard(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.Takes
+	}
+	since := now
+	if got := failing(); got != "" {
+		t.Errorf("once is not again and again: %s", got)
+	}
+	now = now.Add(time.Minute)
+	e.Bridge.Tick(ctx)
+	if got := failing(); got != "feishu_app Bob true" || !s.Failing()[0].Since.Equal(since) {
+		t.Errorf("twice: %s %v", got, s.Failing())
+	}
+	if res, err := s.TestRule(ctx, who, cfg, RuleForm{Channel: "feishu_app"}); err != nil || res.OK || failing() == "" {
+		t.Errorf("a test that does not arrive: %+v %v", res, err)
+	}
+	app.away = nil
+	if res, err := s.TestRule(ctx, who, cfg, RuleForm{Channel: "feishu_app", FeishuAppID: "cli_2"}); err != nil || !res.OK || failing() == "" {
+		t.Errorf("a test by another app: %+v %v", res, err)
+	}
+	if res, err := s.TestRule(ctx, who, cfg, RuleForm{Channel: "feishu_app"}); err != nil || !res.OK || failing() != "" || takes() != "feishu_app" {
+		t.Errorf("one that arrives: %+v %v, %s", res, err, failing())
+	}
+
+	app.away = []string{"ou_a", "ou_b"}
+	if err := e.Bridge.HandleWebhook(ctx, deliveredAlert("shop", "firing")); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		now = now.Add(2 * time.Minute)
+		e.Bridge.Tick(ctx)
+	}
+	if got := failing(); got != "feishu_app Alice, Bob true" || takes() != "" {
+		t.Errorf("nobody is reached: %s, yet critical alerts are said to go by %q", got, takes())
+	}
+	if w := e.Bridge.Summarize().Unreached; !slices.Equal(w, []string{"Alice", "Bob"}) {
+		t.Errorf("the summary: %v", w)
 	}
 }

@@ -1029,10 +1029,10 @@ components:
             type: object
             required: [kind, id, name, at]
             properties:
-              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel, input, access], description: "input: an agent or a token asks for a value the caller may fill in (/inputs), status is its reason. access: someone asks for access the caller may give (/access-requests), status is what they ask for. unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
+              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel, input, access], description: "input: an agent or a token asks for a value the caller may fill in (/inputs), status is its reason. access: someone asks for access the caller may give (/access-requests), status is what they ask for. unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since; with status recipients, the Feishu app's cards to the recipients in name, in their own chats. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
               id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical; the input request's or the access request's"}
               name: {type: string}
-              status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run; a rule's: why it cannot run, or failing; a location's: expired"}
+              status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run; a rule's: why it cannot run, or failing; a location's: expired; a channel's: recipients when it is the Feishu app and does not reach some of them"}
               at: {type: string, format: date-time, description: "When it expires or starts; for a machine its last check, for a location its last result or, when it expired, the end of its last day, for a job when the run ended or was refused, for a channel and a failing rule the first of its failures"}
               until: {type: string, format: date-time, description: "When the maintenance ends, or the input request expires"}
               days: {type: integer, description: Whole days until it expires}
@@ -2981,7 +2981,7 @@ components:
         channel: {type: string, description: "The notification channel's id, or for the recipients: app, webhook, feishu-buzz, pushover or bark; notification_webhook and slack in rows from before these two were notification channels"}
         name: {type: string, description: "The notification channel's name then"}
         type: {type: string, description: "The notification channel's type"}
-        names: {type: array, items: {type: string}, description: "The people it named, where it names any"}
+        names: {type: array, items: {type: string}, description: "The people it named, where it names any; the recipient, when the Feishu app told each in their own chat, with a row for each"}
         at: {type: string, format: date-time, description: When it was to be told}
         severity: {type: string, enum: [critical, warning, info], description: "The alert's severity then, for a notification channel"}
         incident: {type: integer, description: "For an incident tool, which of the episode's incidents there it is about, from 1. Left out of a recovery, which closes them all"}
@@ -5214,10 +5214,13 @@ paths:
       description: >-
         Scopes: accounts:write and config:write. Sends a test by the Feishu app, its group bot, Pushover or Bark, as the settings have it or as its form
         stands: settings and secrets are named as PATCH /settings/alerting names them, and what is left out or
-        empty is the settings' own. Nothing is saved. The message names itself as a test and wakes nobody:
+        empty is the settings' own. Nothing is saved. Without an alert chat (feishu.chat_id) the Feishu app's test
+        goes to each recipient with an open_id in their own chat with the app; it is ok when all of them got it, and
+        error names those who did not. The message names itself as a test and wakes nobody:
         Pushover's has normal priority, not the emergency's, and Bark's does not ring through silent mode.
         The Feishu app goes to another feishu.domain only with its feishu_app_id and feishu_app_secret given
-        (bad_input otherwise). Without what it needs to send, bad_input. Audited (channel_test), never with a secret.
+        (bad_input otherwise), and to other recipients than the settings' only for who may change them (auth.scope
+        otherwise). Without what it needs to send, bad_input. Audited (channel_test), never with a secret.
       requestBody:
         required: true
         content:
@@ -5235,7 +5238,8 @@ paths:
                       type: object
                       properties:
                         domain: {type: string, enum: [feishu, lark]}
-                        chat_id: {type: string}
+                        chat_id: {type: string, description: "The alert chat; empty for none, left out for the settings' own"}
+                        on_call: {type: array, x-destination: true, description: "Those to send it to, as PATCH takes them; left out for the settings' own", items: {type: object, properties: {name: {type: string}, open_id: {type: string}, telegram_id: {type: string}, slack_id: {type: string}}}}
                     pushover:
                       type: object
                       description: "Taken with the form and not used: only the emergency's priority repeats"
@@ -5311,10 +5315,11 @@ paths:
       description: >-
         Scopes: accounts:write and config:write. With them an agent changes alerting and probe; the other sections
         say how people sign in and get their mail, where the vault's secrets may go and how long the record is kept,
-        and take the owner role (auth.scope otherwise). In alerting, feishu.on_call (the recipients, with their
+        and take the owner role (auth.scope otherwise). In alerting, feishu.on_call (the recipients of alerts, with their
         ids in the chats) and the secrets feishu_verification_token and feishu_encrypt_key say who acts on an
         alert in the chat, so only an owner, or an owner's agent with the owner role, changes them; a token
-        made with beacon token create does not (auth.scope). settings is a JSON merge patch (RFC 7386) of the
+        made with beacon token create does not (auth.scope). The Feishu app's cards go to the group feishu.chat_id or,
+        when that is empty, to each recipient with an open_id in their own chat with the app. settings is a JSON merge patch (RFC 7386) of the
         section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
         ("" clears one). In alerting, agents is the list of healing rules, so a patch sends all of it. Each has a
         name for people and an id, its key: one sent without an id keeps that of the rule with its name, or has
@@ -10661,7 +10666,7 @@ paths:
                   maintenance: {type: array, items: {$ref: "#/components/schemas/Maintenance"}, description: "Maintenance in force now or still to come"}
                   alerting:
                     type: object
-                    description: "How the way to people stands: ready (with not_ready reasons), firing (alerts by severity), acknowledged, the chat's API calls this month and budget, and delivery (the configured routes)"
+                    description: "How the way to people stands: ready (with not_ready reasons), firing (alerts by severity), acknowledged, the chat's API calls this month and budget, delivery (the configured routes), and recipients_unreached (the recipients whose last cards the Feishu app could not deliver in their own chats)"
                     additionalProperties: true
         default: {$ref: "#/components/responses/Error"}
     post:

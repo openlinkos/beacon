@@ -260,7 +260,7 @@ type Inhibit struct {
 type Feishu struct {
 	Domain         string     `json:"domain"`   // feishu (default) or lark
 	Callback       string     `json:"callback"` // websocket (default) or http
-	ChatID         string     `json:"chat_id"`
+	ChatID         string     `json:"chat_id"`  // the group the app's cards go to; empty: each recipient gets them in their own chat with it
 	OnCall         []OnCaller `json:"on_call"`
 	MonthlyBudget  int        `json:"monthly_budget"`
 	WebhookKeyword string     `json:"webhook_keyword"`
@@ -423,6 +423,7 @@ func Compile(c Config, sec Secrets) (*Config, error) {
 	out.Location = nil
 	out.Secrets = cloneSecrets(sec)
 	out.bindAgentSecrets()
+	out.Feishu.ChatID = strings.TrimSpace(out.Feishu.ChatID) // blank is none
 	out.defaults(out.Secrets)
 	if err := out.validate(); err != nil {
 		return nil, err
@@ -724,9 +725,6 @@ func (c *Config) validate() error {
 	if sec.FeishuAppID != "" || sec.FeishuAppSecret != "" {
 		if sec.FeishuAppID == "" || sec.FeishuAppSecret == "" {
 			bad("feishu app_id and app_secret go together")
-		}
-		if f.ChatID == "" {
-			bad("feishu.chat_id is required with the Feishu app: it names the group receiving alert cards")
 		}
 		if !slices.ContainsFunc(f.OnCall, func(p OnCaller) bool { return p.OpenID != "" }) {
 			bad("feishu.on_call needs at least one person: only they may act on cards and receive buzz escalations")
