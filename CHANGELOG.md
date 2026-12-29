@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.71 (2026-12-28)
+
 #### New
 
 - The Feishu app no longer needs a group. Leave **Alert chat ID** empty and every recipient gets the alert cards directly, in their own chat with the app. When one of them acknowledges or silences an alert, everyone's card shows it, and a buzz goes to each of them.
@@ -10,8 +14,6 @@
 #### Before you upgrade
 
 - Earlier versions do not start with a Feishu app that has no **Alert chat ID**. With a standby, upgrade both before you clear it, and enter a group again before you go back to an earlier version.
-
-## 0.3.0
 
 ### rc.70 (2026-12-28)
 
