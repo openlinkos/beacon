@@ -80,9 +80,9 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <HomePart ground="morning" join>
 
-## Agents use a credential without ever seeing it {#vault}
+## Agents use a credential, and every use is recorded {#vault}
 
-Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared with the people who need them and filled in by the browser extension when they sign in to a site. When an agent has to call an API, you can let it use one API credential until a date you set. [Vault docs](/guide/vault)
+Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared with the people who need them and filled in by the browser extension when they sign in to a site. When an agent has to sign in to a site or call an API, you can let it use that one credential until a date you set, and Beacon fills in the secret for it. [Vault docs](/guide/vault)
 
 <template #side>
 
