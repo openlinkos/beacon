@@ -261,7 +261,7 @@ func (b *Bridge) open(g *store.Group, exerciseRun string, starts time.Time, trun
 	g.Receipt, g.MessageID, g.CardHash, g.Channel, g.ChatRouteID = "", "", "", "", ""
 	g.ReceiptRouteID, g.ReceiptExpiresAt = "", time.Time{}
 	g.PushoverCancelID, g.PushoverCancelStatus = "", ""
-	g.CardSessionHash, g.CardSessionAttemptAt = "", time.Time{}
+	g.CardSessionHash, g.CardSessionAttemptAt, g.Cards = "", time.Time{}, nil
 	g.StartsAt = starts
 	g.Opened = b.now()
 	if g.StartsAt.IsZero() {
@@ -323,7 +323,7 @@ func (b *Bridge) dropSilenceAck(g *store.Group) {
 	}
 }
 
-// showCard has the card show what g is now, if g has one or is about to.
+// showCard has the cards show what g is now, if g has any or is about to.
 func (b *Bridge) showCard(g *store.Group) {
 	b.drawAgain(g)
 	if b.patchAllowed(g, false) {
@@ -397,6 +397,9 @@ func (b *Bridge) restartEscalation(g *store.Group) {
 	g.NotifiedAt, g.Buzzed, g.Pushed, g.Barked, g.Receipt = b.now(), time.Time{}, time.Time{}, time.Time{}, ""
 	g.ReceiptAt, g.ReceiptExpiresAt, g.ReceiptRouteID = time.Time{}, time.Time{}, ""
 	g.EscalatesFrom = time.Time{}
+	for i := range g.Cards {
+		g.Cards[i].Buzzed, g.Cards[i].RetryAt = time.Time{}, time.Time{}
+	}
 }
 
 // chatTold reports whether the chat has a message of what people are told now.
@@ -453,8 +456,8 @@ func (b *Bridge) addedWords(j store.Join, quote func(string) string) string {
 
 // outdateCard queues the change of a card that a newer message took the place of: it says so, and has no
 // buttons. The queue of recoveries carries it, with its retries.
-func (b *Bridge) outdateCard(g *store.Group, messageID, route string) {
-	if messageID == "" || route == "" {
+func (b *Bridge) outdateCard(g *store.Group, c store.Card) {
+	if c.MessageID == "" || c.RouteID == "" {
 		return
 	}
 	card, err := json.Marshal(feishu.NewCard(feishu.Header(b.title(g), b.t("Since %s (%s)", b.clock(g.StartsAt), b.dur(b.now().Sub(g.StartsAt))), feishu.Grey),
@@ -462,5 +465,5 @@ func (b *Bridge) outdateCard(g *store.Group, messageID, route string) {
 	if err != nil {
 		return
 	}
-	b.keepChatRecovery(g, store.ChatRecovery{At: b.now(), Episode: g.Episode, Channel: "app", RouteID: route, MessageID: messageID, Card: card})
+	b.keepChatRecovery(g, store.ChatRecovery{At: b.now(), Episode: g.Episode, Channel: "app", RouteID: c.RouteID, To: c.To, MessageID: c.MessageID, Card: card})
 }

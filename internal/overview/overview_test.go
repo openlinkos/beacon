@@ -24,6 +24,7 @@ import (
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/monitors"
@@ -885,6 +886,45 @@ func TestAttentionToChannels(t *testing.T) {
 	is("one monitor's reach nobody", rows(alice), "0 unheard pay Payments monitor", "2 channel ops Ops ")
 	_ = must[any](t)(ch.Delete(ctx, who, "ops"))
 	is("nor do the others: one row", rows(alice), "0 unheard critical Critical alerts ")
+}
+
+// away is a Feishu app that reaches nobody in their own chats.
+type away struct{ feishu.API }
+
+func (away) SendCard(context.Context, string, feishu.Card, string) (string, error) {
+	return "", errors.New("feishu send: code 230013: Bot has NO availability to this user.")
+}
+
+// TestAttentionToRecipients: the recipients whom the Feishu app does not reach in their own chats are one row, by name.
+func TestAttentionToRecipients(t *testing.T) {
+	e := newEnv(t)
+	now, cfg := e.now, *e.cfg
+	cfg.Escalation = map[string]config.Policy{"critical": {Channel: "app"}}
+	cfg.Feishu.OnCall = []config.OnCaller{{Name: "Alice", OpenID: "ou_a"}, {Name: "Bob", OpenID: "ou_b"}, {Name: "Carol", TelegramID: "7"}}
+	b := bridge.New(bridge.Deps{Config: &cfg, Store: e.Store, AM: e.AM, Feishu: away{}, Now: func() time.Time { return now }})
+	e.svc.Channels = must[*channels.Service](t)(channels.New(channels.Deps{Store: e.Store, Bridge: b, Key: make([]byte, 32), Now: func() time.Time { return now }}))
+	alice := e.person(t, "alice")
+	if err := b.HandleWebhook(t.Context(), alertmanager.Webhook{Version: "4", GroupKey: "k", Status: "firing",
+		CommonLabels: map[string]string{"alertname": "Down", "service": "shop", "severity": "critical"},
+		Alerts:       []alertmanager.Alert{{Status: "firing", Fingerprint: "k", StartsAt: now}}}); err != nil {
+		t.Fatal(err)
+	}
+	row := func() string {
+		for _, a := range e.get(t, alice, 1).Attention {
+			if a.Kind == KindChannel {
+				return a.ID + " " + a.Name + " " + a.Status
+			}
+		}
+		return ""
+	}
+	if got := row(); got != "" {
+		t.Errorf("after one try: %q", got)
+	}
+	now = now.Add(2 * time.Minute)
+	b.Tick(t.Context())
+	if got := row(); got != "feishu_app Alice, Bob "+ChannelRecipients {
+		t.Errorf("after two: %q", got)
+	}
 }
 
 // An open input request waits for the person it asks, and for nobody else: not an owner who is not asked, nor another

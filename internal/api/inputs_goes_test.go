@@ -144,6 +144,25 @@ func TestDialogNamesTheSettingsServer(t *testing.T) {
 	}
 }
 
+// TestFeishuAppWithoutAnAlertChat: an agent sets the Feishu app up for the recipients alone, its person fills in the
+// app's secret, and the change is made as it was asked for, without an alert chat.
+func TestFeishuAppWithoutAnAlertChat(t *testing.T) {
+	t.Parallel()
+	x := newFilledEnv(t)
+	id := x.ask("PATCH", "settings/alerting", `{"settings": {"feishu": {"on_call": [{"name": "Alice", "open_id": "ou_1"}]}}, "secrets": {"feishu_app_id": "cli_1", "feishu_app_secret": {"$input": "v"}}}`)
+	use, _, _ := x.used(x.alice, id)
+	if !strings.Contains(fmt.Sprint(use["text"]), "“open.feishu.cn”") {
+		t.Errorf("where the secret goes: %v", use)
+	}
+	if code, done := x.alice.fill(id, "v", "app-secret-1"); code != 200 || done["state"] != "done" || done["status"] != 200.0 {
+		t.Fatalf("filled in: %d %v", code, done)
+	}
+	feishu := x.must(200, x.alice, "GET", "settings/alerting", "")["settings"].(map[string]any)["feishu"].(map[string]any)
+	if on := feishu["on_call"].([]any); feishu["chat_id"] != "" || len(on) != 1 {
+		t.Errorf("the settings: %v", feishu)
+	}
+}
+
 // TestLookalikeServerIsWrittenOut: a server's name with letters of another alphabet is shown as what is looked up for
 // it, with a warning, wherever it stands; a name of plain letters has none.
 func TestLookalikeServerIsWrittenOut(t *testing.T) {

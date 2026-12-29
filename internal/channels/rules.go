@@ -3,8 +3,10 @@ package channels
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/bridge"
@@ -20,13 +22,18 @@ import (
 // them, and what people call them.
 var ruleNames = map[string]string{"feishu_app": "Feishu app", "feishu_group_bot": "Feishu group bot", "pushover": "Pushover", "bark": "Bark"}
 
-// RuleChannels lists them.
-var RuleChannels = []string{"feishu_app", "feishu_group_bot", "pushover", "bark"}
+const feishuApp = "feishu_app"
 
-// RuleForm is one of them as its form stands: what is left empty is as the settings have it.
+// RuleChannels lists them.
+var RuleChannels = []string{feishuApp, "feishu_group_bot", "pushover", "bark"}
+
+// RuleForm is one of them as its form stands: what is left empty is as the settings have it. Of the Feishu app's
+// alert chat and recipients, what is nil is, since the app goes without a chat.
 type RuleForm struct {
 	Channel                        string
-	FeishuDomain, FeishuChatID     string
+	FeishuDomain                   string
+	FeishuChatID                   *string
+	FeishuOnCall                   []config.OnCaller
 	FeishuAppID, FeishuAppSecret   string
 	FeishuWebhookURL, FeishuSecret string
 	PushoverUserKey, PushoverToken string
@@ -51,6 +58,7 @@ func (s *Service) TestRule(ctx context.Context, who Actor, cfg *config.Config, i
 	}
 	sec := cfg.Secrets
 	var (
+		note    string // before the test's record
 		secrets []string
 		send    func(context.Context, Message) error
 	)
@@ -71,11 +79,24 @@ func (s *Service) TestRule(ctx context.Context, who Actor, cfg *config.Config, i
 	var err error
 	switch in.Channel {
 	case "feishu_app":
-		id, secret, chat, domain := or(in.FeishuAppID, sec.FeishuAppID), or(in.FeishuAppSecret, sec.FeishuAppSecret), or(in.FeishuChatID, cfg.Feishu.ChatID), or(in.FeishuDomain, cfg.Feishu.Domain)
+		id, secret, domain := or(in.FeishuAppID, sec.FeishuAppID), or(in.FeishuAppSecret, sec.FeishuAppSecret), or(in.FeishuDomain, cfg.Feishu.Domain)
+		kept := !unsaved
+		to, people := receivers(cfg, in)
+		if in.FeishuChatID != nil && strings.TrimSpace(*in.FeishuChatID) != cfg.Feishu.ChatID || in.FeishuOnCall != nil && !slices.Equal(in.FeishuOnCall, cfg.Feishu.OnCall) {
+			unsaved = true
+		}
 		if domain != "" && domain != "feishu" && domain != "lark" {
 			return TestResult{}, fmt.Errorf("%w: domain is one of feishu, lark", ErrBadInput)
 		}
-		err = need([2]string{"app_id", id}, [2]string{"app_secret", secret}, [2]string{"chat_id", chat})
+		err = need([2]string{"app_id", id}, [2]string{"app_secret", secret})
+		for _, p := range in.FeishuOnCall {
+			if err == nil && p.OpenID != "" && !strings.HasPrefix(p.OpenID, "ou_") {
+				err = fmt.Errorf("%w: feishu.on_call: %q is not an open_id (ou_…)", ErrBadInput, p.OpenID)
+			}
+		}
+		if err == nil && len(to) == 0 {
+			err = fmt.Errorf("%w: %s needs chat_id, or a recipient with an open_id", ErrBadInput, in.Channel)
+		}
 		// Feishu and Lark are two services at two addresses: the app saved for one is not sent to the other.
 		if saved := cmp.Or(cfg.Feishu.Domain, "feishu"); err == nil && cmp.Or(domain, "feishu") != saved {
 			var again []string
@@ -90,9 +111,28 @@ func (s *Service) TestRule(ctx context.Context, who Actor, cfg *config.Config, i
 			}
 		}
 		secrets = []string{id, secret} // both are kept as secrets
+		if people != nil {
+			note = toEach
+		}
 		send = func(ctx context.Context, m Message) error {
-			_, err := s.feishu(id, secret, domain).SendCard(ctx, chat, feishu.NewCard(feishu.Header(m.Title, "", feishu.Blue), feishu.Markdown(bridge.CardText(m.Text))), m.Delivery)
-			return err
+			api, card := s.feishu(id, secret, domain), feishu.NewCard(feishu.Header(m.Title, "", feishu.Blue), feishu.Markdown(bridge.CardText(m.Text)))
+			errs := bridge.Each(ctx, len(to), func(ctx context.Context, i int) error {
+				_, err := api.SendCard(ctx, to[i], card, fmt.Sprintf("%s-%d", m.Delivery, i))
+				return err
+			})
+			if people == nil {
+				return errs[0]
+			}
+			var failed []error
+			for i, err := range errs {
+				switch {
+				case err != nil:
+					failed = append(failed, fmt.Errorf("%s: %w", people[i], err))
+				case kept && s.d.Bridge != nil:
+					_ = s.d.Bridge.Reached(to[i])
+				}
+			}
+			return errors.Join(failed...)
 		}
 	case "feishu_group_bot":
 		bot := &notify.GroupBot{URL: or(in.FeishuWebhookURL, sec.FeishuWebhookURL), Secret: or(in.FeishuSecret, sec.FeishuWebhookSecret), Keyword: cfg.Feishu.WebhookKeyword}
@@ -117,11 +157,31 @@ func (s *Service) TestRule(ctx context.Context, who Actor, cfg *config.Config, i
 	if err != nil {
 		return TestResult{}, err
 	}
-	note := ""
 	if unsaved {
-		note = unsavedForm
+		note = unsavedForm + note
 	}
 	return s.try(ctx, who, in.Channel, name, in.Channel, note, secrets, send), nil
+}
+
+// receivers are whom the Feishu app's test goes to: the alert chat, or without one each recipient, whose names
+// people has then.
+func receivers(cfg *config.Config, in RuleForm) (to, people []string) {
+	chat, all := cfg.Feishu.ChatID, cfg.Feishu.OnCall
+	if in.FeishuChatID != nil {
+		chat = strings.TrimSpace(*in.FeishuChatID)
+	}
+	if in.FeishuOnCall != nil {
+		all = in.FeishuOnCall
+	}
+	if chat != "" {
+		return []string{chat}, nil
+	}
+	for _, p := range all {
+		if p.OpenID != "" {
+			to, people = append(to, p.OpenID), append(people, p.Name)
+		}
+	}
+	return to, people
 }
 
 // feishu is the Feishu app a test sends with; its calls count against the month's budget as the bridge's do.

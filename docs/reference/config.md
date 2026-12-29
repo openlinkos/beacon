@@ -99,7 +99,7 @@ When Pushover is the only channel, critical alerts go there immediately.
 | **App ID**<br>`secrets.feishu_app_id` |  |  | [Feishu app](channels.md#feishu-app) |
 | **App secret**<br>`secrets.feishu_app_secret` |  |  |  |
 | **Feishu edition**<br>`feishu.domain` | `feishu` | `feishu`, `lark` |  |
-| **Alert chat ID**<br>`feishu.chat_id` |  | `oc_…` | The group the cards go to |
+| **Alert chat ID**<br>`feishu.chat_id` |  | `oc_…` | The group the cards go to. Empty sends them to each recipient directly |
 | **Webhook URL**<br>`secrets.feishu_webhook_url` |  | A URL | Feishu group bot |
 | **Signing secret**<br>`secrets.feishu_webhook_secret` |  |  |  |
 | **User key**<br>`secrets.pushover_user_key` |  |  | Pushover |

@@ -83,6 +83,7 @@ const fieldHelp: Record<string, string> = {
   'home_assistant.access_token': msg('A long-lived access token, made on your Home Assistant profile.'),
   'home_assistant.service': msg('Such as mobile_app_my_phone.'),
   'splunk_oncall.rest_url': msg('With your routing key in place of $routing_key.'),
+  'feishu_app.chat_id': msg('Empty sends the cards to each recipient directly.'),
   'feishu.webhook_url': msg('A Lark custom bot’s webhook works too.'),
   'zulip.bot_email': msg('Such as alerts-bot@example.zulipchat.com.'),
   'zulip.channel': msg('Empty sends a direct message to the recipients.'),
@@ -515,18 +516,22 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     }
   }
 
+  // typedRecipient is the first recipient as typed; undefined, with the fields to blame marked, when it is none.
+  function typedRecipient() {
+    const person = { name: recipient.name.trim(), open_id: recipient.open_id.trim() }
+    const wrong = { recipient: person.name ? '' : t('Fill this in.'), open_id: !person.open_id ? t('Fill this in.') : /^ou_/.test(person.open_id) ? '' : t('{id} is not a Feishu open ID (ou_…).', { id: person.open_id }) }
+    setErrors(wrong)
+    if (!wrong.recipient && !wrong.open_id) return person
+    document.getElementById('channel-' + (wrong.recipient ? 'recipient' : 'open_id'))?.focus()
+  }
+
   // saveRule keeps what the notification rules send with, in the settings.
   async function saveRule() {
-    if (!rules) return
-    const person = { name: recipient.name.trim(), open_id: recipient.open_id.trim() }
-    if (firstRecipient) {
-      const wrong = { recipient: person.name ? '' : t('Fill this in.'), open_id: !person.open_id ? t('Fill this in.') : /^ou_/.test(person.open_id) ? '' : t('{id} is not a Feishu open ID (ou_…).', { id: person.open_id }) }
-      setErrors(wrong)
-      if (wrong.recipient || wrong.open_id) return document.getElementById('channel-' + (wrong.recipient ? 'recipient' : 'open_id'))?.focus()
-    }
+    const person = firstRecipient ? typedRecipient() : undefined
+    if (!rules || (firstRecipient && !person)) return
     setBusy(true)
     try {
-      await draft.save((_, version) => saveRuleChannel(rules, version, type, settings, typed, from, firstRecipient ? person : undefined))
+      await draft.save((_, version) => saveRuleChannel(rules, version, type, settings, typed, from, person))
       toast(channel ? t('Channel {name} saved', { name: t(rule.word) }) : t('Channel {name} added', { name: t(rule.word) }))
       await onSaved()
     } catch (err) {
@@ -543,10 +548,13 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     setProblem('')
     setTest(null)
     if (!complete(form)) return
+    const alone = firstRecipient && !settings.chat_id?.trim() // without a chat the test goes to the recipient too
+    const person = alone ? typedRecipient() : undefined
+    if (alone && !person) return
     setBusy(true)
     try {
-      setTest(rule
-        ? await testRuleChannel(type, settings, typed)
+      setTest(rule && rules
+        ? await testRuleChannel(rules, type, settings, typed, person)
         : channel && !changed
           ? await api.post('/notification-channels/' + encodeURIComponent(channel.id) + '/test')
           : await api.post('/notification-channels/test', { ...destination(), id: channel?.id }))

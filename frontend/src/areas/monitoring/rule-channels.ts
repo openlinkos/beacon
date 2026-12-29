@@ -36,7 +36,7 @@ export const ruleChannels: Record<string, RuleChannel> = {
       { name: 'app_id', key: 'feishu_app_id', secret: true, required: true, with: 'app_secret' },
       { name: 'app_secret', key: 'feishu_app_secret', secret: true, required: true, items: [...passwordItems, ...tokenItems] },
       { name: 'domain', path: 'feishu.domain', kind: 'choice', server: true, required: true, choices: ['feishu', 'lark'], default: 'feishu' },
-      { name: 'chat_id', path: 'feishu.chat_id', required: true },
+      { name: 'chat_id', path: 'feishu.chat_id' },
     ],
     uses: p => p.channel === 'app',
     leave: (p, others) => (p.channel === 'app' ? { ...p, channel: others.bot ? 'webhook' : 'none', buzz: '0s' } : p),
@@ -125,19 +125,26 @@ function ruleForm(type: string, settings: Record<string, string>, secrets: Recor
   return { settings: patch, secrets: sealed }
 }
 
-// saveRuleChannel keeps what the form says, with the secrets that come from the vault; what is left empty of the others
-// stays as it is. The Feishu app needs somebody who may act on its cards: recipient is the first, saved with it.
-export async function saveRuleChannel(s: Section, version: number | undefined, type: string, settings: Record<string, string>, secrets: Record<string, string>, from: SecretSources, recipient?: { name: string; open_id: string }): Promise<void> {
-  const form = ruleForm(type, settings, secrets)
+type Recipient = { name: string; open_id: string }
+
+// withRecipient adds the first recipient in Feishu to a form.
+function withRecipient(s: Section, form: ReturnType<typeof ruleForm>, recipient?: Recipient) {
   const people = (s.settings.feishu as { on_call?: object[] | null } | undefined)?.on_call ?? []
   if (recipient) Object.assign(form.settings.feishu, { on_call: [...people, recipient] })
+  return form
+}
+
+// saveRuleChannel keeps what the form says, with the secrets that come from the vault; what is left empty of the others
+// stays as it is. The Feishu app needs somebody who may act on its cards: recipient is the first, saved with it.
+export async function saveRuleChannel(s: Section, version: number | undefined, type: string, settings: Record<string, string>, secrets: Record<string, string>, from: SecretSources, recipient?: Recipient): Promise<void> {
+  const form = withRecipient(s, ruleForm(type, settings, secrets), recipient)
   const keyOf = (name: string) => ruleChannels[type].fields.find(f => f.name === name)?.key ?? name
   await api.patch('/settings/alerting', { if_version: version, ...form, vault_secrets: from.body(keyOf) })
 }
 
 // testRuleChannel sends a test with the form as it stands, and keeps nothing.
-export function testRuleChannel<Result>(type: string, settings: Record<string, string>, secrets: Record<string, string>): Promise<Result> {
-  return api.post<Result>('/settings/alerting/test', { channel: ruleChannels[type].set, ...ruleForm(type, settings, secrets) })
+export function testRuleChannel<Result>(s: Section, type: string, settings: Record<string, string>, secrets: Record<string, string>, recipient?: Recipient): Promise<Result> {
+  return api.post<Result>('/settings/alerting/test', { channel: ruleChannels[type].set, ...withRecipient(s, ruleForm(type, settings, secrets), recipient) })
 }
 
 // removeRuleChannel clears what the channel sends with, and takes it out of the rules that name it.

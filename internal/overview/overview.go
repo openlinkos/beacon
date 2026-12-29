@@ -166,6 +166,10 @@ const RuleFailing = "failing"
 // results are refused; without one, it stopped reporting.
 const LocationExpired = "expired"
 
+// ChannelRecipients is the status of the Feishu app when it does not reach some recipients in their own chats: the
+// row's name is theirs.
+const ChannelRecipients = "recipients"
+
 // Attention is something that needs handling: At is when it expires or starts, or when it was last seen.
 type Attention struct {
 	Kind   string     `json:"kind"`

@@ -1,6 +1,6 @@
 // Package feishu is the Feishu (Lark) self-built app: it sends interactive cards to the alert group,
-// updates them in place, buzzes people, and receives button clicks, either over Feishu's long
-// connection (no public callback URL needed) or as HTTP callbacks.
+// or to people in their own chat with the app, updates them in place, buzzes people, and receives button clicks, either
+// over Feishu's long connection (no public callback URL needed) or as HTTP callbacks.
 package feishu
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -28,8 +29,10 @@ type Card map[string]any
 
 // API is what the bridge needs from the app. Every call counts against the app's monthly API quota.
 type API interface {
-	// SendCard posts a card to a chat. dedupe makes Feishu drop a repeat of the same message within an hour.
-	SendCard(ctx context.Context, chatID string, card Card, dedupe string) (messageID string, err error)
+	// SendCard posts a card to a group, by its chat_id, or to a person in their own chat with the app, by their
+	// open_id (ou_…). dedupe makes Feishu drop a repeat of the same message within an hour; it is at most 50
+	// characters.
+	SendCard(ctx context.Context, to string, card Card, dedupe string) (messageID string, err error)
 	// PatchCard replaces a sent card (it must have been sent with update_multi).
 	PatchCard(ctx context.Context, messageID string, card Card) error
 	// UrgentApp buzzes people in the Feishu app about a message the bot sent.
@@ -72,16 +75,20 @@ func cardJSON(card Card) (string, error) {
 }
 
 // SendCard implements API.
-func (c *Client) SendCard(ctx context.Context, chatID string, card Card, dedupe string) (string, error) {
+func (c *Client) SendCard(ctx context.Context, to string, card Card, dedupe string) (string, error) {
 	content, err := cardJSON(card)
 	if err != nil {
 		return "", err
 	}
-	body := larkim.NewCreateMessageReqBodyBuilder().ReceiveId(chatID).MsgType("interactive").Content(content)
+	body := larkim.NewCreateMessageReqBodyBuilder().ReceiveId(to).MsgType("interactive").Content(content)
 	if dedupe != "" {
 		body = body.Uuid(dedupe)
 	}
-	req := larkim.NewCreateMessageReqBuilder().ReceiveIdType("chat_id").Body(body.Build()).Build()
+	kind := "chat_id"
+	if strings.HasPrefix(to, "ou_") {
+		kind = "open_id"
+	}
+	req := larkim.NewCreateMessageReqBuilder().ReceiveIdType(kind).Body(body.Build()).Build()
 	c.count()
 	resp, err := c.c.Im.Message.Create(ctx, req)
 	if err != nil {

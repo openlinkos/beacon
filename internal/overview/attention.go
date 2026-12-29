@@ -155,7 +155,11 @@ func (s *Service) unreached(now time.Time) []Attention {
 		out = append(out, Attention{Kind: KindUnheard, ID: ofAll, Name: "Critical alerts", At: now.UTC(), now: true})
 	}
 	for _, c := range s.Channels.Failing() {
-		out = append(out, Attention{Kind: KindChannel, ID: c.ID, Name: c.Name, At: c.Since.UTC(), now: true})
+		row := Attention{Kind: KindChannel, ID: c.ID, Name: c.Name, At: c.Since.UTC(), now: true}
+		if c.Recipients {
+			row.Status = ChannelRecipients
+		}
+		out = append(out, row)
 	}
 	return out
 }

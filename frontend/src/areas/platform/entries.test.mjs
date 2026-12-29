@@ -58,6 +58,8 @@ test('a name in the detail is the object', () => {
   assert.deepEqual(says('channel_add', 'channel-2', 'webhook: Operations'), ['Operations', 'webhook'])
   assert.deepEqual(says('channel_test', '', 'the form, unsaved: webhook: Operations: ok'), ['Operations', 'webhook · not saved · Delivered'])
   assert.deepEqual(says('channel_test', 'feishu_app', 'the form, unsaved: feishu_app: Feishu app: ok'), ['Feishu app', 'not saved · Delivered'])
+  assert.deepEqual(says('channel_test', 'feishu_app', 'to each recipient: feishu_app: Feishu app: ok'), ['Feishu app', 'to each recipient · Delivered'])
+  assert.deepEqual(says('channel_test', 'feishu_app', 'the form, unsaved: to each recipient: feishu_app: Feishu app: ok'), ['Feishu app', 'not saved · to each recipient · Delivered'])
   assert.deepEqual(says('raise_alert', '52a765f932ed', 'UnusualCommands, critical, until 2026-12-22T16:07:44Z: builder reads /etc: twice'), ['builder reads /etc: twice', 'UnusualCommands · Critical · Until THEN'])
   assert.deepEqual(says('end_alert', '52a765f932ed', 'UnusualCommands: builder reads /etc'), ['builder reads /etc', 'UnusualCommands'])
   assert.deepEqual(says('agent_callback_set', 'watcher', 'https://agent.example.com:8443: command, secret'), ['watcher', 'https://agent.example.com:8443 · Commands, Vault'])

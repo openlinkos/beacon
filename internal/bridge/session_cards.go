@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
@@ -11,7 +12,7 @@ const sessionCardsPerTick = 32
 
 // refreshSessionCards reconciles the Feishu cards with the stored sessions on the leader's tick.
 // A persisted summary survives a restart or takeover, and several closes can share one patch.
-// This runs after escalation, rotates through the groups and attempts at most one patch per tick.
+// This runs after escalation, rotates through the groups and draws the cards of at most one alert per tick.
 func (b *Bridge) refreshSessionCards(ctx context.Context, groups []store.Group, now time.Time) {
 	if b.d.Feishu == nil || len(groups) == 0 {
 		return
@@ -25,11 +26,15 @@ func (b *Bridge) refreshSessionCards(ctx context.Context, groups []store.Group, 
 		b.sessionCardCursor = (index + 1) % len(groups)
 		g := groups[index]
 		if (!g.Firing() && now.Sub(g.ResolvedAt) > keepResolved) ||
-			now.Sub(g.CardAt) < patchEvery || now.Sub(g.CardSessionAttemptAt) < patchEvery || !b.patchAllowed(&g, false) {
+			now.Sub(g.CardSessionAttemptAt) < patchEvery || !b.patchAllowed(&g, false) {
 			continue
 		}
-		sessions := b.sessionSummary(&g)
-		if sessions.fingerprint() == g.CardSessionHash {
+		cards := slices.DeleteFunc(b.patchable(&g), func(c store.Card) bool { return now.Sub(c.At) < patchEvery })
+		if len(cards) == 0 {
+			continue
+		}
+		sessions := b.sessionSummary(&g).fingerprint()
+		if !slices.ContainsFunc(cards, func(c store.Card) bool { return c.SessionHash != sessions }) {
 			continue
 		}
 		g.CardSessionAttemptAt = now

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -179,6 +180,14 @@ func TestAlertingTest(t *testing.T) {
 	}
 	if code, out := c.do("POST", "/api/v1/settings/alerting/test", admin, `{"channel": "pushover", "settings": {"pushover": {"api": "http://127.0.0.1"}}}`); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("an address to send Pushover's keys to: %d %v", code, out)
+	}
+	// Whom the Feishu app tells is not for a token to choose, in a test either.
+	const app = `{"channel": "feishu_app", "settings": {"feishu": {"chat_id": ""%s}}, "secrets": {"feishu_app_id": "cli_1", "feishu_app_secret": "s"}}`
+	if code, out := c.do("POST", "/api/v1/settings/alerting/test", admin, fmt.Sprintf(app, `, "on_call": [{"name": "Alice", "open_id": "ou_1"}]`)); code != 403 || out["code"] != "auth.scope" {
+		t.Errorf("recipients of a token's choice: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/settings/alerting/test", admin, fmt.Sprintf(app, "")); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("nobody to tell: %d %v", code, out)
 	}
 	for _, a := range e.Store.AuditLog(20) {
 		if a.Action == "channel_test" {

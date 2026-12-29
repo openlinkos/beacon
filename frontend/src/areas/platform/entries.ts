@@ -278,7 +278,7 @@ const wordings: [string, string[], Say][] = [
   ['bridge: probe_now', ['{missing} did not answer'], (v, w) => probed(v, w)],
   ['bridge: notify_people pushover_cancel', ['{status}', '? episode {id}'], (v, w) => part('.outcome', v.status, w)],
   ['bridge: monitor_clear_stats', ['uptime, response times, latest checks and changes of state kept by Beacon'], msg('Uptime, response times, latest checks, changes of state')],
-  ['channels: channel_test', ['?the form, unsaved: ', '{type}: {channel}: ', '{result}'], (v, w) => ({ name: ofRules.includes(v.type) ? w.t(v.channel) : v.channel, detail: wide(!ofRules.includes(v.type) && v.type, v.$0 && w.t('not saved'), part('.result', v.result, w)) })],
+  ['channels: channel_test', ['?the form, unsaved: ', '?to each recipient: ', '{type}: {channel}: ', '{result}'], (v, w) => ({ name: ofRules.includes(v.type) ? w.t(v.channel) : v.channel, detail: wide(!ofRules.includes(v.type) && v.type, v.$0 && w.t('not saved'), v.$1 && w.t('to each recipient'), part('.result', v.result, w)) })],
   ['channels: channel_test', ['{result}'], (v, w) => part('.result', v.result, w)],
   ['channels: .result', ['ok'], msg('Delivered')],
   ['channels: .result', ['failed: {why}'], (v, w) => w.t('Failed') + ': ' + w.fault(v.why)],

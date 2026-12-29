@@ -27,16 +27,24 @@ func latestNotification(g *store.Group, channel string) store.Notification {
 
 // recordDelivery notes a try at telling the recipients about g by a provider, in the record of notifications
 // and, when it told them what they are told now, on the group; it answers when it was. route is the
-// destination it went to.
-func (b *Bridge) recordDelivery(d *delivery, g *store.Group, route string, err error) time.Time {
-	if d.tells(g) {
-		now := b.noteTry(g, d.what, route, err)
-		b.recordTry(g, d.what, err, now)
-		return now
+// destination it went to. When each recipient was told in their own chat, each is what came of that, and err
+// is nil once it reached anybody: each has a row, and the group's note is of the first who heard.
+func (b *Bridge) recordDelivery(d *delivery, g *store.Group, route string, err error, each ...tried) time.Time {
+	if len(each) == 0 {
+		each = []tried{{err: err}}
 	}
-	now, then := b.now(), *g
-	then.Episode, then.NotifiedAt, then.Telling = d.episode, d.notified, d.telling
-	b.recordTry(&then, d.what, err, now)
+	now, of := b.now(), *g
+	if d.tells(g) {
+		last := latestNotification(g, d.what)
+		if heard := last.Result == "ok" && !last.At.Before(g.NotifiedAt); !heard || each[0].to == "" {
+			now = b.noteTry(g, d.what, route, err)
+		}
+	} else {
+		of.Episode, of.NotifiedAt, of.Telling = d.episode, d.notified, d.telling
+	}
+	for _, t := range each {
+		b.recordTry(&of, d.what, t, now)
+	}
 	return now
 }
 

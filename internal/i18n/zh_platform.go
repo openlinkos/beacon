@@ -1093,6 +1093,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"login kept":                                   "已保存登录信息",
 	"machine group {name}":                         "机器分组 {name}",
 	"not saved":                                    "未保存的设置",
+	"to each recipient":                            "发给每位接收人",
 	"now a person's":                               "已由人接管",
 	"now {what}":                                   "现为{what}",
 	"password changed":                             "密码已修改",

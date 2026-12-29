@@ -1,6 +1,8 @@
 package bridge
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -8,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
@@ -54,22 +57,26 @@ func (b *Bridge) deliverySecrets() []string {
 	return []string{s.FeishuAppSecret, s.FeishuWebhookURL, s.FeishuWebhookSecret, s.PushoverUserKey, s.PushoverToken, s.BarkURL}
 }
 
-// recordTry writes a try at telling the recipients something by a provider: a row of its own, or the row
-// of the try before while they are still being told the same.
-func (b *Bridge) recordTry(g *store.Group, channel string, err error, now time.Time) {
+// recordTry writes a try at telling the recipients something by a provider, or one of them in their own chat: a
+// row of its own, or the row of the try before while they are still being told the same.
+func (b *Bridge) recordTry(g *store.Group, channel string, t tried, now time.Time) {
 	event := g.Telling
 	if event == "" {
 		event = EventFiring
 	}
-	r := store.NotificationRecord{ID: store.NoticeID(now, channel), Alert: g.ID, Episode: g.Episode, Event: event, To: store.NoticeToRecipients, Channel: channel, At: now}
+	tail := channel + tag(t.to)
+	r := store.NotificationRecord{ID: store.NoticeID(now, tail), Alert: g.ID, Episode: g.Episode, Event: event, To: store.NoticeToRecipients, Channel: channel, At: now}
 	rows, _ := b.d.Store.Notifications(g.ID, g.Episode, "", 0)
 	for _, x := range rows {
-		if x.To == r.To && x.Channel == channel && x.Episode == g.Episode && x.Event == event && x.Result == store.NoticeRetrying && !x.At.Before(g.NotifiedAt) {
+		if x.To == r.To && x.Channel == channel && x.Episode == g.Episode && x.Event == event && x.Result == store.NoticeRetrying && !x.At.Before(g.NotifiedAt) && isFor(x, tail) {
 			r = x
 			break
 		}
 	}
-	if channel == "feishu-buzz" {
+	switch {
+	case t.to != "":
+		r.Names = []string{t.name}
+	case channel == "feishu-buzz":
 		r.Names = nil
 		for _, p := range b.d.Config.Feishu.OnCall {
 			if p.OpenID != "" {
@@ -77,29 +84,48 @@ func (b *Bridge) recordTry(g *store.Group, channel string, err error, now time.T
 			}
 		}
 	}
-	b.putTry(r, err, now)
+	b.tryOf(&r, t.err, now, t.next)
+	if channel != "app" || t.to == "" || errors.Is(t.err, context.Canceled) {
+		b.putNotice(r)
+		return
+	}
+	if err := b.d.Store.PutTried(b.recipientKey(t.to), r); err != nil {
+		b.d.Log.Error("cannot record a notification", "group", r.Alert, "channel", r.Channel, "err", err)
+	}
 }
+
+// isFor reports whether a row is of what its id ends in: a provider's name, with a recipient's tag for their own
+// chat's.
+func isFor(r store.NotificationRecord, tail string) bool { return strings.HasSuffix(r.ID, "-"+tail) }
 
 // recordQueued writes what waits in a queue of its own (the recovery of a Feishu message), and recordSent
 // the next try of it.
-func (b *Bridge) recordQueued(g *store.Group, channel, event, id string, at time.Time) {
-	b.putNotice(store.NotificationRecord{ID: id, Alert: g.ID, Episode: g.Episode, Event: event, To: store.NoticeToRecipients, Channel: channel,
-		At: at, Result: store.NoticeWaiting})
+func (b *Bridge) recordQueued(g *store.Group, n store.ChatRecovery, event string) {
+	r := store.NotificationRecord{ID: chatRecoveryID(n), Alert: g.ID, Episode: g.Episode, Event: event, To: store.NoticeToRecipients, Channel: n.Channel,
+		At: n.At, Result: store.NoticeWaiting}
+	if n.To != "" {
+		r.Names = []string{b.d.Config.OnCallByID[n.To].Name}
+	}
+	b.putNotice(r)
 }
 
-func (b *Bridge) recordSent(alert, id string, err error, now time.Time) {
+func (b *Bridge) recordSent(alert, id string, err error, now, next time.Time) {
 	if r, ok := b.d.Store.Notification(alert, id); ok {
-		b.putTry(r, err, now)
+		b.tryOf(&r, err, now, next)
+		b.putNotice(r)
 	}
 }
 
-func (b *Bridge) putTry(r store.NotificationRecord, err error, now time.Time) {
+// tryOf writes another try on a row; next is when a failure is tried again, a minute later when it is zero.
+func (b *Bridge) tryOf(r *store.NotificationRecord, err error, now, next time.Time) {
 	r.Attempts++
 	r.TriedAt, r.NextAt, r.Error, r.Result = now, time.Time{}, "", store.NoticeDelivered
 	if err != nil {
-		r.Result, r.Error, r.NextAt = store.NoticeRetrying, NoticeError(err, b.deliverySecrets()...), now.Add(notificationRetry)
+		if next.IsZero() {
+			next = now.Add(notificationRetry)
+		}
+		r.Result, r.Error, r.NextAt = store.NoticeRetrying, NoticeError(err, b.deliverySecrets()...), next
 	}
-	b.putNotice(r)
 }
 
 func (b *Bridge) putNotice(r store.NotificationRecord) {
@@ -109,18 +135,22 @@ func (b *Bridge) putNotice(r store.NotificationRecord) {
 }
 
 func chatRecoveryID(n store.ChatRecovery) string {
-	return store.NoticeID(n.At, n.Channel+"-"+EventResolved)
+	return store.NoticeID(n.At, n.Channel+"-"+EventResolved+tag(n.To))
 }
 
 // triedAgain reports whether a recipients' notification that has not arrived is tried again. What
 // decides is the alert as it is now: nobody goes on calling a person once someone holds the alert, it is
-// over, or another provider took the message.
-func triedAgain(g *store.Group, r store.NotificationRecord, now time.Time) bool {
+// over, or another provider took the message. people are the recipients, by their open_id.
+func triedAgain(g *store.Group, r store.NotificationRecord, people map[string]config.OnCaller, now time.Time) bool {
 	switch {
 	case r.Event == EventResolved:
 		return slices.ContainsFunc(g.ChatRecoveries, func(n store.ChatRecovery) bool { return chatRecoveryID(n) == r.ID })
 	case !g.Firing() || g.Episode != r.Episode || r.At.Before(g.NotifiedAt) || g.Ack.StopsEscalation() || g.Silence.Pauses(now):
 		return false
+	}
+	if i := slices.IndexFunc(g.Cards, func(c store.Card) bool { return isFor(r, r.Channel+tag(c.To)) }); i >= 0 { // in their own chat
+		_, still := people[g.Cards[i].To]
+		return still && (r.Channel == "app" && !g.Cards[i].Told.Equal(g.NotifiedAt) || r.Channel == "feishu-buzz" && g.Cards[i].Buzzed.IsZero())
 	}
 	switch r.Channel {
 	case "app", "webhook":
@@ -166,7 +196,7 @@ func (b *Bridge) NotificationRecords(alert, episode, before string, limit int) (
 	now := b.now()
 	for i := range out.Notifications {
 		r := &out.Notifications[i]
-		if r.To == store.NoticeToRecipients && (r.Result == store.NoticeWaiting || r.Result == store.NoticeRetrying) && !triedAgain(&g, *r, now) {
+		if r.To == store.NoticeToRecipients && (r.Result == store.NoticeWaiting || r.Result == store.NoticeRetrying) && !triedAgain(&g, *r, b.rt().Config.OnCallByID, now) {
 			r.Result, r.NextAt = store.NoticeGivenUp, time.Time{}
 		}
 	}

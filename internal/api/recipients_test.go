@@ -172,8 +172,8 @@ func TestRecipientsAreInAChat(t *testing.T) {
 			t.Errorf("%s without a channel: %d %s", id, code, text)
 		}
 	}
-	if code, text := save(`[{"name": "Alice", "open_id": "ou_1"}]`, `, "chat_id": "oc_1"}}, "secrets": {"feishu_app_id": "cli_1", "feishu_app_secret": "s"}}`); code != 200 {
-		t.Errorf("the app with its first recipient: %d %s", code, text)
+	if code, text := save(`[{"name": "Alice", "open_id": "ou_1"}]`, `}}, "secrets": {"feishu_app_id": "cli_1", "feishu_app_secret": "s"}}`); code != 200 {
+		t.Errorf("the app with its first recipient, and without an alert chat: %d %s", code, text)
 	}
 	code, out := alice.do("POST", "/api/v1/notification-channels", `{"name": "Ops", "type": "telegram", "settings": {"chat_id": "-1"}, "secrets": {"bot_token": "123:ABC"}}`)
 	if code != 201 {

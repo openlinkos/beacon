@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1daffa2b
+sourceHash: sha256-201b14ae
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -100,7 +100,7 @@ import "../../.vitepress/reference/ref.css"
 | **应用 ID**<br>`secrets.feishu_app_id` |  |  | [飞书应用](channels.md#feishu-app) |
 | **应用密钥**<br>`secrets.feishu_app_secret` |  |  |  |
 | **飞书版本**<br>`feishu.domain` | `feishu` | `feishu`、`lark` |  |
-| **告警群 ID**<br>`feishu.chat_id` |  | `oc_…` | 卡片发往的群 |
+| **告警群 ID**<br>`feishu.chat_id` |  | `oc_…` | 卡片发往的群。留空则直接发给每位接收人 |
 | **Webhook URL**<br>`secrets.feishu_webhook_url` |  | URL | 飞书群机器人 |
 | **签名密钥**<br>`secrets.feishu_webhook_secret` |  |  |  |
 | **用户密钥**<br>`secrets.pushover_user_key` |  |  | Pushover |

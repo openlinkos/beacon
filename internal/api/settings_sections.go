@@ -230,8 +230,9 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 		IfVersion *int64 `json:"if_version"`
 		Settings  struct {
 			Feishu struct {
-				Domain string `json:"domain"`
-				ChatID string `json:"chat_id"`
+				Domain string            `json:"domain"`
+				ChatID *string           `json:"chat_id"`
+				OnCall []config.OnCaller `json:"on_call"`
 			} `json:"feishu"`
 			Pushover struct {
 				Retry  string `json:"retry"` // of the emergency's priority only, which a test has not
@@ -251,13 +252,17 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 	if !readJSON(w, r, &in) {
 		return
 	}
-	form := channels.RuleForm{Channel: in.Channel, FeishuDomain: in.Settings.Feishu.Domain, FeishuChatID: in.Settings.Feishu.ChatID,
+	form := channels.RuleForm{Channel: in.Channel, FeishuDomain: in.Settings.Feishu.Domain, FeishuChatID: in.Settings.Feishu.ChatID, FeishuOnCall: in.Settings.Feishu.OnCall,
 		FeishuAppID: in.Secrets.FeishuAppID, FeishuAppSecret: in.Secrets.FeishuAppSecret,
 		FeishuWebhookURL: in.Secrets.FeishuWebhookURL, FeishuSecret: in.Secrets.FeishuWebhookSecret,
 		PushoverUserKey: in.Secrets.PushoverUserKey, PushoverToken: in.Secrets.PushoverToken, BarkURL: in.Secrets.BarkURL}
 	cfg, version := s.Settings.Current()
 	if in.IfVersion != nil && *in.IfVersion != version {
 		writeError(w, http.StatusConflict, "settings.conflict", config.ErrSettingsConflict.Error())
+		return
+	}
+	if form.FeishuOnCall != nil && !p.Administers() && !slices.Equal(form.FeishuOnCall, cfg.Feishu.OnCall) { // as saving them does
+		writeError(w, http.StatusForbidden, "auth.scope", config.ErrRecipients.Error())
 		return
 	}
 	who := bridge.ActorOf(p, viaOf(r))
