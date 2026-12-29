@@ -161,25 +161,27 @@ If **Send a test** says the bot has a webhook, delete it (`deleteWebhook`) or ma
 
 ## Feishu app {#feishu-app}
 
-Alerts arrive as cards with buttons, and the same card changes when the alert ends.
+Alerts arrive as cards with buttons, in a group or in each recipient's own chat with the app. The same card changes when someone acts on it and when the alert ends.
 
 1. In the [Feishu open platform](https://open.feishu.cn/app) (for Lark, [its own](https://open.larksuite.com/app)), create a custom app for Beacon alone and add the feature **Bot**.
-2. Give it these permissions, publish a version, and wait for its approval:
+2. Give it these permissions, publish a version whose availability includes every recipient, and wait for its approval:
 
    | Permission | For |
    | --- | --- |
    | `im:message:send_as_bot` | Sending cards |
    | `im:message` or `im:message:update` | Changing a card |
    | `im:message.urgent` | Buzzing people |
-   | `im:chat:readonly` | Looking up the group and its members |
+   | `im:chat:readonly` | Looking up a group, when the cards go to one |
 
-3. Add the app to the group. In the platform's API explorer, with this app, find the group's `chat_id` (`oc_…`) with [`GET /im/v1/chats`](https://open.feishu.cn/document/server-docs/group/chat/list), and each person's open ID (`ou_…`) with [`GET /im/v1/chats/{chat_id}/members`](https://open.feishu.cn/document/server-docs/group/chat-member/get).
-4. In Beacon, open **Monitoring › Notification channels** and add **Feishu app**: the edition, the alert chat ID, the app ID and the app secret, and the first recipient with their open ID.
+3. Find each recipient's open ID (`ou_…`) in the platform's API explorer, [as Feishu describes](https://open.feishu.cn/document/faq/trouble-shooting/how-to-obtain-openid), with this app selected: a person's open ID is different in every app. To send the cards to a group, also add the app to it and find its `chat_id` (`oc_…`) with [`GET /im/v1/chats`](https://open.feishu.cn/document/server-docs/group/chat/list).
+4. In Beacon, open **Monitoring › Notification channels** and add **Feishu app**: the edition, the app ID and the app secret, and the first recipient with their open ID. Enter the group's ID as **Alert chat ID**, or leave it empty to send the cards to each recipient directly.
 5. Add everyone else who handles alerts under **Monitoring › Notification rules**, with their open IDs.
 6. In the platform, under **Events & callbacks › Callback configuration**, choose **Receive callbacks through a persistent connection**. Feishu saves this only while Beacon is connected.
 7. Add the callback **Card action** (`card.action.trigger`), and publish again.
 
-**Quota.** Feishu's free plan gives all of an organisation's custom apps 10,000 API calls a month. A card, a change to it and a buzz each cost one; an update after someone clicks a button costs none. If your quota is different, set it as `feishu.monthly_budget` ([System settings](config.md#feishu)). From 70 % only critical alerts use the app, from 90 % cards change only at recovery, and at 100 % the app is quiet until the month ends. Add the group bot as well, and it sends what the app does not.
+**Quota.** Feishu's free plan gives all of an organisation's custom apps 10,000 API calls a month. A card, a change to it and a buzz each cost one, and without a group one for each recipient. The card someone clicks on changes for free. If your quota is different, set it as `feishu.monthly_budget` ([System settings](config.md#feishu)). From 70 % only critical alerts use the app, from 90 % cards change only when a recipient clicks and when the alert ends, and at 100 % the app is quiet until the month ends. Add the group bot as well, and it sends what the app does not.
+
+**Without a group.** Each recipient has a card of their own, and when one of them acknowledges, silences or adds a note, everyone's card shows it. When a card does not reach someone, the others still get theirs. The alert's **Notification record** names that person and the reason, and after two failures in a row they are listed under **To handle** on the overview. Messages about sessions, changes and requests come only from the [group bot](#rule-channels), with or without an alert chat.
 
 To receive the button clicks over HTTP instead, see `feishu.callback` in [System settings](config.md#feishu).
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4ba03372
+sourceHash: sha256-1f9da032
 ---
 
 # 通知渠道类型
@@ -165,25 +165,27 @@ sourceHash: sha256-4ba03372
 
 ## 飞书应用 {#feishu-app}
 
-告警以带按钮的卡片发到群里，恢复后更新同一张卡片。
+告警以带按钮的卡片发送，可以发到群里，也可以直接发给每位接收人。有人操作或告警恢复后，更新同一张卡片。
 
 1. 在[飞书开放平台](https://open.feishu.cn/app)创建**企业自建应用**，只给 Beacon 使用，并添加**机器人**能力。Lark 在 [Lark 开放平台](https://open.larksuite.com/app)创建。
-2. 开通下面的权限，发布一个版本，等管理员审批：
+2. 开通下面的权限，发布一个版本，**可用范围**包含所有接收人，等管理员审批：
 
    | 权限 | 用途 |
    | --- | --- |
    | `im:message:send_as_bot` | 发送卡片 |
    | `im:message` 或 `im:message:update` | 更新卡片 |
    | `im:message.urgent` | 飞书加急 |
-   | `im:chat:readonly` | 查询群和群成员 |
+   | `im:chat:readonly` | 查询群，卡片发到群里时需要 |
 
-3. 把应用加入告警群。在开放平台的 API 调试台里用这个应用查询：群的 `chat_id`（`oc_…`）用 [`GET /im/v1/chats`](https://open.feishu.cn/document/server-docs/group/chat/list)，每个人的 open ID（`ou_…`）用 [`GET /im/v1/chats/{chat_id}/members`](https://open.feishu.cn/document/server-docs/group/chat-member/get)。
-4. 在 Beacon 的**监控 › 通知渠道**里添加**飞书应用**，填写**飞书版本**、**告警群 ID**、**应用 ID** 和**应用密钥**，再填第一位接收人和对应的 open ID。
+3. 在开放平台的 API 调试台里选中这个应用，按[飞书的说明](https://open.feishu.cn/document/faq/trouble-shooting/how-to-obtain-openid)复制每位接收人的 open ID（`ou_…`）。同一个人在不同应用里的 open ID 不同。如果卡片要发到群里，再把应用加入这个群，用 [`GET /im/v1/chats`](https://open.feishu.cn/document/server-docs/group/chat/list) 查询群的 `chat_id`（`oc_…`）。
+4. 在 Beacon 的**监控 › 通知渠道**里添加**飞书应用**，填写**飞书版本**、**应用 ID** 和**应用密钥**，再填第一位接收人和对应的 open ID。卡片发到群里时填写**告警群 ID**，留空则直接发给每位接收人。
 5. 其他处理告警的人，在**监控 › 通知规则**里添加，填写各自的**飞书 open ID**。
 6. 回到开放平台，在**事件与回调 › 回调配置**里选择**使用长连接接收回调**。Beacon 连上之后，飞书才允许保存。
 7. 添加回调**卡片回传交互**（`card.action.trigger`），再发布一次。
 
-**额度。** 飞书免费版每月有 10,000 次 API 调用，由组织内所有自建应用共用。发一张卡片、更新一次、加急一次各算一次，点按钮后的更新不算。额度不同时，修改 `feishu.monthly_budget`（[系统设置](config.md#feishu)）。用到 70% 后只有严重告警通过应用发送，90% 后只在恢复时更新卡片，100% 后本月不再通过应用发送。同时添加了飞书群机器人时，应用不发的消息由群机器人发送。
+**额度。** 飞书免费版每月有 10,000 次 API 调用，由组织内所有自建应用共用。发一张卡片、更新一次、加急一次各算一次，不用群时按接收人分别计算。点按钮后，被点的那张卡片更新不算。额度不同时，修改 `feishu.monthly_budget`（[系统设置](config.md#feishu)）。用到 70% 后只有严重告警通过应用发送，90% 后只在接收人点按钮和告警恢复时更新卡片，100% 后本月不再通过应用发送。同时添加了飞书群机器人时，应用不发的消息由群机器人发送。
+
+**不用群。** 每位接收人各收到一张卡片，有人认领、静默或添加备注后，所有人的卡片都会更新。有人没收到卡片时，其他人照常收到，告警的**通知记录**里写明是谁和失败原因。连续失败两次后，这个人会列在概览的**待处理**里。会话、变更和申请等消息只由[飞书群机器人](#rule-channels)发送，与是否填写告警群无关。
 
 想改用 HTTP 接收按钮回调，见[系统设置](config.md#feishu)里的 `feishu.callback`。
 
