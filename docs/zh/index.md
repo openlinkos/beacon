@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f469127c
+sourceHash: sha256-818cbf68
 layout: home
 title: 烽火 Beacon：Agent 原生运维基础设施
 titleTemplate: false
@@ -81,9 +81,9 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <HomePart ground="morning" join>
 
-## Agent 使用凭据<br>看不到密钥 {#vault}
+## Agent 使用凭据<br>每次都有记录 {#vault}
 
-团队的密码、验证码、SSH 密钥和 API 凭据保存在密码库里，按需要共享给成员，登录网站时由浏览器扩展填写。Agent 需要调用接口时，可以授权它使用其中一条 API 凭据，并设定有效期。[密码库文档](/zh/guide/vault)
+团队的密码、验证码、SSH 密钥和 API 凭据保存在密码库里，按需要共享给成员，登录网站时由浏览器扩展填写。Agent 需要登录网站或调用接口时，可以授权它使用其中一条凭据，并设定有效期，密钥由 Beacon 代为填写。[密码库文档](/zh/guide/vault)
 
 <template #side>
 
