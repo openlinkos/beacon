@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+#### New
+
+- Connect the Feishu app by scanning a QR code. Add a channel of the type **Feishu app**, click **Create app** and confirm in Feishu: the app is connected, you are its recipient, and the dialog lists what is left to do in Feishu. An agent with the owner role can start it and give you the link.
+- On the Feishu app's channel, **Check setup** shows whether its permissions and its connection are in order and sends a test card, and **Replace app** switches to a new app.
+
 ## 0.3.0
 
 ### rc.71 (2026-12-29)
