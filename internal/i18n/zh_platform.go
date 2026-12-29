@@ -1177,4 +1177,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Used the {field} for a file on {machine}":              "写入 {machine} 上的文件时使用了{field}",
 	"Used the {field} of {item} for a command on {machine}": "在 {machine} 上运行命令时使用了 {item} 的{field}",
 	"Used the {field} of {item} for a file on {machine}":    "写入 {machine} 上的文件时使用了 {item} 的{field}",
+	"Feishu app creation started":                           "开始创建飞书应用",
+	"Feishu app creation ended":                             "停止创建飞书应用",
+	"Feishu app {app} connected, with the recipient {name}": "已连接飞书应用 {app}，接收人为 {name}",
+	"Started by {who}":                                      "由 {who} 发起",
 }

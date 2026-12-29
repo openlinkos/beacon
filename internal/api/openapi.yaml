@@ -119,7 +119,8 @@ components:
             session.share_forbidden, session.not_shareable, session.share_not_found, session.join_forbidden, session.participant_not_found,
             connection_token.not_found,
             job.not_found, job.running, records.unavailable,
-            mail.off, mail.no_address, mail.queue_full, mail.too_soon, mail.failed, email.nothing_to_confirm]
+            mail.off, mail.no_address, mail.queue_full, mail.too_soon, mail.failed, email.nothing_to_confirm,
+            feishu_app.exists, feishu_app.open, feishu_app.none]
         docs:
           type: string
           format: uri
@@ -2043,6 +2044,31 @@ components:
         added_by: {type: string}
         updated: {type: string, format: date-time}
         updated_by: {type: string}
+    FeishuAppCreation:
+      type: object
+      required: [state]
+      properties:
+        state: {type: string, enum: [none, waiting, connected, denied, expired, failed]}
+        url: {type: string, format: uri, description: "Feishu's page to confirm on, while it waits: for the person who started it and their agents"}
+        expires: {type: string, format: date-time, description: "When it stops waiting"}
+        started_by: {type: string}
+        recipient: {type: string, description: "The recipient's name for whoever confirms"}
+        app_id: {type: string, description: "The app's ID (cli_…), once there is one"}
+        error: {type: string, description: "Why it failed"}
+        checking: {type: boolean, description: "The app is connected and being checked; the steps follow"}
+        steps:
+          type: array
+          description: What the app needs, in order
+          items:
+            type: object
+            required: [id, state, title]
+            properties:
+              id: {type: string, enum: [credentials, approval, permissions, connection, test, group, availability, rules, recipients]}
+              state: {type: string, enum: [done, todo, unknown, optional]}
+              title: {type: string, description: "In the reader's language"}
+              url: {type: string, format: uri, description: "The page on Feishu's open platform where it is done"}
+              page: {type: string, description: "Or the page of the console, under /workspace"}
+              error: {type: string, description: "What Feishu said"}
     SettingsSecrets:
       type: object
       description: "Secret settings by name, as configured_secrets lists them; written, never read back. One left out stays, an empty string clears it"
@@ -5206,6 +5232,85 @@ paths:
                 properties:
                   ok: {type: boolean}
                   to: {type: string, format: email}
+        default: {$ref: "#/components/responses/Error"}
+  /settings/alerting/feishu-app:
+    get:
+      tags: [Governance]
+      summary: How far the creation of the Feishu app is
+      description: >-
+        Scopes: accounts:write and config:write, of an owner or an owner's agent with the owner role (auth.scope
+        otherwise), as POST asks. One is open at a time, and is forgotten when Beacon restarts. url is only for the
+        person who started it and their agents. No answer has the app's secret.
+      responses:
+        "200":
+          description: The app being created, or none
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FeishuAppCreation"}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Governance]
+      summary: Create the Feishu app by scanning
+      description: >-
+        Scopes: accounts:write and config:write, of an owner or an owner's agent with the owner role, who alone choose
+        the recipients (auth.scope otherwise). Asks Feishu for a page that creates an app with a bot, the permissions
+        to send, change and buzz about a card, and the button callback over the long connection, and answers its url: a
+        person opens it in a browser signed in to Feishu, or scans it as a QR code with Feishu's own app, and confirms
+        there. An agent hands its person the url, then reads GET until the state changes. Once confirmed, Beacon saves
+        the app's ID and secret in its sealed settings, makes the person who confirmed a recipient, and sends a test
+        card. 200 with the same url while the one the caller asked for is open; feishu_app.open (409) while another is.
+        With an app connected already, feishu_app.exists (409) unless replace is true: cards of the app before stay in
+        the chats as they are, their buttons no longer work, and every other recipient needs an open ID in the new app.
+        upstream (502) when Feishu gives no page: an app made by hand is then saved with PATCH /settings/alerting.
+        Audited (feishu_app_start, then settings.update with the app's ID).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                domain: {type: string, enum: [feishu, lark], description: "Where the page is; the settings' feishu.domain when left out. An organisation on the other one is recognised, and feishu.domain follows it"}
+                recipient: {type: string, maxLength: 100, description: "The recipient's name for whoever confirms, theirs who starts it (or their person's) when left out; a recipient of this name gets the new open ID"}
+                replace: {type: boolean, description: "Connect it in place of the app there is"}
+      responses:
+        "200":
+          description: The one the caller asked for is open already
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FeishuAppCreation"}
+        "201":
+          description: The page to confirm on
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FeishuAppCreation"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Governance]
+      summary: End the creation of the Feishu app
+      description: "Scopes: accounts:write and config:write, of an owner or an owner's agent with the owner role. The page Feishu shows is not closed by it, and an app confirmed there afterwards is not connected. An app that is connected stays. Audited (feishu_app_stop)."
+      responses:
+        "200":
+          description: What there is now
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FeishuAppCreation"}
+        default: {$ref: "#/components/responses/Error"}
+  /settings/alerting/feishu-app/check:
+    post:
+      tags: [Governance]
+      summary: Check what the Feishu app still needs
+      description: >-
+        Scopes: accounts:write and config:write. Asks Feishu for the permissions of the app in force, however it was
+        connected, looks at its long connection and sends a test card (audited as channel_test), and answers the steps
+        that are left, each with the page where a person does it. It counts as two or more calls of Feishu's monthly
+        quota. feishu_app.none (409) without an app.
+      responses:
+        "200":
+          description: The app in force and its steps
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FeishuAppCreation"}
         default: {$ref: "#/components/responses/Error"}
   /settings/alerting/test:
     post:

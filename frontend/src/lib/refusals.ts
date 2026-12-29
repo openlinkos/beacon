@@ -135,6 +135,9 @@ const codes: Record<string, string> = {
   'monitor.not_probed': msg('A paused, push or group monitor cannot be checked now.'),
   'screenshot.not_found': msg('This screenshot is no longer kept.'),
   'channel.not_found': msg('This channel is not there any more.'),
+  'feishu_app.exists': msg('A Feishu app is connected already.'),
+  'feishu_app.open': msg('Someone is creating a Feishu app already. Try again later.'),
+  'feishu_app.none': msg('No Feishu app is connected.'),
   'channel.exists': msg('A channel with this name exists already.'),
   'channel.changed': msg('Someone changed this meanwhile. Try again.'),
   'status.not_found': msg('This status page is not there any more.'),
@@ -292,6 +295,12 @@ const texts: [string, string][] = [
   ['you cannot grant a scope you do not hold', msg('You cannot give a permission you do not have.')],
   ['you cannot grant machine {machine}; you do not reach it', msg('You cannot give access to {machine}, which you do not reach.')],
   ['no machine is called {name}', msg('There is no machine called {name}.')],
+  // the Feishu app, created by scanning
+  ['no answer from Feishu at {host}: {why}', msg('{host} cannot be reached. Try again later.')],
+  ['an unexpected answer from Feishu: {why}', msg('Feishu gave an unexpected answer ({why}). Create the app by hand.')],
+  ['an unexpected answer from Feishu at {host}: {why}', msg('Feishu gave an unexpected answer ({why}). Create the app by hand.')],
+  ['whoever started it may no longer choose the recipients; the app is created in Feishu and not connected', msg('Whoever started it can no longer choose recipients, so the app was not connected.')],
+  ['another Feishu app was connected meanwhile; this one is created in Feishu and not connected', msg('Another Feishu app was connected meanwhile, so this one was not.')],
   // silences and notes
   ['a silence lasts between 1 second and 24 hours', msg('A silence lasts at most 24 hours.')],
   ['say why in the comment', msg('Give a reason.')],

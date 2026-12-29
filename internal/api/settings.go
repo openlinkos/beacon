@@ -26,6 +26,7 @@ func (s *Server) registerSettings(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/enrolments", s.withPrincipal("machines:write", s.enrollNode))
 	mux.Handle("POST /api/v1/agent-hooks/{name}/test", s.withPrincipal("accounts:write", s.testAgentHook))
 	s.registerSettingsSections(mux)
+	s.registerFeishuApp(mux) // feishu_app.go: the Feishu app, created by scanning
 }
 
 // mayChange reports whether p may change settings, answering a refusal. Everyone needs accounts:write and

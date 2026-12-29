@@ -1064,6 +1064,16 @@ func (b *Bridge) onCallIDs() []string {
 	return ids
 }
 
+// FeishuListening reports whether the Feishu app hears its cards' buttons over the long connection, and whether that
+// is up; none for an app that is called over HTTP, and without an app.
+func (b *Bridge) FeishuListening() (used, up bool) {
+	rt := b.rt()
+	if rt.Feishu == nil || rt.WSReady == nil {
+		return false, false
+	}
+	return true, rt.WSReady()
+}
+
 // Ready checks the rule engine's Watchdog, where one is in use, and the configured notification providers.
 // The console translates the reasons by their text (frontend/src/areas/overview/page.tsx): change both.
 func (b *Bridge) Ready() (bool, []string) {

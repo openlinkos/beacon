@@ -21,6 +21,7 @@ import (
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/kube"
 	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/monitors"
@@ -53,11 +54,13 @@ type Server struct {
 	Mail            *mail.Service     // the system mailer (mail.go); nil: none
 	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
 	Kube            *kube.Service     // Kubernetes clusters (kubernetes.go); nil: the proxy is off
+	Feishu          *feishu.Registrar // where the Feishu app is created (feishu_app.go); nil: at Feishu and Lark
 
 	deviceCodes deviceCodes  // browser extensions' approvals waiting for their exchange (devices.go)
 	shown       shownTargets // what people were shown of what input requests change (inputs_held.go)
 
 	accessAnswer sync.Mutex // held while an access request is answered (access_requests.go)
+	feishuApp    feishuFlow // the Feishu app being created (feishu_app.go)
 
 	innerOnce sync.Once // the routes again, for calls made inside Beacon (call.go)
 	innerMux  *http.ServeMux
