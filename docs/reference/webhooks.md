@@ -274,7 +274,7 @@ If you write your own receiver, it sends `PUT /api/v1/alerts/{id}/agent-runs/{de
 
 ## Change events {#changes}
 
-A deployment or a change of configuration notifies nobody. An alert that starts in the 30 minutes after it, or started up to 10 minutes before it, shows it under **Changes before it started**.
+A deployment or a change of configuration notifies nobody. An alert that starts in the 30 minutes after it, or started up to 10 minutes before it, shows it under **Changes before it started**. An alert about an expiring resource, sign-ins, the owner role or secrets lists only the changes that name its service or machine.
 
 ```bash
 docker compose exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d

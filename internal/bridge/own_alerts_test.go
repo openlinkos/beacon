@@ -112,6 +112,115 @@ func TestExpiryStaysRight(t *testing.T) {
 	}
 }
 
+// A resource removed from the catalogue while its alert fires has no date any more: the alert claims none, and ends
+// at the watch's next look and the router's next delivery, ten and five seconds apart as Beacon runs them.
+func TestRemovedResourceEndsItsAlert(t *testing.T) {
+	e := newRouted(t)
+	withResources(t, e.env, "nas vps 2026-10-03", "example.org domain 2026-10-20")
+	w := watch.New(watch.Deps{Catalog: func() *catalog.Catalog { return e.b.d.Catalog() }, Store: e.st, Now: func() time.Time { return e.now }, Post: e.r.Ingest})
+	w.Tick()
+	e.after(time.Second)
+	about := func(service string) store.Group {
+		t.Helper()
+		for _, g := range e.st.Groups() {
+			if e.b.service(&g) == service {
+				return g
+			}
+		}
+		t.Fatalf("no alert of %s", service)
+		return store.Group{}
+	}
+	says := func(l i18n.Lang, title, description string) {
+		t.Helper()
+		if v, err := e.b.groupIn(l, about("nas").ID); err != nil || v.Title != title || (v.Description == "") != (description == "") {
+			t.Errorf("in %q: %q, %q %v, want %q, %q", l, v.Title, v.Description, err, title, description)
+		}
+	}
+	says(i18n.EN, "nas expired 27 days ago", "renew it")
+
+	withResources(t, e.env, "example.org domain 2026-10-20") // nas is removed
+	if g := about("nas"); !g.Firing() {
+		t.Fatal("it ended before anything looked")
+	}
+	says(i18n.EN, "Expiry of nas", "")
+	says(i18n.ZH, zh("Expiry of {name}", "name", "nas"), "")
+	g := about("nas")
+	if s := e.b.plainFiring(&g); strings.Contains(s, "expires soon") {
+		t.Errorf("the chat: %s", s)
+	}
+	e.now = e.now.Add(10 * time.Second)
+	w.Tick()
+	e.after(5 * time.Second)
+	if g := about("nas"); g.Firing() {
+		t.Error("it fires on without its resource")
+	}
+	if g := about("example.org"); !g.Firing() {
+		t.Error("the other resource's alert ended too")
+	}
+	says(i18n.EN, "Expiry of nas", "")
+}
+
+// Where a vmalert still runs the rule for it too, whose metric outlives the resource by some minutes, the alert of a
+// removed resource goes on until the rule engine ends it as well: as the same alert, of which nobody is told again.
+func TestRemovedResourceIsToldOnceUnderARuleEngine(t *testing.T) {
+	e := newRouted(t)
+	withResources(t, e.env, "nas vps 2026-10-03")
+	w := watch.New(watch.Deps{Catalog: func() *catalog.Catalog { return e.b.d.Catalog() }, Store: e.st, Now: func() time.Time { return e.now }, Post: e.r.Ingest})
+	vmalert := func(ends time.Duration) {
+		t.Helper()
+		in := []router.Postable{{StartsAt: e.now.Add(-time.Hour), EndsAt: e.now.Add(ends),
+			Labels: map[string]string{"alertname": "ResourceExpiring", "severity": "critical", "resource": "nas", "kind": "vps",
+				"service": "nas", "failure_domain": "nas", "alertgroup": "expiry"}, // vmalert adds the rule's group
+			Annotations: map[string]string{"summary": "vps nas expires in -30m 0s"}}}
+		w.Adopt(in)
+		if err := e.r.Ingest("", in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass := func(d time.Duration) {
+		for end := e.now.Add(d); e.now.Before(end); {
+			w.Heard("edge-2", e.now)
+			w.Heard("edge-3", e.now)
+			w.Tick()
+			e.after(10 * time.Second)
+		}
+	}
+	w.Tick()
+	vmalert(20 * time.Minute)
+	pass(5 * time.Minute)
+	if got := e.heard(); got != "firing critical" {
+		t.Fatalf("told of the alert: %q", got)
+	}
+	if _, err := e.b.Ack(t.Context(), e.group().ID, alice, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.told = nil
+	cards, buzzes := len(e.fs.sends), len(e.fs.buzzes)
+
+	withResources(t, e.env, "other vps 2027-10-03")
+	for range 2 { // the rule finds the old metric for two evaluations more
+		vmalert(20 * time.Minute)
+		pass(5 * time.Minute)
+		g := e.group()
+		if !g.Firing() || len(g.Alerts) != 1 || len(g.Joins) != 0 || g.Ack == nil {
+			t.Fatalf("the rule engine still says it: %s, %d alerts, joined %+v, acknowledged %+v", g.Status, len(g.Alerts), g.Joins, g.Ack)
+		}
+		if v, _ := e.b.groupIn(i18n.EN, g.ID); v.Title != "Expiry of nas" || v.Description != "" || v.Alerts != 1 {
+			t.Errorf("meanwhile: %q %q, %d alerts", v.Title, v.Description, v.Alerts)
+		}
+	}
+	if got := e.heard(); got != "" || len(e.fs.sends) != cards || len(e.fs.buzzes) != buzzes {
+		t.Errorf("told again: %q, %d cards, %d buzzes", got, len(e.fs.sends)-cards, len(e.fs.buzzes)-buzzes)
+	}
+	for range 2 { // vmalert repeats that an alert ended
+		vmalert(0)
+		pass(5 * time.Minute)
+	}
+	if got, g := e.heard(), e.group(); got != "resolved critical" || g.Firing() {
+		t.Errorf("over: %q, %s", got, g.Status)
+	}
+}
+
 // Only Beacon's own rules' alerts are said in its words: not those of a rule whose summary a person changed,
 // of another rule of the same name, nor of whoever sends alerts with a token.
 func TestWordsOfOthersStay(t *testing.T) {

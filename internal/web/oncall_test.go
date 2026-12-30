@@ -49,7 +49,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	}
 	page := e.shared(path)
 	response := alertResponse(t, page)
-	if !strings.Contains(response, "Awaiting human acknowledgement") {
+	if !strings.Contains(response, "Awaiting acknowledgement") {
 		t.Error("the response does not say that nobody has the alert")
 	}
 	for _, want := range []string{"Notification accepted by the group bot", "Delivery to callback oncall failed", "HTTP 503"} {
@@ -57,15 +57,23 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 			t.Errorf("the page does not have %q once, in its record", want)
 		}
 	}
-	actor := bridge.ActorOf(store.Principal{User: "duty", Agent: "responder"}, "mcp")
-	if _, err := e.b.Ack(context.Background(), e.id, actor, "Agent acknowledgement note"); err != nil {
-		t.Fatal(err)
+	ack := func(who store.Principal, via, note string) {
+		t.Helper()
+		if _, err := e.b.Ack(context.Background(), e.id, bridge.ActorOf(who, via), note); err != nil {
+			t.Fatal(err)
+		}
+		page = e.shared(path)
+		response = alertResponse(t, page)
 	}
-	page = e.shared(path)
-	response = alertResponse(t, page)
-	if !strings.Contains(response, "Awaiting a person. Agent acknowledgement") || strings.Contains(response, "Escalation paused") ||
-		strings.Contains(response, "Agent acknowledgement note") || !strings.Contains(alertRecord(t, page), "Agent acknowledgement note") {
-		t.Fatal("an Agent acknowledgement implied a human handover or paused escalation")
+	ack(store.Principal{Token: "ci"}, "api", "the token's note")
+	if !strings.Contains(response, "Awaiting acknowledgement. Acknowledged by token ci") || strings.Contains(response, "Escalation paused") ||
+		strings.Contains(response, "the token&#39;s note") || !strings.Contains(alertRecord(t, page), "the token&#39;s note") {
+		t.Fatal("a token's acknowledgement implied that somebody has the alert or paused escalation")
+	}
+	ack(store.Principal{User: "duty", Agent: "responder"}, "mcp", "the agent's note")
+	if !strings.Contains(response, "Acknowledged by duty / responder") || !strings.Contains(response, "Escalation paused") || strings.Contains(response, "Awaiting") ||
+		!strings.Contains(alertRecord(t, page), "Acknowledged by duty / responder via MCP") {
+		t.Fatal("the response does not say that the agent has the alert")
 	}
 
 	note := strings.Repeat("Check the upstream. ", 15) + hostile
@@ -200,7 +208,7 @@ func TestAlertRecordShowsAgentProgramWithoutChangingIncidentStatus(t *testing.T)
 			t.Errorf("the page does not have %q once, in its record", want)
 		}
 	}
-	if !strings.Contains(alertResponse(t, a), "Awaiting human acknowledgement") || !strings.Contains(a.body, `<span class="ol-badge ol-badge-danger">Firing</span>`) ||
+	if !strings.Contains(alertResponse(t, a), "Awaiting acknowledgement") || !strings.Contains(a.body, `<span class="ol-badge ol-badge-danger">Firing</span>`) ||
 		strings.Contains(a.body, "No report from the agent program") {
 		t.Fatal("a completed program altered the firing alert")
 	}

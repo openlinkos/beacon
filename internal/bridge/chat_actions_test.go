@@ -115,8 +115,8 @@ func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 	if log := e.st.AuditLog(1); log[0].Via != "slack" || log[0].Action != "silence" || log[0].Actor != "Alice" {
 		t.Errorf("silence audit: %+v", log)
 	}
-	if len(e.am.created) != 1 || len(e.am.agent) != 0 {
-		t.Errorf("a person's silence mutes the alert: %+v %+v", e.am.created, e.am.agent)
+	if len(e.am.created) != 1 || len(e.am.recorded) != 0 {
+		t.Errorf("a person's silence mutes the alert: %+v %+v", e.am.created, e.am.recorded)
 	}
 
 	// once resolved, the message says so and a press does nothing

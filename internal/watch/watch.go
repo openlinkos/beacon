@@ -287,32 +287,74 @@ func resourceLabels(r catalog.Resource, severity string) map[string]string {
 		"service": r.Name, "failure_domain": r.Name}
 }
 
-// own is the alert here that the labels of another's are about, with its key: the same location, or
-// resource of its kind, at the same severity. nil when it is about none: another severity, or something the
-// catalogue does not have, is an alert of its own.
+// about is the key of the alert here that the labels of another's are about: the same location, or resource of
+// its kind, at the same severity. Empty when nothing here has such an alert.
+func about(labels map[string]string) string {
+	switch severity := labels["severity"]; {
+	case labels["alertname"] == AlertLocation && severity == "warning":
+		return key(AlertLocation, labels["location"], "")
+	case labels["alertname"] == AlertResource && (severity == "warning" || severity == "critical"):
+		return key(AlertResource, labels["resource"]+"\x00"+labels["kind"], severity)
+	}
+	return ""
+}
+
+// own is the alert here that the labels of another's are about, with its key. nil when it is about none:
+// another severity, or something the catalogue does not have, is an alert of its own.
 func (w *Watch) own(labels map[string]string) (map[string]string, string) {
-	switch labels["alertname"] {
-	case AlertLocation:
-		if l, ok := w.d.Catalog().Location(labels["location"]); ok && labels["severity"] == "warning" {
-			return locationLabels(l), key(AlertLocation, l.ID, "")
+	k := about(labels)
+	switch {
+	case k == "":
+	case labels["alertname"] == AlertLocation:
+		if l, ok := w.d.Catalog().Location(labels["location"]); ok {
+			return locationLabels(l), k
 		}
-	case AlertResource:
-		severity := labels["severity"]
+	default:
 		for _, r := range w.d.Catalog().Resources {
-			if r.Name == labels["resource"] && r.Kind == labels["kind"] && (severity == "warning" || severity == "critical") {
-				return resourceLabels(r, severity), key(AlertResource, r.Name+"\x00"+r.Kind, severity)
+			if r.Name == labels["resource"] && r.Kind == labels["kind"] {
+				return resourceLabels(r, labels["severity"]), k
 			}
 		}
 	}
 	return nil, ""
 }
 
-// Adopt gives the rule engine's alerts about what is judged here the labels they have here, whatever a
-// vmalert set up another way adds to them (its rule group, an external label), so that the router knows
-// them for the same.
+// lost is own for a location or a resource that was taken out of the catalogue while its alert fired, for as
+// long as that alert does. The rule engine finds the metric for some minutes more and says so: with the labels
+// it writes itself that would be another alert, of which people are told anew.
+func (w *Watch) lost(labels map[string]string) map[string]string {
+	k := about(labels)
+	if k == "" || w.d.Store == nil {
+		return nil
+	}
+	for _, g := range w.d.Store.Groups() {
+		for _, a := range g.Alerts {
+			if g.Firing() && a.Status == "firing" && about(a.Labels) == k && asHere(a.Labels) {
+				return a.Labels
+			}
+		}
+	}
+	return nil
+}
+
+// asHere reports whether an alert's labels are those it has here, with none that another added.
+func asHere(labels map[string]string) bool {
+	if labels["alertname"] == AlertLocation {
+		return maps.Equal(labels, locationLabels(catalog.Location{ID: labels["location"], Region: labels["region"], Network: labels["network"]}))
+	}
+	return maps.Equal(labels, resourceLabels(catalog.Resource{Name: labels["resource"], Kind: labels["kind"]}, labels["severity"]))
+}
+
+// Adopt gives the rule engine's alerts about what is judged here, or was until the catalogue lost it, the
+// labels they have here, whatever a vmalert set up another way adds to them (its rule group, an external
+// label), so that the router knows them for the same.
 func (w *Watch) Adopt(alerts []router.Postable) {
 	for i := range alerts {
-		if own, _ := w.own(alerts[i].Labels); own != nil {
+		own, _ := w.own(alerts[i].Labels)
+		if own == nil {
+			own = w.lost(alerts[i].Labels)
+		}
+		if own != nil {
 			alerts[i].Labels = own
 		}
 	}

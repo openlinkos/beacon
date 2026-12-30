@@ -37,11 +37,12 @@ From now on, the rule starts Claude Code when a critical alert fires. It reads w
 
 ![An alert's response record with an agent's finding and conclusion](/media/guide/alert-agent-en.webp)
 
-The recipients are notified as usual, and acknowledging remains their decision. Every command the agent runs can be [replayed](sessions.md), and each run's output is in the `logs` folder.
+The recipients are notified as usual, because the agent's instructions tell it not to acknowledge the alert. Every command the agent runs can be [replayed](sessions.md), and each run's output is in the `logs` folder.
 
 ## Adjust how the agent works {#adjust}
 
 - **Notes in another language**: add a line saying so at the end of `contrib/oncall/prompt.md`. Change how it investigates in the same file.
+- **Let the agent acknowledge alerts**: this pauses notifications for 4 hours, as when a person acknowledges. Remove the rule that begins with “Do not acknowledge” from the same file.
 - **Codex instead of Claude Code**: replace `claude-code.sh` with `codex.sh` in the command.
 - **Only some alerts**: edit the rule and choose the **Severity** and the **Services**.
 

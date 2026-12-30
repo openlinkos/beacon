@@ -156,7 +156,7 @@ func TestAlertJoinsOutsideTheSilence(t *testing.T) {
 func TestAlertJoinsUnderASilence(t *testing.T) {
 	e := newRouted(t)
 	ctx := context.Background()
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"alertname": "HostDown"}, e.now, e.now.Add(time.Hour), "Bob", "moving the rack"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"alertname": "HostDown"}, e.now, e.now.Add(time.Hour), "Bob", "person", "moving the rack"); err != nil {
 		t.Fatal(err)
 	}
 	e.host("web-1", "critical", true)
@@ -227,8 +227,20 @@ func TestAcknowledgementRunsOut(t *testing.T) {
 	if len(e.fs.buzzes) != 1 {
 		t.Errorf("escalation: %d buzzes", len(e.fs.buzzes))
 	}
-	// an agent's holds nobody back, and its end is no news
+	// an agent's is no different
 	if _, err := e.b.Ack(ctx, e.group().ID, Actor{Name: "bot", Via: "mcp", Key: "agent:bot"}, "looking"); err != nil {
+		t.Fatal(err)
+	}
+	e.after(4 * time.Hour)
+	if got := e.heard(); got != "" || len(e.fs.buzzes) != 1 {
+		t.Errorf("told %q, %d buzzes", got, len(e.fs.buzzes))
+	}
+	e.after(time.Minute)
+	if got := e.heard(); got != "ack_ended critical" || len(e.fs.sends) != 3 {
+		t.Errorf("told %q, %d cards", got, len(e.fs.sends))
+	}
+	// a token's holds nobody back, and its end is no news
+	if _, err := e.b.Ack(ctx, e.group().ID, Actor{Name: "ci", Via: "api", Key: "token:ci"}, "looking"); err != nil {
 		t.Fatal(err)
 	}
 	e.after(5 * time.Hour)

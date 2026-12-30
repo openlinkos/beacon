@@ -14,8 +14,8 @@ const (
 	EventFiring         = "firing"          // a new firing episode
 	EventSeverityRaised = "severity_raised" // the same episode, worse than it was
 	EventAlertAdded     = "alert_added"     // the same episode, and other alerts fire in it now
-	EventSilenceEnded   = "silence_ended"   // a person's silence ended and the alert still fires
-	EventAckEnded       = "ack_ended"       // a person's acknowledgement ran out and the alert still fires
+	EventSilenceEnded   = "silence_ended"   // a silence ended and the alert still fires
+	EventAckEnded       = "ack_ended"       // an acknowledgement ran out and the alert still fires
 	EventReminder       = "reminder"        // it still fires, for a monitor that asks to be reminded
 	EventResolved       = "resolved"        // the episode is over
 )

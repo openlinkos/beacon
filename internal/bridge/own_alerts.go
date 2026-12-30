@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
@@ -507,20 +508,16 @@ func (b *Bridge) keptTitle(l i18n.Lang, title string, services []string) string 
 
 // ---- what needs more than the labels
 
-// resourceWords says when a resource of the catalogue expires, or expired, by the date it has there now.
+// resourceWords says when a resource of the catalogue expires, or expired, by the date it has there now. One that
+// was removed from there has no date, and its alert is said as one that is over: the watch ends it at its next look.
 func resourceWords(b *Bridge, l i18n.Lang, f ownFacts) (title, todo string) {
 	name := f.values["resource"]
-	if f.over {
+	cat := b.d.Catalog()
+	i := slices.IndexFunc(cat.Resources, func(r catalog.Resource) bool { return r.Name == name })
+	if f.over || i < 0 {
 		return say(l, msg("Expiry of {name}"), map[string]string{"name": name}), ""
 	}
-	cat := b.d.Catalog()
-	var at time.Time
-	vps := false
-	for _, r := range cat.Resources {
-		if r.Name == name {
-			at, vps = r.ExpiresAt(), r.Kind == "vps"
-		}
-	}
+	at, vps := cat.Resources[i].ExpiresAt(), cat.Resources[i].Kind == "vps"
 	title = name + " " + b.whenExpires(l, at)
 	if loc, ok := cat.Location(name); ok && vps && !cat.Expected(loc, b.now()) {
 		return title, onDate(l, at, msg("It ended on {date} and its probe results are refused. Renew it and enter the new date."))

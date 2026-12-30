@@ -79,8 +79,8 @@ The times are those of the default settings:
    - Groups survive restarts, and so does an alert that another sender posted once and nobody was told of yet.
    - The alert named `Watchdog`, always firing, proves the pipeline works and is never shown.
 4. **People are told.** A new group goes to its monitor's notification channels, or to the default ones, and becomes a card in the alert chat when the Feishu app is set up.
-   - A critical one nobody acknowledges is buzzed in the Feishu app after 10 minutes, and sent to Pushover's emergency priority after 15. An acknowledgement holds escalation for `ack_ttl` (4 hours), or until the severity rises or another alert joins the group.
-   - People are told again, and escalation starts over, when the severity rises, when another alert joins a group that somebody acknowledged and when a person's silence or acknowledgement ends while the alert still fires.
+   - A critical one nobody acknowledges is buzzed in the Feishu app after 10 minutes, and sent to Pushover's emergency priority after 15. An acknowledgement, a person's or an agent's, holds escalation for `ack_ttl` (4 hours), or until the severity rises or another alert joins the group.
+   - People are told again, and escalation starts over, when the severity rises, when another alert joins a group that somebody acknowledged and when a silence or an acknowledgement ends while the alert still fires.
    - Each notification channel, the Feishu app, the group bot, Pushover and Bark send on their own, each in the order of the alerts. One that does not answer holds up no other.
    - `info` alerts go to the chat's custom bot. Above 70% of the app's monthly budget, only critical alerts use the app.
    - While the Watchdog keeps arriving and alerts can be delivered, Beacon pings healthchecks.io every minute. When the centre or the pipeline stops, the pings stop, and healthchecks.io raises the alarm.
@@ -95,7 +95,7 @@ People can authorise agents to take over their work. An agent never does more th
 - **REST and MCP**: `add_note`, `ack_alert` and `silence_alert` write, and every write is in the audit log and echoed to the alert chat. `get_alert` returns:
   - each location's result and reason (from VictoriaMetrics);
   - the other alerts in the same failure domain;
-  - the change events from 30 minutes before the alert started to 10 minutes after;
+  - the change events from 30 minutes before the alert started to 10 minutes after, and for an alert about an expiring resource or from Beacon's own records only those that name its service or machine;
   - the alert's response record: who was notified, acknowledgements, silences, notes, jobs and agents;
   - the sessions of the agents it called. Everything else is in its own list, filtered by machine, person, agent or run.
 - **Probing on demand**: `probe_now` puts a request on a board in memory. Every probe long-polls the board through the gateway, up to 55 seconds a poll, probes, pushes the samples and posts its answer. The call waits 45 seconds by default, at most 90.

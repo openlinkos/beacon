@@ -47,7 +47,7 @@ type (
 	}
 	silenceIn struct {
 		ID       string   `json:"id,omitempty" jsonschema:"the alert group id; or ids"`
-		IDs      []string `json:"ids,omitempty" jsonschema:"several, at most 100; those a person silenced already are left out"`
+		IDs      []string `json:"ids,omitempty" jsonschema:"several, at most 100; those silenced for longer already are left out"`
 		Duration string   `json:"duration" jsonschema:"such as 30m or 2h; at most 24h"`
 		Comment  string   `json:"comment" jsonschema:"why"`
 		runArgs
@@ -139,9 +139,9 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 
 	registerTool(s, &mcp.Tool{Name: "ack_alert", Title: "Acknowledge an alert",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), IdempotentHint: true, OpenWorldHint: t(false)},
-		Description: "Acknowledge a firing alert group, saying in note what is being done. An agent's or a standalone token's acknowledgement is recorded and leaves escalation to people " +
-			"in effect: only a person's pauses it. takeover takes the alert over from whoever acknowledged it, a person's pause staying as it was; without it yours is recorded " +
-			"beside a person's. With ids, results says what came of each and who holds those left out."},
+		Description: "Acknowledge a firing alert group, saying in note what is being done. It pauses notifications to people for 4 hours, unless set otherwise, or until the " +
+			"severity rises or another alert joins; a standalone token's is only recorded. takeover takes the alert over from whoever acknowledged it; without it yours is " +
+			"recorded beside theirs. With ids, results says what came of each and who holds those left out."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ackIn) (*mcp.CallToolResult, alertsOut, error) {
 			who, err := acting(ctx, in.runArgs, "alerts:write")
 			if err != nil {
@@ -182,8 +182,8 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 
 	registerTool(s, &mcp.Tool{Name: "silence_alert", Title: "Silence an alert",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
-		Description: "Silence a firing alert group; it also acknowledges the group until the silence ends. An agent's or a standalone token's silence is recorded and shown, but people " +
-			"are still notified: only a person's stops notifications. It replaces the silence made before, or stands beside a person's. With ids, results says what came of each."},
+		Description: "Silence a firing alert group; it also acknowledges the group until the silence ends. People are not notified meanwhile; a standalone " +
+			"token's silence is only recorded. It replaces the silence made for the group before. With ids, results says what came of each."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in silenceIn) (*mcp.CallToolResult, alertsOut, error) {
 			who, err := acting(ctx, in.runArgs, "alerts:write")
 			if err != nil {

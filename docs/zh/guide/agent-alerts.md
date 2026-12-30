@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-32f4d47c
+sourceHash: sha256-761531c5
 ---
 
 # 让 Agent 处理告警
@@ -41,11 +41,12 @@ sourceHash: sha256-32f4d47c
 
 ![告警的处理记录，有 Agent 写下的发现和结论](/media/guide/alert-agent-zh.webp)
 
-告警仍会照常通知接收人，是否认领由他们决定。Agent 执行的每条命令都可以[回放](sessions.md)，每次运行的输出保存在 `logs` 文件夹里。
+告警仍会照常通知接收人，因为给 Agent 的说明要求它不认领告警。Agent 执行的每条命令都可以[回放](sessions.md)，每次运行的输出保存在 `logs` 文件夹里。
 
 ## 调整 Agent 的做法 {#adjust}
 
 - **用中文写备注**：在 `contrib/oncall/prompt.md` 末尾加一行“用中文写备注”。调整排查方式也是修改这个文件。
+- **让 Agent 认领告警**：Agent 认领后，通知会暂停 4 小时，与成员认领的效果相同。在同一个文件里删除以“Do not acknowledge”开头的一条即可。
 - **改用 Codex**：把命令里的 `claude-code.sh` 换成 `codex.sh`。
 - **只处理一部分告警**：编辑规则，选好**严重级别**和**服务**。
 

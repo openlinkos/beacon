@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -259,6 +260,13 @@ func TestResources(t *testing.T) {
 	e.catalogue(`resources: [{name: example.com, kind: domain, expires: "2027-12-01"}]`)
 	e.run(10 * time.Second)
 	e.want("renewed", "-"+name+"critical")
+
+	e.catalogue(`resources: [{name: example.com, kind: domain, expires: "2026-12-01"}, {name: nas, kind: vps, expires: "2026-12-01"}]`)
+	e.run(10 * time.Second)
+	e.want("two that expired", "+"+name+"critical", "+ResourceExpiring nas critical")
+	e.catalogue(`resources: [{name: nas, kind: vps, expires: "2026-12-01"}]`)
+	e.run(10 * time.Second)
+	e.want("one removed: over at the next look", "-"+name+"critical", "+ResourceExpiring nas critical")
 }
 
 // A location that pushes reports, one that missed several of its pushes or was never heard does not.
@@ -298,6 +306,51 @@ func TestAdopt(t *testing.T) {
 	} {
 		if !maps.Equal(in[i].Labels, want) {
 			t.Errorf("%d: %v, want %v", i, in[i].Labels, want)
+		}
+	}
+}
+
+// What the rule engine says of a thing the catalogue has lost is still the alert it was here while that fires: not
+// an alert that fires no more, nor one that was never Beacon's.
+func TestAdoptWhatTheCatalogueLost(t *testing.T) {
+	e := newEnv(t, twoPlaces)
+	place := locationLabels(catalog.Location{ID: "oslo-1", Region: "overseas", Network: "AS64501"})
+	nas := resourceLabels(catalog.Resource{Name: "nas", Kind: "vps"}, "critical")
+	domain := resourceLabels(catalog.Resource{Name: "example.com", Kind: "domain"}, "warning")
+	of := func(labels map[string]string, more ...string) map[string]string {
+		out := maps.Clone(labels)
+		for i := 0; i < len(more); i += 2 {
+			out[more[i]] = more[i+1]
+		}
+		return out
+	}
+	theirs := of(resourceLabels(catalog.Resource{Name: "rack", Kind: "vps"}, "critical"), "cluster", "a")
+	sent := of(resourceLabels(catalog.Resource{Name: "key", Kind: "token"}, "critical"), router.SenderLabel, "ci")
+	for i, a := range []struct {
+		labels map[string]string
+		status string
+	}{{place, "firing"}, {nas, "firing"}, {domain, "resolved"}, {theirs, "firing"}, {sent, "firing"}} {
+		id := strconv.Itoa(i)
+		if err := e.st.PutGroup(store.Group{ID: id, Key: id, Status: a.status, StartsAt: e.now,
+			Alerts: []store.Alert{{Fingerprint: id, Status: a.status, Labels: a.labels, StartsAt: e.now}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := func(labels map[string]string) map[string]string { return of(labels, "alertgroup", "expiry") }
+	for name, c := range map[string]struct{ in, want map[string]string }{
+		"a location":         {raw(place), place},
+		"a resource":         {raw(nas), nas},
+		"another severity":   {raw(of(nas, "severity", "warning")), raw(of(nas, "severity", "warning"))},
+		"another kind":       {raw(of(nas, "kind", "token")), raw(of(nas, "kind", "token"))},
+		"one that is over":   {raw(domain), raw(domain)},
+		"never Beacon's":     {of(theirs, "cluster", "b"), of(theirs, "cluster", "b")},
+		"a sender's":         {raw(of(sent, router.SenderLabel, "")), raw(of(sent, router.SenderLabel, ""))},
+		"an alert of others": {raw(of(nas, "alertname", "Renewals")), raw(of(nas, "alertname", "Renewals"))},
+	} {
+		in := []router.Postable{{Labels: c.in}}
+		e.w.Adopt(in)
+		if !maps.Equal(in[0].Labels, c.want) {
+			t.Errorf("%s: %v, want %v", name, in[0].Labels, c.want)
 		}
 	}
 }

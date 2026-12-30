@@ -43,17 +43,13 @@ import (
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
-// Silencer is what the bridge needs from the router: creating, ending and listing silences.
+// Silencer is what the bridge needs from the router: creating, ending and listing silences. One recorded
+// (RecordSilence) is kept and listed, and mutes nothing.
 type Silencer interface {
-	CreateSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, comment string) (string, error)
+	CreateSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, kind, comment string) (string, error)
+	RecordSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, comment string) (string, error)
 	ExpireSilence(ctx context.Context, id string) error
 	Silences(ctx context.Context) ([]alertmanager.Silence, error)
-}
-
-// AgentSilencer is a Silencer that keeps agents' silences apart: recorded and listed, muting nothing.
-// An agent cannot silence through a Silencer without it.
-type AgentSilencer interface {
-	CreateAgentSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, comment string) (string, error)
 }
 
 // Pusher is Pushover's emergency priority.
@@ -791,34 +787,33 @@ func (b *Bridge) auditAct(g *store.Group, who Actor, act, takenFrom string) {
 	_ = b.d.Store.Audit(audit)
 }
 
-// ack records who's acknowledgement on the group. Only a person's pauses notifications to people and
-// cancels a pending Pushover emergency (store.PausesPeople); an agent's or a token's is recorded beside a
-// person's without replacing it, unless the agent takes the alert over (takeOver). A person's that replaces
-// someone else's takes the alert over too: it names the holder it replaced (From), which ack returns.
-//
-// An agent that takes over from a person changes nothing for people's notifications: the person's pause
-// goes on as they made it (Ack.Paused), and ends when it would have.
+// ack records who's acknowledgement on the group. A person's and an agent's pause notifications to people and
+// cancel a pending Pushover emergency, a token's does not (store.PausesPeople). A person's replaces whoever
+// holds the alert; an agent's does when it asks to (takeOver), and is recorded beside the holder's otherwise,
+// as a token's always is. One that replaces someone else's names the holder it replaced (From), which ack
+// returns.
 func (b *Bridge) ack(g *store.Group, who Actor, note string, takeOver bool) (from string) {
 	a := store.Ack{By: who.Name, Via: who.Via, Note: note, At: b.now(), Kind: actorKind(who), Severity: g.Severity, Run: who.Run, Reason: who.Reason}
-	person, own := store.PausesPeople(a.Kind), g.Ack != nil && g.Ack.By == a.By && g.Ack.Kind == a.Kind
-	if g.Ack.StopsEscalation() && !person {
-		if !takeOver && !own {
-			rememberAck(g, a)
-			return ""
-		}
-		a.Paused, a.Severity, a.Silence = g.Ack.Since(), g.Ack.Severity, g.Ack.Silence
+	if g.Ack.StopsEscalation() && a.Kind != "person" && !takeOver && !has(g, who) {
+		rememberAck(g, a)
+		return ""
 	}
 	if g.Ack != nil {
-		if (person || takeOver) && !own {
+		if a.StopsEscalation() && !has(g, who) {
 			a.From = g.Ack.By
 		}
 		rememberAck(g, *g.Ack)
 	}
 	g.Ack = &a
-	if person {
+	if a.StopsEscalation() {
 		b.queuePushoverCancellation(g)
 	}
 	return a.From
+}
+
+// has reports whether the group's acknowledgement is who's.
+func has(g *store.Group, who Actor) bool {
+	return g.Ack != nil && g.Ack.By == who.Name && g.Ack.Kind == actorKind(who)
 }
 
 func rememberAck(g *store.Group, a store.Ack) {
@@ -847,7 +842,7 @@ func (b *Bridge) silence(ctx context.Context, g *store.Group, d time.Duration, w
 		labels = map[string]string{"alertname": g.Common["alertname"]}
 	}
 	now := b.now()
-	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment)
+	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment, pausesPeople(who))
 	if err != nil {
 		return err
 	}
@@ -860,7 +855,7 @@ func (b *Bridge) silence(ctx context.Context, g *store.Group, d time.Duration, w
 // endReplacedSilence ends the silence a group's new one took the place of, rather than leaving it to
 // mute the alert beside the new one until it ends. Only a silence made for this group alone (its
 // matchers are the group's labels, as silence makes them) is ended: one made by labels may cover other
-// alerts too. An agent's or a token's silence never takes a person's place (markSilence).
+// alerts too. A token's silence never takes the place of one that holds (markSilence).
 func (b *Bridge) endReplacedSilence(ctx context.Context, g *store.Group, previous *store.Silence, labels map[string]string, who Actor) {
 	if previous == nil || g.Silence == nil || g.Silence.ID == previous.ID || !b.now().Before(previous.Until) {
 		return
@@ -889,22 +884,17 @@ func matchesExactly(s alertmanager.Silence, labels map[string]string) bool {
 	return true
 }
 
-// createSilence makes a silence in the router: a person's mutes what it matches, an agent's or a token's
-// is only recorded, so that people are still notified.
-func (b *Bridge) createSilence(ctx context.Context, labels map[string]string, start, end time.Time, who Actor, comment string) (string, error) {
-	if pausesPeople(who) {
-		return b.d.AM.CreateSilence(ctx, labels, start, end, who.Name, comment)
+// createSilence makes a silence in the router, which mutes what it matches or is only recorded.
+func (b *Bridge) createSilence(ctx context.Context, labels map[string]string, start, end time.Time, who Actor, comment string, mutes bool) (string, error) {
+	if !mutes {
+		return b.d.AM.RecordSilence(ctx, labels, start, end, who.Name, comment)
 	}
-	as, ok := b.d.AM.(AgentSilencer)
-	if !ok {
-		return "", fmt.Errorf("%w: an agent's silence cannot be recorded here; acknowledge the alert instead", ErrBadInput)
-	}
-	return as.CreateAgentSilence(ctx, labels, start, end, who.Name, comment)
+	return b.d.AM.CreateSilence(ctx, labels, start, end, who.Name, actorKind(who), comment)
 }
 
-// markSilence marks a group silenced. A person's silence pauses escalation and cancels a pending
-// Pushover emergency; an agent's or a token's does neither, as its acknowledgement does not, and is
-// recorded beside a person's that holds without taking its place, as its acknowledgement is.
+// markSilence marks a group silenced. The silence pauses escalation and cancels a pending Pushover
+// emergency; a token's does neither, as its acknowledgement does not, and is recorded beside one that
+// holds without taking its place.
 func (b *Bridge) markSilence(g *store.Group, silence store.Silence, who Actor) {
 	silence.Kind = actorKind(who)
 	if !store.PausesPeople(silence.Kind) && g.Silence.Pauses(b.now()) {
@@ -969,7 +959,7 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 		}
 		pol := b.d.Config.Policy(g.Severity)
 		silenced := g.Silence != nil && store.PausesPeople(g.Silence.Kind) // one that ended is off by now, unless maintenance puts it off
-		if g.Ack != nil && now.Sub(g.Ack.Since()) > ttl && !silenced && !b.InMaintenance(b.service(&g), now) {
+		if g.Ack != nil && now.Sub(g.Ack.At) > ttl && !silenced && !b.InMaintenance(b.service(&g), now) {
 			resume := g.Ack.StopsEscalation()
 			rememberAck(&g, *g.Ack)
 			g.Ack, g.Silence = nil, nil
@@ -1441,7 +1431,7 @@ func (b *Bridge) viaName(via string) string {
 // AckOptions are what an acknowledgement may also ask. TakeOver says the caller means to take the alert
 // over from whoever holds it now, as a person or an agent may, and a token of its own not
 // (ErrTakeOverDenied); a person's acknowledgement always does, and an agent's that does not ask is recorded
-// beside a person's. Expected is the ack_version the caller read; when the acknowledgement has changed since
+// beside the holder's. Expected is the ack_version the caller read; when the acknowledgement has changed since
 // (someone else acknowledged, or the alert fired anew), it is refused with ErrAckChanged, so that nobody
 // takes over from someone they did not see.
 type AckOptions struct {
@@ -1488,8 +1478,10 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 	case from != "":
 		audit.Action, audit.Detail = "takeover", strings.TrimSuffix("from "+from+": "+note, ": ")
 		text = b.t("%s took over \"%s\" from %s via %s", who.Name, b.title(&g), from, b.viaName(who.Via))
-	case !pausesPeople(who): // recorded as an agent's is: people are still notified
-		text = b.t("%s recorded an Agent acknowledgement for \"%s\" via %s", who.Name, b.title(&g), b.viaName(who.Via))
+	case !has(&g, who): // recorded beside the holder's
+		text = b.t("%s also acknowledged \"%s\" via %s; %s has it", who.Name, b.title(&g), b.viaName(who.Via), g.Ack.By)
+	case !pausesPeople(who):
+		text = b.t("%s acknowledged \"%s\" via %s (people still notified)", who.Name, b.title(&g), b.viaName(who.Via))
 	}
 	_ = b.d.Store.Audit(audit)
 	b.submitNewPushoverCancellation(&g)
@@ -1574,7 +1566,7 @@ func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d 
 	b.mu.Lock()
 	defer b.release(ctx)
 	now := b.now()
-	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment)
+	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment, pausesPeople(who))
 	if err != nil {
 		return alertmanager.Silence{}, err
 	}

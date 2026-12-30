@@ -22,11 +22,10 @@ import (
 // kept as long as the pages' history (silences are forgotten a week after they end). A silence made
 // some other way whose comment begins with "maintenance:" is shown on the pages too, while it lasts.
 //
-// A window an agent or a token schedules is an agent's, as its silence is (createSilence): its silences
-// are recorded and mute nothing, so people are still paged for what breaks, and the status pages announce
-// it without letting it cover an outage (ByAgent). Only a person's window stops paging. An agent may change
-// a person's window: what the person planned and the agent leaves in it stays quiet (Maintenance.Quiet), and
-// what the agent adds is announced.
+// A window an agent or a token schedules is announced alone (ByAgent): its silences are recorded and mute
+// nothing, so people are still paged for what breaks, and the status pages announce it without letting it
+// cover an outage. Only a person's window stops paging. An agent may change a person's window: what the person
+// planned and the agent leaves in it stays quiet (Maintenance.Quiet), and what the agent adds is announced.
 
 // MaintenancePrefix begins the comment of every silence that is a maintenance window.
 const MaintenancePrefix = "maintenance:"
@@ -143,7 +142,7 @@ func (b *Bridge) ScheduleMaintenance(ctx context.Context, who Actor, in Maintena
 	}
 	m := store.Maintenance{ID: "m-" + hex.EncodeToString(raw), Title: next.Title, Description: next.Description,
 		Services: next.Services, StartsAt: next.StartsAt, EndsAt: next.EndsAt,
-		CreatedBy: who.Name, Via: who.Via, Created: now, ByAgent: !pausesPeople(who), Schedule: next.Schedule, Version: 1}
+		CreatedBy: who.Name, Via: who.Via, Created: now, ByAgent: actorKind(who) != "person", Schedule: next.Schedule, Version: 1}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if m.Silences, err = b.silenceMaintenance(ctx, m, who, now); err != nil {
@@ -173,7 +172,7 @@ func (b *Bridge) silenceMaintenance(ctx context.Context, m store.Maintenance, wh
 	}
 	var made []string
 	for _, s := range m.Services {
-		id, err := b.createSilence(ctx, map[string]string{"service": s}, start, m.EndsAt, who, MaintenancePrefix+" "+m.Title)
+		id, err := b.createSilence(ctx, map[string]string{"service": s}, start, m.EndsAt, who, MaintenancePrefix+" "+m.Title, !m.ByAgent)
 		if err != nil {
 			b.undoSilences(ctx, m.ID, made)
 			return nil, err
@@ -230,7 +229,7 @@ func (b *Bridge) UpdateMaintenance(ctx context.Context, id string, who Actor, in
 	}
 	m := was
 	m.Title, m.Description, m.Services, m.StartsAt, m.EndsAt, m.Schedule = next.Title, next.Description, next.Services, next.StartsAt, next.EndsAt, next.Schedule
-	m.ByAgent, m.Version, m.Updated, m.UpdatedBy = !pausesPeople(who), was.Version+1, now, who.Name
+	m.ByAgent, m.Version, m.Updated, m.UpdatedBy = actorKind(who) != "person", was.Version+1, now, who.Name
 	if m.Quiet = nil; m.ByAgent {
 		m.Quiet = keptQuiet(was, m)
 	}

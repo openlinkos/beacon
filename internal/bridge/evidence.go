@@ -18,6 +18,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vm"
+	"github.com/openlinkos/beacon/internal/watch"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
@@ -195,7 +196,7 @@ type RelatedAlert struct {
 	Service  string    `json:"service,omitempty"`
 	StartsAt time.Time `json:"starts_at"`
 	Acked    bool      `json:"acknowledged"`
-	// AckedBy is who has it, and AckedKind what they are: person, or agent or unattributed, whose
+	// AckedBy is who has it, and AckedKind what they are: person, agent, or unattributed, whose
 	// acknowledgement leaves people notified (acknowledged is false).
 	AckedBy   string `json:"acknowledged_by,omitempty"`
 	AckedKind string `json:"acknowledged_kind,omitempty"`
@@ -203,8 +204,8 @@ type RelatedAlert struct {
 }
 
 // ChangeView is a change event made just before the group started (changesBefore); Related says whether it is
-// about the group's service or one of its machines (empty: it is there for its time), Phase whether it came
-// before the group started or, told of a little late, while it fired or after it resolved.
+// about the group's service or one of its machines (empty: it is there for its time, which only an outage has),
+// Phase whether it came before the group started or, told of a little late, while it fired or after it resolved.
 type ChangeView struct {
 	store.Change
 	Related string `json:"related,omitempty"` // service or machine
@@ -777,24 +778,41 @@ func (b *Bridge) linkedMachines(g *store.Group) []string {
 	return slices.Compact(names)
 }
 
+// noOutage are the alerts that Beacon judges from a date or from its own accounts and records (package watch). No
+// deployment makes a lease run out or gives somebody a role, so that something else changed at the time says nothing
+// of them. ProbeLocationDown is not one of them: a location gone silent is an outage, and the change that cut it off
+// may name anything.
+var noOutage = []string{watch.AlertResource, watch.AlertOwner, watch.AlertSignIns, watch.AlertSecrets, watch.AlertReflected}
+
+// mayBeOutage reports whether an alert of g may be one: any but Beacon's own noOutage.
+func mayBeOutage(g *store.Group) bool {
+	return !fromRuleEngine(g) || slices.ContainsFunc(labelValues(g, "alertname"), func(name string) bool { return !slices.Contains(noOutage, name) })
+}
+
 // changesBefore lists the changes that may have caused g: those made in the window before g started, or told of
-// within changeLag after, whatever they are about; those about its services or machines first, then the newest.
-// One made later caused nothing here, and is in the list of changes.
+// within changeLag after; those about its services or machines first, then the newest. An outage has the others
+// of that time too, whatever they are about. One made later caused nothing here, and is in the list of changes.
 func (b *Bridge) changesBefore(g *store.Group, w Window, machines []string) []ChangeView {
 	svcs, until := b.groupServices(g), g.StartsAt.Add(changeLag)
 	if w.To.Before(until) {
 		until = w.To
 	}
-	out := []ChangeView{}
-	for _, c := range b.d.Store.Changes(store.ChangeFilter{From: w.From, To: until, Limit: 500}) {
-		v := ChangeView{Change: c, Phase: phase(g, c.Time)}
+	related := func(c store.Change) string {
 		switch {
 		case c.Service != "" && slices.Contains(svcs, c.Service):
-			v.Related = "service"
+			return "service"
 		case c.Machine != "" && slices.Contains(machines, c.Machine):
-			v.Related = "machine"
+			return "machine"
 		}
-		out = append(out, v)
+		return ""
+	}
+	f := store.ChangeFilter{From: w.From, To: until, Limit: 500}
+	if !mayBeOutage(g) {
+		f.Keep = func(c store.Change) bool { return related(c) != "" }
+	}
+	out := []ChangeView{}
+	for _, c := range b.d.Store.Changes(f) {
+		out = append(out, ChangeView{Change: c, Related: related(c), Phase: phase(g, c.Time)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Related != "" && out[j].Related == "" })
 	return out[:min(len(out), maxListed)]
