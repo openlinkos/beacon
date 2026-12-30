@@ -11,7 +11,7 @@ import (
 )
 
 // The routes for working an alert: the alerts in a state (and the history of resolved ones), one alert
-// with its evidence, timeline, silences and outcomes in one answer, notes on it, and the change events
+// with its evidence, record, silences and outcomes in one answer, notes on it, and the change events
 // around it. MCP's list_alerts and get_alert call the same bridge methods.
 
 func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -39,7 +39,7 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request, p store.Prin
 }
 
 func (s *Server) getAlert(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	d, err := s.Bridge.AlertDetail(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"), r.URL.Query().Get("cursor"))
+	d, err := s.Bridge.AlertDetail(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
 	if err != nil {
 		s.opError(w, err)
 		return

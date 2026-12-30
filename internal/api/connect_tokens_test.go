@@ -12,7 +12,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
@@ -141,20 +140,19 @@ func TestConnectTokens(t *testing.T) {
 		t.Errorf("revoking: %d %v", code, out)
 	}
 
-	// on the machine's timeline: made, used, revoked
-	page, err := e.Bridge.TimelineTrusted(context.Background(), bridge.TimelineQuery{From: time.Now().Add(-time.Hour), To: time.Now().Add(time.Minute),
-		Machines: []string{"edge-1"}})
-	if err != nil {
-		t.Fatal(err)
+	// in the operation log, on the machine: made, used, revoked
+	code, log := c.as(alice, "GET", "/api/v1/audit?machine=edge-1", "")
+	if code != 200 {
+		t.Fatalf("the log: %d %v", code, log)
 	}
 	seen := map[string]int{}
-	for _, ev := range page.Events {
-		if strings.HasPrefix(ev.Type, "connection_token_") && ev.Kind == bridge.KindConfig && ev.Machine == "edge-1" && ev.By == "alice" {
-			seen[ev.Type]++
+	for _, x := range log["entries"].([]any) {
+		if x := x.(map[string]any); x["actor"] == "alice" {
+			seen[asString(x["action"])]++
 		}
 	}
 	if seen["connection_token_create"] != 2 || seen["connection_token_use"] != 1 || seen["connection_token_revoke"] != 2 {
-		t.Errorf("timeline: %v", seen)
+		t.Errorf("the log: %v", seen)
 	}
 
 	// without the channel

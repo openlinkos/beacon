@@ -14,12 +14,13 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
 // TestAuditTellsNoPersonalName: what an item in someone's own vault is called reaches its owner and
-// nobody else, an administrator included, through the audit log, its search, its CSV, the timeline and
-// the timeline's export, for entries from before names were left out and since; the export's proof holds.
+// nobody else, an administrator included, through the audit log, its search, its CSV and the export of the
+// alert it was done for, for entries from before names were left out and since; the export's proof holds.
 // A collection's item has its name for who sees it.
 func TestAuditTellsNoPersonalName(t *testing.T) {
 	t.Parallel()
@@ -45,8 +46,10 @@ func TestAuditTellsNoPersonalName(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	c := client{t, srv}
+	run := testutil.GroupID() + "/d1" // all of it is done for the alert testutil fires
 	as := map[string]*browser{"alice": {c: c}, "bob": {c: c}, "carol": {c: c}}
 	for name, b := range as {
+		b.headers = map[string]string{store.RunHeader: run}
 		if code, out := b.do("POST", "/api/v1/sign-in", `{"username": "`+name+`", "password": "correct horse battery"}`); code != 200 {
 			t.Fatalf("signing in: %d %v", code, out)
 		}
@@ -69,6 +72,7 @@ func TestAuditTellsNoPersonalName(t *testing.T) {
 		{Actor: "bob", Via: "console", Action: "vault.send.create", Target: "s1", Detail: "Quokka letter"},
 		{Actor: "bob / codex", Via: "mcp", Action: "vault.item.read", Target: mine, Detail: "to pay the quokka", Reason: "quokka"},
 	} {
+		a.Run = run
 		if err := e.Store.Audit(a); err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +113,7 @@ func TestAuditTellsNoPersonalName(t *testing.T) {
 				t.Errorf("%s, read by %q: tells %q: %v, want %v", what, r.who, word, got, may)
 			}
 		}
-		for what, path := range map[string]string{"the log": "/api/v1/audit?limit=200", "as CSV": "/api/v1/audit?format=csv", "the timeline": "/api/v1/timeline?limit=200"} {
+		for what, path := range map[string]string{"the log": "/api/v1/audit?limit=200", "as CSV": "/api/v1/audit?format=csv"} {
 			b := raw(r.who, token, "GET", path)
 			tells(what, b, "quokka", r.mine)
 			tells(what, b, "shared switch", r.shared)
@@ -128,7 +132,7 @@ func TestAuditTellsNoPersonalName(t *testing.T) {
 			}
 		}
 
-		files := unzip(t, raw(r.who, token, "POST", "/api/v1/timeline/export"))
+		files := unzip(t, raw(r.who, token, "POST", "/api/v1/alerts/"+testutil.GroupID()+"/export"))
 		for name, b := range files {
 			if !r.mine && strings.Contains(strings.ToLower(string(b)), "quokka") {
 				t.Errorf("the export's %s, for %q, tells the name", name, r.who)

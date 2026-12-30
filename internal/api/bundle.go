@@ -22,21 +22,24 @@ import (
 	beaconversion "github.com/openlinkos/beacon/internal/version"
 )
 
-// The incident bundle: one zip with what the timeline of a window holds, for a reader who was not there
-// (an auditor, a post-mortem, another agent): the timeline itself, each session's recording and
-// transcript and its commands' outputs, the files' diffs, the audit entries with the chain's links to
-// the nearest signed checkpoint, and a manifest with the SHA-256 of every file and how to check them.
-// It holds what its reader may see, as the timeline does, and its export is on the audit log before it
-// is given.
+// The incident bundle: one zip with what there is of one alert, for a reader who was not there (an auditor, a
+// post-mortem, another agent): the alert with its own record and its evidence; the sessions of the agent runs for
+// it, with each one's recording, transcript and commands' outputs; their command records and file transfers, with
+// the files' diffs; the audit entries on the alert and of those runs, with the chain's links to the nearest signed
+// checkpoint; and a manifest with the SHA-256 of every file and how to check them. It holds what its reader may
+// see, as the alert and the lists of sessions, commands, file transfers and the audit log show it, and its export
+// is on the audit log before it is given.
 
 // Bounds of a bundle.
 const (
-	MaxBundleBytes  = 256 << 20 // the files' content, before compression
-	MaxBundleEvents = 20000     // the timeline's events
+	MaxBundleBytes   = 256 << 20 // the files' content, before compression
+	MaxBundleEntries = 20000     // the sessions, commands, file transfers and audit entries it lists, together
 )
 
-// BundleFormat names the bundle's layout, in its manifest.
-const BundleFormat = "beacon-incident-bundle/1"
+// BundleFormat names the bundle's layout, in its manifest. The first, up to v0.3.0-rc.75, was of a
+// window in time: one file of its events in place of alert.json, sessions.json, commands.json and
+// file-transfers.json, and in the manifest the query it was asked with. How audit/ is checked is the same in both.
+const BundleFormat = "beacon-incident-bundle/2"
 
 // maxBundleBytes is the bound a bundle is held to: MaxBundleBytes, which tests lower.
 var maxBundleBytes = MaxBundleBytes
@@ -56,26 +59,28 @@ type BundleOmission struct {
 
 // Manifest is a bundle's MANIFEST.json.
 type Manifest struct {
-	Format   string           `json:"format"`
-	Created  time.Time        `json:"created"`
-	By       string           `json:"by"`
-	Via      string           `json:"via"`
-	Beacon   string           `json:"beacon"`
-	Query    TimelineInput    `json:"query"`
-	Window   bridge.Window    `json:"window"`
-	Events   int              `json:"events"`
-	Sessions int              `json:"sessions"`
-	Cut      bool             `json:"cut"`
-	Why      []string         `json:"cut_reasons,omitempty"`
-	Omitted  []BundleOmission `json:"omitted,omitempty"`
-	Files    []BundleFile     `json:"files"`
-	Verify   []string         `json:"verify"`
+	Format    string           `json:"format"`
+	Created   time.Time        `json:"created"`
+	By        string           `json:"by"`
+	Via       string           `json:"via"`
+	Beacon    string           `json:"beacon"`
+	Alert     string           `json:"alert"`  // the alert group's id
+	Window    bridge.Window    `json:"window"` // the evidence's; what the lists hold began, or was recorded, from its start on
+	Sessions  int              `json:"sessions"`
+	Commands  int              `json:"commands"`
+	Transfers int              `json:"file_transfers"`
+	Audit     int              `json:"audit_entries"`
+	Cut       bool             `json:"cut"`
+	Why       []string         `json:"cut_reasons,omitempty"`
+	Omitted   []BundleOmission `json:"omitted,omitempty"`
+	Files     []BundleFile     `json:"files"`
+	Verify    []string         `json:"verify"`
 }
 
 // bundleVerify says how to check a bundle.
 var bundleVerify = []string{
 	"Every file but this manifest is listed under files with its SHA-256: compute it (sha256sum or shasum -a 256) and compare.",
-	"audit/entries.json holds the audit entries of the timeline as the audit log's hash chain keeps them. An entry's hash is the SHA-256, " +
+	"audit/entries.json holds the audit entries on the alert and of the agent runs for it as the audit log's hash chain keeps them. An entry's hash is the SHA-256, " +
 		"hex-encoded, of: the bytes \"beacon/event/v1\" and a zero byte; seq as 8 bytes, big-endian; time_unix_nano as 8 bytes, big-endian; " +
 		"then actor, on_behalf, via, action, object, detail, reason, context, ip, client and prev_hash, each as its length in 4 bytes, " +
 		"big-endian, followed by its UTF-8 bytes. Compute it and compare it with hash. An entry marked redacted has fields you may not " +
@@ -145,93 +150,150 @@ func (b *bundle) json(name string, v any) {
 	b.add(name, append(data, '\n'))
 }
 
-// exportTimeline answers with the bundle of the timeline its body chooses (the timeline's filters, as
-// JSON; none for the last hour).
-func (s *Server) exportTimeline(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	in, ok := readTimelineBody(w, r)
-	if !ok {
-		return
+// bundled is what a bundle lists beside the alert, the oldest first.
+type bundled struct {
+	sessions  []sshgate.SessionView
+	commands  []store.CommandRecord
+	transfers []store.TransferRecord
+	audit     []uint64 // the entries' numbers
+	cut       []string // the lists that hold more than there was room for
+}
+
+// upTo reads a list part by part, at most limit entries of it; more says that it has others. Each call of next
+// gives the part after the one before, of at most n entries, and whether there is another.
+func upTo[T any](limit int, next func(n int) ([]T, bool, error)) (all []T, more bool, err error) {
+	all = []T{}
+	for more = true; more && len(all) <= limit; {
+		var part []T
+		if part, more, err = next(min(limit+1-len(all), 1000)); err != nil {
+			return nil, false, err
+		}
+		all = append(all, part...)
 	}
-	if in.After != "" { // an export is of a window, proven by its files
-		writeError(w, http.StatusBadRequest, "bad_input", "an export is of a window: give from and to, not after")
-		return
+	if len(all) > limit {
+		return all[:limit], true, nil
 	}
-	in.Cursor, in.Limit = "", bridge.MaxTimelineLimit
-	q, err := in.Query()
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
-		return
+	return all, more, nil
+}
+
+// bundled reads, as p may see them, the sessions, the commands and the file transfers of the agent runs for the
+// alert id since from, and the audit entries on it and of those runs.
+func (s *Server) bundled(ctx context.Context, p store.Principal, id string, from time.Time) (out bundled, err error) {
+	var more bool
+	left := MaxBundleEntries
+	read := func(what string, n int) {
+		if left -= n; more {
+			out.cut = append(out.cut, what)
+		}
 	}
+	if s.SSH != nil {
+		f := sshgate.SessionFilter{Alert: id, From: from}
+		if out.sessions, more, err = upTo(left, func(n int) ([]sshgate.SessionView, bool, error) {
+			f.Limit = n
+			page, err := s.SSH.SessionPage(ctx, p, f)
+			if err != nil || len(page.Sessions) == 0 {
+				return nil, false, err
+			}
+			f.Before = page.Sessions[len(page.Sessions)-1].ID // the newest come first
+			return page.Sessions, len(page.Sessions) == n, nil
+		}); err != nil {
+			return out, err
+		}
+		slices.Reverse(out.sessions)
+		read("sessions", len(out.sessions))
+		c := store.RecordFilter{Alert: id, From: from, Resume: true}
+		if out.commands, more, err = upTo(left, func(n int) ([]store.CommandRecord, bool, error) {
+			c.Limit = n
+			page, err := s.SSH.Commands(p, c)
+			if err != nil {
+				return nil, false, err
+			}
+			c.ResumeAfter = *page.Resume
+			return page.Commands, page.More, nil
+		}); err != nil {
+			return out, err
+		}
+		slices.SortStableFunc(out.commands, func(a, b store.CommandRecord) int { return a.Time.Compare(b.Time) })
+		read("commands", len(out.commands))
+		t := store.RecordFilter{Alert: id, From: from, Resume: true}
+		if out.transfers, more, err = upTo(left, func(n int) ([]store.TransferRecord, bool, error) {
+			t.Limit = n
+			page, err := s.SSH.Transfers(p, t)
+			if err != nil {
+				return nil, false, err
+			}
+			t.ResumeAfter = *page.Resume
+			return page.Transfers, page.More, nil
+		}); err != nil {
+			return out, err
+		}
+		slices.SortStableFunc(out.transfers, func(a, b store.TransferRecord) int { return a.Time.Compare(b.Time) })
+		read("file transfers", len(out.transfers))
+	}
+	if out.audit, more, err = s.Bridge.AlertAudit(id, from, left); err != nil {
+		return out, err
+	}
+	read("audit entries", len(out.audit))
+	return out, nil
+}
+
+// exportAlert answers with the bundle of an alert; before is how long before it started the evidence's window
+// opens, as when it is read.
+func (s *Server) exportAlert(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	who := bridge.ActorOf(p, viaOf(r))
+	var err error
 	if who.Run, who.Reason, err = RunOf(r.Header); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 		return
 	}
-	ctx := r.Context()
-	var first bridge.TimelinePage
-	var evs []bridge.Event
-	var why []string
-	for {
-		page, err := s.Bridge.TimelineRecords(ctx, p, q)
-		if err != nil {
-			s.timelineError(w, err)
-			return
-		}
-		if q.Cursor == "" {
-			first = page
-		}
-		evs = append(evs, page.Events...)
-		if page.Next == "" {
-			break
-		}
-		if len(evs) >= MaxBundleEvents {
-			why = append(why, fmt.Sprintf("the timeline holds more than %d events: the bundle has the first of them", MaxBundleEvents))
-			break
-		}
-		q.Cursor = page.Next
+	ctx, id := r.Context(), r.PathValue("id")
+	d, err := s.Bridge.AlertExport(ctx, p, id, r.URL.Query().Get("before"))
+	if err != nil {
+		s.opError(w, err)
+		return
 	}
-	if err := s.Bridge.RecordExport(ctx, who, exportDetail(in, first.Window, len(evs))); err != nil {
+	from := d.Evidence.Window.From
+	l, err := s.bundled(ctx, p, id, from)
+	if err != nil {
+		s.opError(w, err)
+		return
+	}
+	var why []string
+	if len(l.cut) > 0 {
+		why = append(why, fmt.Sprintf("a bundle lists at most %d entries: there are more %s", MaxBundleEntries, strings.Join(l.cut, ", ")))
+	}
+	if err := s.Bridge.RecordExport(ctx, who, id, fmt.Sprintf("%d sessions; %d commands; %d file transfers; %d audit entries",
+		len(l.sessions), len(l.commands), len(l.transfers), len(l.audit))); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", "the export could not be put on the audit log, so it was not made")
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="beacon-timeline-%s.zip"`, first.Window.From.UTC().Format("20060102-150405")))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="beacon-alert-%s.zip"`, d.Alert.StartsAt.UTC().Format("20060102-150405")))
 	b := &bundle{zw: zip.NewWriter(w), left: maxBundleBytes}
-	b.json("timeline.json", struct {
-		Window    bridge.Window      `json:"window"`
-		Alert     *bridge.AlertBrief `json:"alert,omitempty"`
-		Kinds     []string           `json:"kinds"`
-		Untrusted bridge.Untrusted   `json:"untrusted"`
-		Events    []bridge.Event     `json:"events"`
-	}{first.Window, first.Alert, first.Kinds, first.Untrusted, evs})
-	sessions := sessionsOf(evs)
-	if s.SSH != nil {
-		for _, id := range sessions {
-			s.bundleSession(ctx, b, p, id)
+	b.json("alert.json", d)
+	b.json("sessions.json", l.sessions)
+	b.json("commands.json", l.commands)
+	b.json("file-transfers.json", l.transfers)
+	for _, v := range l.sessions {
+		s.bundleSession(ctx, b, p, v.ID)
+	}
+	for _, t := range l.transfers {
+		if !t.Diff {
+			continue
 		}
-		for _, e := range evs {
-			if e.Kind == bridge.KindFile && e.Diff && e.Transfer != 0 {
-				name := "diffs/" + strconv.FormatUint(e.Transfer, 10) + ".diff"
-				switch d, err := s.SSH.TransferDiffFor(ctx, p, e.Transfer); {
-				case err != nil:
-					b.miss(name, "the file transfer was deleted, or its detail is not open to whoever made the export")
-				case d.Diff == "":
-					b.miss(name, cmp.Or(d.Note, "the diff is empty"))
-				default:
-					b.add(name, []byte(d.Diff))
-				}
-			}
+		name := "diffs/" + strconv.FormatUint(t.Seq, 10) + ".diff"
+		switch d, err := s.SSH.TransferDiffFor(ctx, p, t.Seq); {
+		case err != nil:
+			b.miss(name, "the file transfer was deleted, or its detail is not open to whoever made the export")
+		case d.Diff == "":
+			b.miss(name, cmp.Or(d.Note, "the diff is empty"))
+		default:
+			b.add(name, []byte(d.Diff))
 		}
 	}
-	var seqs []uint64
-	for _, e := range evs {
-		if e.Audit != 0 {
-			seqs = append(seqs, e.Audit)
-		}
-	}
-	if len(seqs) > 0 {
-		proof, err := s.Bridge.AuditProofFor(p, seqs)
+	if len(l.audit) > 0 {
+		proof, err := s.Bridge.AuditProofFor(p, l.audit)
 		if err != nil {
 			why = append(why, "the audit log's chain could not be read: audit/ is incomplete")
 		}
@@ -257,40 +319,18 @@ func (s *Server) exportTimeline(w http.ResponseWriter, r *http.Request, p store.
 		why = append(why, fmt.Sprintf("the bundle reached its bound of %d bytes: the files under omitted are left out", maxBundleBytes))
 	}
 	if b.missed {
-		why = append(why, "some of what the timeline names was not there to read: omitted says what and why")
+		why = append(why, "some of what the lists name was not there to read: omitted says what and why")
 	}
-	b.write("MANIFEST.json", manifest(b, who, in, first.Window, len(evs), len(sessions), why))
+	m, _ := json.MarshalIndent(Manifest{Format: BundleFormat, Created: time.Now().UTC(), By: who.Name, Via: who.Via, Beacon: beaconversion.Version, Alert: id,
+		Window: d.Evidence.Window, Sessions: len(l.sessions), Commands: len(l.commands), Transfers: len(l.transfers), Audit: len(l.audit),
+		Cut: len(why) > 0, Why: why, Omitted: b.omitted, Files: b.files, Verify: bundleVerify}, "", "  ")
+	b.write("MANIFEST.json", append(m, '\n'))
 	if b.err == nil {
 		b.err = b.zw.Close()
 	}
 	if b.err != nil {
-		s.Log.Warn("timeline export cut short", "err", b.err)
+		s.Log.Warn("an alert's export was cut short", "err", b.err)
 	}
-}
-
-func manifest(b *bundle, who bridge.Actor, in TimelineInput, w bridge.Window, events, sessions int, why []string) []byte {
-	in.Cursor, in.Limit = "", 0
-	m := Manifest{Format: BundleFormat, Created: time.Now().UTC(), By: who.Name, Via: who.Via, Beacon: beaconversion.Version, Query: in, Window: w,
-		Events: events, Sessions: sessions, Cut: len(why) > 0, Why: why, Omitted: b.omitted, Files: b.files, Verify: bundleVerify}
-	data, _ := json.MarshalIndent(m, "", "  ")
-	return append(data, '\n')
-}
-
-// exportDetail says what an export covered, for its audit entry.
-func exportDetail(in TimelineInput, w bridge.Window, events int) string {
-	parts := []string{w.From.UTC().Format(time.RFC3339) + " to " + w.To.UTC().Format(time.RFC3339), strconv.Itoa(events) + " events"}
-	for name, v := range map[string]string{"alert": in.Alert, "run": in.Run, "actor": in.Actor, "cluster": in.Cluster, "database": in.Database} {
-		if v != "" {
-			parts = append(parts, name+" "+v)
-		}
-	}
-	if len(in.Machines) > 0 {
-		parts = append(parts, "machines "+strings.Join(in.Machines, ","))
-	}
-	if len(in.Kinds) > 0 {
-		parts = append(parts, "kinds "+strings.Join(in.Kinds, ","))
-	}
-	return strings.Join(parts, "; ")
 }
 
 // bundleSession adds a session's recording, its transcript and its commands' outputs, when p may see

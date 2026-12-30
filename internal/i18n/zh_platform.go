@@ -773,7 +773,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Turn on":                                                                           "开启",
 	"Use authenticator app":                                                             "改用身份验证器",
 
-	// What each entry of the audit log records, as the timeline calls it (its action stays in the API).
+	// What each entry of the audit log records, as the console calls it (its action stays in the API).
 	"Access rule changed":                   "授权规则已修改",
 	"Access rule made":                      "已创建授权规则",
 	"Access rule removed":                   "授权规则已删除",
@@ -801,7 +801,6 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"App sign-in revoked for a reused code": "授权码被重复使用，已撤销应用登录",
 	"App sign-in revoked":                   "已撤销应用登录",
 	"App token revoked":                     "应用令牌已撤销",
-	"Audit entry":                           "操作日志",
 	"Authenticator replaced":                "已换用新的身份验证器",
 	"Browser extension connected":           "浏览器扩展已连接",
 	"Browser extension disconnected":        "浏览器扩展已断开",
@@ -904,7 +903,6 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Signed in to the console":              "登录了控制台",
 	"Signed out of the console":             "退出了控制台",
 	"Test email sent":                       "已发送测试邮件",
-	"Timeline exported":                     "时间线已导出",
 	"Token claimed":                         "令牌已认领",
 	"Token made":                            "已创建令牌",
 	"Token renewed":                         "令牌已续期",
@@ -948,38 +946,22 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Breaches checked":                         "已查询数据泄露",
 	"Exposed passwords checked":                "已检查泄露的密码",
 
-	// Audit › Timeline: what happened, and the incident bundle
-	"%s exported the record of what happened (%s) via %s": "%[1]s 经%[3]s导出了发生经过的记录（%[2]s）",
-	"Export as a zip":               "导出为 zip",
-	"Buzzed":                        "飞书加急",
-	"Cluster":                       "集群",
-	"Configuration":                 "配置",
-	"Diff":                          "差异",
-	"Everything this agent run did": "这次 Agent 运行做过的一切",
-	"It printed nothing.":           "没有任何输出。",
-	"Kinds":                         "类别",
-	"Kubernetes request":            "Kubernetes 请求",
-	"Kubernetes requests":           "Kubernetes 请求",
-	"Kubernetes":                    "Kubernetes",
-	"Nothing on record here":        "这里没有记录",
-	"Notification":                  "通知",
-	"Open the alert":                "打开告警",
+	// Records: what happened, a command's output, a file's diff, and the incident bundle
+	"Export as a zip":     "导出为 zip",
+	"Cluster":             "集群",
+	"Configuration":       "配置",
+	"It printed nothing.": "没有任何输出。",
+	"Kubernetes request":  "Kubernetes 请求",
+	"Kubernetes":          "Kubernetes",
 	"Read a session's transcript and recording state, one command's output in pages, or a file's diff.": "读取会话的转录与录像状态、分页读取某条命令的输出，或某个文件的差异。",
-	"Read what happened in a window, by machine, cluster, actor, agent run or alert.":                   "按机器、集群、操作者、Agent 运行或告警，读取一段时间内发生的事。",
 	"SHA-256 before": "修改前 SHA-256",
-	"SQL":            "SQL",
 	"Schedule a maintenance window, or end one early or call it off (end).": "安排计划维护，或提前结束、取消一次维护（end）。",
-	"Show later events":                     "显示更晚的事件",
-	"Show more":                             "显示更多",
-	"Show stderr":                           "显示标准错误",
-	"Last hour by default, at most 7 days.": "默认最近一小时，最长 7 天。",
-	"after":                                 "修改后",
-	"run {run}":                             "运行 {run}",
-	"why: {reason}":                         "原因：{reason}",
+	"Show more":     "显示更多",
+	"Show stderr":   "显示标准错误",
+	"after":         "修改后",
+	"why: {reason}": "原因：{reason}",
 
-	// A screenshot on the timeline.
-	"Screenshot":          "截图",
-	"Open the screenshot": "打开截图",
+	// A screenshot on an alert's page.
 
 	// The sign-in page of a Beacon without accounts.
 	"No accounts yet. To make the first owner, run this on Beacon’s machine:": "还没有账号。要创建第一个所有者，请在 Beacon 所在的机器上执行：",
@@ -1123,7 +1105,6 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"{count} attempts":                             "尝试 {count} 次",
 	"{count} breaches found":                       "发现 {count} 次泄露",
 	"{count} did not answer":                       "{count} 个未响应",
-	"{count} events":                               "{count} 个事件",
 	"{count} failing ({reasons})":                  "{count} 个失败（{reasons}）",
 	"{count} grants":                               "{count} 项授权",
 	"{count} collections":                          "{count} 个集合",
@@ -1181,4 +1162,10 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Feishu app creation ended":                             "停止创建飞书应用",
 	"Feishu app {app} connected, with the recipient {name}": "已连接飞书应用 {app}，接收人为 {name}",
 	"Started by {who}":                                      "由 {who} 发起",
+
+	// an alert's export
+	"Alert exported":            "已导出告警",
+	"%s exported \"%s\" via %s": "%[1]s 经%[3]s导出了「%[2]s」",
+	// The operation log's word for an export of the records (platform/audit-words.ts).
+	"Records exported": "已导出记录",
 }

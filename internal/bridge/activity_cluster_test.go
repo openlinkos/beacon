@@ -1,24 +1,19 @@
 package bridge
 
 import (
-	"context"
 	"strings"
 	"testing"
 
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// TestTimelineClusterPages: a request to a cluster, and a session in a pod, name the cluster and the
+// TestActivityClusterPages: a request to a cluster, and a session in a pod, name the cluster and the
 // console's page of what they touched.
-func TestTimelineClusterPages(t *testing.T) {
+func TestActivityClusterPages(t *testing.T) {
 	e := newEnv(t)
 	records(t, e)
-	page, err := e.b.TimelineTrusted(context.Background(), TimelineQuery{Cluster: "prod"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	pages := map[string]string{}
-	for _, ev := range page.Events {
+	for _, ev := range sinceAnHour(t, e, nil, KindSession, KindKube) {
 		if ev.Cluster != "prod" {
 			t.Errorf("%s names cluster %q", ev.Kind, ev.Cluster)
 		}

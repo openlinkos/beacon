@@ -53,7 +53,7 @@ func resolvedHookEnv(t *testing.T, delay time.Duration) (*env, resolvedHookRecei
 }
 
 // The resolved call waits the hook's resolved_after, so that the closing note the agent's first run
-// writes right after its fix is on the timeline when the agent hears of the end; and it tells the agent
+// writes right after its fix is on the alert's record when the agent hears of the end; and it tells the agent
 // which call woke it, and whether that run may still be going.
 func TestResolvedCallWaits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -111,12 +111,8 @@ func TestResolvedCallWaits(t *testing.T) {
 		if g, _ = e.st.Group(id); g.Agents[1].Status != "ok" || !g.Agents[1].Done.Equal(due) {
 			t.Errorf("the call is recorded at its due time: %+v", g.Agents[1])
 		}
-		tl, err := e.b.Timeline(ctx, id, "")
-		if err != nil {
-			t.Fatal(err)
-		}
 		var kinds []string
-		for _, ev := range tl.Events {
+		for _, ev := range recordOf(t, e.b, id) {
 			kinds = append(kinds, ev.Kind)
 		}
 		if got := strings.Join(kinds, " "); got != "started notified agent resolved notification note agent" {

@@ -66,12 +66,8 @@ func TestAgentRunReportSurvivesTheHookResponse(t *testing.T) {
 	if err := e.b.HandleWebhook(ctx, hook("resolved", "critical", "f1")); err != nil {
 		t.Fatal(err)
 	}
-	timeline, err := e.b.Timeline(ctx, id, "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var runs []Event
-	for _, event := range timeline.Events {
+	for _, event := range recordOf(t, e.b, id) {
 		if event.Kind == "agent_run" && event.ID == c.Delivery {
 			runs = append(runs, event)
 		}

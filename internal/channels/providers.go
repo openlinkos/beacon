@@ -490,7 +490,7 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		case "resolved":
 			kind = "RECOVERY"
 		case "test":
-			kind = "INFO" // on the timeline, without an incident
+			kind = "INFO" // recorded there, without an incident
 		}
 		return post(ctx, "splunk_oncall", http.MethodPost, all["rest_url"], "application/json",
 			asJSON(map[string]any{"message_type": kind, "entity_id": incidentKey(m), "entity_display_name": trunc(m.Title, 250),

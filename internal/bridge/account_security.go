@@ -244,6 +244,12 @@ func (b *Bridge) signInsOf(who Actor, f store.SignInFilter) (store.SignInFilter,
 	return f, nil
 }
 
+// MayReadSignIns is why who reads nothing of the sign-in log, if that is so.
+func (b *Bridge) MayReadSignIns(who Actor) error {
+	_, err := b.signInsOf(who, store.SignInFilter{})
+	return err
+}
+
 // SignIns reads the sign-in log, as much of it as who may read (signInsOf).
 func (b *Bridge) SignIns(who Actor, f store.SignInFilter) ([]store.SignIn, int, error) {
 	f, err := b.signInsOf(who, f)

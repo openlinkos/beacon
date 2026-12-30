@@ -336,7 +336,7 @@ rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"
   jq -e '.result.serverInfo.name != null' >/dev/null
 # MCP offers the tools agents work with, named after what they already do, and nothing else.
 rpc '{"jsonrpc":"2.0","id":60,"method":"tools/list"}' |
-  jq -e '[.result.tools[].name] | length == 38 and (. as $tools | ["whoami", "list_alerts", "get_alert", "ack_alert",
+  jq -e '[.result.tools[].name] | length == 37 and (. as $tools | ["whoami", "list_alerts", "get_alert", "ack_alert",
     "add_note", "probe_now", "list_monitors", "get_monitor", "list_machines", "run_command", "search_files",
     "list_sessions", "get_session", "list_secrets", "use_secret", "save_secret", "delete_secret", "raise_alert",
     "request_input", "request_access", "get_setup", "search_api", "call_api"] | all(. as $t | $tools | index($t)))' >/dev/null
@@ -433,7 +433,10 @@ retained_designated_machine() {
 retained_designated_machine
 curl -fsS -b "$work/cookies" "$status_url/api/v1/alerts/$alert" |
   jq -e '.evidence.designated_machines == [{service:"drill",name:"target"}]' >/dev/null
-run=$(rpc '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_command","arguments":{"machine":"target","command":"id -un"}}}')
+# The Agent names the run the alert started, so its session is listed with the alert.
+agent_run="$alert/$(jq -er '.delivery' "$work/hook.json")"
+run=$(jq -nc --arg run "$agent_run" '{jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"run_command",arguments:{machine:"target",command:"id -un",run:$run}}}')
+run=$(rpc "$run")
 jq -e '.result.structuredContent | .exit_code == 0 and .stdout == "beacon\n"' <<< "$run" >/dev/null
 session=$(jq -er '.result.structuredContent.session' <<< "$run")
 curl -fsS "$status_url/api/v1/sessions/$session/recording" -H "Authorization: Bearer $token" > "$work/recording"
@@ -481,7 +484,7 @@ retained_exercise_origin
 current_check=
 printf 'Fresh installation, Agent MCP, SSH recording and recovered drill passed in %ss\n' "$((SECONDS - start))"
 smoke_session_access "$session" "$host:22303"
-smoke_page_link_revocation "$alert" "$session"
+smoke_page_link_revocation "$alert" "$session" "$agent_run"
 smoke_session_evidence "$session"
 smoke_scoped_search
 
@@ -556,7 +559,7 @@ printf 'REST and MCP retained the same started episode while open, after resolut
 retained_designated_machine
 printf 'The designated response machine kept probe targets identical and stayed visible in the incident after cold restore.\n'
 curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
-  jq -e --arg note "$note_text" 'any(.timeline.events[]; .kind == "note" and .text == $note)' >/dev/null
+  jq -e --arg note "$note_text" 'any(.record[]; .kind == "note" and .text == $note)' >/dev/null
 curl -fsS "$status_url/api/v1/sessions/$session/recording" -H "Authorization: Bearer $token" > "$work/restored-recording"
 cmp "$work/recording" "$work/restored-recording"
 # The fresh console session offers the replay and plays the same recording.

@@ -12,7 +12,7 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
                                                                                   ▼
 人 ◀── 卡片、通知渠道、Pushover ◀── 告警通知 ◀── 路由（分组、抑制、静默）◀──────────── 网关 ◀── CI、Flux（变更事件）
 机器、Agent ◀── 作业、Webhook、GitHub 工作流 ◀── 告警通知（自愈规则，有新告警时）
-人（控制台）、Agent（REST /api/v1、MCP /mcp）──▶ 告警通知（检测结果、时间线、备注）、存储、堡垒机
+人（控制台）、Agent（REST /api/v1、MCP /mcp）──▶ 告警通知（检测结果、处理记录、备注）、存储、堡垒机
 人、Agent ──▶ ssh、scp、sftp、rsync（17002 端口）──▶ 堡垒机 ──▶ 机器（五分钟有效的证书，每次会话都录像）
 人、Agent ──▶ kubectl（/k8s/CLUSTER，17001 端口）──▶ Kubernetes 代理 ──▶ 集群（凭据由 Beacon 保管）
 ```
@@ -92,11 +92,12 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 
 人可以授权 Agent 接替自己的工作。Agent 能做的事不超出所有者的角色，每次请求时重新核对。它用 MCP 的 OAuth 或令牌登录。
 
-- **REST 和 MCP**：`add_note`、`ack_alert` 和 `silence_alert` 会修改告警，每次都记入操作日志，并同步到告警群。`get_alert` 返回告警开始前 30 分钟起的：
+- **REST 和 MCP**：`add_note`、`ack_alert` 和 `silence_alert` 会修改告警，每次都记入操作日志，并同步到告警群。`get_alert` 返回：
   - 每个拨测节点的结果和失败原因（来自 VictoriaMetrics）；
   - 同一故障域里的其他告警；
-  - 故障前的变更事件；
-  - 人和 Agent 已经做过的操作。
+  - 告警开始前 30 分钟到开始后 10 分钟的变更事件；
+  - 告警的处理记录：通知、认领、静默、备注、作业和 Agent；
+  - 告警启动的 Agent 的会话。其他记录在各自的列表里，按机器、成员、Agent 或一次运行筛选。
 - **按需检测**：`probe_now` 把请求放进内存里的队列，拨测节点通过网关长轮询领取（每次最长 55 秒），检测后推送样本并交回结果。调用默认等待 45 秒，最长 90 秒。
 - **机器**：通过堡垒机登录，见下一节。
 - **凭据**：令牌可以在到期前续期（`POST /api/v1/tokens/{name}/renew`，每天最多一次），OAuth 客户端自己刷新访问令牌。
@@ -145,7 +146,7 @@ Beacon 连不到的机器，用 `ssh -R` 和为它登记的密钥主动连出，
 | `internal/probenow` | 按需检测：保存请求的队列，网关的长轮询从中取请求，`probe_now` 在上面等结果 |
 | `internal/exercise` | 核实演练中的故障确实来自 Beacon 自己的演练地址 |
 | `internal/router` | 代替 Alertmanager：分组、`group_wait` 和 `group_interval`、`resolve_timeout`、抑制、静默和 Watchdog；告警组在重启后保留 |
-| `internal/bridge` | 告警通知：通知人（卡片、认领、静默、升级、飞书额度、就绪状态、healthchecks.io 的 ping），自愈规则（作业、Webhook、GitHub 工作流），Agent 的读写（检测结果、时间线、备注、变更事件、清理不可信文本） |
+| `internal/bridge` | 告警通知：通知人（卡片、认领、静默、升级、飞书额度、就绪状态、healthchecks.io 的 ping），自愈规则（作业、Webhook、GitHub 工作流），Agent 的读写（告警的检测结果和处理记录、备注、变更事件、清理不可信文本） |
 | `internal/feishu`、`internal/notify`、`internal/telegram`、`internal/slack` | 飞书应用（卡片、长连接、飞书加急）；Pushover、Bark 和群自定义机器人；在 Telegram 和 Slack 里处理告警所用的接口 |
 | `internal/monitor`、`internal/monitors` | 监控项：各种类型、转换成检测目标、判断检测结果；REST 和 MCP 对监控项的操作 |
 | `internal/watch` | 监控项之外由 Beacon 自己判断的告警：拨测节点停止上报（`ProbeLocationDown`）和资源即将到期（`ResourceExpiring`）。`deploy/rules` 里没有对应的规则。vmalert 仍在使用 rc.66 或更早版本的规则文件时，两边同时触发只算一条告警 |

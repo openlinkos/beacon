@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// The console's timeline says what each entry of the audit log records in words, by its action
-// (auditWords in frontend/src/areas/platform/timeline.tsx), rather than one label for all of them; the
+// The console says what each entry of the audit log records in words, by its action
+// (auditWords in frontend/src/areas/platform/audit-words.ts), rather than one label for all of them; the
 // action itself stays in the API for agents. Every action the code writes as a literal, as an entry's
 // Action or as the action an entry is given (action := "enroll"), has its words there; the vault's
 // have their own (vaultActionWords), and a session's, a cluster request's and a database session's are
@@ -23,13 +23,13 @@ var (
 )
 
 func TestAuditActionsHaveWords(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "areas", "platform", "timeline.tsx"))
+	src, err := os.ReadFile(filepath.Join(repoRoot, "frontend", "src", "areas", "platform", "audit-words.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	block := auditWordsBlock.FindSubmatch(src)
 	if block == nil {
-		t.Fatal("timeline.tsx has no auditWords")
+		t.Fatal("audit-words.ts has no auditWords")
 	}
 	words := map[string]bool{}
 	for _, m := range auditWordsKey.FindAllSubmatch(block[1], -1) {
@@ -76,7 +76,7 @@ func TestAuditActionsHaveWords(t *testing.T) {
 		})
 	}
 	for action, where := range missing {
-		t.Errorf("audit action %q (%s) has no words in the timeline's auditWords", action, where)
+		t.Errorf("audit action %q (%s) has no words in the console's auditWords", action, where)
 	}
 }
 

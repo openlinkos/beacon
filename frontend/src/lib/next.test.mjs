@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { nextPage } from './next.ts'
 
 test('a page of the console is gone to as it is named', () => {
-  for (const next of ['/workspace/', '/workspace/alerts/0cdfbada62dd?tab=timeline', '/workspace/sessions/20261102-1?tab=replay#t=12.5', '/console/alerts/0cdfbada62dd/episodes/0123456789abcdef',
+  for (const next of ['/workspace/', '/workspace/alerts/0cdfbada62dd?tab=record', '/workspace/sessions/20261102-1?tab=replay#t=12.5', '/console/alerts/0cdfbada62dd/episodes/0123456789abcdef',
     '/console', '/oauth/authorize?client_id=a&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb']) assert.equal(nextPage(next), next)
 })
 

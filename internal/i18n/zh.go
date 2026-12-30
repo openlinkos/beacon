@@ -19,7 +19,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 
 	// Pushover incident response.
 	"Pushover cancellation pending. The earlier page may still repeat.": "正在取消 Pushover 紧急通知。此前发出的通知可能仍会重复响铃。",
-	"Pushover confirmed cancellation of the page.":                      "Pushover 已确认取消这条紧急通知。",
 	"The retry window for the Pushover page has ended.":                 "这条 Pushover 紧急通知的重试时限已结束。",
 	"Pushover cancellation could not be verified.":                      "无法确认 Pushover 紧急通知已取消。",
 	"No cancellation result is recorded for the Pushover page.":         "这条 Pushover 紧急通知没有取消结果。",
@@ -27,7 +26,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Pushover cancellation attempt failed":                              "Pushover 紧急通知取消失败",
 	"Pushover reported a device acknowledgement":                        "Pushover 已报告设备回应",
 	"Pushover reported a device acknowledgement at %s":                  "Pushover 已于 %s 报告设备回应",
-	"Earlier Pushover device acknowledgement at %s":                     "Pushover 曾于 %s 报告设备回应",
 	"Awaiting a person to take over":                                    "等待接手",
 
 	// Private alert and session share links.
@@ -82,15 +80,11 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Acknowledged by %s at %s via %s":      "%[1]s 于 %[2]s 经%[3]s认领",
 	"Agent acknowledgement from %s at %s via %s": "%[1]s 于 %[2]s 经%[3]s记录了 Agent 响应",
 	"Silenced until %s by %s":                    "%[2]s 已静默到 %[1]s",
-	"Buzzed in Feishu at %s":                     "%s 已在飞书加急",
-	"Pushover accepted the page at %s":           "Pushover 于 %s 接收了紧急通知",
 	"Dashboard":                                  "面板",
 	"Acknowledge":                                "认领",
 	"Silence 1h":                                 "静默 1 小时",
 	"Silence 4h":                                 "静默 4 小时",
 	"Silence 24h":                                "静默 24 小时",
-	"What are you doing about it?":               "打算怎么处理？",
-	"Acknowledge with note":                      "认领并备注",
 	"Firing (%s): %s":                            "告警（%s）：%s",
 	"Resolved: %s, after %s":                     "已恢复：%s，持续 %s",
 	// the buttons of Telegram and Slack channels that accept actions, and the alert chat
@@ -115,7 +109,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	// agents notified of alerts, and notes on alerts: cards and the alert chat
 	"%s left a note on \"%s\" via %s: %s": "%[1]s 经%[3]s在「%[2]s」上留了备注：%[4]s",
 	"**Notes**":                           "**备注**",
-	"%d earlier notes":                    "更早的备注 %d 条",
 	"%s (%s, %s): %s":                     "%s（%s，%s）：%s",
 	// Alert responses and hook delivery in the console, cards and the alert chat.
 	"Delivered alert to callback %s for \"%s\"":           "「%[2]s」的告警已发送给 %[1]s",
@@ -129,9 +122,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Delivery to callback %s pending":                     "等待发送给 %s",
 	"Alert response":                                      "告警处置",
 	"Awaiting human acknowledgement":                      "等待认领",
-	"Acknowledgement note":                                "认领备注",
-	"Latest note":                                         "最新备注",
-	"All notes":                                           "全部备注",
 	"Feishu group bot":                                    "飞书群机器人",
 	"Open alert":                                          "打开告警",
 	"Awaiting a person. %s":                               "等待认领。%s",
@@ -161,9 +151,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"%d OK":             "%d 个正常",
 	"%d failing (%s)":   "%d 个失败（%s）",
 	"%d did not answer": "%d 个未应答",
-	// finished sessions on the Feishu incident card
-	"**Finished SSH sessions**":  "**已结束的 SSH 会话**",
-	"Latest session ended at %s": "最近一次会话结束于 %s",
 	// Session capture evidence.
 	"Command transcript":     "命令记录",
 	"No end recorded":        "未记录结束时间",
@@ -176,7 +163,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"The recording cannot be opened from storage.": "无法从存储中打开录像。",
 
 	// the pages people open from the chat (internal/web), and the links to them on cards and in the chat
-	"Timeline":   "时间线",
 	"**Agents**": "**Agent**",
 	"%d sessions on %d machines, %d commands": "%d 次会话，%d 台机器，%d 条命令",
 	"Replay: %s":                           "回放：%s",
@@ -216,7 +202,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Stale":                                "无数据",
 	"Still open":                           "仍在进行",
 	"None":                                 "无",
-	"No probe results in the window":       "这段时间内没有检测结果",
 	"The recording could not be loaded":    "录像无法加载",
 	"This link is valid until %s":          "此链接有效期至 %s",
 	"Opened with API access":               "以 API 权限打开",
@@ -250,8 +235,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Recovery update accepted by %s":       "%s 已接收恢复通知",
 	"Recovery update submission to %s failed":    "向%s提交恢复通知失败",
 	"Notification attempt via %s recorded":       "已记录经%s发出的通知",
-	"A callback accepted the alert.":             "告警已送达回调地址。",
-	"A callback accepted the recovery notice.":   "恢复通知已送达回调地址。",
 	"Agent program for the alert trigger (%s)":   "告警的 Agent 程序（%s）",
 	"Agent program for the recovery notice (%s)": "恢复通知的 Agent 程序（%s）",
 	"Agent program (%s)":                         "Agent 程序（%s）",
@@ -273,8 +256,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Change by %s (%s)":                          "来自 %s 的变更（%s）",
 	"%s on %s":                                   "%s 在 %s 上",
 	"Alert resolved":                             "告警恢复",
-	"%s ran a command on %s":                     "%s 在 %s 上执行了一条命令",
-	"Heartbeat %s last succeeded":                "心跳 %s 最近一次成功",
 	// the console (internal/web): sign-in, the shell, its pages and forms
 	"the console":                      "控制台",
 	"%s revoked token %s via %s":       "%[1]s 经%[3]s吊销了令牌 %[2]s",
@@ -312,7 +293,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Machines":                             "机器",
 	"Audit log":                            "操作日志",
 	"The SSH channel is off":               "SSH 未开启",
-	"Agents reach machines":                "Agent 可访问机器",
 	"Agents paused since %s":               "Agent 自 %s 起已暂停",
 	"Move":                                 "移动", // the vault's items and the bastion's files
 	"Running":                              "运行中",
@@ -771,7 +751,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Your role cannot see clusters":                          "你的角色不能查看集群",
 	"You have no access to a cluster":                        "你还没有可用的集群",
 	"Your role cannot change SSH access":                     "你的角色不能修改 SSH 访问",
-	"Your role cannot see the timeline":                      "你的角色不能查看时间线",
 	"No page at this address":                                "这个地址没有页面",
 	"System theme":                                           "跟随系统主题",
 	"Nothing here":                                           "暂无内容",
@@ -793,7 +772,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Only sessions on machines you can reach":                                                             "仅显示你能访问的机器上的会话",
 	"Silenced by agent %s until %s (people still notified)":                                               "Agent %s 静默至 %s（仍会通知）",
 	"Escalation paused":                                                      "升级通知已暂停",
-	"Show full note":                                                         "展开完整备注",
 	"The alert is still firing":                                              "告警仍在触发",
 	"No channel has accepted a notification":                                 "还没有通知渠道接收通知",
 	"No report from the agent program":                                       "Agent 程序尚无报告",

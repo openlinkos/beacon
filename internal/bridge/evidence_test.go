@@ -14,6 +14,7 @@ import (
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/targets"
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
@@ -134,12 +135,13 @@ func TestEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// sessions: on the machine, by the agent elsewhere, unrelated
+	// sessions: of the run the alert started, on another machine; on its own machine, and by who left the note,
+	// without a run
 	exit := 0
 	for _, r := range []store.SessionRecord{
-		{ID: "20261030-015900-aaaaaa-1", Agent: "codex", Machine: "pve-us1", Kind: "exec", Command: "systemctl status relay\x1b[0m", Started: start.Add(time.Minute), Ended: start.Add(time.Minute), Exit: &exit},
+		{ID: "20261030-015900-aaaaaa-1", Agent: "codex", Machine: "edge-3", Kind: "exec", Run: id + "/d-1", Command: "systemctl status relay\x1b[0m", Started: start.Add(time.Minute), Ended: start.Add(time.Minute), Exit: &exit},
 		{ID: "20261030-015930-bbbbbb-1", Agent: "claude-code", Machine: "edge-1", Kind: "shell", Started: start.Add(90 * time.Second)},
-		{ID: "20261030-015940-cccccc-1", Agent: "codex", Machine: "edge-2", Kind: "exec", Command: "uptime", Started: start.Add(100 * time.Second)},
+		{ID: "20261030-015940-cccccc-1", Agent: "codex", Machine: "pve-us1", Kind: "exec", Command: "uptime", Started: start.Add(100 * time.Second)},
 	} {
 		if err := e.st.PutSession(r); err != nil {
 			t.Fatal(err)
@@ -214,8 +216,8 @@ func TestEvidence(t *testing.T) {
 			t.Errorf("related: %+v", r)
 		}
 	}
-	if len(ev.Changes) != 3 || ev.Changes[0].Related == "" || ev.Changes[1].Related == "" || ev.Changes[2].Related != "" || ev.Changes[2].Summary != "hub 2.0" {
-		t.Errorf("changes, related first: %+v", ev.Changes)
+	if cs := ev.ChangesBefore; len(cs) != 3 || cs[0].Related == "" || cs[1].Related == "" || cs[2].Related != "" || cs[2].Summary != "hub 2.0" {
+		t.Errorf("changes, related first: %+v", cs)
 	}
 	d := ev.Done
 	if d.Ack == nil || d.Ack.Note != "looking" || len(d.Notes) != 1 || strings.Join(d.Machines, ",") != "pve-us1" {
@@ -224,7 +226,7 @@ func TestEvidence(t *testing.T) {
 	if len(d.Silences) != 1 || d.Silences[0].ID != "maint" || d.Silences[0].Comment != "maintenance" {
 		t.Errorf("silences: %+v", d.Silences)
 	}
-	if len(d.Sessions) != 2 || d.Sessions[0].Related != "machine" || d.Sessions[0].Command != "systemctl status relay" || d.Sessions[1].Related != "agent" {
+	if len(d.Sessions) != 1 || d.Sessions[0].Run != id+"/d-1" || d.Sessions[0].Command != "systemctl status relay" || d.Sessions[0].Machine != "edge-3" {
 		t.Errorf("sessions: %+v", d.Sessions)
 	}
 	if ev.Links.Alert != "https://status.example.com/api/v1/alerts/"+id || ev.Links.Evidence != ev.Links.Alert || ev.Links.Runbook == "" {
@@ -246,9 +248,9 @@ func TestEvidence(t *testing.T) {
 	}
 }
 
-// An alert may fire for weeks. Of the changes and sessions meanwhile, its evidence, its timeline and its card
-// have those that belong to it, and the timeline of a window has them all.
-func TestLongAlertHasOnlyWhatBelongsToIt(t *testing.T) {
+// An alert may fire for weeks. Its evidence has the changes from before it started, or told of a little late,
+// and none made since, even to its own service: those are in the list of changes.
+func TestLongAlertHasOnlyTheChangesBeforeIt(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
 	if err := e.b.HandleWebhook(ctx, outage("firing")); err != nil { // of git-example-com, on pve-us1
@@ -256,144 +258,172 @@ func TestLongAlertHasOnlyWhatBelongsToIt(t *testing.T) {
 	}
 	id := GroupID(outage("firing").GroupKey)
 	start := time.Date(2026, 10, 30, 1, 58, 0, 0, time.UTC)
-	noted := start.Add(20 * 24 * time.Hour)
-	who := Actor{Name: "alice / codex", Via: "mcp"}
-	e.now = noted
-	if _, err := e.b.AddNote(ctx, id, who, "the renewal is on its way"); err != nil {
-		t.Fatal(err)
-	}
 	e.now = start.Add(27 * 24 * time.Hour)
-
 	for _, c := range []store.Change{
+		{Summary: "too early", Service: "git-example-com", Time: start.Add(-31 * time.Minute)},
 		{Summary: "before", Time: start.Add(-29 * time.Minute)},
+		{Summary: "its service", Service: "git-example-com", Time: start.Add(-20 * time.Minute)},
+		{Summary: "its machine", Machine: "pve-us1", Time: start.Add(-10 * time.Minute)},
 		{Summary: "told of late", Time: start.Add(changeLag)},
 		{Summary: "just too late", Time: start.Add(changeLag + time.Second)},
 		{Summary: "days later", Time: start.Add(9 * 24 * time.Hour)},
-		{Summary: "another service", Service: "hub-example-com", Machine: "edge-1", Time: start.Add(10 * 24 * time.Hour)},
-		{Summary: "its service", Service: "git-example-com", Time: start.Add(11 * 24 * time.Hour)},
-		{Summary: "its machine", Machine: "pve-us1", Time: start.Add(12 * 24 * time.Hour)},
+		{Summary: "its service, days later", Service: "git-example-com", Time: start.Add(11 * 24 * time.Hour)},
+		{Summary: "its machine, days later", Machine: "pve-us1", Time: start.Add(12 * 24 * time.Hour)},
 	} {
 		c.Source, c.Kind = "ci", "deploy"
 		if _, err := e.b.RecordChange(ctx, c, "ci-token"); err != nil {
 			t.Fatal(err)
 		}
 	}
+	ev, err := e.b.Evidence(ctx, id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range ev.ChangesBefore {
+		got = append(got, c.Summary+":"+c.Related+":"+c.Phase)
+	}
+	want := "its machine:machine:before, its service:service:before, told of late::during, before::before"
+	if strings.Join(got, ", ") != want {
+		t.Errorf("changes: %s\nwant: %s", strings.Join(got, ", "), want)
+	}
+	if ev, _ := e.b.Evidence(ctx, id, "31m"); len(ev.ChangesBefore) != 5 {
+		t.Errorf("before 31m: %+v", ev.ChangesBefore)
+	}
+	all, err := e.b.Changes(ChangeQuery{Service: "git-example-com", Since: start.Format(time.RFC3339)})
+	if err != nil || len(all) != 1 || all[0].Summary != "its service, days later" {
+		t.Errorf("the list of changes, by its service, since it started: %+v %v", all, err)
+	}
+}
+
+// An alert's sessions are those of the agent runs it started, on whichever machine and however long after. One on
+// its own machine, or of whoever left a note on it, may be any other work.
+func TestAlertHasTheSessionsOfItsRunsAlone(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	withPages(t, e)
+	if err := e.b.HandleWebhook(ctx, outage("firing")); err != nil { // of git-example-com, on pve-us1
+		t.Fatal(err)
+	}
+	id := GroupID(outage("firing").GroupKey)
+	who := Actor{Name: "alice / codex", Via: "mcp"}
+	if _, err := e.b.Ack(ctx, id, who, "looking"); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(time.Minute)
+	if _, err := e.b.AddNote(ctx, id, who, "the renewal is on its way"); err != nil {
+		t.Fatal(err)
+	}
+	noted := e.now
 	for i, r := range []store.SessionRecord{
-		{Command: "its machine", Machine: "pve-us1", Agent: "bob", Started: start.Add(3 * 24 * time.Hour)},
-		{Command: "hours before the note", Started: noted.Add(-3 * time.Hour)},
-		{Command: "before the note", Started: noted.Add(-actSpan)},
-		{Command: "another alert's run", Run: "0cdfbada62dd/d-1", Started: noted.Add(time.Minute)},
-		{Command: "somebody else", Agent: "bob", Started: noted.Add(time.Minute)},
-		{Command: "after the note", Started: noted.Add(actSpan)},
-		{Command: "just too late", Started: noted.Add(actSpan + time.Second)},
-		{Command: "days after the note", Started: noted.Add(3 * 24 * time.Hour)},
-		{Command: "its run", Agent: "claude", Run: id + "/d-1", Started: noted.Add(4 * 24 * time.Hour)},
+		{Command: "its machine", Machine: "pve-us1", Agent: "bob", Started: noted.Add(-time.Minute)},
+		{Command: "who left the note", Machine: "pve-us1", Started: noted.Add(time.Minute)},
+		{Command: "its run elsewhere", Machine: "edge-1", Run: id + "/d-1", Started: noted.Add(2 * time.Minute)},
+		{Command: "another alert's run", Machine: "pve-us1", Run: "0cdfbada62dd/d-1", Started: noted.Add(3 * time.Minute)},
+		{Command: "a run of no alert", Machine: "pve-us1", Run: "nightly", Started: noted.Add(4 * time.Minute)},
+		{Command: "its other run, days later", Machine: "edge-2", Agent: "claude", Run: id + "/d-2", Started: noted.Add(4 * 24 * time.Hour)},
 	} {
 		r.ID, r.Kind, r.Via, r.Ended = fmt.Sprintf("%s-aaaaaa-%d", r.Started.Format("20060102-150405"), i), "exec", "ssh", r.Started.Add(time.Second)
 		if r.Agent == "" {
 			r.Agent = who.Name
 		}
-		if r.Machine == "" {
-			r.Machine = "edge-1"
-		}
 		if err := e.st.PutSession(r); err != nil {
 			t.Fatal(err)
 		}
 	}
-
+	e.now = noted.Add(5 * 24 * time.Hour)
 	ev, err := e.b.Evidence(ctx, id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var changes, sessions []string
-	for _, c := range ev.Changes {
-		changes = append(changes, strings.TrimSuffix(c.Summary+":"+c.Related, ":"))
-	}
+	var got []string
 	for _, s := range ev.Done.Sessions {
-		sessions = append(sessions, s.Command+":"+s.Related)
+		got = append(got, s.Command+": "+s.Machine+" "+s.Run)
 	}
-	if got, want := strings.Join(changes, ", "), "its machine:machine, its service:service, told of late, before"; got != want {
-		t.Errorf("changes: %s\nwant: %s", got, want)
-	}
-	const work = "its machine:machine, before the note:agent, after the note:agent, its run:agent"
-	if got := strings.Join(sessions, ", "); got != work {
-		t.Errorf("sessions: %s\nwant: %s", got, work)
+	if want := "its run elsewhere: edge-1 " + id + "/d-1; its other run, days later: edge-2 " + id + "/d-2"; strings.Join(got, "; ") != want {
+		t.Errorf("sessions: %s\nwant: %s", strings.Join(got, "; "), want)
 	}
 
-	// the alert's page and get_alert read the one, the console the other
-	tl, err := e.b.Timeline(ctx, id, "")
-	if err != nil {
+	other := hook("firing", "critical", "f1") // nobody was called for it
+	other.GroupKey, other.CommonLabels["machine"] = "nobody-called", "pve-us1"
+	if err := e.b.HandleWebhook(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	page, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id})
-	if err != nil {
+	oid := GroupID(other.GroupKey)
+	if err := e.st.PutSession(store.SessionRecord{ID: e.now.Format("20060102-150405") + "-bbbbbb-1", Agent: "bob", Via: "ssh", Machine: "pve-us1",
+		Kind: "exec", Command: "uptime", Started: e.now, Ended: e.now}); err != nil {
 		t.Fatal(err)
 	}
-	for name, evs := range map[string][]Event{"its own timeline": tl.Events, "the timeline narrowed to it": page.Events} {
-		changes, sessions = nil, nil
-		for _, x := range evs {
-			switch x.Kind {
-			case "change":
-				changes = append(changes, x.Text)
-			case "session":
-				sessions = append(sessions, x.Text+":"+x.Related)
-			}
-		}
-		if got := strings.Join(changes, ", "); got != "before, told of late, its service, its machine" {
-			t.Errorf("%s has the changes %s", name, got)
-		}
-		if got := strings.Join(sessions, ", "); got != work {
-			t.Errorf("%s has the sessions %s", name, got)
-		}
-	}
-	g, _ := e.st.Group(id)
-	if c := cardText(e.b.card(ctx, &g)); !strings.Contains(c, "4 sessions on 2 machines, 4 commands") {
-		t.Errorf("the card counts other sessions: %s", c)
-	}
-
-	day := start.Add(9 * 24 * time.Hour)
-	whole, err := e.b.TimelineTrusted(ctx, TimelineQuery{From: day.Add(-time.Hour), To: day.Add(time.Hour), Kinds: []string{KindChange}})
-	if err != nil || len(whole.Events) != 1 || whole.Events[0].Text != "days later" {
-		t.Errorf("a window's timeline has every change: %+v %v", whole.Events, err)
+	if ev, _ := e.b.Evidence(ctx, oid, ""); ev.Done.Sessions == nil || len(ev.Done.Sessions) != 0 {
+		t.Errorf("an alert without a run has sessions: %+v", ev.Done.Sessions)
 	}
 }
 
-// An alert that names no machine, and on which nobody has left anything yet, has the sessions of the agent it
-// called.
-func TestAlertHasTheSessionsOfTheRunItStarted(t *testing.T) {
+// The latest maxListed sessions of an alert's runs are kept, the oldest first.
+func TestAlertHasTheLatestSessionsOfItsRuns(t *testing.T) {
 	e := newEnv(t)
-	ctx := t.Context()
-	w := hook("firing", "critical", "f1")
-	if err := e.b.HandleWebhook(ctx, w); err != nil {
+	if err := e.b.HandleWebhook(t.Context(), hook("firing", "critical", "f1")); err != nil {
 		t.Fatal(err)
 	}
-	id := GroupID(w.GroupKey)
-	for i, run := range []string{id + "/d-1", "0cdfbada62dd/d-1", "nightly", ""} {
+	id := GroupID(hook("firing", "critical").GroupKey)
+	for i := range maxListed + 3 {
 		at := e.now.Add(time.Duration(i) * time.Second)
-		if err := e.st.PutSession(store.SessionRecord{ID: at.Format("20060102-150405") + "-aaaaaa-1", Agent: "alice / codex", Via: "ssh",
-			Machine: "edge-1", Kind: "exec", Command: "uptime", Run: run, Started: at, Ended: at}); err != nil {
+		if err := e.st.PutSession(store.SessionRecord{ID: at.Format("20060102-150405") + "-aaaaaa-1", Agent: "codex", Machine: "edge-1", Kind: "exec",
+			Command: fmt.Sprint(i), Run: id + "/d-1", Started: at, Ended: at}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	e.now = e.now.Add(time.Minute)
-	g, _ := e.st.Group(id)
-	g.Agents = []store.AgentCall{{Hook: "claude-oncall", Kind: "webhook", Event: "firing", Delivery: "d-1", Status: "ok", At: e.now, Done: e.now}}
-	if err := e.st.PutGroup(g); err != nil {
-		t.Fatal(err)
-	}
-	tl, err := e.b.Timeline(ctx, id, "")
+	ev, err := e.b.Evidence(t.Context(), id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var runs []string
-	for _, x := range tl.Events {
-		if x.Kind == "session" {
-			runs = append(runs, x.Run)
+	if ss := ev.Done.Sessions; len(ss) != maxListed || ss[0].Command != "3" || ss[maxListed-1].Command != fmt.Sprint(maxListed+2) {
+		t.Errorf("%d sessions, from %q to %q", len(ss), ss[0].Command, ss[len(ss)-1].Command)
+	}
+}
+
+// An alert whose labels name no machine is about the one its monitor was on when it fired. Whoever does not
+// reach that machine is not told its name.
+func TestEvidenceNamesTheMonitorsMachine(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	for _, m := range []string{"pay-01", "web-1"} {
+		if _, err := e.st.RegisterMachine(store.Machine{Name: m, Address: m + ".example.com:22", Added: e.now.Add(-24 * time.Hour)}, nil, "test"); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if len(runs) != 1 || runs[0] != id+"/d-1" {
-		t.Errorf("the sessions of the runs %q", runs)
+	m, _ := e.st.Machine("pay-01")
+	bound := true
+	e.b.d.MonitorMachine = func(s targets.OutageScope, _ time.Time) (store.MonitorMachine, bool) {
+		return store.MonitorMachine{Service: s.Service, Name: "pay-01", Registration: m.Registration()}, bound
 	}
+	w := hook("firing", "critical", "f1")
+	w.Alerts[0].Labels = w.CommonLabels
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	owner := store.Principal{User: "wang", MachineAccess: store.MachineAccess{Access: store.AccessEvery}, Scopes: []string{"status:read", "sessions:read", "machines:ssh"}}
+	limited := store.Principal{User: "carol", Scopes: []string{"status:read", "sessions:read", "machines:ssh"}, Machines: []string{"web-1"}}
+	check := func(when string) {
+		t.Helper()
+		for _, c := range []struct {
+			p    store.Principal
+			want string
+		}{{owner, "pay-01"}, {limited, ""}} {
+			ev, err := e.b.EvidenceFor(ctx, c.p, GroupID(w.GroupKey), "")
+			if err != nil || strings.Join(ev.Done.Machines, " ") != c.want {
+				t.Errorf("%s, %s reads the machines %v, want %q (%v)", when, c.p.User, ev.Done.Machines, c.want, err)
+			}
+		}
+	}
+	check("while it fires")
+	bound = false // the monitor has moved since
+	e.now = e.now.Add(10 * time.Minute)
+	w.Status, w.Alerts[0].Status = "resolved", "resolved"
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	check("the next morning")
 }
 
 func TestEvidenceFreshnessUsesStoredObservations(t *testing.T) {
@@ -555,8 +585,8 @@ func TestNotes(t *testing.T) {
 		_, _ = e.b.AddNote(ctx, id, Actor{Name: "alice", Via: "api"}, n)
 	}
 	c = plainCard(e.fs.patches[len(e.fs.patches)-1])
-	if !strings.Contains(c, "1 earlier note") || strings.Contains(c, "relay is") || !strings.Contains(c, "alice (API, 10-30 10:00): four") {
-		t.Errorf("the latest three notes: %s", c)
+	if !strings.Contains(c, "alice (API, 10-30 10:00): four") || strings.Contains(c, "relay is") || strings.Contains(c, "): three") {
+		t.Errorf("the latest note alone: %s", c)
 	}
 	// notes on a resolved group are kept too
 	_ = e.b.HandleWebhook(ctx, hook("resolved", "critical", "f1"))
@@ -606,54 +636,5 @@ func TestChanges(t *testing.T) {
 	}
 	if _, err := e.b.Changes(ChangeQuery{Limit: 5000}); !errors.Is(err, ErrBadInput) {
 		t.Errorf("a bad limit: %v", err)
-	}
-}
-
-func TestTimeline(t *testing.T) {
-	e := newEnv(t)
-	ctx := context.Background()
-	start := time.Date(2026, 10, 30, 1, 58, 0, 0, time.UTC)
-	_ = e.b.HandleWebhook(ctx, outage("firing"))
-	id := GroupID(outage("firing").GroupKey)
-	if _, err := e.b.RecordChange(ctx, store.Change{Source: "ci", Kind: "deploy", Machine: "pve-us1", Summary: "relay 1.4.2", Time: start.Add(-5 * time.Minute)}, "ci"); err != nil {
-		t.Fatal(err)
-	}
-	_ = e.st.PutSession(store.SessionRecord{ID: "20261030-020500-aaaaaa-1", Agent: "codex", Via: "ssh", Machine: "pve-us1", Kind: "shell", Started: e.now.Add(5 * time.Minute)})
-	e.now = e.now.Add(11 * time.Minute)
-	e.b.Tick(ctx) // buzz
-	e.now = e.now.Add(time.Minute)
-	_, _ = e.b.Ack(ctx, id, Actor{Name: "codex", Via: "mcp"}, "on it")
-	e.now = e.now.Add(time.Minute)
-	_, _ = e.b.AddNote(ctx, id, Actor{Name: "codex", Via: "mcp"}, "restarted relay")
-	_, _ = e.b.Silence(ctx, id, time.Hour, Actor{Name: "codex", Via: "mcp"}, "watching")
-	// what the router keeps of the silence it made (the fake here keeps nothing)
-	_ = e.st.PutSilence(store.SilenceRecord{ID: "sil-1", Matchers: []store.Matcher{{Name: "alertname", Value: "ServiceDown", IsEqual: true}},
-		StartsAt: e.now, EndsAt: e.now.Add(time.Hour), CreatedBy: "codex", Comment: "watching"})
-	e.now = e.now.Add(time.Minute)
-	_ = e.b.HandleWebhook(ctx, outage("resolved"))
-
-	tl, err := e.b.Timeline(ctx, id, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var kinds []string
-	for i, ev := range tl.Events {
-		kinds = append(kinds, ev.Kind)
-		if i > 0 && ev.At.Before(tl.Events[i-1].At) {
-			t.Errorf("out of order at %d: %+v", i, tl.Events)
-		}
-	}
-	want := "change started notified session buzzed acknowledged note silenced resolved notification"
-	if strings.Join(kinds, " ") != want {
-		t.Errorf("kinds:\n %s\nwant\n %s", strings.Join(kinds, " "), want)
-	}
-	if tl.Events[0].Related != "machine" || tl.Events[3].By != "codex" || tl.Events[6].Text != "restarted relay" || tl.Events[7].Until == nil {
-		t.Errorf("events: %+v", tl.Events)
-	}
-	if tl.Alert.Status != "resolved" || len(tl.Untrusted.Fields) == 0 {
-		t.Errorf("timeline: %+v", tl)
-	}
-	if _, err := e.b.Timeline(ctx, "nope", ""); !errors.Is(err, ErrNotFound) {
-		t.Errorf("unknown group: %v", err)
 	}
 }

@@ -526,7 +526,7 @@ func (x *everySecret) nowhere(t *testing.T, calls map[int]secretCall) (took map[
 	look(all, "the chat", strings.Join(x.e.Bot.Texts, "\n"))
 	look(secret, "the log", x.log.String())
 	// nor does any answer about what was changed have one, for the agent that asked
-	for _, path := range []string{"audit?limit=500", "timeline", "agents/codex", "databases", "databases/orders", "kubernetes/clusters", "kubernetes/clusters/prod", "machines", "machines/switch-1", "machines/fresh",
+	for _, path := range []string{"audit?limit=500", "agents/codex", "databases", "databases/orders", "kubernetes/clusters", "kubernetes/clusters/prod", "machines", "machines/switch-1", "machines/fresh",
 		"notification-channels", "settings", "settings/alerting", "settings/email", "settings/ssh", "settings/storage", "settings/general", "settings/vault", "vault/items", "vault/items/" + x.items["login"],
 		"vault/items/" + x.items["card"], "vault/items/" + x.items["identity"], "vault/items/" + x.items["api"], "vault/items/" + x.items["ssh_key"], "vault/items/" + x.items["login"] + "/history", "inputs"} {
 		code, text := x.c.raw("GET", "/api/v1/"+path, x.root)

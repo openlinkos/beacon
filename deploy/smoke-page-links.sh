@@ -29,11 +29,13 @@ smoke_share_unsigned() {
   test "$location" = "/workspace${path#/console}"
 }
 
+# The alert $1, and the session $2 of the agent run $3 that the alert started.
 smoke_page_link_revocation() {
   local alert_path="/console/alerts/$1" replay="/console/sessions/$2" other_id other_path run
   local incident_url incident_path replay_url other_url recording_path recording_url replacement redirect url alias sign_in
   local management="$status_url/api/v1/share-links/session/$2" preview="$work/shared-alert.html"
-  run=$(rpc '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_command","arguments":{"machine":"target","command":"id -un"}}}')
+  run=$(jq -nc --arg run "$3" '{jsonrpc:"2.0",id:5,method:"tools/call",params:{name:"run_command",arguments:{machine:"target",command:"id -un",run:$run}}}')
+  run=$(rpc "$run")
   other_id=$(jq -er '.result.structuredContent | select(.exit_code == 0 and .stdout == "beacon\n") | .session' <<< "$run")
   test "$other_id" != "$2"
   other_path="/console/sessions/$other_id"
@@ -53,10 +55,10 @@ smoke_page_link_revocation() {
     echo 'The signed-out incident disclosed a related session ID.' >&2
     return 1
   fi
-  # The owner's console lists both sessions on the incident, each with the way to its replay.
+  # The owner's console lists both sessions of the incident's run, each with the way to its replay.
   curl -fsS --max-time 15 -b "$work/cookies" "$status_url/api/v1/alerts/$1" |
-    jq -e --arg a "$2" --arg b "$other_id" --arg replay "$status_url/workspace/sign-in?next=%2Fconsole%2Fsessions%2F" '
-      [.evidence.done.sessions[] | select(.page == $replay + .id) | .id] | index($a) != null and index($b) != null' >/dev/null
+    jq -e --arg a "$2" --arg b "$other_id" --arg run "$3" --arg replay "$status_url/workspace/sign-in?next=%2Fconsole%2Fsessions%2F" '
+      [.evidence.done.sessions[] | select(.run == $run and .page == $replay + .id) | .id] | index($a) != null and index($b) != null' >/dev/null
   printf 'The shared incident hid session records and led to its own sign-in; the owner could still open both replays.\n'
   smoke_share_status 404 "$status_url$replay?${incident_url#*\?}"
   smoke_share_status 401 "$management?${incident_url#*\?}" -X POST

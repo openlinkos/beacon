@@ -12,8 +12,8 @@ import (
 )
 
 // Change events are what changed around an alert: deployments, Flux reconciliations, configuration
-// changes. Senders (CI, Flux, scripts) post them to the gateway with a changes:write token; the evidence
-// and the timeline of an alert show those that concern it or may explain it (changesAround). They are data,
+// changes. Senders (CI, Flux, scripts) post them to the gateway with a changes:write token; an alert's
+// evidence shows those made just before it started (changesBefore). They are data,
 // like metrics: kept for changes.keep, not echoed to the chat; who posted each is kept with it.
 
 var (

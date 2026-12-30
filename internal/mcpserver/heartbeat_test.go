@@ -31,8 +31,8 @@ func (v lastSuccessVM) QueryRange(context.Context, string, time.Time, time.Time,
 	return nil, nil
 }
 
-// get_evidence and get_timeline answer for a heartbeat's alert in their output schemas: the heartbeat,
-// the sessions before the alert with their phase and a shell's commands, and the timeline's new events.
+// get_alert answers for a heartbeat's alert: the heartbeat, and the sessions of the agent it called with their
+// phase and a shell's commands, each as far as the credential may read it.
 func TestHeartbeatEvidenceTools(t *testing.T) {
 	t.Parallel()
 	start := time.Now().Add(-5 * time.Minute).UTC().Truncate(time.Second)
@@ -42,7 +42,7 @@ func TestHeartbeatEvidenceTools(t *testing.T) {
 		d.Catalog = func() *catalog.Catalog { return cat }
 		d.VM = lastSuccessVM{at: start.Add(-6 * time.Minute)}
 		d.ShellCommands = func(string) []bridge.ShellCommand {
-			return []bridge.ShellCommand{{Command: "systemctl stop drill.timer", Exit: &zero, Started: start.Add(-3 * time.Minute)}}
+			return []bridge.ShellCommand{{Command: "systemctl start drill.timer", Exit: &zero, Started: start.Add(2 * time.Minute)}}
 		}
 	})
 	if err := e.Store.PutMachine(store.Machine{Name: "develop-1", Address: "develop-1.example.com:22", User: "beacon"}); err != nil {
@@ -53,33 +53,24 @@ func TestHeartbeatEvidenceTools(t *testing.T) {
 		CommonLabels: labels, Alerts: []alertmanager.Alert{{Status: "firing", Fingerprint: "d", Labels: labels, StartsAt: start}}}); err != nil {
 		t.Fatal(err)
 	}
-	id := start.Add(-4*time.Minute).Format("20060102-150405") + "-abcdef-1"
+	id := start.Add(time.Minute).Format("20060102-150405") + "-abcdef-1"
 	if err := e.Store.PutSession(store.SessionRecord{ID: id, Agent: "claude-code", Via: "ssh", Machine: "develop-1", Kind: "shell", Commands: 1,
-		Started: start.Add(-4 * time.Minute), Ended: start.Add(-2 * time.Minute)}); err != nil {
+		Run: bridge.GroupID("drill") + "/d-1", Started: start.Add(time.Minute), Ended: start.Add(3 * time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default()))
 	defer srv.Close()
 	args := map[string]any{"id": bridge.GroupID("drill")}
 	metadata := connect(t, srv.URL, e.Token(t, "reader", "status:read"))
-	for _, name := range []string{"get_alert", "get_alert"} {
-		res, text := call(t, metadata, name, args)
-		if res.IsError || !strings.Contains(text, id) || strings.Contains(text, "systemctl stop drill.timer") {
-			t.Errorf("%s should return session metadata to a status-only credential", name)
-		}
+	if res, text := call(t, metadata, "get_alert", args); res.IsError || !strings.Contains(text, id) || strings.Contains(text, "systemctl start drill.timer") {
+		t.Errorf("get_alert should return session metadata to a status-only credential: %s", text)
 	}
 	read := connect(t, srv.URL, e.Token(t, "session-reader", "status:read", "sessions:read"))
 	res, text := call(t, read, "get_alert", args)
-	for _, want := range []string{`"heartbeats":[{`, `"name":"drill-1"`, `"enrolled":true`, `"machine":"develop-1"`, `"phase":"before"`,
-		`"shell_commands":[{`, `"command":"systemctl stop drill.timer"`} {
+	for _, want := range []string{`"heartbeats":[{`, `"name":"drill-1"`, `"enrolled":true`, `"machine":"develop-1"`, `"phase":"during"`,
+		`"shell_commands":[{`, `"command":"systemctl start drill.timer"`, `"record":[{`} {
 		if res.IsError || !strings.Contains(text, want) {
-			t.Errorf("get_evidence lacks %s: %s", want, text)
-		}
-	}
-	res, text = call(t, read, "get_alert", args)
-	for _, want := range []string{`"kind":"heartbeat"`, `"kind":"command"`, `"phase":"before"`, `"heartbeats":[`} {
-		if res.IsError || !strings.Contains(text, want) {
-			t.Errorf("get_timeline lacks %s: %s", want, text)
+			t.Errorf("get_alert lacks %s: %s", want, text)
 		}
 	}
 }

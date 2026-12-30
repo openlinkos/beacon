@@ -15,9 +15,9 @@ import (
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
-// TestTimelineTellsNoPersonalName: get_timeline does not tell an agent what the items in someone's own
-// vault are called, its owner's among them; what the agent did itself it reads.
-func TestTimelineTellsNoPersonalName(t *testing.T) {
+// TestLogTellsNoPersonalName: the operation log, through call_api, does not tell an agent what the items in
+// someone's own vault are called, its owner's among them; what the agent did itself it reads.
+func TestLogTellsNoPersonalName(t *testing.T) {
 	t.Parallel()
 	e := testutil.New(t)
 	code, _, err := e.Store.CreateSetupLink()
@@ -59,15 +59,16 @@ func TestTimelineTellsNoPersonalName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithVault(v, true)))
+	rest := &api.Server{Bridge: e.Bridge, Auth: &api.Auth{Store: e.Store}, Log: slog.Default(), Vault: v}
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, rest.Auth, slog.Default(), WithVault(v, true), WithAPI(rest)))
 	t.Cleanup(srv.Close)
 	for _, r := range []struct {
 		token string
 		own   bool
 	}{{agent, true}, {e.Token(t, "reader", "status:read"), false}} {
-		_, text := call(t, connect(t, srv.URL, r.token), "get_timeline", map[string]any{})
+		_, text := call(t, connect(t, srv.URL, r.token), "call_api", map[string]any{"method": "GET", "path": "/api/v1/audit"})
 		if !strings.Contains(text, item.ID) || strings.Contains(text, "Quokka") || strings.Contains(text, "api.example.com") != r.own {
-			t.Errorf("the timeline (an agent of the owner: %v): %s", r.own, text)
+			t.Errorf("the log (an agent of the owner: %v): %s", r.own, text)
 		}
 	}
 }

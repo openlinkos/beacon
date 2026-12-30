@@ -192,7 +192,7 @@ func (e *env) fire(t *testing.T, w alertmanager.Webhook) {
 }
 
 // A rule runs its job once in an incident, as the person who saved it, with the alert on its standard
-// input; the run and how it went are on the alert and its timeline.
+// input; the run and how it went are on the alert and in its record.
 func TestRuleRunsAJobOnce(t *testing.T) {
 	e, f := healEnv(t, jobRule("restart", "job"))
 	e.fire(t, alertsOn(""))
@@ -218,13 +218,10 @@ func TestRuleRunsAJobOnce(t *testing.T) {
 		p.Links.Page != "" || p.Hint != "" {
 		t.Errorf("its input: %v %s", err, runs[0].Stdin)
 	}
-	tl, err := e.b.TimelineTrusted(context.Background(), TimelineQuery{Alert: tr(e), Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(tl.Events, func(ev Event) bool { return ev.Kind == "job" })
-	if i < 0 || tl.Events[i].Rule != "restart" || tl.Events[i].By != "alice" || tl.Events[i].Result != "ok" || tl.Events[i].Job != "j1" {
-		t.Errorf("on the timeline: %+v", tl.Events)
+	record := recordOf(t, e.b, tr(e))
+	i := slices.IndexFunc(record, func(ev Event) bool { return ev.Kind == "job" })
+	if i < 0 || record[i].Rule != "restart" || record[i].By != "alice" || record[i].Result != "ok" || record[i].Job != "j1" {
+		t.Errorf("in the alert's record: %+v", record)
 	}
 
 	// it resolves and fires again: another incident, another run
@@ -392,12 +389,9 @@ func TestRuleWithANameOfItsOwn(t *testing.T) {
 	if tr := runs[len(runs)-1].Trigger; tr.Rule != "hr-1" || tr.RuleName != r.Name {
 		t.Errorf("the run says: %+v", tr)
 	}
-	tl, err := e.b.TimelineTrusted(context.Background(), TimelineQuery{Alert: tr(e), Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if i := slices.IndexFunc(tl.Events, func(ev Event) bool { return ev.Kind == "job" }); i < 0 || tl.Events[i].Rule != "hr-1" || tl.Events[i].RuleCalled() != r.Name {
-		t.Errorf("on the timeline: %+v", tl.Events)
+	record := recordOf(t, e.b, tr(e))
+	if i := slices.IndexFunc(record, func(ev Event) bool { return ev.Kind == "job" }); i < 0 || record[i].Rule != "hr-1" || record[i].RuleCalled() != r.Name {
+		t.Errorf("in the alert's record: %+v", record)
 	}
 	e.b.d.Config.Agents[0].Name = "Another name"
 	if rs := e.b.HealingRules(""); len(rs) != 1 || rs[0].ID != "hr-1" || rs[0].Name != "Another name" || len(rs[0].Runs) != 2 {

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
@@ -60,7 +59,7 @@ func (b *browser) get(path string) answer {
 // sharedPages are the pages a signed link opens, with what each must show of the test's data.
 func (e *env) sharedPages() map[string][]string {
 	return map[string][]string{
-		link.AlertPath(e.id):        {"git.example.com is down &lt;script&gt;", "restarting the relay &lt;script&gt;", "Timeline", "relay 1.2.3 &lt;script&gt;"},
+		link.AlertPath(e.id):        {"git.example.com is down &lt;script&gt;", "restarting the relay &lt;script&gt;", "Response record", "relay 1.2.3 &lt;script&gt;"},
 		link.SessionPath(sessionID): {"claude-code on edge-1", "systemctl restart relay", `id="player"`},
 	}
 }
@@ -187,7 +186,7 @@ func TestSlackNamesInAlert(t *testing.T) {
 	}
 	show := e.shared(link.AlertPath(g.ID))
 	if show.code != http.StatusOK || !strings.Contains(show.body, "Notification accepted by Slack") {
-		t.Fatalf("Slack acceptance missing from the incident timeline, got HTTP %d", show.code)
+		t.Fatalf("Slack acceptance missing from the alert's record, got HTTP %d", show.code)
 	}
 }
 
@@ -225,24 +224,6 @@ func TestViewOnlyLinks(t *testing.T) {
 	}
 }
 
-// TestTimelineKinds renders the timeline's kinds people read in words, the commands of a shell and a
-// heartbeat's last success among them.
-func TestTimelineKinds(t *testing.T) {
-	e := newEnv(t, i18n.EN)
-	one := 1
-	tl := bridge.Timeline{Events: []bridge.Event{
-		{At: e.now, Kind: "command", By: "claude-code", Machine: "edge-1", Text: "systemctl restart relay", ID: sessionID, Exit: &one},
-		{At: e.now, Kind: "heartbeat", ID: "backup", Text: "the nightly backup"},
-	}}
-	rows := e.srv.events(tl, access{Until: e.now.Add(time.Hour), SessionDetail: true}, e.srv.labels(), "", false)
-	if rows[0].Text != "claude-code ran a command on edge-1" || rows[0].Detail != "systemctl restart relay (exit 1)" || rows[0].Href != link.SignInPath(link.SessionPath(sessionID)) {
-		t.Errorf("a command: %+v", rows[0])
-	}
-	if rows[1].Text != "Heartbeat backup last succeeded" || rows[1].Detail != "the nightly backup" {
-		t.Errorf("a heartbeat: %+v", rows[1])
-	}
-}
-
 func TestIcons(t *testing.T) {
 	for _, page := range []struct {
 		names  []string
@@ -266,7 +247,7 @@ func TestIcons(t *testing.T) {
 	}
 }
 
-func TestFeishuRecoveryInAlertTimeline(t *testing.T) {
+func TestFeishuRecoveryInAlertRecord(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
 		t.Run(string(lang), func(t *testing.T) {
 			e := newEnv(t, lang)
@@ -289,7 +270,7 @@ func TestFeishuRecoveryInAlertTimeline(t *testing.T) {
 				i18n.T(lang, "Recovery update accepted by %s", channel),
 			} {
 				if page.code != http.StatusOK || !strings.Contains(page.body, want) {
-					t.Errorf("the alert timeline lacks %q (HTTP %d)", want, page.code)
+					t.Errorf("the alert's record lacks %q (HTTP %d)", want, page.code)
 				}
 			}
 		})

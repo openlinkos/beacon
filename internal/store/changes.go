@@ -1,9 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
@@ -120,25 +122,18 @@ func (s *Store) Changes(f ChangeFilter) []Change {
 	return out
 }
 
-// SessionsBetween returns up to limit sessions that were open at some time between from and to, the
-// oldest first, for which keep returns true (nil keeps all). Sessions are looked for from a day before
-// from: one open longer than that is missed.
-func (s *Store) SessionsBetween(from, to time.Time, limit int, keep func(SessionRecord) bool) []SessionRecord {
+// SessionsOfAlert returns the sessions of the agent runs an alert group started (their run is ALERT/DELIVERY)
+// that were still open at from or began later, the oldest first. They are looked for from a day before from:
+// one open longer than that is missed.
+func (s *Store) SessionsOfAlert(alert string, from time.Time) []SessionRecord {
+	run := alert + "/"
+	named := []byte(`"run":"` + run) // as a record is kept: only those that name the alert are read
 	var out []SessionRecord
 	_ = s.db.View(func(tx kv.Tx) error {
 		start := []byte(from.Add(-24 * time.Hour).UTC().Format("20060102-150405"))
 		tx.Range(bucketSessions, kv.Range{Start: start}, func(_, v []byte) bool {
-			if len(out) >= limit {
-				return false
-			}
 			var r SessionRecord
-			if json.Unmarshal(v, &r) != nil {
-				return true
-			}
-			if r.Started.After(to) {
-				return false // keys sort by start time
-			}
-			if (r.Ended.IsZero() || !r.Ended.Before(from)) && (keep == nil || keep(r)) {
+			if bytes.Contains(v, named) && json.Unmarshal(v, &r) == nil && strings.HasPrefix(r.Run, run) && (r.Ended.IsZero() || !r.Ended.Before(from)) {
 				out = append(out, r)
 			}
 			return true

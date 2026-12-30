@@ -235,11 +235,18 @@ button.mon-fold:hover { background: var(--surface-hover); color: var(--ink); }
 .mon-tag-add input { flex: 1 1 160px; }
 .mon-tag-add .button { align-self: center; }
 
-/* ---- an alert's notes, and what happened to it */
+/* ---- the form for an alert's notes, and its response record: when, and beside it what */
 .mon-note { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .mon-note .form-field { width: 100%; }
+.alert-record { display: flex; flex-direction: column; margin: 0; padding: 0 0 0 16px; border-left: 1px solid var(--border); list-style: none; }
+.alert-record > li { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 2px 16px; padding: 6px 0; font-size: 13px; line-height: 22px; }
+.alert-record time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.alert-record p { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.alert-record p.muted-text { color: var(--muted); }
+.alert-record p:first-child { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; color: var(--ink); }
 .mon-episode .tl-event { grid-template-columns: 140px minmax(0, 1fr); }
 @container sheet (max-width: 640px) {
+  .alert-record > li { grid-template-columns: minmax(0, 1fr); }
   .mon-episode .tl-event { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 

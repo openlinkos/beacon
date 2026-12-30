@@ -214,7 +214,6 @@ async function save(chen, alert) {
   mkdirSync(dir)
   const keep = (name, v) => writeFileSync(join(dir, name), typeof v === 'string' ? v : JSON.stringify(v, null, 1))
   keep('alert.json', await chen.call('GET', '/alerts/' + alert))
-  keep('timeline.json', await chen.call('GET', `/timeline?alert=${alert}&before=5m&limit=1000`))
   keep('monitor.json', await chen.call('GET', '/monitors/shop'))
   const { sessions } = await chen.call('GET', '/sessions?limit=100')
   keep('sessions.json', sessions)
@@ -232,27 +231,34 @@ async function save(chen, alert) {
   console.log(dir)
 }
 
-// event is what the page tells of it, all of it from Beacon's records: the monitor's changes of state, who was told, the
-// shell the agent opened, its commands and the files it changed.
+// event is what the page tells of it, all of it from Beacon's records: the monitor's changes of state, the alert's own
+// record (who was told, the agent called, the end), the shell the agent opened, its commands and the files it changed.
 async function event(chen, alert) {
-  const { notifications } = await chen.call('GET', '/alerts/' + alert)
-  const { events } = await chen.call('GET', `/timeline?alert=${alert}&before=5m&limit=1000`)
-  const when = e => new Date(e.at).toISOString(), of = kind => events.filter(e => e.kind === kind)
-  const shell = of('session').find(e => e.type === 'shell')
+  const get = path => chen.call('GET', path), iso = t => new Date(t).toISOString()
+  const byTime = (list, time) => [...list].sort((a, b) => Date.parse(a[time]) - Date.parse(b[time]))
+  const { alert: { starts_at }, record, notifications } = await get('/alerts/' + alert)
+  const when = kind => iso(record.find(e => e.kind === kind).at)
+  const start = Date.parse(starts_at), end = Date.parse(when('resolved'))
+  const changes = byTime((await get('/monitors/shop/events?limit=100')).events, 'at').filter(e => {
+    const at = Date.parse(e.at)
+    return at >= start - 5 * 60_000 && (e.status !== 'up' || at >= start && at <= end)
+  })
+  const shell = byTime((await get(`/sessions?alert=${alert}&kind=shell`)).sessions, 'started')[0]
+  const commands = byTime((await get(`/commands?session=${shell.id}&limit=1000`)).commands, 'time')
   const told = notifications.find(n => n.event === 'firing')
   const files = []
-  for (const e of of('file').filter(e => e.type === 'upload')) {
-    const { diff } = await chen.call('GET', `/file-transfers/${e.seq ?? e.transfer}/diff`)
+  for (const f of byTime((await get(`/file-transfers?alert=${alert}&operation=upload&limit=1000`)).transfers, 'time')) {
+    const { diff } = await get(`/file-transfers/${f.seq}/diff`)
     const lines = sign => diff.split('\n').filter(l => l.startsWith(sign) && !l.startsWith(sign.repeat(3))).length
-    files.push({ at: when(e), path: e.text, added: lines('+'), removed: lines('-') })
+    files.push({ at: iso(f.time), path: f.path, added: lines('+'), removed: lines('-') })
   }
   return {
-    zone: beaconEnv.BEACON_TIMEZONE, machine: shell.machine, account: 'ops', actor: shell.by,
-    monitor: of('monitor').filter(e => e.result !== 'up' || e.phase === 'during').map(e => ({ at: when(e), state: e.result, ...(e.locations && { locations: e.locations }) })),
-    told: { at: when(told), channel: told.name }, called: { at: when(of('agent')[0]) },
-    session: { at: when(shell), id: shell.session },
-    commands: of('command').filter(e => e.session === shell.session).map(e => ({ at: when(e), command: e.text, exit: e.exit })),
-    files, resolved: { at: when(of('resolved')[0]) },
+    zone: beaconEnv.BEACON_TIMEZONE, machine: shell.machine, account: 'ops', actor: shell.agent,
+    monitor: changes.map(e => ({ at: iso(e.at), state: e.status, ...(e.locations && { locations: e.locations }) })),
+    told: { at: iso(told.at), channel: told.name }, called: { at: when('agent') },
+    session: { at: iso(shell.started), id: shell.id },
+    commands: commands.map(c => ({ at: iso(c.time), command: c.command, exit: c.exit })),
+    files, resolved: { at: when('resolved') },
   }
 }
 

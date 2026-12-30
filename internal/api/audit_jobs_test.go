@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // TestAuditTellsNoJobsCommand: what a job ran, the name and the place of a file it sent and what a saved
-// job runs reach through the audit log, its search, its CSV, the timeline and the timeline's export only
+// job runs reach through the audit log, its search, its CSV and the export of the alert it was done for only
 // whoever may read the job itself (GET /jobs/{id}, /job-schedules/{id}); everyone who reads the log sees
 // that it was done, by whom and when.
 func TestAuditTellsNoJobsCommand(t *testing.T) {
@@ -43,7 +44,6 @@ func TestAuditTellsNoJobsCommand(t *testing.T) {
 	s.Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	c := client{t, srv}
 	alice, bob := signIn(t, e.Store, "alice"), signIn(t, e.Store, "bob")
 
 	asPerson := func(who signedIn) func(*http.Request) {
@@ -52,14 +52,25 @@ func TestAuditTellsNoJobsCommand(t *testing.T) {
 			r.Header.Set(CSRFHeader, who.csrf)
 		}
 	}
+	run := testutil.GroupID() + "/d1" // all of it is done for the alert testutil fires
 	made := func(path, body string) string {
 		t.Helper()
-		code, out := c.as(alice, "POST", path, body)
-		id, _ := out["id"].(string)
-		if code >= 300 || id == "" {
-			t.Fatalf("%s: %d %v", path, code, out)
+		req, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(store.RunHeader, run)
+		asPerson(alice)(req)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return id
+		defer func() { _ = resp.Body.Close() }()
+		var out struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || resp.StatusCode >= 300 || out.ID == "" {
+			t.Fatalf("%s: %d %v", path, resp.StatusCode, err)
+		}
+		return out.ID
 	}
 	jobs := map[string]string{ // the word each has in its command, and its id
 		"wombat":    made("/api/v1/jobs", `{"command": "echo wombat", "machines": ["web"]}`),
@@ -71,6 +82,7 @@ func TestAuditTellsNoJobsCommand(t *testing.T) {
 		{Actor: "alice", Via: "api", Action: "job_start", Target: "20250101-000000-aaaaaa", Detail: "1 machines: echo potoroo"}, // no longer kept
 		{Actor: "alice", Via: "api", Action: "job_schedule_remove", Target: "schedule:js-gone", Detail: `"Old": by hand on web as alice: echo dunnart`},
 	} {
+		a.Run = run
 		if err := e.Store.Audit(a); err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +131,7 @@ func TestAuditTellsNoJobsCommand(t *testing.T) {
 				t.Errorf("%s: GET %s: %d", who, path, code)
 			}
 		}
-		for _, path := range []string{"/api/v1/audit?limit=200", "/api/v1/audit?format=csv", "/api/v1/timeline?limit=200"} {
+		for _, path := range []string{"/api/v1/audit?limit=200", "/api/v1/audit?format=csv"} {
 			code, b := get("GET", path)
 			if code != 200 || !strings.Contains(string(b), "job_send_file") {
 				t.Errorf("%s: GET %s: %d, or it lacks the entry", who, path, code)
@@ -139,11 +151,15 @@ func TestAuditTellsNoJobsCommand(t *testing.T) {
 				}
 			}
 		}
-		code, b := get("POST", "/api/v1/timeline/export")
+		code, b := get("POST", "/api/v1/alerts/"+testutil.GroupID()+"/export")
 		if code != 200 {
 			t.Fatalf("%s: export: %d", who, code)
 		}
-		for name, b := range unzip(t, b) {
+		files := unzip(t, b)
+		if strings.Count(string(files["audit/entries.json"]), `"job_`) < 5 {
+			t.Errorf("%s: the export lacks the entries: %s", who, files["audit/entries.json"])
+		}
+		for name, b := range files {
 			for _, word := range []string{"wombat", "quokka", "bandicoot", "numbat", "potoroo", "dunnart"} {
 				if !slices.Contains(r.sees, word) && strings.Contains(string(b), word) {
 					t.Errorf("%s: the export's %s tells %q", who, name, word)

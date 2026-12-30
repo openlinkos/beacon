@@ -36,7 +36,7 @@ func verifies(t *testing.T, s *link.Signer, u, path string) {
 	}
 }
 
-func TestPageLinksAndCardBlock(t *testing.T) {
+func TestPageLinks(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	if e.b.AlertPage("abc") != "" {
@@ -52,14 +52,15 @@ func TestPageLinksAndCardBlock(t *testing.T) {
 	verifies(t, s, e.b.AlertPage(id), link.AlertPath(id))
 	verifies(t, s, e.b.SessionPage("20261030-015900-abcdef-1"), link.SessionPath("20261030-015900-abcdef-1"))
 
-	// sessions on the alert's machine in its window: a shell with two commands and one exec
+	// sessions of the agent run the alert started, a shell with two commands and one exec; and one on its
+	// machine for something else
 	zero := 0
 	for _, r := range []store.SessionRecord{
-		{ID: "20261030-015900-abcdef-1", Agent: "claude-code", Via: "ssh", Machine: "edge-1", Kind: "shell", Started: e.now.Add(-time.Minute),
+		{ID: "20261030-015900-abcdef-1", Agent: "claude-code", Via: "ssh", Machine: "edge-1", Kind: "shell", Run: id + "/d-1", Started: e.now.Add(-time.Minute),
 			Ended: e.now.Add(-30 * time.Second), Exit: &zero, Commands: 2, Recording: "2026/10/30/20261030-015900-abcdef-1"},
-		{ID: "20261030-015930-abcdef-1", Agent: "claude-code", Via: "mcp", Machine: "edge-1", Kind: "exec", Command: "systemctl status relay",
+		{ID: "20261030-015930-abcdef-1", Agent: "claude-code", Via: "mcp", Machine: "edge-1", Kind: "exec", Run: id + "/d-1", Command: "systemctl status relay",
 			Started: e.now.Add(-30 * time.Second), Ended: e.now.Add(-29 * time.Second), Exit: &zero},
-		{ID: "20261030-015940-abcdef-1", Agent: "codex", Via: "mcp", Machine: "edge-9", Kind: "exec", Command: "uptime", Started: e.now, Ended: e.now, Exit: &zero},
+		{ID: "20261030-015940-abcdef-1", Agent: "codex", Via: "mcp", Machine: "edge-1", Kind: "exec", Command: "uptime", Started: e.now, Ended: e.now, Exit: &zero},
 	} {
 		if err := e.st.PutSession(r); err != nil {
 			t.Fatal(err)
@@ -67,14 +68,9 @@ func TestPageLinksAndCardBlock(t *testing.T) {
 	}
 	g, _ := e.st.Group(id)
 	c := cardText(e.b.card(ctx, &g))
-	for _, want := range []string{"**Finished SSH sessions**", "2 sessions on 1 machine, 3 commands", "Latest session ended at 10-30 09:59"} {
-		if !strings.Contains(c, want) {
-			t.Errorf("the card lacks %q: %s", want, c)
-		}
-	}
 	incident := link.IncidentPath(id, g.Episode)
 	if !strings.Contains(c, `"default_url":"https://beacon.example.com`+incident+`?s=`) || !strings.Contains(c, `"content":"Open alert"`) {
-		t.Errorf("the card lacks the Timeline button: %s", c)
+		t.Errorf("the card lacks the button to the alert's page: %s", c)
 	}
 
 	// the API and MCP answers carry the links too
@@ -96,30 +92,5 @@ func TestPageLinksAndCardBlock(t *testing.T) {
 	}
 	if ev.Done.Sessions[0].Commands != 2 {
 		t.Errorf("the shell's commands are not counted: %+v", ev.Done.Sessions[0])
-	}
-	tl, err := e.b.Timeline(ctx, id, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	for _, ev := range tl.Events {
-		if ev.Kind == "session" {
-			verifies(t, s, ev.URL, link.SessionPath(ev.ID))
-			n++
-		}
-	}
-	if n != 2 {
-		t.Errorf("session events: %d", n)
-	}
-
-	// without sessions or agents, the block is left out
-	for _, r := range e.st.SessionsStartedBefore(e.now.Add(time.Hour)) {
-		if err := e.st.DeleteSession(r.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	g, _ = e.st.Group(id)
-	if c := cardText(e.b.card(ctx, &g)); strings.Contains(c, "**Finished SSH sessions**") || strings.Contains(c, "**Agents**") {
-		t.Errorf("an empty activity block: %s", c)
 	}
 }

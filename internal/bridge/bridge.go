@@ -103,9 +103,6 @@ type Deps struct {
 	// the session's transcript, or as they were recorded so far when it is still open; nil without the SSH
 	// channel.
 	ShellCommands func(sessionID string) []ShellCommand
-	// MonitorEvents are the monitors' changes of state between from and to, for the timeline; nil
-	// without monitors.
-	MonitorEvents func(from, to time.Time) []MonitorChange
 	// UpsideDown reports whether the monitor of this id is upside down, a passing check making it down,
 	// for the evidence's probe results and the alert's page; nil without monitors.
 	UpsideDown func(monitor string) bool
@@ -171,7 +168,6 @@ type Bridge struct {
 
 	pushoverCancelCursor int // next group to check for cancellation, protected by mu
 	chatRecoveryCursor   int // next group to check for a pending Feishu recovery, protected by mu
-	sessionCardCursor    int // next group to check for session changes, protected by mu
 
 	activity callbacks // the activity callbacks of agents (activity.go)
 
@@ -742,15 +738,14 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 		b.d.Log.Error("silence failed", "group", g.ID, "err", err)
 		return feishu.Response{Toast: b.t("Could not silence: %s", err.Error()), ToastKind: "error"}
 	}
-	sessions := b.sessionSummary(&g)
-	card := b.cardWithSessions(ctx, &g, sessions)
+	card := b.card(ctx, &g)
 	if c := ownCard(&g, a.OpenID); c != nil && c.MessageID != "" {
-		b.drawn(&g, c.To, c.MessageID, cardHash(&g), sessions.fingerprint())
+		b.drawn(&g, c.To, c.MessageID, cardHash(&g))
 		if b.patchAllowed(&g, true) {
 			b.drawCard(&g) // the other recipients'
 		}
 	} else {
-		g.CardAt, g.CardHash, g.CardSessionHash = b.now(), cardHash(&g), sessions.fingerprint()
+		g.CardAt, g.CardHash = b.now(), cardHash(&g)
 	}
 	b.drawAgain(&g)
 	if err := b.d.Store.PutGroup(g); err != nil {
@@ -1035,9 +1030,7 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 	}
 	if upkeep {
 		b.retryPushoverCancellation(ctx, groups, b.now())
-		if !b.retryChatRecovery(ctx, groups, b.now()) {
-			b.refreshSessionCards(ctx, groups, b.now())
-		}
+		b.retryChatRecovery(ctx, groups, b.now())
 	}
 }
 

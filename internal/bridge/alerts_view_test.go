@@ -58,7 +58,7 @@ func TestAlertSaysWhatHelpedLastTime(t *testing.T) {
 	p, alice := everyMachine(), ActorOf(store.Principal{User: "alice"}, "console")
 	detail := func() AlertDetail {
 		t.Helper()
-		d, err := e.b.AlertDetail(ctx, p, GroupID(`{}:{service="shop"}`), "", "")
+		d, err := e.b.AlertDetail(ctx, p, GroupID(`{}:{service="shop"}`), "")
 		if err != nil {
 			t.Fatal(err)
 		}

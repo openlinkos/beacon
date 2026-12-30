@@ -36,7 +36,7 @@ func TestProbeQueriesReadProbesOnly(t *testing.T) {
 }
 
 // TestChangeSendersTextIsUntrusted: what a change's sender says of it (its source, kind and link as well as
-// its summary) is listed as text from outside Beacon in the evidence and the timeline.
+// its summary) is listed as text from outside Beacon in the evidence.
 func TestChangeSendersTextIsUntrusted(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -48,18 +48,9 @@ func TestChangeSendersTextIsUntrusted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tl, err := e.b.Timeline(ctx, id, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"changes[].source", "changes[].kind", "changes[].url", "changes[].summary"} {
+	for _, want := range []string{"changes_before[].source", "changes_before[].kind", "changes_before[].url", "changes_before[].summary"} {
 		if !slices.Contains(ev.Untrusted.Fields, want) {
 			t.Errorf("the evidence does not list %s as untrusted", want)
-		}
-	}
-	for _, want := range []string{"events[].by", "events[].type", "events[].url", "events[].text"} {
-		if !slices.Contains(tl.Untrusted.Fields, want) {
-			t.Errorf("the timeline does not list %s as untrusted", want)
 		}
 	}
 }

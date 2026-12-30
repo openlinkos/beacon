@@ -106,10 +106,6 @@ type Group struct {
 	// MonitorMachines pin the designated enrolments at the start of this episode.
 	MonitorMachines []MonitorMachine `json:"monitor_machines,omitempty"`
 
-	// These track the session summary delivered on the current Feishu card and back off failed refreshes.
-	CardSessionHash      string    `json:"card_session_hash,omitempty"`
-	CardSessionAttemptAt time.Time `json:"card_session_attempt_at,omitzero"`
-
 	// Receipt routing lasts as long as this emergency; pending cancellations also survive refiring.
 	ReceiptRouteID        string                 `json:"receipt_route_id,omitempty"`
 	ReceiptExpiresAt      time.Time              `json:"receipt_expires_at,omitzero"`
@@ -130,16 +126,15 @@ type PushoverCancellation struct {
 
 // Card is a group's Feishu card in one recipient's own chat with the app.
 type Card struct {
-	To          string    `json:"to"`                   // the recipient's open_id
-	MessageID   string    `json:"message_id,omitempty"` // empty: none of this episode reached them
-	RouteID     string    `json:"route_id,omitempty"`   // the app that sent it
-	Told        time.Time `json:"told,omitzero"`        // the Group.NotifiedAt it told them of
-	At          time.Time `json:"at,omitzero"`          // it was drawn last
-	Hash        string    `json:"hash,omitempty"`
-	SessionHash string    `json:"session_hash,omitempty"`
-	Buzzed      time.Time `json:"buzzed,omitzero"`
-	Failed      int       `json:"failed,omitempty"` // tries at sending it, or at buzzing them, that failed in a row
-	RetryAt     time.Time `json:"retry_at,omitzero"`
+	To        string    `json:"to"`                   // the recipient's open_id
+	MessageID string    `json:"message_id,omitempty"` // empty: none of this episode reached them
+	RouteID   string    `json:"route_id,omitempty"`   // the app that sent it
+	Told      time.Time `json:"told,omitzero"`        // the Group.NotifiedAt it told them of
+	At        time.Time `json:"at,omitzero"`          // it was drawn last
+	Hash      string    `json:"hash,omitempty"`
+	Buzzed    time.Time `json:"buzzed,omitzero"`
+	Failed    int       `json:"failed,omitempty"` // tries at sending it, or at buzzing them, that failed in a row
+	RetryAt   time.Time `json:"retry_at,omitzero"`
 }
 
 // ChatRecovery holds the original Feishu destination and content for a resolved episode.
@@ -1476,7 +1471,10 @@ type AuditFilter struct {
 	Exclude               []string // actions to leave out
 	From, To              time.Time
 	Limit, Offset         int
-	Run                   string // the entries of one agent run (run.go)
+	Run, Alert            string // the entries of one agent run, and of every run for an alert group (run.go)
+	// Machine is a machine's name, or ClusterTarget or DatabaseTarget: the entries about it and those of what
+	// was done on it, as onMachine tells them.
+	Machine string
 	// Person is a person, with their agents. Text is a part of the target or of the detail, where Hides
 	// does not hide the detail; entries whose target is one of Targets match it too.
 	Person, Text string
@@ -1493,13 +1491,37 @@ type AuditFilter struct {
 func (f AuditFilter) events() events.Filter {
 	out := events.Filter{
 		Actor: f.Actor, Action: f.Action, Object: f.Target, From: f.From, To: f.To,
-		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), NotActions: f.Exclude,
+		Limit: f.Limit, Offset: f.Offset, NotActions: f.Exclude,
 		Person: f.Person, Text: f.Text, TextObjects: f.Targets, TextHides: f.Hides, TextSeqs: f.Seqs, MaxSeq: f.MaxSeq,
+	}
+	if out.ContextHolds = ofRun(f.Run, f.Alert); len(out.ContextHolds) > 0 {
+		out.ContextEnd = kubeBody
+	}
+	if f.Machine != "" {
+		out.Any = onMachine(f.Machine)
 	}
 	if f.Resume {
 		out.Recorded, out.MinSeq = true, f.After+1
 	}
 	return out
+}
+
+// kubeBody begins the body of a request to a cluster in its entry's context. It is what someone sent, an
+// object with a field or a label called run perhaps, which is not the entry's, and not for every reader.
+const kubeBody = `"body":`
+
+// onMachine selects the entries about a machine and those of what was done on it: with an action of the
+// bastion's whose target is a machine, since an agent, a person or a token may have the same name, and the
+// uses of a secret of the vault there. A cluster's and a database's target is nobody else's name.
+func onMachine(name string) []events.Filter {
+	there := []events.Filter{{ActionPrefix: "vault.", ContextHolds: []string{contextField("machine", name)}}}
+	if strings.Contains(name, ":") {
+		return append(there, events.Filter{Object: name})
+	}
+	for _, prefix := range []string{"machine_", "ssh_", "telnet_", "connection_token_"} {
+		there = append(there, events.Filter{Object: name, ActionPrefix: prefix, NotActions: []string{"ssh_key_add", "ssh_key_remove"}})
+	}
+	return there
 }
 
 // AuditTargets returns the targets of the entries f selects with one of actions, each once with each
@@ -1532,8 +1554,8 @@ func (s *Store) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
 // (newest first unless f.Ascending): what a reader needs to check the chain.
 func (s *Store) AuditEvents(f events.Filter) ([]events.Event, int, error) { return s.audit.Query(f) }
 
-// AuditWhere returns the audit entries f selects (Object is the target), in f's order: what a timeline
-// pages through.
+// AuditWhere returns the audit entries f selects (Object is the target), in f's order, as far as
+// f's limit.
 func (s *Store) AuditWhere(f events.Filter) ([]AuditEntry, error) {
 	f.Uncounted = true
 	got, _, err := s.audit.Query(f)

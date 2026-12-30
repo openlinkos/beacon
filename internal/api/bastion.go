@@ -657,11 +657,25 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Pr
 		writeError(w, http.StatusBadRequest, "bad_input", "state is live or ended")
 		return
 	}
-	if !excludeParam(w, q, &f.Exclude) || !readTimes(w, q, &f.From, &f.To) {
+	if !excludeParam(w, q, &f.Exclude) || !readTimes(w, q, &f.From, &f.To) || !runParams(w, q, &f.Run, &f.Alert) {
 		return
 	}
 	if asCSV {
+		if noAfter(w, q) {
+			return
+		}
 		f.Limit = limit + 1 // one more, to tell that the export was cut
+	}
+	if q.Has("after") {
+		if f.Before != "" || f.State != "" { // a session is recorded once, as it starts: one that ended later would be missed
+			writeError(w, http.StatusBadRequest, "bad_input", "after goes without before and state")
+			return
+		}
+		st, max := s.Auth.Store, uint64(0)
+		if !afterParam(w, q, st.SessionHead, st.SessionBefore, &f.ResumeAfter, &max) {
+			return
+		}
+		f.Resume = true
 	}
 	page, err := s.SSH.SessionPage(r.Context(), p, f)
 	if err != nil {
@@ -683,7 +697,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Pr
 		return
 	}
 	next := ""
-	if len(ss) == limit {
+	if len(ss) == limit && !f.Resume {
 		next = ss[len(ss)-1].ID
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -814,13 +828,17 @@ func (s *Server) watchSession(w http.ResponseWriter, r *http.Request, p store.Pr
 
 // ---- command records and file transfers
 
-// recordFilter reads the filters the record lists share; with asCSV, an export's limit and offset.
-func recordFilter(w http.ResponseWriter, r *http.Request, kind, risk string, asCSV bool) (store.RecordFilter, bool) {
+// recordFilter reads the filters the record lists share, after among them; with asCSV, an export's limit and
+// offset. head and before are the log's, for after (afterParam).
+func recordFilter(w http.ResponseWriter, r *http.Request, kind, risk string, asCSV bool, head func() (uint64, error), before func(time.Time) (uint64, error)) (store.RecordFilter, bool) {
 	q := r.URL.Query()
 	f := store.RecordFilter{Person: q.Get("person"), Actor: q.Get("actor"), Machine: q.Get("machine"), Kind: q.Get(kind), Risk: q.Get(risk),
 		Search: q.Get("q"), Limit: 50}
+	if !runParams(w, q, &f.Run, &f.Alert) {
+		return f, false
+	}
 	if asCSV {
-		return f, exportParams(w, q, &f.Limit, &f.Offset) && readTimes(w, q, &f.From, &f.To)
+		return f, !noAfter(w, q) && exportParams(w, q, &f.Limit, &f.Offset) && readTimes(w, q, &f.From, &f.To)
 	}
 	for name, into := range map[string]*int{"limit": &f.Limit, "offset": &f.Offset} {
 		if v := q.Get(name); v != "" {
@@ -832,6 +850,12 @@ func recordFilter(w http.ResponseWriter, r *http.Request, kind, risk string, asC
 			*into = n
 		}
 	}
+	if q.Has("after") {
+		last := uint64(0)
+		if f.Resume = true; !afterParam(w, q, head, before, &f.ResumeAfter, &last) {
+			return f, false
+		}
+	}
 	return f, readTimes(w, q, &f.From, &f.To)
 }
 
@@ -840,7 +864,8 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 	if !ok {
 		return
 	}
-	f, ok := recordFilter(w, r, "kind", "risk", asCSV)
+	st := s.Auth.Store
+	f, ok := recordFilter(w, r, "kind", "risk", asCSV, st.CommandHead, st.CommandBefore)
 	if !ok {
 		return
 	}
@@ -857,19 +882,9 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 		writeError(w, http.StatusBadRequest, "bad_input", "result is failed")
 		return
 	}
-	if asCSV && noAfter(w, q) {
-		return
-	}
-	if q.Has("after") {
-		st, max := s.SSH.Store(), uint64(0)
-		if !afterParam(w, q, st.CommandHead, st.CommandBefore, &f.ResumeAfter, &max) {
-			return
-		}
-		f.Resume = true
-	}
 	if asCSV {
 		start, limit := f.Offset, f.Limit
-		f.MaxSeq = s.SSH.Store().LastCommand() // what is recorded while the export reads its pages does not move them
+		f.MaxSeq = st.LastCommand() // what is recorded while the export reads its pages does not move them
 		out, total, err := exportPages(start, limit, func(offset, n int) ([]store.CommandRecord, int, error) {
 			f.Offset, f.Limit = offset, n
 			return s.SSH.CommandRecords(p, f)
@@ -902,7 +917,8 @@ func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store
 	if !ok {
 		return
 	}
-	f, ok := recordFilter(w, r, "operation", "result", asCSV)
+	st := s.Auth.Store
+	f, ok := recordFilter(w, r, "operation", "result", asCSV, st.TransferHead, st.TransferBefore)
 	if !ok {
 		return
 	}
@@ -937,12 +953,12 @@ func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store
 			"owner", "new_size", "modified"}, rows, total, start+len(out) < total)
 		return
 	}
-	out, total, err := s.SSH.TransferRecords(p, f)
+	out, err := s.SSH.Transfers(p, f)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the file transfers cannot be read")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"transfers": out, "total": total})
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ---- jobs

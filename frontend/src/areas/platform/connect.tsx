@@ -33,7 +33,7 @@ const areas: Area[] = [
   ] },
   { id: 'alerts', title: msg('Alerts'), icon: 'triangle-alert', tools: [
     { name: 'list_alerts', rest: 'GET /api/v1/alerts', access: 'read', scopes: ['status:read'], summary: msg('List alert groups by state: firing, unacknowledged, silenced or resolved.') },
-    { name: 'get_alert', rest: 'GET /api/v1/alerts/{id}', access: 'read', scopes: ['status:read'], summary: msg('Read one alert group with its evidence from every location, timeline, silences and outcomes.') },
+    { name: 'get_alert', rest: 'GET /api/v1/alerts/{id}', access: 'read', scopes: ['status:read'], summary: msg('Read one alert group with its evidence from every location, record, silences and outcomes.') },
     { name: 'ack_alert', rest: 'POST /api/v1/alerts/{id}/ack', access: 'write', scopes: ['alerts:write'], summary: msg('Acknowledge a firing alert group with an optional note.') },
     { name: 'raise_alert', rest: 'POST /api/v1/alerts', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg('Raise an alert about what no monitor watches, or end one.') },
     { name: 'add_note', rest: 'POST /api/v1/alerts/{id}/notes', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg("Post a note on an alert group (prefix 'public:' for public status pages).") },
@@ -63,7 +63,6 @@ const areas: Area[] = [
   { id: 'sessions', title: msg('Sessions'), icon: 'terminal', tools: [
     machine('list_sessions', 'GET /api/v1/sessions', 'read', msg('List recorded SSH and tool sessions within your machine scope.'), ['status:read', 'machines:ssh']),
     machine('get_session', 'GET /api/v1/sessions/{id}', 'read', msg("Read a session's transcript and recording state, one command's output in pages, or a file's diff."), ['sessions:read', 'machines:ssh']),
-    machine('get_timeline', 'GET /api/v1/timeline', 'read', msg('Read what happened in a window, by machine, cluster, actor, agent run or alert.'), ['status:read', 'sessions:read', 'machines:ssh', 'kubernetes:access']),
   ] },
   { id: 'vault', title: msg('Vault'), icon: 'lock', tools: [
     { name: 'list_secrets', rest: 'GET /api/v1/vault/items', access: 'read', scopes: ['secrets:use'], feature: 'vault', summary: msg('List the vault items granted to the caller, without their secrets.') },

@@ -184,7 +184,7 @@ Telnet devices are not in the inventory. `become` uses `sudo` on the machine, an
 
 ## Agent runs {#run}
 
-An agent using `ssh` can add the alert's id and a reason. The timeline can then be filtered by it:
+An agent using `ssh` can say which run a connection belongs to, and why. Its sessions, commands, file transfers and entries in the audit log can then be filtered by that run, or by the alert that started it:
 
 ```bash
 ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the stuck relay" \

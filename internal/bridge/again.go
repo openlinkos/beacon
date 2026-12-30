@@ -88,7 +88,7 @@ func sameAlert(a store.Alert) string {
 	return router.Fingerprint(labels)
 }
 
-// keepNews writes on the group what its timeline and the notices say of the news.
+// keepNews writes on the group what its record and the notices say of the news.
 func (b *Bridge) keepNews(g *store.Group, n news) {
 	now := b.now()
 	if n.rose {
@@ -261,7 +261,7 @@ func (b *Bridge) open(g *store.Group, exerciseRun string, starts time.Time, trun
 	g.Receipt, g.MessageID, g.CardHash, g.Channel, g.ChatRouteID = "", "", "", "", ""
 	g.ReceiptRouteID, g.ReceiptExpiresAt = "", time.Time{}
 	g.PushoverCancelID, g.PushoverCancelStatus = "", ""
-	g.CardSessionHash, g.CardSessionAttemptAt, g.Cards = "", time.Time{}, nil
+	g.Cards = nil
 	g.StartsAt = starts
 	g.Opened = b.now()
 	if g.StartsAt.IsZero() {

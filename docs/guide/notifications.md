@@ -20,7 +20,7 @@ To receive only critical alerts, or only during working hours, set **Severities*
 
 Follow the link in the notification, or open the alert from **Monitoring › Alerts**.
 
-![An alert's page with the reason, the timeline and the notification record](/media/guide/alert-page-en.webp)
+![An alert's page with the reason, the response record and the notification record](/media/guide/alert-page-en.webp)
 
 On the alert's page you can:
 
@@ -28,6 +28,8 @@ On the alert's page you can:
 - **Silence**: stop notifications about it for a set time.
 - **Check again**: have every probe location check immediately, to confirm after a fix that the service is back.
 - **Add note**: write down the cause and what you did. A note that begins with `public:` is shown on the [status page](status-pages.md).
+
+The **Response record** shows what has been done so far: who acknowledged the alert, the notes, and the jobs and agents that worked on it. The cause is often a recent change, so look at **Changes before it started** for the deployments and configuration changes sent to Beacon around that time.
 
 If someone was not notified, the **Notification record** on the page shows whether each channel sent its message, and why one failed.
 

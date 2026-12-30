@@ -44,25 +44,28 @@ func TestChanges(t *testing.T) {
 	}
 }
 
-func TestSessionsBetween(t *testing.T) {
+// An alert's sessions are those that name a run of its own, whatever their machine, from a time on.
+func TestSessionsOfAlert(t *testing.T) {
 	s, _ := open(t)
 	t0 := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
-	put := func(id string, start, end time.Time, machine string) {
-		if err := s.PutSession(SessionRecord{ID: id, Machine: machine, Started: start, Ended: end}); err != nil {
+	const alert = "0cdfbada62dd"
+	put := func(id string, start, end time.Time, run string) {
+		if err := s.PutSession(SessionRecord{ID: id, Machine: "edge-1", Started: start, Ended: end, Run: run}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	put("20261101-080000-aaaaaa-1", t0.Add(-26*time.Hour), t0.Add(-25*time.Hour), "edge-1") // long before
-	put("20261102-092000-bbbbbb-1", t0.Add(-40*time.Minute), t0.Add(-20*time.Minute), "edge-1")
-	put("20261102-093000-cccccc-1", t0.Add(-30*time.Minute), time.Time{}, "edge-1") // still open
-	put("20261102-100500-dddddd-1", t0.Add(5*time.Minute), t0.Add(6*time.Minute), "edge-2")
-	put("20261102-120000-eeeeee-1", t0.Add(2*time.Hour), t0.Add(3*time.Hour), "edge-1") // after
-	got := s.SessionsBetween(t0.Add(-10*time.Minute), t0.Add(time.Hour), 10, nil)
-	if len(got) != 2 || got[0].ID != "20261102-093000-cccccc-1" || got[1].ID != "20261102-100500-dddddd-1" {
-		t.Fatalf("open within the window: %+v", got)
+	put("20261102-092000-bbbbbb-1", t0.Add(-40*time.Minute), t0.Add(-20*time.Minute), alert+"/d-1") // over before
+	put("20261102-093000-cccccc-1", t0.Add(-30*time.Minute), time.Time{}, alert+"/d-1")             // still open
+	put("20261102-100500-dddddd-1", t0.Add(5*time.Minute), t0.Add(6*time.Minute), alert+"/d-2")
+	put("20261102-100600-eeeeee-1", t0.Add(6*time.Minute), t0.Add(7*time.Minute), "")
+	put("20261102-100700-ffffff-1", t0.Add(7*time.Minute), t0.Add(8*time.Minute), "ffffffffffff/d-1")
+	put("20261102-100800-aaaaaa-1", t0.Add(8*time.Minute), t0.Add(9*time.Minute), alert)
+	if err := s.PutSession(SessionRecord{ID: "20261102-100900-abcdef-1", Machine: "edge-1", Kind: "exec", Command: `echo '"run":"` + alert + `/d-1"'`,
+		Started: t0.Add(9 * time.Minute)}); err != nil { // says it, and is none
+		t.Fatal(err)
 	}
-	got = s.SessionsBetween(t0.Add(-time.Hour), t0.Add(time.Hour), 10, func(r SessionRecord) bool { return r.Machine == "edge-1" })
-	if len(got) != 2 || got[0].ID != "20261102-092000-bbbbbb-1" {
-		t.Fatalf("kept by machine: %+v", got)
+	got := s.SessionsOfAlert(alert, t0.Add(-10*time.Minute))
+	if len(got) != 2 || got[0].ID != "20261102-093000-cccccc-1" || got[1].ID != "20261102-100500-dddddd-1" {
+		t.Fatalf("the sessions of its runs: %+v", got)
 	}
 }

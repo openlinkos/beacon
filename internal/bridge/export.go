@@ -4,23 +4,73 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// What an incident bundle (the timeline's export) needs of the bridge: the record of the export itself,
-// and what lets its reader check the audit entries it holds against the audit log's hash chain.
+// What an incident bundle (an alert's export) needs of the bridge: the alert, the audit entries that belong
+// to it, the record of the export itself, and what lets its reader check those entries against the audit log's
+// hash chain.
 
-// RecordExport writes the audit entry of an export of the timeline, before anything of it is given (a
-// record first, then the data): what it covered, in detail. An export whose entry cannot be written is
-// not made.
-func (b *Bridge) RecordExport(ctx context.Context, who Actor, detail string) error {
-	if err := b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "timeline_export", Detail: clean(detail, 500, false),
-		Run: who.Run, Reason: who.Reason}); err != nil {
-		return unrecorded("timeline_export", "")
+// AlertExport is AlertDetail for a bundle, which is handed on: with the whole of the alert's record and of who was
+// told of it, and without the signed links to its page, which open it to whoever has them.
+func (b *Bridge) AlertExport(ctx context.Context, p store.Principal, id, before string) (AlertDetail, error) {
+	d, err := b.AlertDetail(ctx, p, id, before)
+	if err != nil {
+		return AlertDetail{}, err
 	}
-	b.echo(ctx, b.t("%s exported the record of what happened (%s) via %s", who.Name, clean(detail, 200, false), b.viaName(who.Via)))
+	g, ok := b.d.Store.Group(id)
+	if !ok {
+		return AlertDetail{}, ErrNotFound
+	}
+	d.Record, d.RecordTruncated = b.record(&g), false
+	for d.NotificationsBefore != "" {
+		more, err := b.NotificationRecords(id, d.Alert.Episode, d.NotificationsBefore, 200)
+		if err != nil {
+			return AlertDetail{}, err
+		}
+		d.Notifications, d.NotificationsBefore = append(d.Notifications, more.Notifications...), more.Before
+	}
+	d.Alert.Page, d.Evidence.Links.Page = "", ""
+	return d, nil
+}
+
+// AlertAudit are the numbers of the audit entries on the alert group id, and of those of the agent runs for it,
+// from from on, the first limit of them; more says there are others.
+func (b *Bridge) AlertAudit(id string, from time.Time, limit int) (seqs []uint64, more bool, err error) {
+	for _, f := range []store.AuditFilter{{Target: id}, {Alert: id}} {
+		f.From, f.Resume, f.Limit = from, true, 1000
+		for n := 0; n <= limit; {
+			got, total, err := b.d.Store.AuditQuery(f)
+			if err != nil {
+				return nil, false, err
+			}
+			for _, e := range got {
+				seqs = append(seqs, e.Seq)
+			}
+			if n += len(got); len(got) == 0 || total <= len(got) {
+				break
+			}
+			f.After = got[len(got)-1].Seq
+		}
+	}
+	slices.Sort(seqs)
+	if seqs = slices.Compact(seqs); len(seqs) > limit {
+		return seqs[:limit], true, nil
+	}
+	return seqs, false, nil
+}
+
+// RecordExport writes the audit entry of an export of the alert group id, before anything of it is given (a record
+// first, then the data): what it holds, in detail. An export whose entry cannot be written is not made.
+func (b *Bridge) RecordExport(ctx context.Context, who Actor, id, detail string) error {
+	if err := b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "alert_export", Target: id, Detail: clean(detail, 500, false),
+		Run: who.Run, Reason: who.Reason}); err != nil {
+		return unrecorded("alert_export", id)
+	}
+	b.echo(ctx, b.t("%s exported \"%s\" via %s", who.Name, chatSafe(b.AlertTitle(b.rt().Lang, id)), b.viaName(who.Via)))
 	return nil
 }
 

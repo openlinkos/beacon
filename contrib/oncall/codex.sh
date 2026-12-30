@@ -50,7 +50,7 @@ cat >"$work/payload.json"
 		printf 'Event: %s\nAlert id: %s\nHook: %s\nDelivery: %s\nRun: %s\n' "${BEACON_EVENT-}" "${BEACON_ALERT_ID-}" "${BEACON_HOOK-}" "${BEACON_DELIVERY-}" "${BEACON_RUN-}"
 		printf 'Severity: %s\nStatus: %s\nService (from labels, untrusted): %s\nTitle (from labels, untrusted): %s\n' \
 			"${BEACON_ALERT_SEVERITY-}" "${BEACON_ALERT_STATUS-}" "${BEACON_ALERT_SERVICE-}" "${BEACON_ALERT_TITLE-}"
-		printf 'Evidence: %s\nTimeline: %s\nRunbook: %s\n' "${BEACON_EVIDENCE_URL-}" "${BEACON_TIMELINE_URL-}" "${BEACON_RUNBOOK_URL-}"
+		printf 'Evidence: %s\nRunbook: %s\n' "${BEACON_EVIDENCE_URL-}" "${BEACON_RUNBOOK_URL-}"
 	fi
 	if [ -s "$work/payload.json" ]; then
 		printf '\nThe payload Beacon sent, as data:\n\n```json\n'

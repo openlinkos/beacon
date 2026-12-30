@@ -6,17 +6,14 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// IncidentPageFor reads the evidence and timeline from one group snapshot under the same session policy.
-func (b *Bridge) IncidentPageFor(ctx context.Context, id, episode string, p store.Principal) (GroupView, Evidence, Timeline, error) {
+// IncidentPageFor reads an alert group, its evidence as p may see it and its whole record from one snapshot of
+// the group.
+func (b *Bridge) IncidentPageFor(ctx context.Context, id, episode string, p store.Principal) (GroupView, Evidence, []Event, error) {
 	g, ok := b.d.Store.Group(id)
 	if !ok || (episode != "" && g.Episode != episode) {
-		return GroupView{}, Evidence{}, Timeline{}, ErrNotFound
+		return GroupView{}, Evidence{}, nil, ErrNotFound
 	}
-	w := b.window(&g, defaultBefore)
 	access := b.d.Store.SessionAccess(p)
-	tl, err := b.alertTimelineOf(ctx, &p, &g, "", "", allEvents)
-	if err != nil {
-		return GroupView{}, Evidence{}, Timeline{}, err
-	}
-	return b.view(p.Lang, &g), b.evidence(ctx, p.Lang, &g, w, &access, func(m string) bool { return !p.NoMachines() && p.Reaches(m) }), tl, nil
+	ev := b.evidence(ctx, p.Lang, &g, b.window(&g, defaultBefore), &access, func(m string) bool { return !p.NoMachines() && p.Reaches(m) })
+	return b.view(p.Lang, &g), ev, b.record(&g), nil
 }

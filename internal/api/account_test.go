@@ -453,6 +453,11 @@ func TestPeopleAdministration(t *testing.T) {
 	if got, _, err := e.Bridge.SignIns(person, store.SignInFilter{Username: "alice"}); err != nil || len(got) != 1 || got[0].Username != "bob" {
 		t.Fatalf("a person reads their own only: %v %+v", err, got)
 	}
+	_ = e.Store.RecordSignIn(store.SignIn{Username: "alice", Kind: store.SignInConsole, Method: store.MethodPassword, Result: store.SignInSuccess})
+	head, _ := e.Store.SignInHead()
+	if got, total, err := e.Bridge.SignIns(person, store.SignInFilter{Resume: true, MaxSeq: head}); err != nil || total != 1 || len(got) != 1 || got[0].Username != "bob" {
+		t.Fatalf("a person reads their own only, after a place too: %v %+v", err, got)
+	}
 
 	// removing a person takes their agents with them; nobody removes the last owner
 	if code, out := c.do("DELETE", "/api/v1/users/bob", owner, ""); code != 200 || len(out["agents"].([]any)) != 1 {

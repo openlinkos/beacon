@@ -31,8 +31,8 @@ func TestListCommands(t *testing.T) {
 	session := now.Add(-10*time.Minute).Format("20060102-150405") + "-abcdef-1"
 	one := 1
 	for _, r := range []store.CommandRecord{
-		{Time: now.Add(-time.Minute), Actor: "alice / claude", Person: "alice", Agent: "claude", Kind: "shell", Account: "root", Command: "id", Within: "sudo -i", Exit: &one},
-		{Time: now.Add(-2 * time.Minute), Actor: "alice", Person: "alice", Kind: "shell", Account: "deploy", Command: "sudo -i"},
+		{Time: now.Add(-time.Minute), Actor: "alice / claude", Person: "alice", Agent: "claude", Kind: "shell", Account: "root", Command: "id", Within: "sudo -i", Exit: &one, Run: "a1b2/d1"},
+		{Time: now.Add(-2 * time.Minute), Actor: "alice", Person: "alice", Kind: "shell", Account: "deploy", Command: "sudo -i", Run: "a1b2x/d1"},
 		{Time: now, Actor: "alice", Person: "alice", Kind: "job", Account: "deploy", Command: "uptime"},
 	} {
 		r.Session, r.Via, r.Machine = session, "ssh", "web-1"
@@ -55,6 +55,9 @@ func TestListCommands(t *testing.T) {
 		{map[string]any{"q": "sudo", "session": session}, "sudo -i"},
 		{map[string]any{"from": now.Format(time.RFC3339), "to": now.Format(time.RFC3339)}, "uptime"},
 		{map[string]any{"offset": 2}, "sudo -i"},
+		{map[string]any{"run": "a1b2/d1"}, "id"},
+		{map[string]any{"alert": "a1b2"}, "id"},
+		{map[string]any{"alert": "a1b2x", "run": "a1b2/d1"}, ""},
 	} {
 		c.args["commands"] = true
 		res, text := call(t, reader, "list_sessions", c.args)
@@ -85,6 +88,8 @@ func TestListCommands(t *testing.T) {
 		"RFC 3339":            {"commands": true, "from": "yesterday"},
 		"state is for":        {"commands": true, "state": "live"},
 		"limit is 1 to 1000":  {"commands": true, "limit": 1001},
+		"run is ALERT/":       {"commands": true, "run": "a b"},
+		"alert is an alert":   {"alert": "a1b2/d1"},
 	} {
 		client := reader
 		if args["commands"] == nil {
@@ -101,7 +106,7 @@ func TestListCommands(t *testing.T) {
 		if i == 1 {
 			at = now.Add(-time.Hour)
 		}
-		if err := e.Store.PutSession(store.SessionRecord{ID: id, Agent: "alice", Principal: "user:alice", Machine: "web-1", MachineRegistration: m.Registration(), Kind: "shell", Address: "192.0.2.7",
+		if err := e.Store.PutSession(store.SessionRecord{ID: id, Agent: "alice", Principal: "user:alice", Machine: "web-1", MachineRegistration: m.Registration(), Kind: "shell", Address: "192.0.2.7", Run: []string{"a1b2/d1", "a1b2x/d1"}[i],
 			Started: at, Ended: at.Add(10 * time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
@@ -112,6 +117,11 @@ func TestListCommands(t *testing.T) {
 	}
 	if res, text := call(t, machine, "list_sessions", map[string]any{"offset": 1, "kind": "shell"}); res.IsError || strings.Contains(text, session) || strings.Contains(text, `"commands"`) {
 		t.Errorf("the next page: %s", text)
+	}
+	for _, args := range []map[string]any{{"run": "a1b2/d1"}, {"alert": "a1b2"}} {
+		if res, text := call(t, machine, "list_sessions", args); res.IsError || !strings.Contains(text, session) || !strings.Contains(text, `"total":1`) {
+			t.Errorf("the sessions of %v: %s", args, text)
+		}
 	}
 	if res, text := call(t, connect(t, srv.URL, e.Token(t, "status-2", "status:read")), "list_sessions", map[string]any{}); res.IsError || strings.Contains(text, "192.0.2.7") || strings.Contains(text, `"commands"`) {
 		t.Errorf("status:read sees addresses or counts: %s", text)

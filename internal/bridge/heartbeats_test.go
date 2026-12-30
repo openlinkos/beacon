@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -64,8 +63,8 @@ func withHeartbeats(e *env, hs ...catalog.Heartbeat) {
 }
 
 // The drill: a heartbeat's timer was stopped on its machine three minutes before HeartbeatStale fired.
-// The evidence and the timeline name the machine from the catalogue, and list what was done on it before
-// the alert as well as after, marked so.
+// The evidence names the machine from the catalogue, puts the changes on it first, and lists the sessions of the
+// agent the alert called.
 func TestHeartbeatEvidence(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -85,18 +84,19 @@ func TestHeartbeatEvidence(t *testing.T) {
 	id := GroupID(stale("firing", "drill-build-cn").GroupKey)
 
 	zero, one := 0, 1
-	shellID := "20261030-015000-bbbbbb-1"
+	shellID := "20261030-020000-bbbbbb-1"
 	commands[shellID] = []ShellCommand{
-		{Command: "systemctl list-timers\x1b[0m", Exit: &zero, Started: start.Add(-8*time.Minute + 10*time.Second)},
-		{Command: "false", Exit: &one, Started: start.Add(-8*time.Minute + 20*time.Second)},
+		{Command: "systemctl list-timers\x1b[0m", Exit: &zero, Started: start.Add(2*time.Minute + 10*time.Second)},
+		{Command: "false", Exit: &one, Started: start.Add(2*time.Minute + 20*time.Second)},
 	}
 	for _, r := range []store.SessionRecord{
 		{ID: "20261030-010000-000000-1", Agent: "claude-code", Machine: "build-cn", Kind: "exec", Command: "too early", Started: start.Add(-time.Hour), Ended: start.Add(-time.Hour)},
-		{ID: shellID, Agent: "claude-code", Via: "ssh", Machine: "build-cn", Kind: "shell", Commands: 2, Started: start.Add(-8 * time.Minute), Ended: start.Add(-7 * time.Minute)},
+		{ID: shellID, Agent: "oncall-bot", Via: "ssh", Machine: "build-cn", Kind: "shell", Commands: 2, Run: id + "/d-1",
+			Started: start.Add(2 * time.Minute), Ended: start.Add(3 * time.Minute)},
 		{ID: "20261030-015500-aaaaaa-1", Agent: "claude-code", Via: "mcp", Machine: "build-cn", Kind: "exec", Command: "sudo systemctl stop beacon-drill.timer",
 			Started: start.Add(-3 * time.Minute), Ended: start.Add(-3 * time.Minute), Exit: &zero},
 		{ID: "20261030-020100-cccccc-1", Agent: "oncall-bot", Via: "api", Machine: "build-cn", Kind: "exec", Command: "sudo systemctl start beacon-drill.timer",
-			Started: start.Add(3 * time.Minute), Ended: start.Add(3 * time.Minute), Exit: &zero},
+			Run: id + "/d-1", Started: start.Add(3 * time.Minute), Ended: start.Add(3 * time.Minute), Exit: &zero},
 		{ID: "20261030-020200-dddddd-1", Agent: "codex", Machine: "edge-1", Kind: "exec", Command: "uptime", Started: start.Add(4 * time.Minute)},
 	} {
 		if err := e.st.PutSession(r); err != nil {
@@ -131,20 +131,20 @@ func TestHeartbeatEvidence(t *testing.T) {
 	}
 	var got []string
 	for _, s := range ev.Done.Sessions {
-		got = append(got, s.ID[16:22]+":"+s.Phase+":"+s.Related)
+		got = append(got, s.ID[16:22]+":"+s.Phase)
 	}
-	if strings.Join(got, " ") != "bbbbbb:before:machine aaaaaa:before:machine cccccc:during:machine" {
-		t.Fatalf("sessions on the machine, from 30 minutes before the alert: %v", got)
+	if strings.Join(got, " ") != "bbbbbb:during cccccc:during" {
+		t.Fatalf("the sessions of the alert's run: %v", got)
 	}
-	shell, stop := ev.Done.Sessions[0], ev.Done.Sessions[1]
+	shell, begin := ev.Done.Sessions[0], ev.Done.Sessions[1]
 	if len(shell.ShellCommands) != 2 || shell.ShellCommands[0].Command != "systemctl list-timers" || *shell.ShellCommands[1].Exit != 1 {
 		t.Errorf("a shell's commands, with their exit statuses: %+v", shell.ShellCommands)
 	}
-	if stop.Agent != "claude-code" || stop.Command != "sudo systemctl stop beacon-drill.timer" || *stop.Exit != 0 || stop.ShellCommands != nil {
-		t.Errorf("the session that stopped the timer: %+v", stop)
+	if begin.Agent != "oncall-bot" || begin.Command != "sudo systemctl start beacon-drill.timer" || *begin.Exit != 0 || begin.ShellCommands != nil {
+		t.Errorf("the session that started the timer: %+v", begin)
 	}
-	if len(ev.Changes) != 1 || ev.Changes[0].Related != "machine" || ev.Changes[0].Phase != "before" {
-		t.Errorf("changes: %+v", ev.Changes)
+	if len(ev.ChangesBefore) != 1 || ev.ChangesBefore[0].Related != "machine" || ev.ChangesBefore[0].Phase != "before" {
+		t.Errorf("changes: %+v", ev.ChangesBefore)
 	}
 	for _, f := range []string{"heartbeats[].description", "done.sessions[].shell_commands[].command"} {
 		if !slices.Contains(ev.Untrusted.Fields, f) {
@@ -158,32 +158,11 @@ func TestHeartbeatEvidence(t *testing.T) {
 		}
 	}
 
-	tl, err := e.b.Timeline(ctx, id, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var kinds []string
-	for _, ev := range tl.Events {
-		kinds = append(kinds, ev.Kind+":"+ev.Phase)
-	}
-	want := "session:before command:before command:before heartbeat:before session:before change:before started: notified: session:during"
-	if strings.Join(kinds, " ") != want {
-		t.Errorf("timeline:\n %s\nwant\n %s", strings.Join(kinds, " "), want)
-	}
-	if hb := tl.Events[3]; hb.ID != "drill-build-cn" || hb.Machine != "build-cn" || !hb.At.Equal(start.Add(-5*time.Minute)) {
-		t.Errorf("the heartbeat's last success: %+v", hb)
-	}
-	if c := tl.Events[2]; c.Text != "false" || *c.Exit != 1 || c.ID != shellID || c.Machine != "build-cn" {
-		t.Errorf("a command: %+v", c)
-	}
-	if len(tl.Heartbeats) != 1 || tl.Heartbeats[0].Machine != "build-cn" || !slices.Contains(tl.Untrusted.Fields, "heartbeats[].description") {
-		t.Errorf("the timeline's heartbeats: %+v", tl.Heartbeats)
-	}
 	// once resolved, what comes after is after
 	e.now = start.Add(10 * time.Minute)
 	_ = e.b.HandleWebhook(ctx, stale("resolved", "drill-build-cn"))
 	_ = e.st.PutSession(store.SessionRecord{ID: "20261030-020900-eeeeee-1", Agent: "oncall-bot", Machine: "build-cn", Kind: "exec", Command: "systemctl status beacon-drill.timer",
-		Started: start.Add(11 * time.Minute), Ended: start.Add(11 * time.Minute), Exit: &zero})
+		Run: id + "/d-2", Started: start.Add(11 * time.Minute), Ended: start.Add(11 * time.Minute), Exit: &zero})
 	e.now = start.Add(12 * time.Minute)
 	if ev, _ := e.b.Evidence(ctx, id, ""); ev.Done.Sessions[len(ev.Done.Sessions)-1].Phase != "after" {
 		t.Errorf("after the alert resolved: %+v", ev.Done.Sessions)
@@ -264,29 +243,5 @@ func TestHeartbeatEvidenceGaps(t *testing.T) {
 	ev, _ = e.b.Evidence(ctx, GroupID(hook("firing", "critical").GroupKey), "")
 	if b, _ := json.Marshal(ev); ev.Heartbeats != nil || strings.Contains(string(b), `"heartbeats"`) {
 		t.Errorf("heartbeats without a heartbeat: %s", b)
-	}
-}
-
-// The sessions on the alert's machines before it started are kept first when there are many.
-func TestKeepSessions(t *testing.T) {
-	start := time.Date(2026, 10, 30, 2, 0, 0, 0, time.UTC)
-	var rs []store.SessionRecord
-	for i := range 25 {
-		rs = append(rs, store.SessionRecord{ID: fmt.Sprintf("b%02d", i), Machine: "m1", Started: start.Add(time.Duration(i-30) * time.Minute)})
-	}
-	rs = append(rs, store.SessionRecord{ID: "agent-before", Machine: "elsewhere", Started: start.Add(-time.Minute)})
-	for i := range 60 {
-		rs = append(rs, store.SessionRecord{ID: fmt.Sprintf("d%02d", i), Machine: "m1", Started: start.Add(time.Duration(i) * time.Second)})
-	}
-	got := keepSessions(rs, start, []string{"m1"})
-	if len(got) != maxListed || got[0].ID != "b05" || got[19].ID != "b24" || got[20].ID != "d30" || got[len(got)-1].ID != "d59" {
-		var ids []string
-		for _, r := range got {
-			ids = append(ids, r.ID)
-		}
-		t.Errorf("kept: %v", ids)
-	}
-	if few := keepSessions(rs[:10], start, []string{"m1"}); len(few) != 10 {
-		t.Errorf("few are all kept: %d", len(few))
 	}
 }

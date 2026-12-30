@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-818cbf68
+sourceHash: sha256-17a94ecc
 layout: home
 title: 烽火 Beacon：Agent 原生运维基础设施
 titleTemplate: false
@@ -97,7 +97,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 ## 每个 Agent<br>都有自己的权限 {#agents}
 
-Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，授权范围和有效期在接入时选定，随时可以收回。Agent 和成员的操作记录在同一条时间线上。[授权 Agent](/zh/guide/agents)
+Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，授权范围和有效期在接入时选定，随时可以收回。Agent 和成员的操作都有记录，可以按成员、Agent、机器或告警查找。[授权 Agent](/zh/guide/agents)
 
 <template #side>
 
@@ -107,7 +107,7 @@ Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，授
 
 <template #wide>
 
-<HomeShot name="timeline" inset alt="web-1 的命令记录，成员和 Agent 的操作按时间排列" />
+<HomeShot name="commands" inset alt="web-1 的命令记录，成员和 Agent 的操作按时间排列" />
 
 </template>
 

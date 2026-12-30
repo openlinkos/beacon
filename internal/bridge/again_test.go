@@ -77,12 +77,8 @@ func (e *routed) heard() string {
 
 func (e *routed) kinds() []string {
 	e.t.Helper()
-	tl, err := e.b.Timeline(context.Background(), e.group().ID, "")
-	if err != nil {
-		e.t.Fatal(err)
-	}
 	var out []string
-	for _, ev := range tl.Events {
+	for _, ev := range recordOf(e.t, e.b, e.group().ID) {
 		out = append(out, ev.Kind)
 	}
 	return out
@@ -134,7 +130,7 @@ func TestSeverityRises(t *testing.T) {
 		t.Errorf("the first card is out of date: %s", last)
 	}
 	if k := e.kinds(); count(k, "severity_raised") != 1 || count(k, "acknowledged") != 1 {
-		t.Errorf("timeline: %v", k)
+		t.Errorf("record: %v", k)
 	}
 	e.after(11 * time.Minute)
 	e.after(5 * time.Minute)
@@ -278,7 +274,7 @@ func TestSilenceEndsWhileFiring(t *testing.T) {
 			t.Errorf("by hand %v: escalation: %d buzzes, %d pages", byHand, len(e.fs.buzzes), len(e.push.sent))
 		}
 		if k := e.kinds(); count(k, "silenced") != 1 || count(k, "silence_ended") != 1 {
-			t.Errorf("by hand %v: timeline %v", byHand, k)
+			t.Errorf("by hand %v: record %v", byHand, k)
 		}
 	}
 }

@@ -373,15 +373,15 @@ func TestInputFilled(t *testing.T) {
 	if a := by["input_fill"]; a.Actor != "carol" || a.Via != "console" || a.Target != id || !strings.Contains(a.Detail, "carol / builder") {
 		t.Errorf("input_fill: %+v", a)
 	}
-	// whose object is what the call does, in the reader's words, there and in the timeline
+	// whose object is what the call does, in the reader's words
 	for _, action := range []string{"input_request", "input_fill"} {
 		if name := callAsked(i18n.EN, action, by[action].Detail); name != "Add a notification channel" {
 			t.Errorf("%s: called %q", action, name)
 		}
 	}
-	_, line := x.carol.do("GET", "/api/v1/timeline?kinds=config", "")
+	_, line := x.carol.do("GET", "/api/v1/audit?limit=50", "")
 	if text := jsonText(line); strings.Count(text, "target_nameAdd a notification channel") != 2 {
-		t.Errorf("the timeline: %s", text)
+		t.Errorf("the log: %s", text)
 	}
 	made := false
 	for action, a := range by {

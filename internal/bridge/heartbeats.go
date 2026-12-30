@@ -16,8 +16,8 @@ import (
 // The heartbeats an alert is about. No rule that Beacon ships carries a heartbeat label; a rule of one's
 // own over beacon_heartbeat_last_success_timestamp_seconds does, whatever its alert is called. The
 // catalogue says what the heartbeat is and, when it names one, the machine its job runs on. That machine
-// counts among the alert's machines, so the evidence and the timeline list the sessions and changes on
-// it, those just before the alert included; VictoriaMetrics says when the job last succeeded.
+// counts among the alert's machines, so of the changes just before the alert those on it are listed first;
+// VictoriaMetrics says when the job last succeeded.
 
 const maxHeartbeats = 5
 
@@ -106,7 +106,7 @@ func (b *Bridge) heartbeats(ctx context.Context, g *store.Group, w Window) []Hea
 			_, enrolled := b.d.Store.Machine(h.Machine)
 			v.Enrolled = &enrolled
 			v.Hint = "The job runs on machine " + h.Machine + ": run_command and read_file reach it through Beacon, and list_machines gives " +
-				"its ssh_config for your own ssh. The sessions and changes on it, those before the alert included, are under done.sessions and changes."
+				"its ssh_config for your own ssh. The changes on it just before the alert are under changes_before; list_sessions with machine has every session on it."
 			if !enrolled {
 				v.Hint = "The catalogue says the job runs on machine " + h.Machine + ", but the SSH channel has no such machine: Beacon cannot reach it."
 			}

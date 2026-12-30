@@ -26,7 +26,7 @@ import (
 // JSON a webhook gets, never into the command. An alert that a person, an agent or a token raised or sent
 // starts no rule of any kind, unless the rule says it may (config.Agent.External): its machine and severity
 // are the sender's to write. What a rule did, or why it did nothing, is kept on the alert group with its other
-// calls and shown on its timeline; the run itself is a job of the execution history. Nothing here holds a
+// calls and shown in its record; the run itself is a job of the execution history. Nothing here holds a
 // notification back, and nothing says an alert ended because of a run.
 //
 // A run is on the group as pending, and saved, before the job starts, and the job is on record with the

@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -9,10 +8,9 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// TestTimelineOfAnEarlierEnrolment: on the timeline and the audit log, whoever covers a machine, a cluster
-// or a database added again under a name used before reads what was done since, not what was done on the
-// one before.
-func TestTimelineOfAnEarlierEnrolment(t *testing.T) {
+// TestAnEarlierEnrolment: in the audit log and in an activity callback, whoever covers a machine, a cluster or a
+// database added again under a name used before reads what was done since, not what was done on the one before.
+func TestAnEarlierEnrolment(t *testing.T) {
 	e := newEnv(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	added := now.Add(-time.Hour)
@@ -61,7 +59,8 @@ func TestTimelineOfAnEarlierEnrolment(t *testing.T) {
 	if want := []string{"since cluster:prod", "since database:orders"}; !slices.Equal(read, want) {
 		t.Errorf("the audit log's details: %q, want %q", read, want)
 	}
-	page, err := e.b.TimelineRecords(context.Background(), p, TimelineQuery{From: now.Add(-3 * time.Hour), To: now.Add(time.Hour), Kinds: []string{"command"}, Limit: 100})
+	e.now = now.Add(time.Hour)
+	page, err := e.b.readActivity(t.Context(), &p, now.Add(-3*time.Hour).Format(time.RFC3339), []string{KindCommand}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +70,6 @@ func TestTimelineOfAnEarlierEnrolment(t *testing.T) {
 	}
 	slices.Sort(read)
 	if want := []string{"since cluster:prod", "since database:orders", "since edge-1"}; !slices.Equal(read, want) {
-		t.Errorf("the timeline's commands: %q, want %q", read, want)
+		t.Errorf("the commands told: %q, want %q", read, want)
 	}
 }

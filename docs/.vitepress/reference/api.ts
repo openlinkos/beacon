@@ -44,7 +44,6 @@ export type Detail = {
 /** The pages of the console, and the routes that belong to each: the first that fits. */
 const pages: [string, RegExp][] = [
   ['overview', /^\/(overview|setup)$/],
-  ['timeline', /^\/timeline/],
   ['status-pages', /^\/(status\/|config\/status_pages)/],
   ['maintenance', /^\/maintenance/],
   ['monitors', /^\/(monitors|tags|probe-now)/],
@@ -411,7 +410,7 @@ export const gatewayRoutes = (): string[] =>
 
 /** The actions of the audit log, with the console's words. */
 export const auditActions = (): { action: string; words: Words }[] => [
-  ...messages('frontend/src/areas/platform/timeline.tsx', 'auditWords'),
+  ...messages('frontend/src/areas/platform/audit-words.ts', 'auditWords'),
   ...messages('frontend/src/areas/vault/item.tsx', 'vaultActionWords'),
-  ...messages('frontend/src/areas/platform/timeline.tsx', 'vaultWords'),
+  ...messages('frontend/src/areas/platform/audit-words.ts', 'vaultWords'),
 ].map(([action, w]) => ({ action, words: w }));

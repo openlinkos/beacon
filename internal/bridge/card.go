@@ -176,7 +176,7 @@ func cardHash(g *store.Group) string {
 	if g.Silence != nil {
 		sil = g.Silence.ID
 	}
-	parts = append(parts, g.Status, ack, sil, g.Buzzed.String(), g.Pushed.String(), noteDigest(g))
+	parts = append(parts, g.Status, ack, sil, noteDigest(g))
 	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(sum[:8])
 }
@@ -223,19 +223,16 @@ func (b *Bridge) withLocations(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, locationsKey{}, b.locations(ctx, &g))
 }
 
-// card renders the group's card.
+// card renders the group's card: what is wrong and since when, who has it, and what to do about it. How people
+// were told of it, every note and the sessions of its agent runs are on the alert's page, one press away.
 func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
-	return b.cardWithSessions(ctx, g, b.sessionSummary(g))
-}
-
-func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions cardSessions) feishu.Card {
 	// A resolved card points to the retained incident without minting another share link.
-	timelineURL := b.notificationPage(g)
+	pageURL := b.notificationPage(g)
 	if g.Firing() {
-		timelineURL = b.incidentPage(g)
+		pageURL = b.incidentPage(g)
 	}
 	now := b.now()
-	firing := g.Firing()
+	title, firing := b.title(g), g.Firing()
 	colour := feishu.Orange
 	switch {
 	case !firing:
@@ -269,7 +266,9 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 		md = append(md, b.t("**Raised by**: %s", mdEscape(by)))
 	}
 	if svc := b.service(g); svc != "" {
-		md = append(md, b.t("**Service**: %s", mdEscape(cleanLine(svc))))
+		if !strings.Contains(title, svc) {
+			md = append(md, b.t("**Service**: %s", mdEscape(cleanLine(svc))))
+		}
 	} else if svcs := b.services(g); len(svcs) > 0 {
 		const show = 10
 		shown := make([]string, 0, show)
@@ -297,24 +296,19 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 		}
 	}
 
-	state := b.handling(g, now, mdEscape)
-	if !g.Buzzed.IsZero() {
-		state = append(state, b.t("Buzzed in Feishu at %s", b.clock(g.Buzzed)))
+	var els []map[string]any
+	if len(md) > 0 {
+		els = append(els, feishu.Markdown(strings.Join(md, "\n")))
 	}
-	if pushoverAccepted(g) {
-		state = append(state, b.t("Pushover accepted the page at %s", b.clock(g.Pushed)))
-	}
-
-	els := []map[string]any{feishu.Markdown(strings.Join(md, "\n"))}
-	if len(state) > 0 {
+	if state := b.handling(g, now, mdEscape); len(state) > 0 {
 		els = append(els, feishu.Markdown("<font color='grey'>"+strings.Join(state, "\n")+"</font>"))
 	}
-	els = append(els, b.agentBlock(g), b.sessionsBlock(sessions), b.notesBlock(g))
+	els = append(els, b.agentBlock(g), b.noteBlock(g))
 	// What opens a page looks like a link, not like the buttons that act. They are buttons all the same: the card's
 	// markdown holds no link, so that none can come from an alert's text.
 	var links []map[string]any
-	if timelineURL != "" {
-		links = append(links, feishu.LinkButton(b.t("Open alert"), timelineURL))
+	if pageURL != "" {
+		links = append(links, feishu.LinkButton(b.t("Open alert"), pageURL))
 	}
 	for _, x := range b.subjectLinks(g) {
 		links = append(links, feishu.LinkButton(x.text, x.url))
@@ -325,7 +319,7 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	if u := b.link(b.d.Config.Links.GrafanaService, g); u != "" {
 		links = append(links, feishu.LinkButton(b.t("Open dashboard"), u))
 	}
-	linkLine := feishu.Row(links...)
+	var acts []map[string]any
 	if firing {
 		val := func(a string) map[string]any {
 			v := map[string]any{"a": a, "g": g.ID}
@@ -334,7 +328,6 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 			}
 			return v
 		}
-		var acts []map[string]any
 		if !g.Ack.StopsEscalation() {
 			acts = append(acts, feishu.Button(b.t("Acknowledge"), "primary_filled", val("ack")))
 		}
@@ -342,14 +335,11 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 			acts = append(acts, feishu.Select(b.t("Silence"), [][2]string{
 				{b.t("1 hour"), "1h"}, {b.t("4 hours"), "4h"}, {b.t("24 hours"), "24h"}}, val("silence")))
 		}
-		els = append(els, feishu.Hr(), feishu.Row(acts...), linkLine)
-		if !g.Ack.StopsEscalation() {
-			els = append(els, feishu.NoteForm("ack_note", b.t("What are you doing about it?"), b.t("Acknowledge with note"), val("note")))
-		}
-	} else if linkLine != nil {
-		els = append(els, feishu.Hr(), linkLine)
 	}
-	return feishu.NewCard(feishu.Header(b.title(g), subtitle, colour, tags...), els...)
+	if len(acts)+len(links) > 0 {
+		els = append(els, feishu.Hr(), feishu.Row(acts...), feishu.Row(links...))
+	}
+	return feishu.NewCard(feishu.Header(title, subtitle, colour, tags...), els...)
 }
 
 // handling says who acknowledged a group (with their note) and until when it is silenced, as cards and

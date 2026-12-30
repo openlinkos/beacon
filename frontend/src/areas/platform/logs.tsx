@@ -7,18 +7,18 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { Link, setQuery, useQueryParam } from '../../lib/router'
+import { setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { viaText } from '../../lib/words'
 import {
-  Choose, ClearFilters, DataTable, ExportCSV, Mark, Moment, NoRecords, Only, PAGE, PageHeader, Pager, SearchRecords, setFilter, TimeRange, toast, useAsked, useFilters, usePaged, useTimeRange, Who,
+  Choose, ClearFilters, DataTable, ExportCSV, FilterBy, Mark, Moment, NoRecords, Only, PAGE, PageHeader, Pager, SearchRecords, setFilter, TimeRange, toast, useAsked, useFilters, usePaged, useTimeRange, Who,
 } from '../../ui'
 import type { Choices, Column } from '../../ui'
-import { WhoFilter } from '../access/filters'
+import { RunFilter, TargetFilter, useTargets, WhoFilter } from '../access/filters'
 import { device, useMethodName } from './account'
+import { auditActions, auditText } from './audit-words'
 import type { AuditEntry } from './entries'
 import { useEntryWords } from './entry-words'
-import { auditActions, auditText, timelineOf } from './timeline'
 
 type Entry = { seq: number; time: string }
 type Query = Record<string, string>
@@ -84,17 +84,6 @@ function useLog<T extends Entry>(path: string, key: string, query: Query, asked?
   }
 }
 
-// FilterBy is a value of an unfolded entry, in its words, that filters the list by it; pressed again, it stops.
-function FilterBy({ name, value, code }: { name: string; value: string; code?: boolean }) {
-  const { t } = useI18n()
-  const on = useQueryParam(name) === value
-  return (
-    <button type="button" className="link-button" aria-pressed={on} title={on ? t('Clear filter') : t('Filter by {what}', { what: value })} onClick={() => setFilter({ [name]: on ? null : value })}>
-      {code ? <code>{value}</code> : value}
-    </button>
-  )
-}
-
 function Fact({ name, children }: { name: string; children: ReactNode }) {
   return <div><dt>{name}</dt><dd>{children}</dd></div>
 }
@@ -112,17 +101,18 @@ const parts: [RegExp, string, string][] = [
   [/^vault\./, 'lock', msg('Vault')], [/^(wake_agent|agent_hook_test|healing_)/, 'wand', msg('Self-healing')], [/^(agent_|oauth_|report_agent_run)/, 'bot', msg('Agents')], [/^(create_token|revoke_token|token_|enroll|push_token)/, 'key-round', msg('Tokens')],
   [/^(cluster_|kube_)/, 'container', msg('Clusters')], [/^database_/, 'database', msg('Databases')], [/^job_/, 'timer', msg('Jobs')], [/^access_rule_|^command_rules/, 'shield-check', msg('Access rules')],
   [/^(machine_|ssh_|telnet_|account_template|connection_token)/, 'server', msg('Machines')],
-  [/^(ack|takeover|note|silence|expire_silence|add_note|raise_alert|end_alert|probe_now|notify_people|pushover|maintenance|end_maintenance|channel_|feishu_app_|mail_|drill|monitor_)/, 'bell', msg('Alerts')],
+  [/^(ack|takeover|note|silence|expire_silence|add_note|raise_alert|end_alert|alert_export|probe_now|notify_people|pushover|maintenance|end_maintenance|channel_|feishu_app_|mail_|drill|monitor_)/, 'bell', msg('Alerts')],
   [/^(settings|config_|migrate|timeline_export|create_page_link|revoke_page_links)/, 'settings', msg('Settings')], [/^/, 'user', msg('People')],
 ]
 const partOf = (action: string) => parts.find(([re]) => re.test(action))!
 
 export function AuditPage({ selected }: { selected?: string }) {
   const { t } = useI18n()
-  const asked = useAsked('q', 'person', 'actor', 'action', 'target')
+  const asked = useAsked('q', 'person', 'actor', 'machine', 'action', 'target', 'run', 'alert')
   const query = { ...asked, ...useTimeRange(), exclude: asked.action ? '' : elsewhere }
   const log = useLog<AuditEntry>('/audit', 'entries', query, selected)
-  const { count, narrowed, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'action', 'target'])
+  const { count, narrowed, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'machine', 'action', 'target', 'run', 'alert'])
+  const { targets } = useTargets()
   const actions = useMemo((): Choices => parts.map(p => ({
     label: t(p[2]), options: auditActions.filter(a => partOf(a) === p && !left.has(a)).map((a): [string, string] => [a, auditText(t, a)]).sort((a, b) => a[1].localeCompare(b[1])),
   })), [t])
@@ -143,8 +133,10 @@ export function AuditPage({ selected }: { selected?: string }) {
         filters={<>
           <TimeRange />
           <WhoFilter />
+          <TargetFilter targets={targets} />
           <Choose label={t('Action')} value={asked.action} choices={actions} onChange={v => setFilter({ action: v })} />
           {asked.target && <Only on onChange={() => setFilter({ target: null })}>{chosen.length > 40 ? chosen.slice(0, 40) + '…' : chosen}</Only>}
+          <RunFilter />
           <ClearFilters count={count} onClear={clear} />
         </>}
         expand={e => (
@@ -153,7 +145,7 @@ export function AuditPage({ selected }: { selected?: string }) {
               <Fact name={t('Through')}>{viaText(t, e.via)}</Fact>
               <Fact name={t('Action')}><code>{e.action}</code></Fact>
               {e.target && <Fact name={t('Object')}><FilterBy name="target" value={e.target} code /></Fact>}
-              {e.run && <Fact name={t('Agent run')}><Link href={timelineOf({ run: e.run, from: new Date(Date.parse(e.time) - 3600_000).toISOString() })}>{e.run}</Link></Fact>}
+              {e.run && <Fact name={t('Agent run')}><FilterBy name="run" value={e.run} code /></Fact>}
             </dl>
             {e.reason && <dl className="facts-line"><Fact name={t('Reason')}><span className="pre-wrap">{e.reason}</span></Fact></dl>}
             {words(e).detail && <dl className="facts-line"><Fact name={t('Detail')}><span className="pre-wrap">{words(e).detail}</span></Fact></dl>}

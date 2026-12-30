@@ -92,6 +92,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.registerVault(mux)
 	mux.Handle("GET /api/v1/alerts", s.withPrincipal("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.withPrincipal("status:read", s.getAlert))
+	mux.Handle("POST /api/v1/alerts/{id}/export", s.withPrincipal("status:read", s.exportAlert)) // bundle.go
 	mux.Handle("GET /api/v1/alerts/{id}/notifications", s.with("status:read", s.alertNotifications))
 	mux.Handle("POST /api/v1/alerts", s.with("alerts:write|alerts:raise", s.raiseAlert))
 	mux.Handle("POST /api/v1/alerts/bulk", s.with("alerts:write", s.bulkAlerts))
@@ -110,7 +111,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.registerConnectTokens(mux) // connect_tokens.go: people's own SSH clients with a connection token
 	s.registerOverview(mux)      // overview.go: the console's overview
 	s.registerSetup(mux)         // setup.go: what this Beacon still needs
-	s.registerTimeline(mux)      // timeline.go: what happened, a command's output, a file's diff, the incident bundle
+	s.registerOutputs(mux)       // outputs.go: a command's output, a file's diff
 	s.registerKube(mux)          // kubernetes.go: clusters, their check and kubeconfigs
 	s.registerDatabases(mux)     // databases.go: databases Beacon keeps the logins of, and SQL on them
 	s.registerToken(mux)
@@ -135,6 +136,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
 var Routes = []string{
 	"GET /api/v1/alerts", "POST /api/v1/alerts", "GET /api/v1/alerts/{id}", "GET /api/v1/alerts/{id}/notifications", "POST /api/v1/alerts/{id}/ack",
+	"POST /api/v1/alerts/{id}/export",
 	"POST /api/v1/alerts/bulk", "GET /api/v1/silences", "POST /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
 	"POST /api/v1/alerts/{id}/silence", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
 	"PUT /api/v1/alerts/{id}/agent-runs/{delivery}", "GET /api/v1/agent-hooks/{name}/first-drill",
@@ -414,8 +416,8 @@ func (s *Server) expireSilence(w http.ResponseWriter, r *http.Request, who bridg
 }
 
 // audit reads the audit log: actor, action, exclude (actions to leave out), target (the object touched),
-// from and to (RFC 3339), limit (1 to 1000, 100 by default) and offset; newest first, with the total that
-// match. As CSV, the entries those filters select, up to an export's cap.
+// machine, run, alert, from and to (RFC 3339), limit (1 to 1000, 100 by default) and offset; newest first,
+// with the total that match. As CSV, the entries those filters select, up to an export's cap.
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
 	asCSV, ok := wantsCSV(w, r)
@@ -425,8 +427,9 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 	if asCSV && noAfter(w, q) {
 		return
 	}
-	f := store.AuditFilter{Limit: 100, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target"), Person: q.Get("person"), Text: strings.TrimSpace(q.Get("q"))}
-	if !excludeParam(w, q, &f.Exclude) {
+	f := store.AuditFilter{Limit: 100, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target"), Person: q.Get("person"), Text: strings.TrimSpace(q.Get("q")),
+		Machine: q.Get("machine")}
+	if !excludeParam(w, q, &f.Exclude) || !runParams(w, q, &f.Run, &f.Alert) {
 		return
 	}
 	if asCSV {
@@ -479,6 +482,29 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// runParams reads run, an agent run exactly as its records have it (ALERT/DELIVERY, or an id of the agent's
+// own), and alert, an alert group's id: the records of every run for it.
+func runParams(w http.ResponseWriter, q url.Values, run, alert *string) bool {
+	*run, *alert = q.Get("run"), q.Get("alert")
+	if err := CheckRun(*run, *alert); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		return false
+	}
+	return true
+}
+
+// CheckRun checks an agent run and an alert group's id that a list is asked for by, either of which may be
+// empty: what is neither is refused, not found nowhere.
+func CheckRun(run, alert string) error {
+	switch {
+	case run != "" && !store.ValidRun(run):
+		return errors.New("run is ALERT/DELIVERY, or one id of letters, digits, dashes, underscores and dots")
+	case alert != "" && (!store.ValidRun(alert) || strings.Contains(alert, "/")):
+		return errors.New("alert is an alert group's id")
+	}
+	return nil
 }
 
 // noAfter refuses after for a CSV, which is of a window, and reports whether it did.

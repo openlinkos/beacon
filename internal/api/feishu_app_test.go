@@ -189,7 +189,7 @@ func TestFeishuAppByScanning(t *testing.T) {
 	}) {
 		t.Errorf("the setup: %v", out)
 	}
-	for _, path := range []string{"/api/v1/settings", "/api/v1/audit?limit=500", "/api/v1/timeline"} {
+	for _, path := range []string{"/api/v1/settings", "/api/v1/audit?limit=500"} {
 		x.as(x.alice, "GET", path, "")
 	}
 	for where, text := range written() {

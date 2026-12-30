@@ -1,5 +1,5 @@
-// What an entry of the operation log says (entries.ts), in the words and the time of whoever reads it: for the log, the
-// timeline, and the activity of an agent and of a vault item.
+// What an entry of the operation log says (entries.ts), in the words and the time of whoever reads it: for the log
+// and the activity of an agent and of a vault item.
 import { say } from '../../lib/api'
 import { bytesText } from '../../lib/bytes'
 import { jobReason } from '../../lib/healing'

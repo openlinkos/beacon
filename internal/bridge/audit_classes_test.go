@@ -21,7 +21,7 @@ import (
 // request. An action of any other kind is classed in session_audit.go (hiddenDetails, askedActions).
 var plainDetails = []string{
 	"access_request", "access_request_grant", "access_request_refuse", "access_request_withdraw", "access_rule_add", "access_rule_migrate", "access_rule_remove", "access_rule_update", "ack", "add_note",
-	"agent_callback_failed", "agent_callback_set", "agent_callback_test", "agent_create", "agent_delete", "agent_disable", "agent_enable", "agent_hook_test", "agent_token", "agent_update", "channel_add", "channel_change",
+	"agent_callback_failed", "agent_callback_set", "agent_callback_test", "agent_create", "agent_delete", "agent_disable", "agent_enable", "agent_hook_test", "agent_token", "agent_update", "alert_export", "channel_add", "channel_change",
 	"channel_give_up", "channel_remove", "channel_test", "cluster_add", "cluster_check", "cluster_remove",
 	"cluster_replace", "cluster_update", "command_rules_remove", "config_delete", "config_import", "config_put",
 	"config_revert", "connection_token_create", "connection_token_revoke", "connection_token_use", "console_sign_in",
@@ -37,7 +37,7 @@ var plainDetails = []string{
 	"push_token", "push_token_rotate", "pushover_cancel", "raise_alert", "remembered_device_add", "remembered_device_remove",
 	"report_agent_run", "revoke_page_links", "revoke_token", "settings.update", "setup", "setup_link", "silence",
 	"ssh_key_add", "ssh_key_remove", "ssh_refused", "ssh_share", "ssh_share_end", "ssh_share_join", "ssh_share_leave",
-	"ssh_share_remove", "ssh_terminate", "takeover", "timeline_export", "token_claim", "token_machines",
+	"ssh_share_remove", "ssh_terminate", "takeover", "token_claim", "token_machines",
 	"token_renew", "token_ssh_key_add", "token_ssh_key_remove", "two_factor_disable", "two_factor_email_disable",
 	"two_factor_email_enable", "two_factor_enable", "two_factor_recovery_codes", "two_factor_replace",
 	"two_factor_reset", "user_delete", "user_email", "user_email_confirm", "user_invite", "user_invite_withdraw",
@@ -77,7 +77,7 @@ func TestAuditDetailsAreClassed(t *testing.T) {
 			switch {
 			case withheld(action):
 			case !slices.Contains(plainDetails, action):
-				t.Errorf("%s: %q has a detail that anyone with status:read reads, in the log, its search and the timeline: class it in session_audit.go, or name it in plainDetails when it holds no command, path or statement", w.at, action)
+				t.Errorf("%s: %q has a detail that anyone with status:read reads, in the log and its search: class it in session_audit.go, or name it in plainDetails when it holds no command, path or statement", w.at, action)
 			case w.tells != "":
 				t.Errorf("%s: %q is in plainDetails and its detail holds %s", w.at, action, w.tells)
 			}

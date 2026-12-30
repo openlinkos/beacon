@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,10 +20,6 @@ func TestAlertViewsHonourSessionMachineSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := GroupID(w.GroupKey)
-	actor := Actor{Name: "fixture operator", Via: "console"}
-	if _, err := e.b.AddNote(ctx, id, actor, "Investigating the service."); err != nil {
-		t.Fatal(err)
-	}
 	name := "selected-machine"
 	earliest, err := e.st.RegisterMachine(store.Machine{Name: name, Address: "old.example.com:22", Added: e.now.Add(-time.Hour)}, nil, "fixture")
 	if err != nil {
@@ -42,8 +37,8 @@ func TestAlertViewsHonourSessionMachineSelection(t *testing.T) {
 	var relatedIDs []string
 	for i, machine := range []store.Machine{current, earliest, other} {
 		started := e.now.Add(-time.Duration(i+1) * time.Minute)
-		r := store.SessionRecord{ID: started.Format("20060102-150405") + "-abcdef-1", Agent: actor.Name, Machine: machine.Name,
-			MachineRegistration: machine.Registration(), Kind: "exec", Command: "fixture command", Started: started, Ended: started.Add(time.Second)}
+		r := store.SessionRecord{ID: started.Format("20060102-150405") + "-abcdef-1", Agent: "fixture operator", Machine: machine.Name,
+			MachineRegistration: machine.Registration(), Kind: "exec", Command: "fixture command", Run: id + "/d-1", Started: started, Ended: started.Add(time.Second)}
 		if err := e.st.PutSession(r); err != nil {
 			t.Fatal(err)
 		}
@@ -68,22 +63,6 @@ func TestAlertViewsHonourSessionMachineSelection(t *testing.T) {
 			}
 		} else if row.Command != "" || row.Page != "" {
 			t.Fatal("metadata included private session detail")
-		}
-		tl, err := e.b.TimelineFor(ctx, p, id, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var sessions int
-		for _, event := range tl.Events {
-			if event.Kind == "session" {
-				sessions++
-				if event.ID != allowed.ID || event.Text != row.Command || event.URL != row.Page || strings.Contains(event.URL, "?s=") {
-					t.Error("timeline did not follow the same session visibility as evidence")
-				}
-			}
-		}
-		if sessions != 1 {
-			t.Errorf("expected one session in timeline, got %d", sessions)
 		}
 	}
 	o := store.IncidentOutcome{ID: store.OutcomeID(e.now, id, "legacy"), Group: id, Started: e.now.Add(-time.Hour),

@@ -38,8 +38,6 @@ func shows(c feishu.Card) string {
 		return "resolved"
 	case strings.Contains(s, "Acknowledged by"):
 		return "acknowledged"
-	case strings.Contains(s, "Buzzed in Feishu"):
-		return "buzzed"
 	}
 	return "open"
 }
@@ -171,7 +169,7 @@ func TestEachRecipientHasACard(t *testing.T) {
 	sameNotices(t, "the record", rows, "Alice app delivered", "Bob app delivered")
 
 	e.after(11 * time.Minute)
-	sameNotices(t, "nobody took it", f.took(), "buzz om_a_1", "buzz om_b_1", "patch om_a_1 buzzed", "patch om_b_1 buzzed")
+	sameNotices(t, "nobody took it", f.took(), "buzz om_a_1", "buzz om_b_1")
 	e.after(time.Minute)
 	sameNotices(t, "buzzed once", f.took())
 
@@ -205,7 +203,7 @@ func TestEachRecipientHasACard(t *testing.T) {
 	if r := e.press("a", "om_a_1", "ack"); r.Toast != "This alert has already resolved" {
 		t.Errorf("a press after: %+v", r)
 	}
-	if n := e.b.Summarize().FeishuCalls; n != 2+2+2+1+2+2 {
+	if n := e.b.Summarize().FeishuCalls; n != 2+2+1+2+2 {
 		t.Errorf("%d calls counted", n)
 	}
 }
@@ -374,7 +372,7 @@ func TestBuzzOfOneFails(t *testing.T) {
 	e.hears(t, "firing", "critical", "f1")
 	f.took()
 	e.after(10 * time.Minute)
-	sameNotices(t, "Bob is buzzed", f.took(), "buzz om_b_1", "patch om_a_1 buzzed", "patch om_b_1 buzzed")
+	sameNotices(t, "Bob is buzzed", f.took(), "buzz om_b_1")
 	f.quiet["a"] = false
 	e.after(time.Minute)
 	sameNotices(t, "and Alice then", f.took(), "buzz om_a_1")
@@ -617,26 +615,6 @@ func TestPressInOnesOwnChat(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	sameNotices(t, "Bob's card", f.took(), "patch om_b_1 acknowledged")
-}
-
-// TestSessionsOnEveryCard: a session that ended on the alert's machine shows on every recipient's card, once.
-func TestSessionsOnEveryCard(t *testing.T) {
-	t.Parallel()
-	e, f := withoutChat(t)
-	withPages(t, e)
-	w := hook("firing", "warning", "f1")
-	w.GroupLabels["machine"] = "edge-1"
-	if err := e.b.HandleWebhook(context.Background(), w); err != nil {
-		t.Fatal(err)
-	}
-	f.took()
-	done := sessionCardRecord(e, "-a", "edge-1")
-	done.Ended = e.now
-	putCardSession(t, e, done)
-	e.after(patchEvery)
-	sameNotices(t, "a session ended", f.took(), "patch om_a_1 open", "patch om_b_1 open")
-	e.after(patchEvery)
-	sameNotices(t, "shown", f.took())
 }
 
 // chatApp keeps whom cards and buzzes went to.

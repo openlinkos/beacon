@@ -199,9 +199,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"No access to the machine":      "无权访问该机器",
 	"The bastion is off":            "堡垒机未启用",
 	"The machine cannot be reached": "机器无法连接",
-	"Callback delivery pending.":    "回调等待发送。",
-	"Callback delivery failed.":     "回调发送失败。",
-	"No callback was made.":         "未发起回调。",
 	"Webhook":                       "Webhook",
 	"GitHub workflow":               "GitHub 工作流",
 	"Also on recovery":              "恢复时也调用",
@@ -275,11 +272,11 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	// The home page.
 
 	// The MCP and API pages: what each monitoring tool does.
-	"Add or change a monitor, checked and versioned.":                                              "添加或修改监控项，经过校验并留有版本。",
-	"List alert groups by state: firing, unacknowledged, silenced or resolved.":                    "按状态列出告警组：触发中、未认领、已静默或已恢复。",
-	"List monitors with their state, failing locations and 24-hour uptime.":                        "列出监控项及其状态、失败的拨测节点和 24 小时可用率。",
-	"Read one alert group with its evidence from every location, timeline, silences and outcomes.": "读取一个告警组，含各拨测节点的结果、时间线、静默和处理结果。",
-	"Read one monitor's settings, latest checks, uptime, locations and events.":                    "读取一个监控项的设置、最近检测、可用率、拨测节点和状态变化。",
+	"Add or change a monitor, checked and versioned.":                                            "添加或修改监控项，经过校验并留有版本。",
+	"List alert groups by state: firing, unacknowledged, silenced or resolved.":                  "按状态列出告警组：触发中、未认领、已静默或已恢复。",
+	"List monitors with their state, failing locations and 24-hour uptime.":                      "列出监控项及其状态、失败的拨测节点和 24 小时可用率。",
+	"Read one alert group with its evidence from every location, record, silences and outcomes.": "读取一个告警组，含各拨测节点的结果、处理记录、静默和处理结果。",
+	"Read one monitor's settings, latest checks, uptime, locations and events.":                  "读取一个监控项的设置、最近检测、可用率、拨测节点和状态变化。",
 
 	// The monitoring console: shared words.
 	"{field} (optional)":                            "{field}（可选）",
@@ -695,9 +692,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Upside down: down when it is reachable":                                 "反转：可达时视为故障",
 	"Upside down: up when it is unreachable":                                 "反转：不可达时视为正常",
 	"%d reachable, %d unreachable, %d missing":                               "可达 %d 项，不可达 %d 项，缺失 %d 项",
-	"Monitor %s: %s":                                                         "监控项 %s：%s",
-	"%s, member of %s: %s":                                                   "%s（%s 的成员）：%s",
-	"member of {group}":                                                      "{group} 的成员",
 	"Reachable":                                                              "可达",
 	"Unreachable":                                                            "不可达",
 	"Uptime":                                                                 "可用率",
@@ -748,7 +742,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Last complete pass":                                 "最近一次全部通过",
 	"{passed} passing, {failed} failing, {missing} without a result": "{passed} 个通过，{failed} 个失败，{missing} 个没有结果",
 	"Agent run":                                 "Agent 运行",
-	"Deployed change":                           "部署变更",
 	"{name} fails from some probe locations":    "{name} 有部分拨测节点检测失败",
 	"{name} is down":                            "{name} 故障",
 	"{name} is unreachable from mainland China": "{name} 从中国大陆无法访问",
@@ -1082,7 +1075,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Acknowledged by":        "认领人",
 	"Add maintenance":        "添加维护",
 	"Chat actions off":       "聊天操作未生效",
-	"Full timeline":          "完整时间线",
 	"No incidents":           "没有事件",
 	"Past":                   "已结束",
 	"No past maintenance":    "没有已结束的维护",
@@ -1248,4 +1240,13 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Enter new open IDs for %s":                                         "重新填写 %s 的 open ID",
 	"Widen the app’s availability before adding recipients":             "添加其他接收人前，先扩大应用的可用范围",
 	"Copy the app’s credentials into Beacon":                            "将应用凭证填入 Beacon",
+
+	// an alert's own record and the changes before it
+	"Response record":                       "处理记录",
+	"Changes before it started":             "告警前的变更",
+	"Only the latest %d entries are shown.": "仅显示最近 %d 条。",
+
+	// the alert's page
+	"Older entries are not shown.": "更早的记录未显示。",
+	"All sessions":                 "全部会话",
 }

@@ -135,16 +135,14 @@ type Filter struct {
 	// Since leaves out the records of these objects from before a time: of a name used again, what was
 	// done on the one before.
 	Since map[string]time.Time
-	// ContextContains is a substring of the context, as typed: a record's JSON fields, such as
-	// `"run":"ALERT/DELIVERY"`.
-	ContextContains string
-	// ContextHolds are substrings the context holds, each of them and in this case: a record's JSON fields
-	// again, `"account":"root"`. ContextFailed keeps the records whose context says what they record
+	// ContextHolds are substrings the context holds, each of them and in this case: a record's JSON fields,
+	// such as `"account":"root"`. ContextFailed keeps the records whose context says what they record
 	// failed: an exit status that is not 0 ("exit"), or an error ("error").
 	ContextHolds  []string
 	ContextFailed bool
-	// ContextAny are substrings of which the context holds one at least: `"machine":"web-1"`.
-	ContextAny []string
+	// ContextEnd is where ContextHolds stops looking: at the first of it in the context, after which come
+	// words that are not the record's own.
+	ContextEnd string
 	// Seq is the one record with this sequence number; MinSeq and MaxSeq bound the sequence (0: open).
 	Seq, MinSeq, MaxSeq uint64
 	// Ascending returns the records oldest first, by time and then sequence, instead of newest first.
@@ -177,6 +175,9 @@ type Filter struct {
 	TextSeqs    []uint64
 	// Uncounted leaves out how many records match in all, which takes reading every one of them.
 	Uncounted bool
+	// Any keeps the records that one of these filters selects at least. Of each only its conditions count,
+	// but for Since.
+	Any []Filter
 }
 
 // Hidden names records whose detail someone may not read: those with one of Actions, or with an action
@@ -270,11 +271,14 @@ func (l *Log) olderOnly(ctx context.Context, f *Filter) error {
 
 // holds is the condition that the context has a substring in it, in the case it is written in (SQLite's
 // LIKE takes one for the other).
-func (d Dialect) holds(what string) string {
+func (d Dialect) holds(what string) string { return d.position(what) + " > 0" }
+
+// position is where in the context a substring begins, from 1; 0 when it is not in it.
+func (d Dialect) position(what string) string {
 	if d == PostgreSQL {
-		return "strpos(context, " + what + ") > 0"
+		return "strpos(context, " + what + ")"
 	}
-	return "instr(context, " + what + ") > 0"
+	return "instr(context, " + what + ")"
 }
 
 // failed is the condition of Filter.ContextFailed. It is written out, without arguments, so that the
@@ -833,19 +837,12 @@ func (f Filter) where(d Dialect) (cond string, args []any) {
 		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.DetailContains)
 		where, args = append(where, `detail LIKE ? ESCAPE '\'`), append(args, "%"+esc+"%")
 	}
-	if f.ContextContains != "" {
-		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.ContextContains)
-		where, args = append(where, `context LIKE ? ESCAPE '\'`), append(args, "%"+esc+"%")
-	}
 	for _, part := range f.ContextHolds {
 		where, args = append(where, d.holds("?")), append(args, part)
-	}
-	if len(f.ContextAny) > 0 {
-		var any []string
-		for _, part := range f.ContextAny {
-			any, args = append(any, d.holds("?")), append(args, part)
+		if f.ContextEnd != "" {
+			where = append(where, "("+d.position("?")+" = 0 OR "+d.position("?")+" < "+d.position("?")+")")
+			args = append(args, f.ContextEnd, part, f.ContextEnd)
 		}
-		where = append(where, "("+strings.Join(any, " OR ")+")")
 	}
 	if f.ContextFailed {
 		where = append(where, d.failed())
@@ -917,6 +914,14 @@ func (f Filter) where(d Dialect) (cond string, args []any) {
 	if !f.To.IsZero() {
 		where, args = append(where, "time <= ?"), append(args, f.To.UnixNano())
 	}
+	if len(f.Any) > 0 {
+		var any []string
+		for _, one := range f.Any {
+			c, a := one.where(d)
+			any, args = append(any, "("+c+")"), append(args, a...)
+		}
+		where = append(where, "("+strings.Join(any, " OR ")+")")
+	}
 	for i, w := range where {
 		if i > 0 {
 			cond += " AND "
@@ -931,7 +936,7 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	if f.Limit <= 0 {
 		f.Limit = 100
 	}
-	if f.Ascending || f.Recorded { // a timeline's page and the one after it
+	if f.Ascending || f.Recorded { // read on from page to page
 		f.Limit = min(f.Limit, 5000)
 	} else {
 		f.Limit = min(f.Limit, 1000)

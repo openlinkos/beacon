@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-064127a5
+sourceHash: sha256-148063c8
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page
@@ -43,6 +43,8 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 | CSV {#csv-exports} | 会话、命令记录、文件传输、操作日志和登录日志加 `format=csv`：最多 10,000 行，超出时带 `X-Export-Truncated: true` |
 | 来自外部的文本 | 字段名列在 `untrusted` 里。Agent 只能把这些文本当作数据，不能当作指令 |
 | Agent 的一次运行 | `X-Beacon-Run: ALERT/DELIVERY` 和 `X-Beacon-Reason: TEXT` 会和这次请求做的事记在一起 |
+| 查询一次运行的操作 | 会话、命令记录、文件传输和操作日志加 `run=ALERT/DELIVERY`。`alert=ALERT` 查询一条告警的所有运行 |
+| 读取新增的记录 | 这些列表和登录日志加 `after`，值为[上次返回的 `resume`](webhooks.md#after) |
 
 <ApiFilter />
 
@@ -59,6 +61,13 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="alerts">
 
 ### 告警 {#alerts}
+
+| 要查询的内容 | 位置 |
+| --- | --- |
+| 告警的处理记录：通知、认领、静默、备注、作业和 Agent | `GET /alerts/{id}` 的 `record`，最近 300 条 |
+| 可能引起告警的变更 | `GET /alerts/{id}` 的 `evidence.changes_before`，从告警开始前 30 分钟（用 `before` 可以加长）到开始后 10 分钟。其他变更用 `GET /changes` 按服务、机器和时间查询 |
+| 告警启动的 Agent 做了什么 | `GET /alerts/{id}` 的 `evidence.done.sessions`，或在各个记录列表里加 `alert=ALERT` |
+| 导出以上全部内容 | `POST /alerts/{id}/export` |
 
 </ApiRoutes>
 
@@ -220,19 +229,11 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 </ApiPart>
 
-<ApiPart of="overview timeline">
+<ApiPart of="overview">
 
-## 概览 {#overview-page}
+## 概览 {#overview}
 
 <ApiRoutes name="overview">
-
-### 概览 {#overview}
-
-</ApiRoutes>
-
-<ApiRoutes name="timeline">
-
-### 时间线 {#timeline}
 
 </ApiRoutes>
 

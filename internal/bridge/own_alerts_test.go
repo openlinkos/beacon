@@ -390,7 +390,7 @@ func TestSignInFailuresNameNobody(t *testing.T) {
 	if err != nil || len(list.Alerts) != 1 || list.Alerts[0].Title != title || list.Alerts[0].About != nil {
 		t.Fatalf("a reader of alerts: %+v %v", list, err)
 	}
-	detail, err := e.b.AlertDetail(t.Context(), watcher, id, "", "")
+	detail, err := e.b.AlertDetail(t.Context(), watcher, id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +404,7 @@ func TestSignInFailuresNameNobody(t *testing.T) {
 	want := []About{{Kind: "address", Name: "192.0.2.7"}, {Kind: "address", Name: "2001:db8:1:2::/64"}, {Kind: "account", Name: "dora"}}
 	for _, p := range []store.Principal{auditor, admin} {
 		list, err := e.b.ListAlerts(p, AlertFilter{}, "")
-		detail, derr := e.b.AlertDetail(t.Context(), p, id, "", "")
+		detail, derr := e.b.AlertDetail(t.Context(), p, id, "")
 		if err != nil || derr != nil || !sameAbout(list.Alerts[0].About, want) || !sameAbout(detail.Alert.About, want) {
 			t.Errorf("%s reads %+v and %+v: %v %v", p.Token, list.Alerts, detail.Alert.About, err, derr)
 		}

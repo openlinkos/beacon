@@ -4,6 +4,28 @@
 
 ## 0.3.0
 
+### rc.76 (2026-12-30)
+
+#### 新增
+
+- 会话、命令记录、文件传输和操作日志可以按告警或按 Agent 的某一次运行筛选，方便查看 Agent 处理告警时做了哪些操作。
+- 操作日志还可以按机器、集群或数据库筛选。
+
+#### 修复
+
+- 部署和会话不再因为发生在告警期间就列入告警。告警只显示开始前不久的变更，以及处理它的 Agent 的会话。
+- 飞书告警卡片更简短，显示故障情况、开始时间、由谁认领和最新一条备注，下面是操作按钮。其他备注和通知情况在告警页面查看，备注也在那里填写。
+- 在控制台或通过分享链接打开告警页面，同一条信息只显示一次：备注和认领列在**处理记录**，没有内容的部分不再显示。
+
+#### 升级前
+
+- 控制台不再提供时间线页面。成员页面可以打开该成员的会话，Agent 页面可以打开它的命令记录，在操作日志里点击某次 Agent 运行即可按它筛选。
+- 读取告警的脚本和 Agent 需要调整。在 `GET /api/v1/alerts/{id}` 和 `get_alert` 的返回结果里，`timeline` 改为 `record`，列出告警自身的事件，`evidence.changes` 改为 `evidence.changes_before`。告警开始之后的变更，用 `GET /api/v1/changes` 按服务或机器查询。
+- 告警里的会话（`evidence.done.sessions`）只包含由它启动的 Agent 运行，每个会话都带有 `run`。全部会话用 `GET /api/v1/sessions` 查询。
+- 告警的 HTTP 回调、操作回调和自愈作业的输入里不再有 `links.timeline`，`beacon-oncall` 也不再设置 `BEACON_TIMELINE_URL`。用到它们的程序，请改为从 `links.alert`（`BEACON_ALERT_URL`）读取告警。要持续读取成员和 Agent 的操作，请在会话、命令记录、文件传输和操作日志里使用 `after`，见[说明](https://beacon.openlinkos.com/zh/reference/webhooks#after)。
+- `GET /api/v1/timeline` 和 MCP 工具 `get_timeline` 已移除。请改为读取会话、命令记录、文件传输和操作日志，它们都可以按成员、机器、告警或 Agent 的某一次运行筛选。Agent 用 `list_sessions` 查询会话和命令，用 `call_api` 查询文件传输和操作日志。
+- `POST /api/v1/timeline/export` 改为 `POST /api/v1/alerts/{id}/export`，令牌需要 `status:read` 权限。导出的 zip 文件对应一条告警，包含处理记录、告警时的检测结果和变更、由它启动的 Agent 的会话、命令和文件传输，以及相关的操作日志和校验数据。
+
 ### rc.75 (2026-12-30)
 
 #### 新增

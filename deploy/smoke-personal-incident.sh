@@ -18,11 +18,11 @@ smoke_personal_session() {
 }
 
 # A person opens the incident from its link, adds their own SSH key, reaches the incident's machine
-# with their own ssh, and finds the recorded session on the same incident: all as the console does, through
-# REST with their session.
+# with their own ssh, and replays the recorded session: all as the console does, through REST with their
+# session. Their session is in the list of sessions; the incident lists only those of the agents it called.
 smoke_personal_incident() (
   local port=${1:-17002} person=smoke-personal-duty publisher=smoke-personal-publisher
-  local send_token fixture group episode page entry pinned remote_user session replay
+  local send_token fixture group episode page entry pinned remote_user session
   local personal_dir="$work/personal-incident" fixture_open=true
   mkdir -m 700 "$personal_dir"
   send_token=$(beacon token create "$publisher" -scopes alerts:send -expires 1h)
@@ -98,11 +98,6 @@ CONFIG
   wait_for 'The direct SSH session was recorded under their account' 18 smoke_personal_session "$person" > "$personal_dir/session"
   session=$(head -1 "$personal_dir/session")
   [[ "$session" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}-[0-9]+$ ]]
-  # Back on the incident, the person finds their own session there and replays it.
-  replay="$status_url/workspace/sign-in?next=$(jq -nr --arg page "/console/sessions/$session" '$page | @uri')"
-  person_api GET "/alerts/$group" |
-    jq -e --arg id "$session" --arg person "$person" --arg replay "$replay" \
-      'any(.evidence.done.sessions[]; .id == $id and .agent == $person and .page == $replay)' >/dev/null
   person_api GET "/sessions/$session" | jq -e --arg person "$person" '.agent == $person and .recording_available' >/dev/null
   person_api GET "/sessions/$session/recording" > "$personal_dir/recording"
   test -s "$personal_dir/recording"
@@ -111,5 +106,5 @@ CONFIG
   fixture_open=false
   wait_for 'The isolated info incident resolved' 15 smoke_personal_group resolved > "$personal_dir/resolved"
   test "$(head -1 "$personal_dir/group")" = "$(head -1 "$personal_dir/resolved")"
-  printf 'Personal SSH first-use passed: the person returned to the same incident and replayed its own command.\n'
+  printf 'Personal SSH first-use passed: the person reached the affected machine and replayed their own command.\n'
 )

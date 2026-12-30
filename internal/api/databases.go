@@ -9,10 +9,9 @@ import (
 )
 
 // Databases Beacon keeps the logins of (sshgate's databases.go): PostgreSQL, MySQL, SQL Server, MongoDB
-// and Redis servers people and agents use through Beacon without holding their passwords. What was done on them is in the routes of
-// the record that are there already: sessions (one for each connection), command records (each
-// statement, of kind sql) and their output, the timeline and the audit log. run is the REST twin of MCP's
-// run_command with a database.
+// and Redis servers people and agents use through Beacon without holding their passwords. What was done on them is in the lists
+// that are there already: sessions (one for each connection), command records (each statement, of kind sql) and their
+// output, and the audit log. run is the REST twin of MCP's run_command with a database.
 
 func init() { Routes = append(Routes, databaseRoutes...) }
 
