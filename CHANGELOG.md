@@ -9,6 +9,7 @@
 #### Fixed
 
 - An alert no longer lists deployments and sessions only because they happened while it was firing. It shows the changes from just before it started and the sessions of the agents it called.
+- A Feishu alert card is shorter. It shows what is wrong, since when, who has it and the latest note, with the buttons to act. The other notes and how people were told are on the alert's page, where you also write a note.
 
 #### Before you upgrade
 

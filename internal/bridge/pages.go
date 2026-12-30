@@ -1,9 +1,7 @@
 package bridge
 
 import (
-	"fmt"
 	"strings"
-	"time"
 
 	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/store"
@@ -21,53 +19,6 @@ func (b *Bridge) incidentPage(g *store.Group) string { return b.d.Pages.Incident
 
 // SessionPage is the signed link to a session's page, with its replay.
 func (b *Bridge) SessionPage(id string) string { return b.d.Pages.Session(id) }
-
-type cardSessions struct {
-	count, machines, commands int
-	latest                    time.Time
-}
-
-// sessionSummary counts the finished sessions of the agent runs g started, those of its evidence.
-func (b *Bridge) sessionSummary(g *store.Group) cardSessions {
-	var summary cardSessions
-	seen := map[string]bool{}
-	for _, s := range b.runSessions(g, b.window(g, defaultBefore).From, nil) {
-		if s.Ended.IsZero() {
-			continue
-		}
-		summary.count++
-		seen[s.Machine] = true
-		if s.Ended.After(summary.latest) {
-			summary.latest = s.Ended
-		}
-		switch s.Kind {
-		case "shell":
-			summary.commands += s.Commands
-		case "exec", "file":
-			summary.commands++
-		}
-	}
-	summary.machines = len(seen)
-	return summary
-}
-
-func (s cardSessions) fingerprint() string {
-	if s.count == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d/%d/%d/%d", s.count, s.machines, s.commands, s.latest.UnixNano())
-}
-
-func (b *Bridge) sessionsBlock(s cardSessions) map[string]any {
-	if s.count == 0 {
-		return nil
-	}
-	return feishu.Markdown(strings.Join([]string{
-		b.t("**Finished SSH sessions**"),
-		b.t("%d sessions on %d machines, %d commands", s.count, s.machines, s.commands),
-		b.t("Latest session ended at %s", b.clock(s.latest)),
-	}, "\n"))
-}
 
 // agentBlock says which hooks were woken and how that went.
 func (b *Bridge) agentBlock(g *store.Group) map[string]any {

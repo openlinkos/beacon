@@ -82,15 +82,11 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Acknowledged by %s at %s via %s":      "%[1]s 于 %[2]s 经%[3]s认领",
 	"Agent acknowledgement from %s at %s via %s": "%[1]s 于 %[2]s 经%[3]s记录了 Agent 响应",
 	"Silenced until %s by %s":                    "%[2]s 已静默到 %[1]s",
-	"Buzzed in Feishu at %s":                     "%s 已在飞书加急",
-	"Pushover accepted the page at %s":           "Pushover 于 %s 接收了紧急通知",
 	"Dashboard":                                  "面板",
 	"Acknowledge":                                "认领",
 	"Silence 1h":                                 "静默 1 小时",
 	"Silence 4h":                                 "静默 4 小时",
 	"Silence 24h":                                "静默 24 小时",
-	"What are you doing about it?":               "打算怎么处理？",
-	"Acknowledge with note":                      "认领并备注",
 	"Firing (%s): %s":                            "告警（%s）：%s",
 	"Resolved: %s, after %s":                     "已恢复：%s，持续 %s",
 	// the buttons of Telegram and Slack channels that accept actions, and the alert chat
@@ -115,7 +111,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	// agents notified of alerts, and notes on alerts: cards and the alert chat
 	"%s left a note on \"%s\" via %s: %s": "%[1]s 经%[3]s在「%[2]s」上留了备注：%[4]s",
 	"**Notes**":                           "**备注**",
-	"%d earlier notes":                    "更早的备注 %d 条",
 	"%s (%s, %s): %s":                     "%s（%s，%s）：%s",
 	// Alert responses and hook delivery in the console, cards and the alert chat.
 	"Delivered alert to callback %s for \"%s\"":           "「%[2]s」的告警已发送给 %[1]s",
@@ -160,9 +155,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"%d OK":             "%d 个正常",
 	"%d failing (%s)":   "%d 个失败（%s）",
 	"%d did not answer": "%d 个未应答",
-	// finished sessions on the Feishu incident card
-	"**Finished SSH sessions**":  "**已结束的 SSH 会话**",
-	"Latest session ended at %s": "最近一次会话结束于 %s",
 	// Session capture evidence.
 	"Command transcript":     "命令记录",
 	"No end recorded":        "未记录结束时间",

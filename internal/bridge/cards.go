@@ -14,9 +14,9 @@ import (
 )
 
 // An alert's Feishu cards. With an alert chat (feishu.chat_id) there is one, the chat's, kept in the group's own
-// fields (MessageID, CardAt, CardHash, CardSessionHash). Without one, each recipient has a card in their own chat
-// with the app (store.Card): what one of them does shows on all, each is buzzed about their own, and one who
-// cannot be reached holds up nobody.
+// fields (MessageID, CardAt, CardHash). Without one, each recipient has a card in their own chat with the app
+// (store.Card): what one of them does shows on all, each is buzzed about their own, and one who cannot be reached
+// holds up nobody.
 
 const (
 	cardsAtOnce = 5 // calls for one alert's cards under way together
@@ -61,7 +61,7 @@ func tag(to string) string {
 func cardsOf(g *store.Group) []store.Card {
 	var out []store.Card
 	if g.MessageID != "" {
-		out = append(out, store.Card{MessageID: g.MessageID, RouteID: chatRoute(g), At: g.CardAt, Hash: g.CardHash, SessionHash: g.CardSessionHash, Buzzed: g.Buzzed})
+		out = append(out, store.Card{MessageID: g.MessageID, RouteID: chatRoute(g), At: g.CardAt, Hash: g.CardHash, Buzzed: g.Buzzed})
 	}
 	for _, c := range g.Cards {
 		if c.MessageID != "" {
@@ -79,20 +79,20 @@ func ownCard(g *store.Group, to string) *store.Card {
 	return nil
 }
 
-// drawn notes that the card message of to shows g as hash and session say.
-func (b *Bridge) drawn(g *store.Group, to, message, hash, session string) bool {
+// drawn notes that the card message of to shows g as hash says.
+func (b *Bridge) drawn(g *store.Group, to, message, hash string) bool {
 	if to == "" {
 		if g.MessageID != message {
 			return false
 		}
-		g.CardAt, g.CardHash, g.CardSessionHash = b.now(), hash, session
+		g.CardAt, g.CardHash = b.now(), hash
 		return true
 	}
 	c := ownCard(g, to)
 	if c == nil || c.MessageID != message {
 		return false
 	}
-	c.At, c.Hash, c.SessionHash = b.now(), hash, session
+	c.At, c.Hash = b.now(), hash
 	return true
 }
 
@@ -112,10 +112,10 @@ func (b *Bridge) patchable(g *store.Group) []store.Card {
 	})
 }
 
-// behind are the recipients' cards that do not show g as hash and session say. The alert chat's one is always
-// drawn when an update is asked for.
-func (b *Bridge) behind(g *store.Group, hash, session string) []store.Card {
-	return slices.DeleteFunc(b.patchable(g), func(c store.Card) bool { return c.To != "" && c.Hash == hash && c.SessionHash == session })
+// behind are the recipients' cards that do not show g as hash says. The alert chat's one is always drawn when an
+// update is asked for.
+func (b *Bridge) behind(g *store.Group, hash string) []store.Card {
+	return slices.DeleteFunc(b.patchable(g), func(c store.Card) bool { return c.To != "" && c.Hash == hash })
 }
 
 // cardsDue are the places where the card of what people are told now is still to go. Whoever became a recipient
@@ -234,8 +234,8 @@ func (b *Bridge) makeCard(ctx context.Context, d *delivery, g *store.Group) (fun
 	if g.Telling != "" { // Feishu drops a second message with the key of the first
 		key += fmt.Sprintf("-%d", g.NotifiedAt.Unix())
 	}
-	sessions, hash, firing := b.sessionSummary(g), cardHash(g), g.Firing()
-	card, route := b.cardWithSessions(ctx, g, sessions), b.deliveryRoutes["app"]
+	hash, firing := cardHash(g), g.Firing()
+	card, route := b.card(ctx, g), b.deliveryRoutes["app"]
 	ids, errs := make([]string, len(places)), []error(nil)
 	call := func(ctx context.Context) error {
 		errs = Each(ctx, len(places), func(ctx context.Context, i int) (err error) {
@@ -266,7 +266,7 @@ func (b *Bridge) makeCard(ctx context.Context, d *delivery, g *store.Group) (fun
 		var sent []store.Card
 		for i, p := range places {
 			if errs[i] == nil {
-				sent = append(sent, store.Card{To: p.to, MessageID: ids[i], RouteID: route, Told: d.notified, At: now, Hash: hash, SessionHash: sessions.fingerprint()})
+				sent = append(sent, store.Card{To: p.to, MessageID: ids[i], RouteID: route, Told: d.notified, At: now, Hash: hash})
 			}
 		}
 		if d.episode != g.Episode || !d.tells(g) && g.ChannelAt.After(d.notified) { // people have a newer message already
@@ -295,9 +295,9 @@ func (b *Bridge) makeCard(ctx context.Context, d *delivery, g *store.Group) (fun
 // recipient no more.
 func (b *Bridge) replaceCards(g *store.Group, past, sent []store.Card) {
 	if c := sent[0]; c.To == "" {
-		g.MessageID, g.CardAt, g.CardHash, g.CardSessionHash, g.Cards = c.MessageID, c.At, c.Hash, c.SessionHash, nil
+		g.MessageID, g.CardAt, g.CardHash, g.Cards = c.MessageID, c.At, c.Hash, nil
 	} else {
-		g.MessageID, g.CardAt, g.CardHash, g.CardSessionHash = "", time.Time{}, "", ""
+		g.MessageID, g.CardAt, g.CardHash = "", time.Time{}, ""
 		g.Cards = slices.DeleteFunc(g.Cards, func(c store.Card) bool {
 			return !b.mayHave(c.To) || slices.ContainsFunc(sent, func(s store.Card) bool { return s.To == c.To })
 		})
@@ -341,12 +341,12 @@ func (b *Bridge) makePatch(ctx context.Context, d *delivery, g *store.Group) (fu
 	if api == nil || g.Channel != "app" {
 		return nil, nil
 	}
-	sessions, hash := b.sessionSummary(g), cardHash(g)
-	cards := b.behind(g, hash, sessions.fingerprint())
+	hash := cardHash(g)
+	cards := b.behind(g, hash)
 	if len(cards) == 0 {
 		return nil, nil
 	}
-	card, errs := b.cardWithSessions(ctx, g, sessions), []error(nil)
+	card, errs := b.card(ctx, g), []error(nil)
 	call := func(ctx context.Context) error {
 		errs = Each(ctx, len(cards), func(ctx context.Context, i int) error { return api.PatchCard(ctx, cards[i].MessageID, card) })
 		return allFailed(errs)
@@ -356,7 +356,7 @@ func (b *Bridge) makePatch(ctx context.Context, d *delivery, g *store.Group) (fu
 		b.countEach(g, "feishu-patch", "feishu card update failed", b.triedCards(g, cards, errs))
 		changed := false
 		for i, c := range cards {
-			if errs[i] == nil && b.drawn(g, c.To, c.MessageID, hash, sessions.fingerprint()) {
+			if errs[i] == nil && b.drawn(g, c.To, c.MessageID, hash) {
 				changed = true
 			}
 		}
@@ -398,7 +398,6 @@ func (b *Bridge) makeBuzz(_ context.Context, d *delivery, g *store.Group) (func(
 		b.recordDelivery(d, g, route, err, b.triedCards(g, cards, errs)...)
 		if err == nil && d.tells(g) && g.Buzzed.IsZero() {
 			g.Buzzed = b.now()
-			b.showCard(g)
 		}
 		return true
 	}

@@ -147,7 +147,6 @@ func (b *Bridge) sendChatRecovery(g *store.Group, n store.ChatRecovery, now time
 
 // makeRecovery makes the changes of messages queued at one moment, one or one for each recipient.
 func (b *Bridge) makeRecovery(ctx context.Context, g *store.Group, ns []store.ChatRecovery) (func(context.Context) error, func(*store.Group, error) bool) {
-	var sessions cardSessions
 	var hash string
 	var live feishu.Card
 	calls, current := make([]func(context.Context) error, len(ns)), make([]bool, len(ns))
@@ -159,8 +158,7 @@ func (b *Bridge) makeRecovery(ctx context.Context, g *store.Group, ns []store.Ch
 			var card feishu.Card
 			if current[i] {
 				if live == nil {
-					sessions, hash = b.sessionSummary(g), cardHash(g)
-					live = b.cardWithSessions(ctx, g, sessions)
+					hash, live = cardHash(g), b.card(ctx, g)
 				}
 				card = live
 			} else if err := json.Unmarshal(n.Card, &card); err != nil {
@@ -187,7 +185,7 @@ func (b *Bridge) makeRecovery(ctx context.Context, g *store.Group, ns []store.Ch
 			current := current[i] && currentChatRecovery(g, n)
 			b.recovered(g, n, errs[i])
 			if current && errs[i] == nil && n.Channel == "app" {
-				b.drawn(g, n.To, n.MessageID, hash, sessions.fingerprint())
+				b.drawn(g, n.To, n.MessageID, hash)
 			}
 			shown = shown || current
 			if !current && errs[i] == nil {
@@ -229,15 +227,16 @@ func (b *Bridge) recovered(g *store.Group, n store.ChatRecovery, err error) {
 	b.recordSent(g.ID, chatRecoveryID(n), err, b.now(), b.now().Add(wait))
 }
 
-// Retry after scheduled escalation and share the upkeep patch slot with session card refresh.
-func (b *Bridge) retryChatRecovery(ctx context.Context, groups []store.Group, now time.Time) bool {
+// retryChatRecovery sends one alert's end that is still to be shown, after scheduled escalation; the next tick
+// goes on with the group after it.
+func (b *Bridge) retryChatRecovery(ctx context.Context, groups []store.Group, now time.Time) {
 	if len(groups) == 0 {
-		return false
+		return
 	}
 	start := b.chatRecoveryCursor % len(groups)
 	for i := range len(groups) {
 		if ctx.Err() != nil {
-			return false
+			return
 		}
 		index := (start + i) % len(groups)
 		g := &groups[index]
@@ -247,9 +246,8 @@ func (b *Bridge) retryChatRecovery(ctx context.Context, groups []store.Group, no
 		for _, n := range g.ChatRecoveries {
 			if b.sendChatRecovery(g, n, now) {
 				b.chatRecoveryCursor = (index + 1) % len(groups)
-				return true
+				return
 			}
 		}
 	}
-	return false
 }
