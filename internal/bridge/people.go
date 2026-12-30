@@ -107,13 +107,14 @@ type GrantView struct {
 // preset gives, and machines:ssh only while it reaches a machine or a database), its machine access (as
 // it was given; never more than its owner reaches), keys and credentials.
 type AgentView struct {
-	Name   string   `json:"name"`
-	Owner  string   `json:"owner"`
-	Actor  string   `json:"actor"`
-	Role   string   `json:"role"` // the same as Preset, its earlier name
-	Preset string   `json:"preset"`
-	Wanted []string `json:"wanted"`
-	Scopes []string `json:"scopes"`
+	Name        string   `json:"name"`
+	DisplayName string   `json:"display_name,omitempty"` // what people read for its name, where it has one
+	Owner       string   `json:"owner"`
+	Actor       string   `json:"actor"` // as records name it
+	Role        string   `json:"role"`  // the same as Preset, its earlier name
+	Preset      string   `json:"preset"`
+	Wanted      []string `json:"wanted"`
+	Scopes      []string `json:"scopes"`
 	MachineAccessView
 	SSHKeys []SSHKeyView     `json:"ssh_keys,omitempty"`
 	Tokens  []AgentTokenView `json:"tokens,omitempty"`
@@ -156,20 +157,21 @@ type Connection struct {
 	Snippets []Snippet `json:"snippets,omitempty"`
 }
 
-// AgentInput makes an agent. Owner defaults to the person making it; Preset to the strongest their role
-// allows; TTL is its first token's lifetime (zero: no token, as for an OAuth client). Machines is its
-// machine access, none unless given; Forever names the machines whose end, if they had one, goes. Until is
-// when the agent ends (zero: it does not).
+// AgentInput makes an agent. DisplayName is what people read for its name, empty for the name itself. Owner
+// defaults to the person making it; Preset to the strongest their role allows; TTL is its first token's lifetime
+// (zero: no token, as for an OAuth client). Machines is its machine access, none unless given; Forever names the
+// machines whose end, if they had one, goes. Until is when the agent ends (zero: it does not).
 type AgentInput struct {
-	Name     string
-	Owner    string
-	Preset   string
-	Scopes   []string // PresetCustom only; see checkCustom
-	Machines store.MachineAccess
-	Forever  []string
-	SSHKeys  []string // authorized_keys lines
-	TTL      time.Duration
-	Until    time.Time
+	Name        string
+	DisplayName string
+	Owner       string
+	Preset      string
+	Scopes      []string // PresetCustom only; see checkCustom
+	Machines    store.MachineAccess
+	Forever     []string
+	SSHKeys     []string // authorized_keys lines
+	TTL         time.Duration
+	Until       time.Time
 }
 
 // UserChange changes an account; nil fields stay.
@@ -881,7 +883,7 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 // ---- agents
 
 func (b *Bridge) agentView(a store.Agent) AgentView {
-	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Role: a.Preset, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
+	v := AgentView{Name: a.Name, DisplayName: a.DisplayName, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Role: a.Preset, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
 		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Disabled: a.Disabled, Directory: a.Directory, Callback: b.callbackOf(a.Name), Created: a.Created, CreatedBy: a.CreatedBy, Ends: a.Ends, Version: a.Version}
 	ends := func(t time.Time) time.Time { // a credential works no longer than its agent
 		if !a.Ends.IsZero() && a.Ends.Before(t) {
@@ -927,6 +929,50 @@ func (b *Bridge) Agents(who Actor, owner string) ([]AgentView, error) {
 		out = append(out, b.agentView(a))
 	}
 	return out, nil
+}
+
+// AgentNames are the display names of the agents that p, a person, reads of, by the name records have, for the
+// console to show in its place: everybody's for whoever manages agents or reads every record; for anyone else their
+// own agents', and those of the agents that raised or handled an alert, whose names whoever reads alerts sees.
+func (b *Bridge) AgentNames(p store.Principal) map[string]string {
+	all := p.Has("accounts:write") || p.ReadsEveryRecord()
+	out, others := map[string]string{}, map[string]string{}
+	for _, a := range b.d.Store.Agents("") {
+		switch actor := a.Owner + " / " + a.Name; {
+		case a.DisplayName == "":
+		case all || a.Owner == p.User:
+			out[actor] = a.DisplayName
+		default:
+			others[actor] = a.DisplayName
+		}
+	}
+	if len(others) == 0 || !p.Has("status:read") {
+		return out
+	}
+	see := func(actor string) {
+		if name, ok := others[actor]; ok {
+			out[actor] = name
+		}
+	}
+	for _, g := range b.d.Store.Groups() {
+		see(raisedBy(&g))
+		for _, a := range g.PriorAcks {
+			see(a.By)
+		}
+		if g.Ack != nil {
+			see(g.Ack.By)
+		}
+		if g.Silence != nil {
+			see(g.Silence.By)
+		}
+		for _, n := range g.Notes {
+			see(n.By)
+		}
+		for _, c := range g.Agents {
+			see(c.By)
+		}
+	}
+	return out
 }
 
 // Agent returns one agent, for its owner or an admin.
@@ -990,7 +1036,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 	}
 	// what who may give, the agent, its keys and its record are one write: a key taken meanwhile, or a
 	// record that cannot be written, leaves no agent half made
-	a, err := b.d.Store.CreateAgentRecorded(store.Agent{Name: in.Name, Owner: in.Owner, Preset: in.Preset, Scopes: in.Scopes, MachineAccess: in.Machines, Ends: in.Until, CreatedBy: who.Name}, keys,
+	a, err := b.d.Store.CreateAgentRecorded(store.Agent{Name: in.Name, DisplayName: in.DisplayName, Owner: in.Owner, Preset: in.Preset, Scopes: in.Scopes, MachineAccess: in.Machines, Ends: in.Until, CreatedBy: who.Name}, keys,
 		func() error {
 			if p, ok := b.caller(who); ok {
 				if err := b.withinEnd(p, in.Until); err != nil {
@@ -1000,12 +1046,12 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 			return b.withinCaller(who, in.Preset, in.Scopes, in.Machines)
 		},
 		func(a store.Agent) []store.AuditEntry {
-			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "agent_create", Target: a.Name, Detail: a.Owner + " " + a.Preset + " " + a.String() + endText(a.Ends)}}
+			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "agent_create", Target: a.Name, Detail: a.Owner + " " + a.Preset + " " + a.String() + endText(a.Ends) + calledText("", a.DisplayName)}}
 		})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
 		return AgentCreated{}, unrecorded("agent_create", in.Name)
-	case errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput):
+	case errors.Is(err, store.ErrExists), errors.Is(err, store.ErrDisplayNameTaken), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput):
 		return AgentCreated{}, err
 	case err != nil:
 		return AgentCreated{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -1023,20 +1069,21 @@ func (b *Bridge) Connection(name, secret string) Connection {
 	return Connection{Address: b.address() + "/mcp", Private: config.PrivateURL(b.rt().Config.PublicURL), Snippets: b.Snippets(secret, name)}
 }
 
-// AgentUpdate changes an agent. A nil field stays as it is. Scopes is nil to keep them; a non-nil list
-// sets the custom scopes (and is refused when it is empty). Scopes are applied only when the result is
-// custom; a preset clears them. Machines is the new machine access; a machine it keeps keeps its end,
+// AgentUpdate changes an agent. A nil field stays as it is. DisplayName is what people read for its name, empty
+// for the name itself. Scopes is nil to keep them; a non-nil list sets the custom scopes (and is refused when it is
+// empty). Scopes are applied only when the result is custom; a preset clears them. Machines is the new machine access; a machine it keeps keeps its end,
 // and Forever names the machines whose end, if they had one, goes. Until is when the agent ends, the zero
 // time when it no longer does. Disabled stops the agent, or lets it go on. Directory shows it the names of what
 // its owner has and it was not given, or no longer.
 type AgentUpdate struct {
-	Disabled  *bool
-	Directory *bool
-	Preset    *string
-	Machines  *store.MachineAccess
-	Forever   []string
-	Scopes    []string
-	Until     *time.Time
+	DisplayName *string
+	Disabled    *bool
+	Directory   *bool
+	Preset      *string
+	Machines    *store.MachineAccess
+	Forever     []string
+	Scopes      []string
+	Until       *time.Time
 	// IfVersion is the version the agent was read at (store.CheckVersion).
 	IfVersion *int64
 }
@@ -1076,6 +1123,10 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	directory := a.Directory
 	if up.Directory != nil {
 		directory = *up.Directory
+	}
+	display := a.DisplayName
+	if up.DisplayName != nil {
+		display = *up.DisplayName
 	}
 	preset := a.Preset
 	if up.Preset != nil && *up.Preset != "" {
@@ -1118,11 +1169,11 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	// A change that widens is written with its audit entry, or not at all, and held to the caller in the same
 	// write; one that narrows is recorded afterwards, and goes ahead whatever the audit log says. The agent
 	// read above must be the one changed: one that changed meanwhile is refused, to be looked at again.
-	was, shown, before := a.Disabled, a.Directory, agentChangeText(a)
+	was, shown, called, before := a.Disabled, a.Directory, a.DisplayName, agentChangeText(a)
 	entries := func(x store.Agent) (out []store.AuditEntry) {
 		e := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Target: name}
-		if after := agentChangeText(x); after != before {
-			e.Action, e.Detail = "agent_update", before+" -> "+after
+		if after := agentChangeText(x); after != before || x.DisplayName != called {
+			e.Action, e.Detail = "agent_update", before+" -> "+after+calledText(called, x.DisplayName)
 			out = append(out, e)
 		}
 		if x.Disabled != was {
@@ -1142,7 +1193,7 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 		if err := store.CheckVersion(up.IfVersion, x.Version); err != nil {
 			return err
 		}
-		if x.Disabled != was || agentChangeText(*x) != before {
+		if x.Disabled != was || x.DisplayName != called || agentChangeText(*x) != before {
 			return fmt.Errorf("agent %s changed meanwhile; look again and retry", name)
 		}
 		if gives {
@@ -1155,7 +1206,7 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 				return err
 			}
 		}
-		x.Preset, x.MachineAccess, x.Ends, x.Disabled, x.Directory = preset, machines, until, disabled, directory
+		x.DisplayName, x.Preset, x.MachineAccess, x.Ends, x.Disabled, x.Directory = display, preset, machines, until, disabled, directory
 		if preset == store.PresetCustom {
 			x.Scopes = scopes
 		} else {
@@ -1174,7 +1225,7 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
 		return AgentView{}, unrecorded("agent_update", name)
-	case errors.Is(err, store.ErrConflict), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput):
+	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrDisplayNameTaken), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput):
 		return AgentView{}, err
 	case err != nil:
 		return AgentView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -1194,6 +1245,13 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 		case "agent_enable":
 			b.echo(ctx, b.t("%s enabled agent %s via %s", who.Name, name, b.viaName(who.Via)))
 		default:
+			switch a.DisplayName {
+			case called:
+			case "":
+				b.echo(ctx, b.t("%s removed the display name of agent %s via %s", who.Name, name, b.viaName(who.Via)))
+			default:
+				b.echo(ctx, b.t("%s set the display name of agent %s to “%s” via %s", who.Name, name, a.DisplayName, b.viaName(who.Via)))
+			}
 			if a.Directory != shown {
 				b.echo(ctx, b.t("%s set the visibility of agent %s to “%s” via %s", who.Name, name, b.visibility(a.Directory), b.viaName(who.Via)))
 			}
@@ -1224,6 +1282,18 @@ func agentChangeText(a store.Agent) string {
 		text += ", with the directory"
 	}
 	return text
+}
+
+// calledText ends the audit entry of an agent whose display name is now called and was before: nothing when it
+// stays. It stands last and quoted, since it is the only part of the detail that somebody chose the words of.
+func calledText(before, called string) string {
+	switch called {
+	case before:
+		return ""
+	case "":
+		return "; no display name"
+	}
+	return "; display name " + strconv.Quote(called)
 }
 
 // visibility is what an agent is shown the names of, with the directory or without, as the console says it.

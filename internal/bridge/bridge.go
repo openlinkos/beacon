@@ -1401,7 +1401,7 @@ func (b *Bridge) echo(ctx context.Context, text string) {
 	if b.rt().Bot == nil {
 		return
 	}
-	if text = chatSafe(text); !b.queueEcho(text) {
+	if text = chatSafe(b.d.Store.CalledIn(text)); !b.queueEcho(text) {
 		b.sendEcho(ctx, text)
 	}
 }

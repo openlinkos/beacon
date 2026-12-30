@@ -17,7 +17,7 @@ import { openRow, shut } from '../../lib/panels'
 import { href, Link, navigate, setQuery, useFormLink, useQueryParam } from '../../lib/router'
 import { listAddress } from '../../navigation'
 import { openTerminal, takeScreen, toMachines, useTerminals } from '../../lib/stage'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { Card, DataTable, Dialog, EmptyState, Field, Fold, FormProblem, HeartbeatBar, Mark, Menu, Moment, ObjectPage, PageHeader, SkeletonRows, Tag, Tree, Who, copyText, toast, useConfirm, useDraft, useNarrow, useOpen } from '../../ui'
 import type { Beat, Column, Labels, MenuItem, TreeNode } from '../../ui'
 import { placeAddress } from '../platform/entries'
@@ -137,6 +137,7 @@ function CheckHistory({ runs }: { runs: ConnectivityRun[] }) {
 // MachinesPage shows the list, with the machine selected in the panel, or the terminals.
 export function MachinesPage({ selected, session, terminals = false }: { selected?: string; session?: string; terminals?: boolean }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const manage = useCan('machines:write')
   const writer = manage
   // The accounts a machine's row names: those the person may sign in as, or all for who looks after them.
@@ -317,7 +318,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
       key: 'last', header: t('Last session'), phone: false, className: 'col-last-session',
       value: m => m.last_session?.started ?? '',
       render: m => m.last_session
-        ? <Link href={href('/sessions/' + enc(m.last_session.id))} title={m.last_session.actor} onClick={e => e.stopPropagation()}>
+        ? <Link href={href('/sessions/' + enc(m.last_session.id))} title={called(m.last_session.actor)} onClick={e => e.stopPropagation()}>
           {m.last_session.live ? <span className="pill-status success">{t('Live')}</span> : format.relative(m.last_session.started)}
         </Link>
         : <span className="muted-text">{t('Never')}</span>,

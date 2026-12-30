@@ -280,7 +280,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	al := ev.Alert
 	p := alertPage{shell: s.viewOnly(r, s.t("Alert"), al.Title, a),
 		L: s.labels(), Heading: al.Title, Description: al.Description,
-		Service: al.Service, Services: al.Services, RaisedBy: al.RaisedBy, Severity: s.severity(al.Severity), SeverityClass: tone(al.Severity),
+		Service: al.Service, Services: al.Services, RaisedBy: s.Store.Called(al.RaisedBy), Severity: s.severity(al.Severity), SeverityClass: tone(al.Severity),
 		Runbook: external(g.Runbook), Dashboard: external(g.Dashboard),
 		Window: s.t("Window: %s to %s", s.clock(ev.Window.From), s.clock(ev.Window.To))}
 	if a.Grant != nil {
@@ -309,6 +309,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 		p.Labels = append(p.Labels, kv{k, v})
 	}
 	if ack := g.Ack; ack != nil {
+		by := s.Store.Called(ack.By)
 		switch {
 		case deviceAcknowledged(ack):
 			p.PhoneAcknowledgement = s.t("Pushover reported a device acknowledgement at %s", s.clock(ack.At))
@@ -316,9 +317,9 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 				p.Ownership = s.t("Awaiting a person to take over")
 			}
 		case ack.StopsEscalation():
-			p.Ownership = s.t("Acknowledged by %s at %s via %s", ack.By, s.clock(ack.At), s.via(ack.Via))
+			p.Ownership = s.t("Acknowledged by %s at %s via %s", by, s.clock(ack.At), s.via(ack.Via))
 		default:
-			p.Ownership = s.t("Acknowledged by token %s at %s via %s", ack.By, s.clock(ack.At), s.via(ack.Via))
+			p.Ownership = s.t("Acknowledged by token %s at %s via %s", by, s.clock(ack.At), s.via(ack.Via))
 			if al.Status == "firing" {
 				p.Ownership = s.t("Awaiting acknowledgement. %s", p.Ownership)
 			}
@@ -329,9 +330,9 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	silenced := g.Silence.Pauses(now)
 	switch {
 	case silenced:
-		p.Escalation = s.t("Silenced until %s by %s", s.clock(g.Silence.Until), g.Silence.By)
+		p.Escalation = s.t("Silenced until %s by %s", s.clock(g.Silence.Until), s.Store.Called(g.Silence.By))
 	case g.Silence != nil && now.Before(g.Silence.Until):
-		p.Escalation = s.t("Silenced by token %s until %s (people still notified)", g.Silence.By, s.clock(g.Silence.Until))
+		p.Escalation = s.t("Silenced by token %s until %s (people still notified)", s.Store.Called(g.Silence.By), s.clock(g.Silence.Until))
 	case g.Status == "firing" && (deviceAcknowledged(g.Ack) || g.Ack.StopsEscalation()):
 		p.Escalation = s.t("Escalation paused")
 	}
@@ -345,7 +346,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	}
 	for _, r := range ev.Related {
 		p.Related = append(p.Related, relatedRow{Title: r.Title, Severity: s.severity(r.Severity), SeverityClass: tone(r.Severity), Why: r.Why,
-			RaisedBy: r.RaisedBy,
+			RaisedBy: s.Store.Called(r.RaisedBy),
 			Href:     s.relatedLink(link.AlertPath(r.ID))})
 	}
 	latest, truncated := bridge.LatestOfRecord(record)
@@ -488,6 +489,7 @@ func (s *Server) record(events []bridge.Event, l labels, selectedProbe string, f
 	}
 	for _, e := range events {
 		row := eventRow{At: s.short(e.At), ISO: iso(e.At), Kind: e.Kind}
+		e.By = s.Store.Called(e.By)
 		switch e.Kind {
 		case "started":
 			row.Text = s.t("Alert started")
@@ -694,7 +696,7 @@ func (s *Server) probeEvent(e bridge.Event, l labels, open, firing, upside bool)
 func (s *Server) sessions(views []bridge.SessionView, a access) []sessionRow {
 	out := make([]sessionRow, 0, len(views))
 	for _, v := range views {
-		row := sessionRow{Agent: v.Agent, Via: s.via(v.Via), Machine: v.Machine, Kind: s.kind(v.Kind),
+		row := sessionRow{Agent: s.Store.Called(v.Agent), Via: s.via(v.Via), Machine: v.Machine, Kind: s.kind(v.Kind),
 			Started: s.clock(v.Started), Exit: s.exit(v.Exit), Failed: v.Exit != nil && *v.Exit != 0, Open: v.Ended == nil,
 			Href: s.relatedLink(link.SessionPath(v.ID))}
 		if v.Ended != nil {
@@ -756,9 +758,10 @@ func (s *Server) sessionActorKind(principal string) string {
 
 func (s *Server) sessionPage(r *http.Request, tr sshgate.Transcript, a access) sessionPage {
 	rec := tr.SessionRecord
-	heading := s.t("%s on %s", rec.Agent, rec.Machine)
+	actor := s.Store.Called(rec.Agent)
+	heading := s.t("%s on %s", actor, rec.Machine)
 	p := sessionPage{shell: s.viewOnly(r, s.t("Session"), heading, a),
-		L: s.labels(), ID: rec.ID, Agent: rec.Agent, Via: s.via(rec.Via), Machine: rec.Machine,
+		L: s.labels(), ID: rec.ID, Agent: actor, Via: s.via(rec.Via), Machine: rec.Machine,
 		Kind: s.kind(rec.Kind), Command: rec.Command, Started: s.clock(rec.Started), Exit: s.exit(rec.Exit),
 		Failed: rec.Exit != nil && *rec.Exit != 0, Open: rec.Ended.IsZero(), Commands: s.commands(tr.Commands)}
 	if a.Grant != nil {

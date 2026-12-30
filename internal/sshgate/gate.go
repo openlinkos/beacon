@@ -557,7 +557,10 @@ func (g *Gate) SetPaused(ctx context.Context, who Actor, paused bool) error {
 	return nil
 }
 
-func (g *Gate) post(ctx context.Context, text string) {
+// post tells the chat text, with the agents in it by the names people read (store.CalledIn).
+func (g *Gate) post(ctx context.Context, text string) { g.send(ctx, g.d.Store.CalledIn(text)) }
+
+func (g *Gate) send(ctx context.Context, text string) {
 	bot := g.bot()
 	if bot == nil {
 		return

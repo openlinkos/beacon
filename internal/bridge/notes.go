@@ -86,7 +86,7 @@ func (b *Bridge) noteBlock(g *store.Group) map[string]any {
 	}
 	n := g.Notes[len(g.Notes)-1]
 	return feishu.Markdown(b.t("**Notes**") + "\n" +
-		b.t("%s (%s, %s): %s", mdEscape(n.By), b.viaName(n.Via), b.clock(n.At), mdEscape(clean(n.Text, maxLine, false))))
+		b.t("%s (%s, %s): %s", mdEscape(b.d.Store.Called(n.By)), b.viaName(n.Via), b.clock(n.At), mdEscape(clean(n.Text, maxLine, false))))
 }
 
 // agentLines say on the card whether the alert reached each hook, and when: an alert may fire for weeks after.
@@ -94,7 +94,7 @@ func (b *Bridge) agentLines(g *store.Group) []string {
 	var out []string
 	for _, c := range g.Agents {
 		if c.Kind == store.KindJob || c.Status == store.CallRefused {
-			title, detail := JobRunWords(b.rt().Lang, c.Called(), c.By, c.JobName, c.Status, c.Machines, c.Reason, cleanLine(c.Error))
+			title, detail := JobRunWords(b.rt().Lang, c.Called(), b.d.Store.Called(c.By), c.JobName, c.Status, c.Machines, c.Reason, cleanLine(c.Error))
 			out = append(out, mdEscape(title+" · "+detail))
 			continue
 		}

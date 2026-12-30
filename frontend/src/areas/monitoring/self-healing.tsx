@@ -14,7 +14,7 @@ import type { HealingCall } from '../../lib/healing'
 import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { href, Link, navigate, useQueryParam } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { Changed, copyText, DataTable, Dialog, DurationInput, EmptyState, Field, Mark, Menu, Mono, Moment, PageHeader, shut, Tag, toast, useConfirm, useDraft } from '../../ui'
 import type { Column, Labels, MenuItem } from '../../ui'
 import type { Section } from '../platform/settings-form'
@@ -179,6 +179,7 @@ export function SelfHealingPage() {
 // of each.
 function RuleRuns({ rule: r }: { rule: Row }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const history = useCan('sessions:read|machines:ssh')
   const runs = r.fare?.runs ?? []
   const problem = isOn(r) ? r.fare?.problem : undefined
@@ -192,7 +193,7 @@ function RuleRuns({ rule: r }: { rule: Row }) {
         {failed && callReason(t, failed) && <><br />{callReason(t, failed)}</>}
       </p>
     )}
-    {r.fare?.saved_by && <p className="muted-text">{r.kind === 'job' ? t('Runs as {person}', { person: r.fare.saved_by }) : t('Saved by {person}', { person: r.fare.saved_by })}</p>}
+    {r.fare?.saved_by && <p className="muted-text">{r.kind === 'job' ? t('Runs as {person}', { person: called(r.fare.saved_by) }) : t('Saved by {person}', { person: called(r.fare.saved_by) })}</p>}
     {r.kind !== 'job' && keyOf(r) !== r.name && <p className="muted-text">ID <Mono copy={v => void copyText(v, t('ID copied'))}>{keyOf(r)}</Mono></p>}
     {runs.length === 0 ? !problem && <p className="muted-text">{t('Not run yet')}</p> : (
       <div className="mon-table-wrap">
@@ -256,6 +257,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, link, goes, on
   onClose: () => void
 }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const me = useMe()
   const { jobs } = useOwnJobs()
   const [newValue, setNewValue] = useState('')
@@ -376,7 +378,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, link, goes, on
             help={jobs?.length === 0 && !others ? <Link href={href('/job-schedules')}>{t('Add job')}</Link> : others ? t('Changing the rule takes one of your own jobs.') : t('Runs as {person}', { person: me.username || me.name })}>
             <select id="rule-job" required value={form.job ?? ''} onChange={e => set({ job: e.target.value })}>
               <option value="">{jobs?.length === 0 && !others ? t('No saved jobs') : t('Choose…')}</option>
-              {others && <option value={rule.job}>{fare?.target ? fare.target + ' · ' + (fare.saved_by ?? '') : t('The job is gone')}</option>}
+              {others && <option value={rule.job}>{fare?.target ? fare.target + ' · ' + called(fare.saved_by) : t('The job is gone')}</option>}
               {jobs?.map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
             </select>
           </Field>

@@ -8,7 +8,7 @@ import { Icon } from '../../icons'
 import { errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, Link, setQuery, useQueryParam } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { EmptyState, PageHeader, SkeletonRows, Who } from '../../ui'
 import { checkName } from '../access/machines'
 import { isOwnAlert } from '../monitoring/alerts'
@@ -154,6 +154,7 @@ const asks = (a: Attention) => a.kind === 'input' || a.kind === 'access'
 // first; the passwords at risk are one line each kind, and listed in the vault's report.
 function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']; alerts: Alert[]; rows: Attention[]; vault?: VaultReport }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const [all, setAll] = useState(false)
   const lasting = (since: string) => format.duration(rounded(Math.max(minute, Date.now() - Date.parse(since))))
   const text = (a: Attention) => {
@@ -167,8 +168,8 @@ function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']
     if (a.kind === 'location') return a.status === 'expired' ? t('Machine expired') : t('Probe offline')
     if (a.kind === 'unheard') return a.status === 'monitor' ? t('Critical alerts reach nobody') : t('Reach nobody')
     if (a.kind === 'channel') return a.status === 'recipients' ? t('Not reached in Feishu') : t('Keeps failing')
-    if (a.kind === 'input') return t('{who} asks for a value', { who: a.name })
-    if (a.kind === 'access') return t('{who} requests access', { who: a.name })
+    if (a.kind === 'input') return t('{who} asks for a value', { who: called(a.name) })
+    if (a.kind === 'access') return t('{who} requests access', { who: called(a.name) })
     return t('Maintenance')
   }
   const now = (a: Attention) => a.kind === 'machine' || a.kind === 'location' || a.kind === 'job' || a.kind === 'rule' || a.kind === 'unheard' || a.kind === 'channel'

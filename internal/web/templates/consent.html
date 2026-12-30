@@ -11,7 +11,7 @@
         {{end}}{{range .Shown}}<input type="hidden" name="{{.K}}" value="{{.V}}">
         {{end}}
         {{if .Agents}}<fieldset class="ol-fieldset"{{if .Choose}} aria-describedby="as-why"{{end}}><legend class="ol-label">{{.L.Agent}}</legend>
-          {{range .Agents}}<label class="ol-check"><input class="ol-radio" type="radio" name="as" value="{{.Value}}"{{if .Selected}} checked{{end}}><span><span class="ol-mono">{{.Label}}</span> <span class="ol-hint">{{.Help}}</span></span></label>
+          {{range .Agents}}<label class="ol-check"><input class="ol-radio" type="radio" name="as" value="{{.Value}}"{{if .Selected}} checked{{end}}><span><span class="ol-mono">{{.Label}}</span>{{with .Also}} {{.}}{{end}} <span class="ol-hint">{{.Help}}</span></span></label>
           {{end}}<label class="ol-check"><input class="ol-radio" id="as-new" type="radio" name="as" value="+"{{if .New}} checked{{end}}><span>{{.L.New}}</span></label>
           {{with .Choose}}<p class="ol-hint{{if $.Unchosen}} bc-wrong{{end}}" id="as-why"{{if $.Unchosen}} role="alert"{{end}}>{{.}}</p>{{end}}
         </fieldset>{{else}}<input type="hidden" name="as" value="+">{{end}}

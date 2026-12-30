@@ -103,7 +103,7 @@ components:
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, screenshot.not_found, channel.not_found, channel.exists, channel.changed, status.not_found, maintenance.not_found, maintenance.ended, maintenance.changed, maintenance.by_person,
             token.too_soon, token.not_renewable, token.not_found, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, user.changed, group.not_found, group.exists, group.changed, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
-            agent.not_found, agent.exists, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
+            agent.not_found, agent.exists, agent.display_name_taken, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
             input.not_secret_field, input.destination_blank, input.ambiguous_key, input.no_target, input.changed, input.failed, input.interrupted,
             access_request.not_found, access_request.closed, access_request.too_many, access_request.refused, access_request.held, access_request.own,
             access_request.person_lacks, access_request.role, access_request.sign_in,
@@ -3376,12 +3376,13 @@ components:
         An agent as its owner sees it. scopes are what it may do now, the intersection of what it asks for
         and its owner's role, read on every request. wanted is what its preset, or its custom scopes, asks for.
       properties:
-        name: {type: string}
+        name: {type: string, description: "What it signs in with, and what identifies it"}
+        display_name: {type: string, examples: ["Night watch"], description: "What people read for its name in the console, on cards and in the chat. Absent: its name"}
         owner: {type: string}
-        actor: {type: string, examples: ["alice / ops-bot"], description: How the audit log and the chat name it}
+        actor: {type: string, examples: ["alice / ops-bot"], description: "How every record names it, and what filters by actor take, whatever its display name"}
         role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
         preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "The same as role, under its earlier name"}
-        version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes, the machines, the end, disabled or directory change; 0 for a record from before versions, until it changes. Send it back as if_version"}
+        version: {type: integer, minimum: 0, description: "Rises when the display name, the preset, the custom scopes, the machines, the end, disabled or directory change; 0 for a record from before versions, until it changes. Send it back as if_version"}
         until: {type: string, format: date-time, description: "When the agent ends: from then on none of its credentials work. Absent: it does not end"}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
@@ -8484,8 +8485,9 @@ paths:
                   summary: {type: string, examples: ["operator role, for alice (owner); all machines, clusters and databases, including those added later; this token works until 2027-01-31T00:00:00Z"], description: "What the caller is, may use and until when, in one line of English"}
                   name: {type: string, description: As the audit log names the caller}
                   username: {type: string, description: "The person; for an agent, the person it acts for"}
-                  display_name: {type: string}
+                  display_name: {type: string, description: "The person's; for an agent, its own, where it has one"}
                   agent: {type: string}
+                  agent_names: {type: object, additionalProperties: {type: string}, description: "For a person: the display names of agents, by the name records have (alice / ops-bot): their own agents' and those of the agents that raised or handled an alert, or everyone's for whoever manages agents or reads every record"}
                   token: {type: string, description: The token the caller came with}
                   subject: {type: string, description: "What a machine's or service's token writes as"}
                   preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "An agent's own role; role is its owner's"}
@@ -9766,8 +9768,9 @@ paths:
         as 90d, makes a token and the answer carries its secret, shown once. With expires or the owner role a
         person's session needs a recent sign-in (auth.recent_sign_in, 403: enter the password again with POST
         /sign-in/confirm); an agent's or a token's credential does not. Audited (agent_create) and
-        echoed to the alert chat. An agent of that name already is agent.exists (409); an unknown owner
-        is bad_input (400).
+        echoed to the alert chat. An agent of that name, or one of the owner's with it as its display name, is
+        agent.exists (409); a display name that is another of the owner's agents' name or display name is
+        agent.display_name_taken (409); an unknown owner is bad_input (400).
       requestBody:
         required: true
         content:
@@ -9778,6 +9781,7 @@ paths:
               required: [name]
               properties:
                 name: {type: string, description: "2 to 40 lower-case letters, digits, dots, dashes and underscores"}
+                display_name: {type: string, maxLength: 64, description: "What people read for its name, in any script, on one line. Left out or empty: its name"}
                 owner: {type: string, description: "Whose agent; when left out, the caller, or the person the calling agent acts for"}
                 role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "When left out, the strongest within the owner's role but owner, which is given only by name"}
                 preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "Another name for role; send one of them"}
@@ -9816,10 +9820,11 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
-      summary: Change an agent's role, custom scopes, machines or end, or disable it
+      summary: Change an agent's display name, role, custom scopes, machines or end, or disable it
       description: >-
         The agent's owner, or accounts:write; an agent without it changes no agent, itself included. A field left
-        out stays. Its role, custom scopes and machines follow the same rules as making an agent: within the
+        out stays. A display name that is another of the owner's agents' name or display name is
+        agent.display_name_taken (409). Its role, custom scopes and machines follow the same rules as making an agent: within the
         owner's role, and within what the caller has. Sending a role other than custom clears custom scopes.
         Narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine;
         only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
@@ -9834,7 +9839,7 @@ paths:
         directory shows the agent the names in its owner's personal vault among others, so its owner alone turns it on, or
         an agent of theirs that has it; whoever may change the agent turns it off. While it is on, nobody else gives the
         agent a credential.
-        Audited (agent_update, with the role and scopes before and after; agent_disable, agent_enable) and
+        Audited (agent_update, with the role and scopes before and after and a new display name; agent_disable, agent_enable) and
         echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9846,6 +9851,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
+                display_name: {type: string, maxLength: 64, description: "What people read for its name, in any script, on one line; empty: its name. Left out, it stays"}
                 role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
                 preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "Another name for role; send one of them"}
                 scopes:

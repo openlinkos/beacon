@@ -262,7 +262,7 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	if d := b.descriptionIn("", g); d != "" {
 		md = append(md, mdEscape(clean(d, maxLong, true)))
 	}
-	if by := raisedBy(g); by != "" {
+	if by := b.d.Store.Called(raisedBy(g)); by != "" {
 		md = append(md, b.t("**Raised by**: %s", mdEscape(by)))
 	}
 	if svc := b.service(g); svc != "" {
@@ -347,7 +347,7 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) string) []string {
 	var state []string
 	if g.Ack != nil {
-		by := quote(cleanLine(g.Ack.By))
+		by := quote(cleanLine(b.d.Store.Called(g.Ack.By)))
 		if g.Ack.StopsEscalation() {
 			state = append(state, b.t("Acknowledged by %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
 		} else {
@@ -359,9 +359,9 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 	}
 	switch {
 	case g.Silence.Pauses(now):
-		state = append(state, b.t("Silenced until %s by %s", b.clock(g.Silence.Until), quote(cleanLine(g.Silence.By))))
+		state = append(state, b.t("Silenced until %s by %s", b.clock(g.Silence.Until), quote(cleanLine(b.d.Store.Called(g.Silence.By)))))
 	case g.Silence != nil && now.Before(g.Silence.Until):
-		state = append(state, b.t("Silenced by token %s until %s (people still notified)", quote(cleanLine(g.Silence.By)), b.clock(g.Silence.Until)))
+		state = append(state, b.t("Silenced by token %s until %s (people still notified)", quote(cleanLine(b.d.Store.Called(g.Silence.By))), b.clock(g.Silence.Until)))
 	}
 	return state
 }
@@ -386,7 +386,7 @@ func (b *Bridge) plainBody(g *store.Group) string {
 	if s := b.telling(g, chatSafe); s != "" {
 		lines = append(lines, s)
 	}
-	if by := raisedBy(g); by != "" { // before what they wrote, which a phone may cut
+	if by := b.d.Store.Called(raisedBy(g)); by != "" { // before what they wrote, which a phone may cut
 		lines = append(lines, b.t("Raised by %s", chatSafe(by)))
 	}
 	if d := b.descriptionIn("", g); d != "" {
@@ -413,7 +413,7 @@ func (b *Bridge) plainFiring(g *store.Group) string {
 
 func (b *Bridge) plainResolved(g *store.Group) string {
 	text := b.t("Resolved: %s, after %s", chatSafe(cleanLine(b.title(g))), b.dur(g.ResolvedAt.Sub(g.StartsAt)))
-	if by := raisedBy(g); by != "" {
+	if by := b.d.Store.Called(raisedBy(g)); by != "" {
 		text += "\n" + b.t("Raised by %s", chatSafe(by))
 	}
 	if u := b.notificationPage(g); u != "" {

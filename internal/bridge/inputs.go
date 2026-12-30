@@ -26,7 +26,7 @@ func (b *Bridge) InputAsked(ctx context.Context, who Actor, r store.InputRequest
 	if !ok || !b.Mailer().Enabled() {
 		return
 	}
-	if err := b.Mailer().InputAsked(a, mail.InputRequest{By: r.AskerName, Reason: r.Reason, URL: b.InputURL(r.ID), Expires: r.Expires}); err != nil {
+	if err := b.Mailer().InputAsked(a, mail.InputRequest{By: b.d.Store.CalledFully(r.AskerName), Reason: r.Reason, URL: b.InputURL(r.ID), Expires: r.Expires}); err != nil {
 		b.d.Log.Warn("a person was not told of an input request by email", "user", r.To, "err", err)
 	}
 }

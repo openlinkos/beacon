@@ -4,11 +4,11 @@ import { href, Link } from '../lib/router'
 import { useCan, useMe } from '../lib/session'
 import { Who } from './Page'
 
-export function WhoLink({ name, kind = name.includes(' / ') ? 'agent' : 'person' }: { name: string; kind?: string }) {
+export function WhoLink({ name, kind = name.includes(' / ') ? 'agent' : 'person', both }: { name: string; kind?: string; both?: boolean }) {
   const me = useMe()
   const everybody = useCan('accounts:write') && me.kind !== 'agent'
   const [owner, agent] = name.split(' / ')
-  const who = <Who name={name} kind={kind} />
+  const who = <Who name={name} kind={kind} both={both} />
   if (kind === 'agent' && agent && (everybody || owner === me.username)) return <Link href={href('/agents/' + encodeURIComponent(agent))}>{who}</Link>
   if (kind === 'person' && everybody) return <Link href={href('/people/' + encodeURIComponent(name))}>{who}</Link>
   return who

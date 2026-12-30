@@ -12,7 +12,7 @@ import { durationMillis } from '../../lib/duration'
 import { useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
 import { href, navigate, useFormLink } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Mono, PageHeader, SkeletonRows, copyText, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
@@ -139,6 +139,7 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
   onDeleted?: () => void | Promise<void>
 }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const me = useMe()
   const machinesWrite = useCan('machines:write')
   const configWrite = useCan('config:write')
@@ -299,7 +300,7 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
                     {token
                       ? (token.expired
                         ? t('Its token expired {when}.', { when: format.date(token.expires) })
-                        : t('Its token was issued {when} by {who} and expires {expires}.', { when: format.date(token.created), who: token.created_by || '—', expires: format.date(token.expires) }))
+                        : t('Its token was issued {when} by {who} and expires {expires}.', { when: format.date(token.created), who: called(token.created_by) || '—', expires: format.date(token.expires) }))
                       : t('The location has a token already.')}
                   </p>
                   <div className="button-row">

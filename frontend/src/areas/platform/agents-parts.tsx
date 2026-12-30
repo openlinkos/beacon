@@ -13,7 +13,7 @@ export type AgentToken = { name: string; created: string; expires: string; lifet
 // SignIn is a client signed in as the agent through the browser. One that is limited keeps to less than the agent.
 export type SignIn = { id: string; client: string; preset: string; limited?: boolean; machine_access: string; everything?: boolean; machines?: string[]; created: string; last_used?: string; expires: string }
 export type Agent = {
-  name: string; owner: string; actor: string; preset: string; wanted: string[]; scopes: string[]
+  name: string; display_name?: string; owner: string; actor: string; preset: string; wanted: string[]; scopes: string[]
   machine_access: string; everything?: boolean; machines?: string[]; machine_summary: string
   ssh_keys?: Key[]; tokens?: AgentToken[]; grants?: SignIn[]; client?: string; created: string; created_by?: string
   until?: string // when it ends, with every credential of it
