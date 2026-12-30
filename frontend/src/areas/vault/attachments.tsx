@@ -9,6 +9,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
+import { useCalled } from '../../lib/session'
 import { Mark, toast, useConfirm } from '../../ui'
 import { downloadAttachment, uploadAttachment } from './shared'
 import type { Attachment, Item } from './shared'
@@ -77,6 +78,7 @@ export function AttachmentsSection({ item, canUpload, canDownload, canDelete, up
   unlock: Unlock
 }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const input = useRef<HTMLInputElement>(null)
   const [confirm, confirmDialog] = useConfirm()
   const [busy, setBusy] = useState('')
@@ -128,7 +130,7 @@ export function AttachmentsSection({ item, canUpload, canDownload, canDelete, up
               <span className="vault-attachment-text">
                 <span className="vault-attachment-name">{a.name}</span>
                 <small className="muted-text">
-                  {t('{size}, uploaded {when} by {who}', { size: bytesText(a.size), when: format.dateTime(a.uploaded_at), who: a.uploaded_by || '–' })}
+                  {t('{size}, uploaded {when} by {who}', { size: bytesText(a.size), when: format.dateTime(a.uploaded_at), who: called(a.uploaded_by) || '–' })}
                 </small>
               </span>
               <span className="vault-value-actions">

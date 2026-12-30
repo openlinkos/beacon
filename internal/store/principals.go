@@ -126,7 +126,10 @@ func ClosestPreset(scopes []string) string {
 // Beacon. Ends is when the agent ends: from then on none of its credentials work, whatever their own end;
 // zero means it has none.
 type Agent struct {
-	Name   string   `json:"name"`
+	Name string `json:"name"`
+	// DisplayName is what people read for Name, which alone identifies the agent; empty: Name (agent_display.go).
+	DisplayName string `json:"display_name,omitempty"`
+
 	Owner  string   `json:"owner"`
 	Preset string   `json:"preset"`
 	Scopes []string `json:"scopes,omitempty"`
@@ -141,7 +144,7 @@ type Agent struct {
 	// Directory shows the agent the names of what its person has and it was not given (directory.go).
 	Directory bool      `json:"directory,omitempty"`
 	Ends      time.Time `json:"until,omitzero"`
-	Version   int64     `json:"version"` // moves with the preset, the scopes, the machines, the end, Disabled and Directory (versions.go)
+	Version   int64     `json:"version"` // moves with the display name, the preset, the scopes, the machines, the end, Disabled and Directory (versions.go)
 }
 
 // Ended reports whether the agent's end has come.
@@ -234,6 +237,9 @@ func checkAgent(tx kv.Tx, a Agent) error {
 	default:
 		return fmt.Errorf("unknown role %q; roles are %s, or custom", a.Preset, strings.Join(Presets, ", "))
 	}
+	if err := checkCalled(tx, a); err != nil {
+		return err
+	}
 	return a.check()
 }
 
@@ -267,6 +273,10 @@ func (s *Store) CreateAgent(a Agent) (Agent, error) {
 // writes what record gives in the same transaction, in which check says whether it may be made.
 func (s *Store) createAgent(a Agent, keys []SSHKey, check func() error, record func(Agent) []AuditEntry) (Agent, error) {
 	a.Created, a.Version = s.now().UTC(), 1
+	var err error
+	if a.DisplayName, err = cleanAgentDisplayName(a.DisplayName, a.Name); err != nil {
+		return Agent{}, err
+	}
 	a.MachineAccess = a.normal()
 	a.Scopes, a.Ends = compactNames(a.Scopes), a.Ends.UTC()
 	if a.Ended(a.Created) {
@@ -422,6 +432,10 @@ func (s *Store) updateAgent(name string, tokens bool, change func(*Agent) error,
 		if a.Preset != PresetCustom {
 			a.Scopes = nil
 		}
+		var err error
+		if a.DisplayName, err = cleanAgentDisplayName(a.DisplayName, name); err != nil {
+			return err
+		}
 		if err := checkAgent(tx, a); err != nil {
 			return err
 		}
@@ -429,11 +443,10 @@ func (s *Store) updateAgent(name string, tokens bool, change func(*Agent) error,
 		if ends && a.Ended(s.now()) {
 			return errors.New("an agent ends in the future, or not at all")
 		}
-		if moved || ends || a.Preset != before.Preset || !slices.Equal(a.Scopes, before.Scopes) || a.Disabled != before.Disabled || a.Directory != before.Directory {
+		if moved || ends || a.DisplayName != before.DisplayName || a.Preset != before.Preset || !slices.Equal(a.Scopes, before.Scopes) || a.Disabled != before.Disabled || a.Directory != before.Directory {
 			a.Version++
 		}
 		if ends && tokens {
-			var err error
 			if moving, err = moveTokens(tx, name, before.Ends, a.Ends, s.now().UTC()); err != nil {
 				return err
 			}
@@ -877,8 +890,8 @@ type Principal struct {
 	namedCeiling, clustersAllowed bool
 }
 
-// Name is how the audit log, the chat and the console name the principal: the person, "person / agent"
-// for an agent, or the token's name.
+// Name is how every record names the principal, and what filters and checks compare: the person, "person /
+// agent" for an agent, or the token's name. Where people read it, an agent goes by its display name (Store.Called).
 func (p Principal) Name() string {
 	switch {
 	case p.Agent != "":

@@ -7,7 +7,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { bothNames } from '../../lib/people'
+import { bothAgentNames, bothNames } from '../../lib/people'
 import { useMe } from '../../lib/session'
 import { Dialog, Field, Modal } from '../../ui'
 import { grantHelp, grantLabel, modes, usePassword } from '../vault/shared'
@@ -79,7 +79,7 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
   const { t } = useI18n()
   const me = useMe()
   const [form, setForm] = useState({
-    client: clients[0].key, name: null as string | null, owner: me.username ?? '', preset: presetFor(me.role),
+    client: clients[0].key, name: null as string | null, display: '', owner: me.username ?? '', preset: presetFor(me.role),
     reach: { access: 'all', machines: [] } as Reach, vault: {} as Record<string, GrantMode | ''>, days: null as number | null, key: '',
   })
   const [error, setError] = useState('')
@@ -125,7 +125,7 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
     const key = client.key === 'shell' ? form.key.trim() : ''
     try {
       const created = await again.run(() => api.post<Created>('/agents', {
-        name, owner: form.owner, preset: form.preset, until, ...accessBody(form.preset === 'auditor' && noneChosen(form.reach) ? { access: 'none', machines: [] } : form.reach),
+        name, display_name: form.display.trim() || undefined, owner: form.owner, preset: form.preset, until, ...accessBody(form.preset === 'auditor' && noneChosen(form.reach) ? { access: 'none', machines: [] } : form.reach),
         expires: client.signsIn ? undefined : `${days}d`, ssh_keys: key ? [key] : undefined,
       }))
       const closed = await open(created.agent.name, until ?? lasting(365))
@@ -169,6 +169,9 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
               <input id="agent-name" value={name} onChange={e => setForm({ ...form, name: e.target.value.toLowerCase() })} required maxLength={40} autoFocus autoComplete="off" spellCheck={false} />
             </Field>
           </div>
+          <Field label={t('Display name')} htmlFor="agent-display">
+            <input id="agent-display" value={form.display} onChange={e => setForm({ ...form, display: e.target.value })} maxLength={64} autoComplete="off" />
+          </Field>
           {people && (
             <Field label={t('Owner')} htmlFor="agent-owner">
               <select id="agent-owner" value={form.owner} onChange={e => setForm({ ...form, owner: e.target.value, preset: within(form.preset, roleOf(e.target.value)), vault: { ...form.vault, personal: '' } })}>
@@ -303,9 +306,9 @@ function Paste({ client, name, connection, secret, onClose, children }: { client
 
 // NewToken makes another token of an agent, one of agents when none is given, and then shows its secret with the ways
 // to use it.
-export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: string; agents?: string[]; onClose: () => void; onMade: () => void }) {
+export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: string; agents?: { name: string; display_name?: string }[]; onClose: () => void; onMade: () => void }) {
   const { t } = useI18n()
-  const [whose, setWhose] = useState(agent ?? agents[0] ?? '')
+  const [whose, setWhose] = useState(agent ?? agents[0]?.name ?? '')
   const [days, setDays] = useState(90)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -350,7 +353,7 @@ export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: stri
         {!agent && (
           <Field label={t('Agent')} htmlFor="token-agent" help={t('A machine or script gets its token from beacon enroll or beacon token create on the host.')}>
             <select id="token-agent" value={whose} onChange={e => setWhose(e.target.value)} required>
-              {agents.map(a => <option key={a} value={a}>{a}</option>)}
+              {agents.map(a => <option key={a.name} value={a.name}>{bothAgentNames(a)}</option>)}
             </select>
           </Field>
         )}

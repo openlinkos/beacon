@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, errorText, useResource } from '../../lib/api'
+import { api, errorText, refresh, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { href, Link, navigate, useFormLink } from '../../lib/router'
@@ -43,7 +43,7 @@ export function AgentTable({ agents, loading, error, all, action, active }: { ag
   const { t } = useI18n()
   const roleOf = useAgentRole()
   const columns: Column<Agent>[] = [
-    { key: 'name', header: t('Agent'), primary: true, width: '26%', render: a => <NamedMark icon="bot" name={a.name} sub={signedIn(a)}>{a.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</NamedMark> },
+    { key: 'name', header: t('Agent'), primary: true, width: '26%', value: a => (a.display_name ?? a.name) + ' ' + a.name, render: a => <NamedMark icon="bot" name={a.display_name ?? a.name} sub={[a.display_name && a.name, signedIn(a)].filter(Boolean).join(' · ')}>{a.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</NamedMark> },
     ...(all ? [{ key: 'owner', header: t('Owner'), render: a => <Who name={a.owner} /> } as Column<Agent>] : []),
     { key: 'preset', header: t('Role'), width: '120px', value: a => roleOf(a.preset) },
     { key: 'machines', header: t('Machines'), width: '24%', phone: false, value: a => machineAccessText(t, reachOf(a), a.machines), render: a => <MachinesCell access={reachOf(a)} machines={a.preset === 'auditor' ? [] : a.machines} /> },
@@ -103,18 +103,18 @@ export function AgentsPage({ selected }: { selected?: string }) {
         </ObjectPage>
       )}
       {connecting && (
-        <ConnectAgent people={admin ? people.data?.users ?? [] : undefined} taken={connecting.agents.map(a => a.name)} onClose={shut} onMade={() => agents.reload()}
+        <ConnectAgent people={admin ? people.data?.users ?? [] : undefined} taken={connecting.agents.map(a => a.name)} onClose={shut} onMade={() => { void refresh('/me'); return agents.reload() }}
           onDone={name => { shut(); navigate(href('/agents/' + encodeURIComponent(name))) }} />
       )}
     </div>
   )
 }
 
-const parts = ['role', 'machines', 'visibility', 'until'] as const
+const parts = ['name', 'role', 'machines', 'visibility', 'until'] as const
 type Part = typeof parts[number]
 
-// EditAgent changes one of an agent's role, within its owner's, the machines it uses, what it sees and when it ends. It holds from
-// the agent's next request, whatever it signed in with.
+// EditAgent changes one of an agent's display name, its role, within its owner's, the machines it uses, what it sees and when it
+// ends. It holds from the agent's next request, whatever it signed in with.
 function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n()
   const me = useMe()
@@ -122,10 +122,10 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
   const role = agent.owner === me.username ? me.role : owner.data?.role
   const roleOf = useAgentRole()
   const draft = useDraft({
-    preset: agent.preset, until: localInput(agent.until), directory: !!agent.directory,
+    name: agent.display_name ?? '', preset: agent.preset, until: localInput(agent.until), directory: !!agent.directory,
     reach: { access: agent.everything ? 'all' : agent.machine_access === 'all' ? 'machines' : agent.machines?.length ? 'named' : 'none', machines: agent.machines ?? [] } as Reach,
   }, agent.version)
-  const { value: { preset, reach, until, directory }, own, set } = draft
+  const { value: { name, preset, reach, until, directory }, own, set } = draft
   // an auditor signs in to no machine: one that becomes something else is given its machines with its role
   const reaches = part === 'machines' || (part === 'role' && agent.preset === 'auditor' && preset !== 'auditor')
   const [unchosen, setUnchosen] = useState(false) // saved with machines to choose and none chosen
@@ -140,9 +140,10 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
     setError('')
     try {
       await again.run(() => draft.save((_, version) => api.patch('/agents/' + encodeURIComponent(agent.name), {
-        if_version: version, preset: own.preset, directory: own.directory, ...(own.reach && accessBody(own.reach)),
+        if_version: version, display_name: own.name, preset: own.preset, directory: own.directory, ...(own.reach && accessBody(own.reach)),
         ...(own.until !== undefined && { until: own.until && new Date(own.until).toISOString() }),
       })))
+      if (part === 'name') void refresh('/me') // every page shows it
       toast(t('Saved'))
       onSaved()
     } catch (err) {
@@ -162,11 +163,17 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
       )}>
       <form id="agent-edit-form" className="admin-form" onSubmit={e => void save(e)}>
         <FormProblem draft={draft} error={error} labels={{
+          name: [t('Display name'), v => v || t('None')],
           preset: [t('Role'), roleOf],
           reach: [t('Machines'), r => (r.access === 'all' ? t('All machines, clusters and databases') : r.access === 'machines' ? t('All machines') : r.access === 'none' ? t('No machines') : r.machines.join(t(', ')))],
           until: [t('Valid until'), v => v.replace('T', ' ') || t('No end')],
           directory: [t('Visibility'), v => t(visibility(v))],
         }} />
+        {part === 'name' && (
+          <Field label={t('Display name')} htmlFor="agent-display-name">
+            <input id="agent-display-name" value={name} onChange={e => set({ name: e.target.value })} maxLength={64} autoFocus autoComplete="off" />
+          </Field>
+        )}
         {part === 'role' && <AgentRoleField role={role} value={preset} custom={agent.preset === 'custom'} onChange={p => set({ preset: p })} />}
         {reaches && (
           <Field label={t('Machines')}>
@@ -342,6 +349,9 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const audits = agent.preset === 'auditor'
   const may = (
     <SettingsPage>
+      <SettingsGroup title={t('Display name')} actions={change('name')}>
+        <p className="agent-fact">{agent.display_name ?? <span className="muted-text">{t('None')}</span>}</p>
+      </SettingsGroup>
       <SettingsGroup title={t('Role')} actions={change('role')}>
         <p className="agent-fact">{roleOf(agent.preset)}</p>
         {agent.scopes.length
@@ -440,10 +450,10 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   return (
     <>
       <ObjectPage
-        title={agent.name}
+        title={agent.display_name ?? agent.name}
         mark={<Mark icon="bot" size="lg" />}
         status={agent.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}
-        meta={<><span>{roleOf(agent.preset)}</span>{signedIn(agent) && <span>{signedIn(agent)}</span>}</>}
+        meta={<>{agent.display_name && <span>{agent.name}</span>}<span>{roleOf(agent.preset)}</span>{signedIn(agent) && <span>{signedIn(agent)}</span>}</>}
         actions={<>
           <button type="button" className="button" aria-expanded={form === 'enable'} onClick={able}><Icon name={agent.disabled ? 'check' : 'lock'} size="xs" /><span>{agent.disabled ? t('Enable') : t('Disable')}</span></button>
           <button type="button" className="button primary" aria-expanded={form === 'connect'} onClick={() => toggleForm('connect')}><Icon name="plug" size="xs" /><span>{t('Connect')}</span></button>

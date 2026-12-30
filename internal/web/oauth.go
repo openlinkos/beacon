@@ -312,7 +312,7 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 	slices.SortFunc(page.Fields, func(a, b kv) int { return strings.Compare(a.K, b.K) })
 	for _, a := range s.Store.Agents(v.Account.Username) {
 		if !a.Ended(s.now()) && !a.Disabled {
-			page.Agents = append(page.Agents, option{Value: a.Name, Label: a.Name, Help: s.agentWords(a), Selected: a.Name == c.As})
+			page.Agents = append(page.Agents, option{Value: a.Name, Label: a.Name, Also: a.DisplayName, Help: s.agentWords(a), Selected: a.Name == c.As})
 			page.Shown = append(page.Shown, kv{K: shownField + a.Name, V: bridge.AgentShown(a)})
 		}
 	}

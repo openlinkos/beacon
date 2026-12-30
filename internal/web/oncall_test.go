@@ -267,3 +267,23 @@ func TestAlertSeparatesPassingOnDemandCheckFromRuleRecovery(t *testing.T) {
 		t.Error("finished alert still shows the passing check as awaiting rule recovery")
 	}
 }
+
+// A shared alert's page calls an agent by its display name, as text, whoever it was when the record was written.
+func TestAlertPageCallsAnAgentByItsDisplayName(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	e.owner()
+	if _, err := e.st.CreateAgent(store.Agent{Name: "responder", Owner: "alice", Preset: "operator"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.b.Ack(context.Background(), e.id, bridge.ActorOf(store.Principal{User: "alice", Agent: "responder"}, "mcp"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.UpdateAgent("responder", func(a *store.Agent) error { a.DisplayName = "Night <b>watch</b>"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	page := e.shared(link.AlertPath(e.id))
+	const called = "Acknowledged by alice / Night &lt;b&gt;watch&lt;/b&gt;"
+	if !strings.Contains(alertResponse(t, page), called) || !strings.Contains(alertRecord(t, page), called+" via MCP") || strings.Contains(page.body, "alice / responder") {
+		t.Errorf("the page: %s", page.body)
+	}
+}

@@ -65,3 +65,36 @@ func TestReplayLinks(t *testing.T) {
 		t.Error("an unknown session answers")
 	}
 }
+
+// TestChatCallsAnAgentByItsDisplayName: what an agent did on a machine is told under its display name, and its commands
+// as it entered them; the session stays the agent's by the name it signs in with.
+func TestChatCallsAnAgentByItsDisplayName(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	code, _, err := e.st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.CreateAgent(store.Agent{Name: "ops-bot", DisplayName: "Night watch", Owner: "alice", Preset: "operator"}); err != nil {
+		t.Fatal(err)
+	}
+	zero := 0
+	rec := store.SessionRecord{ID: "20261102-100000-abcdef-1", Agent: "alice / ops-bot", Via: "ssh", Machine: "box", Kind: "exec", Command: "echo alice / ops-bot",
+		Started: time.Now().Add(-time.Minute), Ended: time.Now(), Exit: &zero}
+	if err := e.st.PutSession(rec); err != nil {
+		t.Fatal(err)
+	}
+	e.g.echo.add(rec)
+	e.g.echo.flush(context.Background(), true)
+	e.g.post(context.Background(), "alice / ops-bot paused all SSH access")
+	if got := e.bot.all(); !strings.Contains(got, "alice / Night watch on box:") || !strings.Contains(got, "ran `echo alice / ops-bot`") || !strings.Contains(got, "alice / Night watch paused all SSH access") {
+		t.Errorf("the chat: %q", got)
+	}
+	ss, err := e.g.Sessions(SessionFilter{Agent: "alice / ops-bot"})
+	if err != nil || len(ss) != 1 || ss[0].Agent != "alice / ops-bot" {
+		t.Errorf("the agent's sessions: %+v %v", ss, err)
+	}
+}

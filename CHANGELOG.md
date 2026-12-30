@@ -9,6 +9,7 @@
 #### Fixed
 
 - **Open alert** on the card of a resolved alert opens the alert without a sign-in, as it does while the alert fires. So does the link in the message a Feishu group bot sends when an alert resolves.
+- Give an agent a display name in any script, when you connect it or later on its page. Alerts, cards, chat messages and records show it, and the agent signs in with the same name as before.
 
 ## 0.3.0
 

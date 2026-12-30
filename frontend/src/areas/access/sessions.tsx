@@ -13,7 +13,7 @@ import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
 import { still } from '../../lib/motion'
 import { fullURL, href, Link, navigate, setQuery, useLocation, useQueryParam } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { viaText } from '../../lib/words'
 import {
   Card, Choose, ClearFilters, DataTable, EmptyState, ExportCSV, Field, Mark, Menu, Modal, Moment, NoRecords, ObjectPage, PAGE, PageHeader, Pager, SkeletonRows, Tabs, Tag, TimeRange, Who,
@@ -104,6 +104,7 @@ export function SessionsPage({ selected, view, share }: { selected?: string; vie
 // whose path is from.
 export function SessionTable({ machine: of, from = '', state = '', changes = 0 }: { machine?: string; from?: string; state?: State; changes?: number }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const query = useSessionQuery(state, of)
   const [ending, setEnding] = useState<string | null>(null)
   const mayEnd = useMayEnd()
@@ -122,7 +123,7 @@ export function SessionTable({ machine: of, from = '', state = '', changes = 0 }
       key: 'kind', header: t('Kind'), render: s => <span className="record-text">
         <span className="nowrap">{whatText(t, s)}</span>
         {(s.command || s.pod) && !byFiles(s) && <code className="cell-clip" title={s.command || s.pod}>{s.command || s.pod}</code>}
-        {s.stopped === 'terminated' && <small className="muted-text" title={s.stop_reason}>{t('Ended by {who}', { who: s.stopped_by ?? '' })}</small>}
+        {s.stopped === 'terminated' && <small className="muted-text" title={s.stop_reason}>{t('Ended by {who}', { who: called(s.stopped_by) })}</small>}
         {s.stopped === 'interrupted' && <small className="muted-text">{t('Interrupted')}</small>}
       </span>,
     },
@@ -335,6 +336,7 @@ function momentText(seconds: number): string {
 // replay is asked for.
 export function SessionPage({ id, back, onEnded, onClose }: { id: string; back?: string; onEnded?: () => void; onClose: () => void }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const path = '/sessions/' + enc(id)
   const session = useResource<Transcript>(path, { interval: 10_000 })
   const commands = useResource<{ commands: SessionCommand[] }>(path + '/commands')
@@ -406,7 +408,7 @@ export function SessionPage({ id, back, onEnded, onClose }: { id: string; back?:
           <div><dt>{t('Started')}</dt><dd>{format.dateTime(s.started)}</dd></div>
           {s.ended && <div><dt>{t('Ended')}</dt><dd>{format.dateTime(s.ended)}</dd></div>}
           {s.exit !== undefined && <div><dt>{t('Exit status')}</dt><dd>{s.exit}</dd></div>}
-          {s.stopped && <div><dt>{t('Stopped')}</dt><dd>{s.stopped === 'terminated' ? t('Ended by {who}: {reason}', { who: s.stopped_by ?? '', reason: s.stop_reason ?? '' }) : s.stopped === 'interrupted' ? t('Interrupted') : s.stopped === 'unread' ? t('Could not be read further') : s.stopped}</dd></div>}
+          {s.stopped && <div><dt>{t('Stopped')}</dt><dd>{s.stopped === 'terminated' ? t('Ended by {who}: {reason}', { who: called(s.stopped_by), reason: s.stop_reason ?? '' }) : s.stopped === 'interrupted' ? t('Interrupted') : s.stopped === 'unread' ? t('Could not be read further') : s.stopped}</dd></div>}
           <div><dt>{t('Traffic')}</dt><dd>{bytesText(s.bytes_in)} ↑ {bytesText(s.bytes_out)} ↓</dd></div>
           {!s.live && !replayable && <div><dt>{t('Recording')}</dt><dd>{s.recording_state === 'metadata_only' ? t('Metadata only') : t('No replay for this session')}</dd></div>}
           {s.job && <div><dt>{t('Execution history')}</dt><dd><Link href={href('/jobs/' + enc(s.job))}>{s.job}</Link></dd></div>}
@@ -420,7 +422,7 @@ export function SessionPage({ id, back, onEnded, onClose }: { id: string; back?:
     <ObjectPage title={name + (s.account ? ' · ' + s.account : '')} back={back} mark={<Mark icon={sessionIcon(s)} size="lg" />} onClose={onClose}
       status={watching && !over ? <LiveState status={event.status} />
         : s.live ? <LiveState status="connected" />
-          : s.stopped === 'terminated' ? <span className="pill-status danger">{t('Ended by {who}', { who: s.stopped_by ?? '' })}</span>
+          : s.stopped === 'terminated' ? <span className="pill-status danger">{t('Ended by {who}', { who: called(s.stopped_by) })}</span>
             : s.stopped === 'interrupted' ? <span className="pill-status neutral">{t('Interrupted')}</span>
             : s.exit ? <span className="pill-status neutral">{t('Exit {code}', { code: s.exit })}</span> : undefined}
       meta={<><Who name={s.agent} /><span>{whatText(t, s)}</span><span>{format.dateTime(s.started)}</span>{s.ended && <span>{format.duration(Date.parse(s.ended) - Date.parse(s.started))}</span>}{single && s.command && <code title={s.command}>{s.command}</code>}</>}
@@ -459,6 +461,7 @@ function SessionCommands({ label, commands, record }: { label: string; commands:
 // starts there.
 function ReplayWithCommands({ id, label, commands: given, record }: { id: string; label: string; commands: SessionCommand[]; record: (c: SessionCommand) => CommandRecord }) {
   const { t } = useI18n()
+  const called = useCalled()
   const player = useRef<Player | null>(null)
   const [film, setFilm] = useState<{ cast: string; clock: FilmClock }>()
   const [failed, setFailed] = useState(false)
@@ -520,7 +523,7 @@ function ReplayWithCommands({ id, label, commands: given, record }: { id: string
                   <time>{momentText(film ? film.clock.toFilm(c.offset) : c.offset)}</time>
                   <code>{c.command}</code>
                   {c.within && <small className="command-within" title={t('Entered in {command}', { command: c.within })}>{c.within}</small>}
-                  {c.by && <small title={t('Entered by {name}, who joined through a share', { name: c.by })}>{c.by}</small>}
+                  {c.by && <small title={t('Entered by {name}, who joined through a share', { name: called(c.by) })}>{called(c.by)}</small>}
                   {!!c.exit && <span className="exit bad" title={t('Exit {code}', { code: c.exit })}>{c.exit}</span>}
                 </button>
                 {c.record !== undefined && <button type="button" className="icon-btn command-unfold" aria-expanded={unfolded === i} aria-label={t('Output of {command}', { command: c.command })} title={t('Output')}

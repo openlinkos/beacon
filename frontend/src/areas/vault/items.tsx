@@ -11,6 +11,7 @@ import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { openRow } from '../../lib/panels'
 import { href, Link, navigate, useFormLink } from '../../lib/router'
+import { useCalled } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Menu, PageHeader, copyText, toast, useAsk, useConfirm, useNarrow } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { CollectionsDialog, FolderDialog, useBulk } from './bulk'
@@ -212,6 +213,7 @@ export function ItemsPage({ selected, collection, query }: { selected?: string; 
 // The dialog that asks for the password a copy may need goes on the page.
 export function useItemColumns(collections?: Collection[]): [Column<Item>[], ReactNode] {
   const { t, format } = useI18n()
+  const called = useCalled()
   const [unlock, passwordDialog] = usePassword()
 
   const columns = useMemo(() => {
@@ -245,7 +247,7 @@ export function useItemColumns(collections?: Collection[]): [Column<Item>[], Rea
     list.push(
       {
         key: 'edited', header: t('Last edited'), phone: false, searchable: false, value: item => item.updated_at,
-        render: item => <time dateTime={item.updated_at} title={t('Changed {when} by {who}', { when: format.dateTime(item.updated_at), who: item.updated_by || '–' })}>{format.relative(item.updated_at)}</time>,
+        render: item => <time dateTime={item.updated_at} title={t('Changed {when} by {who}', { when: format.dateTime(item.updated_at), who: called(item.updated_by) || '–' })}>{format.relative(item.updated_at)}</time>,
       },
       {
         key: 'copy', header: '', sortable: false, align: 'end',

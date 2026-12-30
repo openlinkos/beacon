@@ -447,3 +447,19 @@ func TestConsentTellsOfAnOwnersRoleFirst(t *testing.T) {
 		t.Errorf("an agent that became an owner's: %d %s", code, page)
 	}
 }
+
+// TestConsentNamesTheAgent: the page to choose an agent on has the name each signs in with, and its display name beside
+// it, as text.
+func TestConsentNamesTheAgent(t *testing.T) {
+	b := start(t)
+	b.agent(bridge.AgentInput{Name: "bobs", DisplayName: "Night <b>watch</b>", Owner: "bob", Preset: "readonly"})
+	b.agent(bridge.AgentInput{Name: "plain", Owner: "bob", Preset: "readonly"})
+	bob := b.browser()
+	bob.signIn("bob")
+	page := bob.page(t, newClient(t, b, "Desk", "http://127.0.0.1:41000/callback"))
+	for _, want := range []string{`<span class="ol-mono">bobs</span> Night &lt;b&gt;watch&lt;/b&gt; <span class="ol-hint">`, `<span class="ol-mono">plain</span> <span class="ol-hint">`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has no %q: %s", want, page)
+		}
+	}
+}

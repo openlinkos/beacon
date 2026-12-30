@@ -7,6 +7,7 @@ import { Icon } from '../icons'
 import { useT } from '../lib/i18n'
 import { shut } from '../lib/panels'
 import { Own, ownQuery, setQuery, useLocation } from '../lib/router'
+import { useCalled } from '../lib/session'
 import { usePlace } from '../lib/stage'
 import { Menu } from './bits'
 import type { MenuItem, Tone } from './bits'
@@ -39,15 +40,17 @@ export function hueOf(name: string): number {
 }
 
 // Who is a person, an agent (whose name in a record is its owner's and its own, OWNER / AGENT) or a token, by
-// their mark and their name.
-export function Who({ name, kind = name.includes(' / ') ? 'agent' : 'person', children }: { name: string; kind?: string; children?: ReactNode }) {
+// their mark and their name. An agent goes by its display name, with the name it signs in with where someone decides
+// on who it is (both).
+export function Who({ name, kind = name.includes(' / ') ? 'agent' : 'person', both, children }: { name: string; kind?: string; both?: boolean; children?: ReactNode }) {
+  const called = useCalled()(name, both)
   const mark = kind === 'agent' ? 'bot' : kind === 'token' ? 'key-round' : null
   return (
     <span className="who">
       <span className="avatar" data-kind={kind} style={{ '--hue': mark ? undefined : hueOf(name) } as CSSProperties} aria-hidden="true">
         {mark ? <Icon name={mark} size="xs" /> : name.trim().slice(0, 1).toUpperCase()}
       </span>
-      <span className="who-name">{name}{children}</span>
+      <span className="who-name" title={called === name ? undefined : name}>{called}{children}</span>
     </span>
   )
 }

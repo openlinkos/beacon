@@ -12,6 +12,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
+	"github.com/openlinkos/beacon/internal/store"
 )
 
 // A channel's own title and body: placeholders in braces or the template's fields, a few functions,
@@ -144,6 +145,19 @@ func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
 		if v1, _ := json.Marshal(webhookV1(m)); !strings.Contains(string(v1), `"raised_by":"alice / supervisor"`) {
 			t.Errorf("the older webhook: %s", v1)
 		}
+	}
+	code, _, err := st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateAgent(store.Agent{Name: "supervisor", DisplayName: "Night watch", Owner: "alice", Preset: "operator"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := s.message(raised); !strings.HasPrefix(m.Text, "Raised by alice / Night watch · ") || m.RaisedBy != "alice / supervisor" {
+		t.Errorf("raised by an agent with a display name: %+v", m)
 	}
 
 	// the preview: the same words, from sample values

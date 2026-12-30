@@ -332,7 +332,7 @@ func (b *Bridge) cardLines(ctx context.Context, g *store.Group, now time.Time) [
 	if object := b.object(g); object != "" {
 		out = append(out, b.t("**Object**: %s", object))
 	}
-	if by := raisedBy(g); by != "" {
+	if by := b.d.Store.Called(raisedBy(g)); by != "" {
 		out = append(out, b.t("**Raised by**: %s", mdEscape(by)))
 	}
 	if firing {
@@ -407,7 +407,7 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 		a = nil // the silence made it, and says as much
 	}
 	if a.StopsEscalation() {
-		by, at := quote(cleanLine(a.By)), b.hour(a.At)
+		by, at := quote(cleanLine(b.d.Store.Called(a.By))), b.hour(a.At)
 		if a.Note == "" {
 			state = append(state, b.t("Acknowledged by %s at %s", by, at))
 		} else {
@@ -415,7 +415,7 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 		}
 	}
 	if s.Pauses(now) {
-		state = append(state, b.t("Silenced until %s by %s", b.hour(s.Until), quote(cleanLine(s.By))))
+		state = append(state, b.t("Silenced until %s by %s", b.hour(s.Until), quote(cleanLine(b.d.Store.Called(s.By)))))
 	}
 	if len(state) > 0 {
 		return state
@@ -453,7 +453,7 @@ func (b *Bridge) plainBody(g *store.Group) string {
 	if s := b.telling(g, chatSafe); s != "" {
 		lines = append(lines, s)
 	}
-	if by := raisedBy(g); by != "" { // before what they wrote, which a phone may cut
+	if by := b.d.Store.Called(raisedBy(g)); by != "" { // before what they wrote, which a phone may cut
 		lines = append(lines, b.t("Raised by %s", chatSafe(by)))
 	}
 	if d := b.descriptionIn("", g); d != "" {
@@ -480,7 +480,7 @@ func (b *Bridge) plainFiring(g *store.Group) string {
 
 func (b *Bridge) plainResolved(g *store.Group) string {
 	text := b.t("Resolved: %s, after %s", chatSafe(cleanLine(b.title(g))), b.dur(g.ResolvedAt.Sub(g.StartsAt)))
-	if by := raisedBy(g); by != "" {
+	if by := b.d.Store.Called(raisedBy(g)); by != "" {
 		text += "\n" + b.t("Raised by %s", chatSafe(by))
 	}
 	if u := b.resolvedPage(g); u != "" {

@@ -167,8 +167,8 @@ func (b *Bridge) mailAccess(r store.AccessRequest, to []string, send func(store.
 		if !ok {
 			continue
 		}
-		err := send(a, mail.AccessRequest{From: r.AskerName, What: func(lang i18n.Lang) string { return WantWords(lang, r.Want, true) }, Reason: r.Reason,
-			URL: b.AccessRequestURL(r.ID), Expires: r.Expires, By: r.By, Granted: r.State == store.AccessGranted, Note: r.Note})
+		err := send(a, mail.AccessRequest{From: b.d.Store.CalledFully(r.AskerName), What: func(lang i18n.Lang) string { return WantWords(lang, r.Want, true) }, Reason: r.Reason,
+			URL: b.AccessRequestURL(r.ID), Expires: r.Expires, By: b.d.Store.CalledFully(r.By), Granted: r.State == store.AccessGranted, Note: r.Note})
 		if err != nil {
 			b.d.Log.Warn("a person was not told of an access request by email", "user", name, "err", err)
 		}

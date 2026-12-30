@@ -201,7 +201,9 @@ func (s *Service) message(t bridge.Transition) Message {
 	return m
 }
 
-func (s *Service) raisedBy(who string) string { return i18n.T(s.lang(), "Raised by %s", who) }
+func (s *Service) raisedBy(who string) string {
+	return i18n.T(s.lang(), "Raised by %s", s.d.Store.Called(who))
+}
 
 // memberWords are a group's monitors failing in a transition, by name with why in words, or "".
 func (s *Service) memberWords(t bridge.Transition) string {

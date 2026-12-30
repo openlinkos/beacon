@@ -13,7 +13,7 @@ import { sameDestination, sameMailServer } from '../../lib/destination'
 import { msg, useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
 import { href, navigate, useFormLink } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, DurationInput, EmptyState, Field, Fold, FormProblem, PageHeader, SecretInput, Tag, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
@@ -401,6 +401,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   onChanged: () => unknown // something of the channel changed, and the form stays
 }) {
   const { t, format, language } = useI18n()
+  const called = useCalled()
   const me = useMe()
   const [type, setType] = useState(channel?.type ?? (language === 'zh' ? 'feishu' : 'slack'))
   const [secrets, setSecrets] = useState<Record<string, string>>({})
@@ -647,7 +648,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     <Dialog
       open
       title={channel ? channel.name : t('Add channel')}
-      subtitle={rule ? undefined : channel ? t(providerWords[channel.type] ?? channel.type) + ' · ' + t('Updated {when} by {who}', { when: format.dateTime(channel.updated), who: channel.by || '–' }) : undefined}
+      subtitle={rule ? undefined : channel ? t(providerWords[channel.type] ?? channel.type) + ' · ' + t('Updated {when} by {who}', { when: format.dateTime(channel.updated), who: called(channel.by) || '–' }) : undefined}
       onClose={onClose}
       footer={editable && (foot ??
         <>

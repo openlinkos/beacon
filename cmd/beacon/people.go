@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -344,7 +345,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "AGENT\tOWNER\tROLE\tSTATUS\tMAY DO\tMACHINES\tUNTIL\tTOKENS\tOAUTH\tKEYS")
+		fmt.Fprintln(tw, "AGENT\tDISPLAY NAME\tOWNER\tROLE\tSTATUS\tMAY DO\tMACHINES\tUNTIL\tTOKENS\tOAUTH\tKEYS")
 		for _, a := range list {
 			until, status := "-", "enabled"
 			if !a.Ends.IsZero() {
@@ -356,7 +357,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 			if a.Disabled {
 				status = "disabled"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", a.Name, a.Owner, a.Preset, status, strings.Join(a.Scopes, ","), a.MachineAccess().String(), until, len(a.Tokens), len(a.Grants), len(a.SSHKeys))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", a.Name, cmp.Or(a.DisplayName, "-"), a.Owner, a.Preset, status, strings.Join(a.Scopes, ","), a.MachineAccess().String(), until, len(a.Tokens), len(a.Grants), len(a.SSHKeys))
 		}
 		_ = tw.Flush()
 		return 0

@@ -10,7 +10,7 @@ import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { bothNames } from '../../lib/people'
 import { href, navigate } from '../../lib/router'
-import { useCan } from '../../lib/session'
+import { useCalled, useCan } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
 import type { Column } from '../../ui'
 import { enc, ruleTitle } from '../access/types'
@@ -172,6 +172,7 @@ function GroupPage({ name, group, people, admin, onClose, onEdit, onDelete }: {
   onDelete: () => void
 }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const rules = useResource<{ rules: AccessRule[] }>('/access-rules')
   const mark = <Mark icon="users" size="lg" />
   if (!group) return <ObjectPage title={name} mark={mark} onClose={onClose}><EmptyState icon="search" title={t('No group called {name}', { name })} /></ObjectPage>
@@ -192,7 +193,7 @@ function GroupPage({ name, group, people, admin, onClose, onEdit, onDelete }: {
     <ObjectPage
       title={group.name}
       mark={mark}
-      meta={<>{group.description && <span>{group.description}</span>}<span>{t('Updated {when} by {who}', { when: format.relative(group.updated), who: group.updated_by || '–' })}</span></>}
+      meta={<>{group.description && <span>{group.description}</span>}<span>{t('Updated {when} by {who}', { when: format.relative(group.updated), who: called(group.updated_by) || '–' })}</span></>}
       actions={edit}
       menu={admin ? [{ label: t('Delete group'), icon: 'trash', danger: true, onSelect: onDelete }] : undefined}
       onClose={onClose}
