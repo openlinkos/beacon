@@ -169,7 +169,7 @@ An owner can have Feishu create the app and connect it, without copying anything
 
 1. Open **Monitoring › Notification channels**, click **Add channel** and choose the type **Feishu app**. Leave **App** at **One-click creation**.
 2. Choose the edition, enter as **Recipient** the name of the person who will scan, and click **Create app**.
-3. Scan the QR code with Feishu, or click **Open in browser** where you are signed in to Feishu, and confirm. Feishu's page lists the permissions the app gets.
+3. Scan the QR code with Feishu, or click **Open in browser** where you are signed in to Feishu, and confirm. Feishu's page lists the permissions the app gets. Under the QR code you see what Feishu last answered and when. If the dialog still waits a minute after you confirmed, click **Stop creation** and create the app again.
 4. The dialog shows that the app is connected, and a test card arrives. If it lists steps that are not done, follow the link beside each, then click **Check again**:
 
    | Step | When it is listed |
@@ -181,7 +181,7 @@ An owner can have Feishu create the app and connect it, without copying anything
 
 The new app reaches only the person who created it. Before you add other recipients, widen its **availability** in the Feishu open platform and publish a version, then find their open IDs as in step 3 of [Create by hand](#feishu-manual). If the buttons on a card do nothing, check the callback in steps 6 and 7 there.
 
-An agent with the owner role can start this for you: `POST /api/v1/settings/alerting/feishu-app` answers the link for you to confirm, and `GET` on the same address shows the result.
+An agent with the owner role can start this for you: `POST /api/v1/settings/alerting/feishu-app` answers the link for you to confirm, and `GET` on the same address shows the result or, until you confirm, Feishu's last answer (`last_answer`).
 
 ::: warning
 **Replace app**, on the channel of an app that is connected, switches to a new one. Cards already sent no longer change, their buttons stop working, and every other recipient needs a new open ID.

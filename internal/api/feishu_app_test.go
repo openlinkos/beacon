@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -244,6 +245,74 @@ func TestFeishuAppEnds(t *testing.T) {
 	}
 	if got := x.audited("feishu_app_stop"); !slices.Equal(got, []string{"alice feishu_app_stop feishu: started by alice"}) {
 		t.Errorf("the operation log: %v", got)
+	}
+}
+
+// TestFeishuAppSaysWhatFeishuAnswers: while it waits, whoever reads it sees what Feishu last answered and when, in a word
+// of Beacon's own, and the log says so once for each other answer; once it ends there is none.
+func TestFeishuAppSaysWhatFeishuAnswers(t *testing.T) {
+	t.Parallel()
+	const secret = "s3cret-in-an-answer"
+	x := newScanned(t, (&scannedApp{}).grant(allGranted...))
+	logged := &lockedBuffer{}
+	x.s.Log = slog.New(slog.NewTextHandler(logged, nil))
+	began := time.Now()
+	code, out := x.as(x.alice, "POST", appPath, "")
+	if code != 201 || out["last_answer"] != nil || out["last_answer_at"] != nil {
+		t.Errorf("before Feishu was asked: %d %v", code, out)
+	}
+	says := func(want string) time.Time {
+		t.Helper()
+		for range 20_000 {
+			_, out := x.as(x.alice, "GET", appPath, "")
+			if out["state"] != "waiting" {
+				t.Fatalf("it waits no more: %v", out)
+			}
+			if out["last_answer"] == want {
+				text, _ := out["last_answer_at"].(string)
+				at, err := time.Parse(time.RFC3339, text)
+				if err != nil || at.Before(began) || at.After(time.Now()) {
+					t.Fatalf("%s at %q: %v", want, text, err)
+				}
+				return at
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("it never says %s", want)
+		return time.Time{}
+	}
+	first := says("pending")
+	for range 20_000 { // the same answer again has a later time
+		if says("pending").After(first) {
+			first = time.Time{}
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !first.IsZero() {
+		t.Error("the time of the last answer stands still")
+	}
+	x.f.Answer(func(string) (int, any) { return 503, `{"client_secret": "` + secret + `"}` })
+	says("unreachable")
+	x.f.Answer(func(string) (int, any) { return 200, `{"note": "` + secret + `"}` })
+	says("empty")
+	x.f.Confirm(fakefeishu.App{ID: "cli_a1", Secret: secret, OpenID: "ou_alice", Brand: "feishu"})
+	if out := x.until("waiting"); out["state"] != "connected" || out["last_answer"] != nil || out["last_answer_at"] != nil {
+		t.Errorf("connected: %v", out)
+	}
+	var lines []string
+	for line := range strings.Lines(logged.String()) {
+		if _, answer, ok := strings.Cut(line, `level=INFO msg="waiting for the Feishu app to be confirmed" `); ok {
+			lines = append(lines, strings.TrimSpace(answer))
+		}
+	}
+	if !slices.Equal(lines, []string{"answer=pending", "answer=unreachable", "answer=empty"}) {
+		t.Errorf("the log says %q", lines)
+	}
+	for _, text := range append(x.seen, logged.String()) {
+		if strings.Contains(text, secret) {
+			t.Errorf("a secret shows: %s", text)
+		}
 	}
 }
 

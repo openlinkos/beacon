@@ -2,12 +2,18 @@
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.75 (2026-12-30)
+
+#### New
+
+- While you create the Feishu app, the dialog shows under the QR code what Feishu last answered and when, so you can tell whether it still waits for you to confirm or gives no answer. An agent reads the same in `last_answer`.
+
 #### Fixed
 
 - A Feishu alert card cannot be forwarded, and its button to the alert's page reads **Open alert**.
 - An alert's timeline, its page and its Feishu card now leave out deployments and sessions that have nothing to do with it, however long it has been firing. The page lists each change once, and a failed callback shows when it failed.
-
-## 0.3.0
 
 ### rc.74 (2026-12-30)
 

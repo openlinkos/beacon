@@ -2051,6 +2051,8 @@ components:
         state: {type: string, enum: [none, waiting, connected, denied, expired, failed]}
         url: {type: string, format: uri, description: "Feishu's page to confirm on, while it waits: for the person who started it and their agents"}
         expires: {type: string, format: date-time, description: "When it stops waiting"}
+        last_answer: {type: string, enum: [pending, slow_down, unreachable, empty], description: "What Feishu last answered, while it waits and once Feishu was asked: pending, nobody has confirmed yet; slow_down, the same, and Beacon asks less often from then on; unreachable, no answer, or that Feishu is busy; empty, a success without the app. Beacon asks again after each"}
+        last_answer_at: {type: string, format: date-time, description: "When it did"}
         started_by: {type: string}
         recipient: {type: string, description: "The recipient's name for whoever confirms"}
         app_id: {type: string, description: "The app's ID (cli_…), once there is one"}
@@ -5240,7 +5242,9 @@ paths:
       description: >-
         Scopes: accounts:write and config:write, of an owner or an owner's agent with the owner role (auth.scope
         otherwise), as POST asks. One is open at a time, and is forgotten when Beacon restarts. url is only for the
-        person who started it and their agents. No answer has the app's secret.
+        person who started it and their agents. While it waits, last_answer and last_answer_at are what Feishu last
+        answered and when: one that stays at waiting after its person confirmed is ended with DELETE and started again.
+        No answer has the app's secret.
       responses:
         "200":
           description: The app being created, or none
