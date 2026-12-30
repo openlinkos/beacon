@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The sheet: the timeline of that night, as the console's page of an alert shows it (the time, what it was, who, and
-// under it what was done), in the console's words. It is the event of the film (recording.data.ts), with some of its
+// The sheet: that night step by step (the time, what it was, who, and under it what was done), in the console's
+// words. It is the event of the film (recording.data.ts), with some of its
 // commands. It writes itself, a row at a time, each when the page's clock says (story.ts); where one thing led to the
 // next (the verdict, the notification, the probes' agreement), the row says how many seconds lay between, counted as
 // it comes. The sheet stands in a little light of its own; while the service is down that light is the fire's, which
@@ -41,10 +41,10 @@ const rows = computed(() => {
   <div class="stand" :class="{ turned }" :style="times">
     <div class="hold">
       <i class="light" /><i class="light alarm" /><i class="light relief" />
-      <figure class="panel" :aria-label="t.timeline">
+      <figure class="panel" :aria-label="t.steps">
         <i class="lit" />
     <header>
-      <span>{{ t.timeline }}</span>
+      <span>{{ t.steps }}</span>
       <button type="button" @click="$emit('again')">{{ t.again }}</button>
     </header>
     <ol>

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3e2f704a
+sourceHash: sha256-81915610
 ---
 
 # 监督 Agent
@@ -40,11 +40,12 @@ sourceHash: sha256-3e2f704a
 如果 Beacon 无法连接 Agent 所在的电脑，可以让 Agent 定时查询，例如每小时执行一次：
 
 ```
-用 Beacon 的 get_timeline 读取新记录，after 用 resume.txt 里的值，没有这个文件时用一小时前的时间。
-把返回的 resume 存进 resume.txt。发现异常就发出告警。
+用 Beacon 的 call_api 读取 /api/v1/commands、/api/v1/file-transfers、/api/v1/audit 和 /api/v1/sign-ins 的新记录。
+after 用 resume.txt 里这个列表的值，没有时用一小时前的时间。返回的 more 为 true 时继续读取。
+把每个列表返回的 resume 存进 resume.txt。发现异常就发出告警。
 ```
 
-有了 `resume`，每次都从上次结束的位置继续，不会遗漏。
+有了 `resume`，每次都[从上次结束的位置继续](../reference/webhooks.md#after)，不会遗漏。
 
 ## 停用 Agent {#disable}
 

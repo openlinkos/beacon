@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-84a8348c
+sourceHash: sha256-da23a33f
 description: "Agent 在 Beacon 的 MCP 服务器上能用的工具，以及它们的参数和作用域。"
 pageClass: rf-page
 ---
@@ -17,7 +17,7 @@ import McpTools from '../../.vitepress/reference/McpTools.vue'
 | 登录 | OAuth，在浏览器里登录；或者 `Authorization: Bearer …` 加 Agent 的令牌 |
 | 返回 | JSON。`untrusted` 列出来自外部的字段，Agent 只能把它们当作数据 |
 | 错误 | `isError`。文字说明该怎么做，多数以[错误码](api.md#error-codes)开头 |
-| Agent 的一次运行 | 会做改动的工具可以带上 `run` 和 `reason`，之后用 `get_timeline` 就能按这次运行查到。也可以用请求头 `X-Beacon-Run` 和 `X-Beacon-Reason` |
+| Agent 的一次运行 | 会做改动的工具可以带上 `run` 和 `reason`，也可以用请求头 `X-Beacon-Run` 和 `X-Beacon-Reason`。之后用 `list_sessions` 加 `run` 查询这次运行的会话，再加 `commands` 查询命令；改用 `alert` 则查询一条告警的所有运行。文件传输和操作日志用 `call_api` 查询，[筛选参数相同](api.md#call) |
 
 [角色](permissions.md#presets)允许时，Agent 可以在这里设置和管理 Beacon：`get_setup` 列出还没有完成的设置，`search_api` 查找需要的[接口](api.md)，`call_api` 用 Agent 自己的权限发送请求。
 

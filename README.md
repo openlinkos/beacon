@@ -12,7 +12,7 @@ English | [简体中文](README.zh-CN.md) | [Documentation](https://beacon.openl
 
 Your team and its agents look after the same production systems. Beacon grants each person and each agent access to the machines and credentials they need, so keys never have to be passed around the team, and every action can be replayed.
 
-Monitoring, alerts, self-healing, a bastion and a vault share one set of accounts, and what people and agents do is recorded on one timeline.
+Monitoring, alerts, self-healing, a bastion and a vault share one set of accounts. What people and agents do is recorded, and you can look it up by person, agent, machine or alert.
 
 ![A replay: the terminal on the left, the commands on the right](docs/public/media/guide/replay-en.webp)
 

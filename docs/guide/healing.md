@@ -22,7 +22,7 @@ To avoid restart loops, a rule runs once for each failure, and at most 3 times a
 
 ## See what a rule did {#runs}
 
-In **Monitoring › Self-healing**, click a rule to expand its runs: which alert triggered each one, which machines it ran on, and whether it succeeded. The same entries appear in the alert's **Timeline**.
+In **Monitoring › Self-healing**, click a rule to expand its runs: which alert triggered each one, which machines it ran on, and whether it succeeded. Each run is also in the **Response record** on the alert's page.
 
 ![A rule unfolded to show its runs](/media/guide/healing-runs-en.webp)
 

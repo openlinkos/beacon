@@ -19,12 +19,12 @@ export const home = [
   } },
   // What the agent changed in the film of the home page, from the film's own Beacon.
   { home: true, film: true, name: 'diff', themes: ['dark'], path: '/file-transfers', cut: ['tbody tr:nth-child(1)', 'tbody tr:nth-child(2)'], async steps(p) { await p.click('tbody tr', 'claude-code'); await sleep(900) } },
-  // People and an agent on one timeline; phones get the end of the colleague's part to the start of the owner's.
-  { home: true, name: 'timeline', path: '/timeline?machine=web-1&kinds=command', cut: '.tl-events', async steps(p, { world, open, phone }) {
+  // The commands of people and an agent on one machine; phones get the end of the colleague's part to the start of the owner's.
+  { home: true, name: 'commands', path: '/commands?machine=web-1', cut: '.data-table table', async steps(p, { world, open, phone }) {
     let [from, to] = ['19:40', '20:00'].map(t => new Date(world.at(2, t)).toISOString())
-    const page = '/timeline?machine=web-1&kinds=command&from='
+    const page = '/commands?machine=web-1&from='
     if (phone) {
-      const all = (await p.api(`${page}${from}&to=${to}`)).events.map(e => e.at ?? e.time).sort()
+      const all = (await p.api(`${page}${from}&to=${to}`)).commands.map(c => c.time).sort()
       from = all[1]
       to = new Date(Date.parse(all[4]) + 900).toISOString()
     }

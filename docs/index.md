@@ -96,7 +96,7 @@ Your team's passwords, one-time codes, SSH keys and API credentials live in the 
 
 ## Every agent has its own access {#agents}
 
-Claude Code, Codex, Cursor and any other MCP client connect with one command. You choose what each can reach and for how long as it connects, and can withdraw that at any time. What agents and people do is recorded on one timeline. [Authorise an agent](/guide/agents)
+Claude Code, Codex, Cursor and any other MCP client connect with one command. You choose what each can reach and for how long as it connects, and can withdraw that at any time. What agents and people do is recorded, and you can look it up by person, agent, machine or alert. [Authorise an agent](/guide/agents)
 
 <template #side>
 
@@ -106,7 +106,7 @@ Claude Code, Codex, Cursor and any other MCP client connect with one command. Yo
 
 <template #wide>
 
-<HomeShot name="timeline" inset alt="The commands run on web-1, a person's and an agent's in order of time" />
+<HomeShot name="commands" inset alt="The commands run on web-1, a person's and an agent's in order of time" />
 
 </template>
 

@@ -44,7 +44,6 @@ export type Detail = {
 /** The pages of the console, and the routes that belong to each: the first that fits. */
 const pages: [string, RegExp][] = [
   ['overview', /^\/(overview|setup)$/],
-  ['timeline', /^\/timeline/],
   ['status-pages', /^\/(status\/|config\/status_pages)/],
   ['maintenance', /^\/maintenance/],
   ['monitors', /^\/(monitors|tags|probe-now)/],

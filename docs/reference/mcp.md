@@ -16,7 +16,7 @@ import McpTools from '../.vitepress/reference/McpTools.vue'
 | Sign in | OAuth in the browser, or `Authorization: Bearer …` with an agent's token |
 | Answer | JSON. `untrusted` names the fields with text from outside. An agent reads them as data |
 | Error | `isError`. The text says what to do, and often begins with a [code](api.md#error-codes) |
-| An agent's run | Tools that change something accept `run` and `reason`, and `get_timeline` can then find what the run did. The headers `X-Beacon-Run` and `X-Beacon-Reason` do the same |
+| An agent's run | Tools that change something accept `run` and `reason`, and the headers `X-Beacon-Run` and `X-Beacon-Reason` do the same. `list_sessions` with `run` then finds the run's sessions, or with `commands` its commands. With `alert` it finds those of every run for that alert. `call_api` reads file transfers and the audit log with [the same filters](api.md#call) |
 
 An agent whose [role](permissions.md#presets) allows it can set Beacon up and administer it from here. `get_setup` lists what is still missing, `search_api` finds the [route](api.md) for a task, and `call_api` sends the request with the agent's own permissions.
 

@@ -14,7 +14,7 @@ When something breaks in production, the first question is often who did what on
 
    ![A replay, the terminal on the left and the commands on the right](/media/guide/replay-en.webp)
 
-If you are starting from an alert, open the **Timeline** on its page. It lists the sessions and commands on that machine around that time, and each can be replayed.
+If you are starting from an alert, its page names the machine and when the alert started. Choose that machine here, and the time under **Custom**.
 
 ## See what changed in a file {#files}
 
