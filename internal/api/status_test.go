@@ -63,9 +63,9 @@ func TestStatusRoutes(t *testing.T) {
 		t.Fatalf("plan: %d %v", code, out)
 	}
 	id, _ := out["id"].(string)
-	// a token's window is an agent's: its silences are recorded and mute nothing
-	if len(e.AM.Created) != 0 || len(e.AM.Agents) != 1 || e.AM.Agents[0]["service"] != "hub-example-com" {
-		t.Errorf("silences: %v, recorded only %v", e.AM.Created, e.AM.Agents)
+	// a token's window is announced alone, as an agent's is: its silences are recorded and mute nothing
+	if len(e.AM.Created) != 0 || len(e.AM.Recorded) != 1 || e.AM.Recorded[0]["service"] != "hub-example-com" {
+		t.Errorf("silences: %v, recorded only %v", e.AM.Created, e.AM.Recorded)
 	}
 	if !strings.Contains(strings.Join(e.Bot.Texts, "\n"), `claude-oncall planned maintenance "Hub upgrade" of hub-example-com`) {
 		t.Errorf("echo: %v", e.Bot.Texts)

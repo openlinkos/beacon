@@ -85,7 +85,7 @@ type ChatAnswer struct {
 }
 
 // ChatButtons are the buttons an alert's message in a chat carries for the group as it is now, those a
-// card offers: acknowledge while no person has, and silence while no person's silence holds. None once
+// card offers: acknowledge while nobody has, and silence while none holds. None once
 // it has resolved, nor for an episode other than the group's current one.
 func (b *Bridge) ChatButtons(id, episode string) []ChatButton {
 	g, ok := b.d.Store.Group(id)

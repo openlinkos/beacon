@@ -195,7 +195,7 @@ type RelatedAlert struct {
 	Service  string    `json:"service,omitempty"`
 	StartsAt time.Time `json:"starts_at"`
 	Acked    bool      `json:"acknowledged"`
-	// AckedBy is who has it, and AckedKind what they are: person, or agent or unattributed, whose
+	// AckedBy is who has it, and AckedKind what they are: person, agent, or unattributed, whose
 	// acknowledgement leaves people notified (acknowledged is false).
 	AckedBy   string `json:"acknowledged_by,omitempty"`
 	AckedKind string `json:"acknowledged_kind,omitempty"`

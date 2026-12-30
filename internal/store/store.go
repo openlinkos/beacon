@@ -83,7 +83,7 @@ type Group struct {
 	Rises                []Rise                       `json:"rises,omitempty"`         // of this episode
 	Joins                []Join                       `json:"joins,omitempty"`         // of this episode
 	EscalatesFrom        time.Time                    `json:"escalates_from,omitzero"` // the escalation clock's start, when people were told again without starting it over
-	Quiet                bool                         `json:"quiet,omitempty"`         // it fires, or fired, under a person's silence, and nobody was told
+	Quiet                bool                         `json:"quiet,omitempty"`         // it fires, or fired, under a silence, and nobody was told
 	Silence              *Silence                     `json:"silence,omitempty"`
 	Buzzed               time.Time                    `json:"buzzed,omitzero"`
 	Pushed               time.Time                    `json:"pushed,omitzero"`
@@ -173,35 +173,19 @@ type Ack struct {
 	// the silence that made it, and ends it too; none for one made by itself. Older records have neither.
 	Severity string `json:"severity,omitempty"`
 	Silence  string `json:"silence,omitempty"`
-	// Paused is, on an agent's that took over from a person, when the person's was made: that one goes on
-	// pausing notifications to people as it would have, with its own Severity and Silence, no longer for the
-	// agent's and no less.
-	Paused time.Time `json:"paused,omitzero"`
 	// Run and Reason are the agent run the caller said it acted for, and why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
 
-// StopsEscalation reports whether the acknowledgement pauses notifications to people: only a person's
-// does (PausesPeople), and one an agent took over from a person, for what is left of the person's (Paused).
-func (a *Ack) StopsEscalation() bool {
-	return a != nil && (PausesPeople(a.Kind) || !a.Paused.IsZero())
-}
+// StopsEscalation reports whether the acknowledgement pauses notifications to people (PausesPeople).
+func (a *Ack) StopsEscalation() bool { return a != nil && PausesPeople(a.Kind) }
 
-// Since is when the acknowledgement began, for how long it holds: when the person's that it took over did.
-func (a *Ack) Since() time.Time {
-	if !a.Paused.IsZero() {
-		return a.Paused
-	}
-	return a.At
-}
-
-// PausesPeople reports whether an acknowledgement, silence or maintenance window made by an actor of this
-// kind pauses notifications to people. Only a person's does: one made in the console with an account, by
-// a recipient on a card or on the phone, or on the host's command line. An agent's does not, and
-// neither does any token's: both are recorded and shown, and people are still notified. An older record
-// that names no kind keeps the behaviour it had.
-func PausesPeople(kind string) bool { return kind == "person" || kind == "" }
+// PausesPeople reports whether an acknowledgement or a silence made by an actor of this kind pauses
+// notifications to people. A person's and an agent's do alike. A standalone token's does not, since it says
+// of nobody that they have the alert: it is recorded and shown, and people are still notified. An older
+// record that names no kind keeps the behaviour it had.
+func PausesPeople(kind string) bool { return kind != "unattributed" }
 
 // Notification records a provider submission outcome, independently of human acknowledgement.
 type Notification struct {
@@ -234,8 +218,7 @@ type Silence struct {
 	Kind  string    `json:"kind,omitempty"` // person, agent or unattributed; absent on older records
 }
 
-// Pauses reports whether the silence holds at now and pauses notifications to people. Only a person's
-// silence does (PausesPeople), as only a person's acknowledgement does.
+// Pauses reports whether the silence holds at now and pauses notifications to people (PausesPeople).
 func (s *Silence) Pauses(now time.Time) bool {
 	return s != nil && PausesPeople(s.Kind) && now.Before(s.Until)
 }
@@ -1006,10 +989,16 @@ type SilenceRecord struct {
 	EndsAt    time.Time `json:"endsAt"`
 	CreatedBy string    `json:"createdBy"`
 	Comment   string    `json:"comment"`
-	// ByAgent marks a silence that is not a person's (an agent's or a token's, PausesPeople): it is kept
-	// and listed, but it mutes nothing, so that people are still notified of what it matches.
-	ByAgent bool `json:"byAgent,omitempty"`
+	// Kind is who made one that mutes: person or agent; none on older records, which were a person's.
+	Kind string `json:"kind,omitempty"`
+	// RecordOnly marks a silence that is kept and listed but mutes nothing, so that people are still notified
+	// of what it matches: a token's (PausesPeople), and those of maintenance no person planned. An agent's was
+	// one too until agents' silences muted, hence its name in the record.
+	RecordOnly bool `json:"byAgent,omitempty"`
 }
+
+// Persons reports whether a person made the silence.
+func (s SilenceRecord) Persons() bool { return !s.RecordOnly && s.Kind != "agent" }
 
 // Covers reports whether every matcher of s matches labels, as the router decides; a silence without
 // matchers covers nothing.

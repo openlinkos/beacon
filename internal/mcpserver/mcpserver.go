@@ -49,9 +49,10 @@ request_input prepares the call with a blank for each such value and answers a p
 fill it in, the call is made with your rights, and request_input with its id says how it went.
 
 Alerts: list_alerts, then get_alert for one alert's evidence, record and silences. Leave findings with add_note.
-After a fix, probe_now has every location check again; a fix is a fix only when the probes agree. ack_alert and
-silence_alert record ownership; people are still called after an agent's acknowledgement. raise_alert tells people of
-something you found that no monitor watches, and ends it again.
+After a fix, probe_now has every location check again; a fix is a fix only when the probes agree. ack_alert says that
+you have the alert, and silence_alert mutes it for a while: either pauses notifications to people, as a person's does,
+so see through what you acknowledge. raise_alert tells people of something you found that no monitor watches, and ends
+it again.
 
 Monitors: list_monitors, get_monitor, save_monitor, delete_monitor; schedule_maintenance plans work and ends it.
 

@@ -56,8 +56,7 @@ func (b *Bridge) outcomeCutoff(now time.Time) time.Time {
 
 // actorKind classifies an actor: a person (signed in with an account, a recipient on a card or on
 // the phone, or the host's command line), an agent, or unattributed (a standalone token, which identifies
-// neither). Only a person's acknowledgements, silences and maintenance windows pause notifications to
-// people (store.PausesPeople).
+// neither).
 func actorKind(who Actor) string {
 	prefix, _, _ := strings.Cut(who.Key, ":")
 	switch {
@@ -69,8 +68,9 @@ func actorKind(who Actor) string {
 	return "unattributed"
 }
 
-// pausesPeople reports whether what who does pauses notifications to people (store.PausesPeople).
-func pausesPeople(who Actor) bool { return actorKind(who) == "person" }
+// pausesPeople reports whether who's acknowledgements and silences pause notifications to people
+// (store.PausesPeople).
+func pausesPeople(who Actor) bool { return store.PausesPeople(actorKind(who)) }
 
 // recordParticipation keeps the latest recorded alert action per kind of actor.
 func recordParticipation(g *store.Group, who Actor, action string, now time.Time) {

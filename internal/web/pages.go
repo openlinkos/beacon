@@ -318,20 +318,20 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 		case ack.StopsEscalation():
 			p.Ownership = s.t("Acknowledged by %s at %s via %s", ack.By, s.clock(ack.At), s.via(ack.Via))
 		default:
-			p.Ownership = s.t("Agent acknowledgement from %s at %s via %s", ack.By, s.clock(ack.At), s.via(ack.Via))
+			p.Ownership = s.t("Acknowledged by token %s at %s via %s", ack.By, s.clock(ack.At), s.via(ack.Via))
 			if al.Status == "firing" {
-				p.Ownership = s.t("Awaiting a person. %s", p.Ownership)
+				p.Ownership = s.t("Awaiting acknowledgement. %s", p.Ownership)
 			}
 		}
 	} else if al.Status == "firing" {
-		p.Ownership = s.t("Awaiting human acknowledgement")
+		p.Ownership = s.t("Awaiting acknowledgement")
 	}
 	silenced := g.Silence.Pauses(now)
 	switch {
 	case silenced:
 		p.Escalation = s.t("Silenced until %s by %s", s.clock(g.Silence.Until), g.Silence.By)
 	case g.Silence != nil && now.Before(g.Silence.Until):
-		p.Escalation = s.t("Silenced by agent %s until %s (people still notified)", g.Silence.By, s.clock(g.Silence.Until))
+		p.Escalation = s.t("Silenced by token %s until %s (people still notified)", g.Silence.By, s.clock(g.Silence.Until))
 	case g.Status == "firing" && (deviceAcknowledged(g.Ack) || g.Ack.StopsEscalation()):
 		p.Escalation = s.t("Escalation paused")
 	}
@@ -526,8 +526,8 @@ func (s *Server) record(events []bridge.Event, l labels, selectedProbe string, f
 			row.Text, row.Detail = s.t("Acknowledged by %s via %s", e.By, s.via(e.Via)), e.Text
 			if e.Via == "pushover" {
 				row.Text = s.t("Pushover reported a device acknowledgement")
-			} else if !store.PausesPeople(e.Type) { // an agent's or a token's: people are still notified
-				row.Text = s.t("Agent acknowledgement from %s via %s", e.By, s.via(e.Via))
+			} else if !store.PausesPeople(e.Type) { // a token's: people are still notified
+				row.Text = s.t("Acknowledged by token %s via %s", e.By, s.via(e.Via))
 			}
 		case "note":
 			row.Text, row.Detail = s.t("%s left a note via %s", e.By, s.via(e.Via)), e.Text

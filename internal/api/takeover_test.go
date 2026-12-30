@@ -80,10 +80,10 @@ func TestTakeOverAlert(t *testing.T) {
 	}
 	read = version(alice)
 	code, out = c.do(http.MethodPost, path+"/ack", agent, `{"takeover": true, "expected_ack": "`+read+`"}`)
-	if a := ackOf(out); code != 200 || a["by"] != "bob / codex" || a["kind"] != "agent" || a["from"] != "alice" || a["paused"] == nil {
-		t.Fatalf("an agent takes over from a person, whose pause stays: %d %v", code, out)
+	if a := ackOf(out); code != 200 || a["by"] != "bob / codex" || a["kind"] != "agent" || a["from"] != "alice" {
+		t.Fatalf("an agent takes over from a person: %d %v", code, out)
 	}
-	if code, out := alice.do(http.MethodPost, path+"/ack", `{"takeover": true, "expected_ack": "`+version(alice)+`"}`); code != 200 || ackOf(out)["paused"] != nil || ackOf(out)["from"] != "bob / codex" {
+	if code, out := alice.do(http.MethodPost, path+"/ack", `{"takeover": true, "expected_ack": "`+version(alice)+`"}`); code != 200 || ackOf(out)["from"] != "bob / codex" {
 		t.Fatalf("a person taking it back: %d %v", code, out)
 	}
 	code, out = bob.do(http.MethodPost, path+"/ack", `{"takeover": true, "expected_ack": "`+version(bob)+`", "note": "next shift"}`)

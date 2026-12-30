@@ -701,8 +701,8 @@ func (s *Service) severity(sev string) string {
 	return sev
 }
 
-// held reports whether a person's acknowledgement or silence holds an alert, so that nobody is reminded
-// of it. An agent's or a token's holds nothing back.
+// held reports whether an acknowledgement or a silence holds an alert, so that nobody is reminded of it. A
+// token's holds nothing back.
 func held(g bridge.GroupView, now time.Time) bool {
 	return g.Ack.StopsEscalation() || g.Silence.Pauses(now)
 }
@@ -728,7 +728,7 @@ func reminderPause(every time.Duration, sent int) time.Duration {
 
 // remind queues a reminder for each firing alert of a monitor that asks for reminders (every so many
 // checks while it is down) once that long has passed since its channels were last told, and twice as long
-// after each reminder. While a person's acknowledgement or silence holds the alert there are none; when
+// after each reminder. While an acknowledgement or a silence holds the alert there are none; when
 // it ends they go on, from the first pause again.
 //
 // Before that it tells the channels whose hours have begun of what fires (catchUp).

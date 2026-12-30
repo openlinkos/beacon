@@ -59,19 +59,19 @@ func (f *fakeFeishu) UrgentApp(_ context.Context, id string, ids []string) error
 }
 
 type fakeAM struct {
-	created []map[string]string
-	agent   []map[string]string // agents' silences, which mute nothing
-	expired []string
-	made    []alertmanager.Silence // what Silences lists
+	created  []map[string]string
+	recorded []map[string]string // those that mute nothing
+	expired  []string
+	made     []alertmanager.Silence // what Silences lists
 }
 
-func (a *fakeAM) CreateSilence(_ context.Context, l map[string]string, s, e time.Time, by, c string) (string, error) {
+func (a *fakeAM) CreateSilence(_ context.Context, l map[string]string, s, e time.Time, by, kind, c string) (string, error) {
 	a.created = append(a.created, l)
 	return a.record(fmt.Sprintf("sil-%d", len(a.created)), l), nil
 }
-func (a *fakeAM) CreateAgentSilence(_ context.Context, l map[string]string, s, e time.Time, by, c string) (string, error) {
-	a.agent = append(a.agent, l)
-	return a.record(fmt.Sprintf("agent-sil-%d", len(a.agent)), l), nil
+func (a *fakeAM) RecordSilence(_ context.Context, l map[string]string, s, e time.Time, by, c string) (string, error) {
+	a.recorded = append(a.recorded, l)
+	return a.record(fmt.Sprintf("recorded-%d", len(a.recorded)), l), nil
 }
 func (a *fakeAM) record(id string, l map[string]string) string {
 	s := alertmanager.Silence{ID: id}
@@ -292,17 +292,15 @@ func TestEscalation(t *testing.T) {
 	}
 }
 
-func TestCriticalEscalationWithoutHumanAcknowledgement(t *testing.T) {
+func TestCriticalEscalationWithoutAcknowledgement(t *testing.T) {
 	fastRetries(t)
 	for _, tc := range []struct {
 		name   string
 		status int
-		ack    bool
 	}{
 		{name: "no assigned hook"},
 		{name: "hook accepted without activity", status: 202},
 		{name: "hook failed", status: 503},
-		{name: "agent acknowledged but did not restore service", status: 202, ack: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -333,13 +331,6 @@ func TestCriticalEscalationWithoutHumanAcknowledgement(t *testing.T) {
 			case 503:
 				if len(group.Agents) != 1 || group.Agents[0].Status != "failed" || group.Agents[0].Attempts < 2 {
 					t.Fatalf("test hook did not fail all its attempts: %+v", group.Agents)
-				}
-			}
-			if tc.ack {
-				who := ActorOf(store.Principal{User: "alex", Agent: "oncall"}, "mcp")
-				ack, err := e.b.Ack(ctx, id, who, "looking into it")
-				if err != nil || ack.Ack == nil || ack.Ack.Kind != "agent" || ack.Ack.StopsEscalation() {
-					t.Fatalf("Agent acknowledgement: %+v, %v", ack.Ack, err)
 				}
 			}
 			e.now = e.now.Add(15 * time.Minute)
@@ -406,7 +397,34 @@ func TestLegacyAcknowledgementAndFailedPage(t *testing.T) {
 	}
 }
 
-func TestExplicitSilenceAfterAgentAcknowledgement(t *testing.T) {
+// An agent's acknowledgement that an older Beacon stored, which paused nothing then, holds for what is left of
+// its four hours.
+func TestStoredAgentAcknowledgementCounts(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	w := hook("firing", "critical", "f1")
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(w.GroupKey)
+	g, _ := e.st.Group(id)
+	g.Ack = &store.Ack{By: "alex / oncall", Via: "mcp", Kind: "agent", Severity: "critical", At: e.now.Add(-time.Hour)}
+	if err := e.st.PutGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(2 * time.Hour)
+	e.b.Tick(ctx)
+	if g, _ = e.st.Group(id); !g.Ack.StopsEscalation() || len(e.fs.buzzes) != 0 || len(e.push.sent) != 0 {
+		t.Fatalf("held: %+v, %d buzzes, %d pages", g.Ack, len(e.fs.buzzes), len(e.push.sent))
+	}
+	e.now = e.now.Add(time.Hour + time.Second)
+	e.b.Tick(ctx)
+	if g, _ = e.st.Group(id); g.Ack != nil || len(e.fs.sends) != 2 {
+		t.Fatalf("four hours after it was made: %+v, %d cards", g.Ack, len(e.fs.sends))
+	}
+}
+
+func TestSilenceAfterAgentAcknowledgement(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	w := hook("firing", "critical", "f1")
@@ -421,12 +439,12 @@ func TestExplicitSilenceAfterAgentAcknowledgement(t *testing.T) {
 	if _, err := e.b.Ack(ctx, id, who, "looking into it"); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.push.sent) != 1 || len(e.push.cancelled) != 0 {
-		t.Fatal("an Agent acknowledgement cancelled the emergency page")
+	if len(e.push.sent) != 1 || len(e.push.cancelled) != 1 {
+		t.Fatal("an agent's acknowledgement left the emergency page ringing")
 	}
 	silenced, err := e.b.Silence(ctx, id, time.Hour, person, "explicit maintenance")
 	if err != nil || silenced.Silence == nil || len(e.push.cancelled) != 1 {
-		t.Fatalf("explicit silence did not pause the page: %+v, %v", silenced.Silence, err)
+		t.Fatalf("explicit silence: %+v, %v, cancelled %v", silenced.Silence, err, e.push.cancelled)
 	}
 	e.now = e.now.Add(40 * time.Minute)
 	e.b.Tick(ctx)
@@ -437,13 +455,18 @@ func TestExplicitSilenceAfterAgentAcknowledgement(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.b.Tick(ctx)
-	if len(e.fs.sends) != 2 || len(e.push.sent) != 1 {
-		t.Fatalf("people are told once when the explicit silence ends: %d cards, %d pages", len(e.fs.sends), len(e.push.sent))
+	if len(e.fs.sends) != 1 || len(e.push.sent) != 1 {
+		t.Fatalf("the agent still has it when the explicit silence ends: %d cards, %d pages", len(e.fs.sends), len(e.push.sent))
+	}
+	e.now = e.now.Add(4 * time.Hour)
+	e.b.Tick(ctx)
+	if len(e.fs.sends) != 2 {
+		t.Fatalf("people are told once when the agent's acknowledgement lapses: %d cards", len(e.fs.sends))
 	}
 	e.now = e.now.Add(15 * time.Minute)
 	e.b.Tick(ctx)
 	if len(e.push.sent) != 2 {
-		t.Fatal("escalation did not start again when the explicit silence ended")
+		t.Fatal("escalation did not start again when the agent's acknowledgement lapsed")
 	}
 }
 

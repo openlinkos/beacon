@@ -750,11 +750,10 @@ components:
         via: {type: string, enum: [feishu, pushover, api, mcp, console, cli]}
         note: {type: string}
         at: {type: string, format: date-time}
-        kind: {type: string, enum: [person, agent, unattributed], description: Agent acknowledgements leave human escalation in effect. Absent for older acknowledgements.}
+        kind: {type: string, enum: [person, agent, unattributed], description: "unattributed is a standalone token's, which pauses no notifications. Absent for older acknowledgements"}
         from: {type: string, description: "On an acknowledgement that took the alert over: who held it before"}
         severity: {type: string, enum: [critical, warning, info], description: The alert's severity when it was acknowledged. A rise above it ends the acknowledgement.}
         silence: {type: string, description: The id of the silence that made the acknowledgement. It ends with that silence.}
-        paused: {type: string, format: date-time, description: "On an agent's that took over from a person: when the person's was made. The person's pause of notifications goes on as they made it, and ends when it would have"}
     SilenceRef:
       type: object
       properties:
@@ -1185,7 +1184,7 @@ components:
               raised_by: {type: string, description: Who raised or sent it}
               service: {type: string}
               starts_at: {type: string, format: date-time}
-              acknowledged: {type: boolean, description: By a person}
+              acknowledged: {type: boolean, description: By a person or an agent}
               acknowledged_by: {type: string}
               acknowledged_kind: {type: string, enum: [person, agent, unattributed]}
               why: {type: string, description: "machine=<name>, of those the reader reaches, failure_domain=<value>, or service"}
@@ -2461,7 +2460,7 @@ components:
         timeout: {type: integer, minimum: 1, maximum: 120, description: "Seconds one check may take, shorter than the interval; default 20"}
         retries: {type: integer, minimum: 0, maximum: 10, description: Failed checks in a row retried before it is down}
         retry_interval: {type: integer, minimum: 20, description: "Seconds to the next check after a failure; default the interval"}
-        resend_interval: {type: integer, minimum: 0, description: "Remind the notification channels after so many checks while down, then after pauses that double, up to a day; none while a person's acknowledgement or silence holds the alert; 0 does not"}
+        resend_interval: {type: integer, minimum: 0, description: "Remind the notification channels after so many checks while down, then after pauses that double, up to a day; none while an acknowledgement or a silence holds the alert; 0 does not"}
         locations: {type: array, items: {type: string}, description: "Probe location ids; with regions empty, every location. A docker monitor that names no Docker host names the locations whose hosts run the container, and no region; a browser monitor names the locations or regions whose probes have a browser, a tailscale monitor those whose hosts are in the tailnet"}
         regions: {type: array, items: {type: string, enum: [overseas, mainland]}}
         tags:
@@ -5507,9 +5506,8 @@ paths:
       description: >-
         Scope: alerts:write. Each firing alert group of ids is acknowledged (with note) or silenced (for duration, with
         comment) as it is alone, and audited; the alert chat gets one message. Left out, with ok false, a code and by:
-        an alert a person has already (alert.acknowledged; for an agent or a token, one anybody has), one a person
-        silenced for longer (alert.silenced; for an agent or a token, for any time), one that is not firing
-        (alert.not_firing) and one that is not there (alert.not_found).
+        an alert somebody has already (alert.acknowledged), one silenced for longer (alert.silenced; for a standalone
+        token, for any time), one that is not firing (alert.not_firing) and one that is not there (alert.not_found).
       requestBody:
         required: true
         content:
@@ -5693,7 +5691,7 @@ paths:
     post:
       tags: [Incidents]
       summary: Silence an alert group for a while
-      description: "Scope: alerts:write. As POST /silences for this group. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still notified. On a silenced group, the new silence replaces the one made for it; an agent's or a token's is recorded beside a person's, which stays."
+      description: "Scope: alerts:write. As POST /silences for this group. People are not notified while it lasts. One made with a standalone token is recorded and shown, but people are still notified. On a silenced group, the new silence replaces the one made for it; a standalone token's is recorded beside it."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5719,14 +5717,12 @@ paths:
       tags: [Incidents]
       summary: Acknowledge a firing alert group
       description: >-
-        Scope: alerts:write. An acknowledgement made with an agent's credential or a standalone token is recorded and leaves
-        human escalation in effect. Only a person's acknowledgement (in the console with an account, on a card, or on the host's
-        command line) pauses escalation, for the configured acknowledgement timeout. A person's acknowledgement replaces whoever
-        held the alert and names them in ack.from; that takeover is audited (takeover) and echoed to the alert chat. With takeover,
-        an agent's replaces whoever held the alert too, and leaves people's notifications as they were: a person's pause goes
-        on as they made it (ack.paused), and nothing else is paused. A token of its own is refused (alert.takeover_denied);
-        without takeover its acknowledgement, like an agent's, is recorded beside a person's. With expected_ack, an acknowledgement that changed since
-        it was read is refused (alert.ack_changed).
+        Scope: alerts:write. The acknowledgement of a person or an agent pauses notifications to people for the configured
+        time (4 hours unless set otherwise), or until the severity rises or another alert joins the group. A person's replaces
+        whoever held the alert, and an agent's does with takeover: ack.from names them, and the takeover is audited (takeover)
+        and echoed to the alert chat. Without takeover an agent's is recorded beside the holder's. One made with a standalone
+        token is recorded, pauses nothing and takes nothing over (alert.takeover_denied). With expected_ack, an acknowledgement
+        that changed since it was read is refused (alert.ack_changed).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5890,8 +5886,7 @@ paths:
       summary: Silence every alert that has the labels given
       description: >-
         Scope: alerts:write. Silences the alerts that fire now and those that begin to while it lasts, for at most 24
-        hours. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still
-        notified. Audited (silence) and echoed to the alert chat. To silence one alert group, POST /alerts/{id}/silence.
+        hours. One made with a standalone token is recorded and shown, but people are still notified. Audited (silence) and echoed to the alert chat. To silence one alert group, POST /alerts/{id}/silence.
       requestBody:
         required: true
         content:

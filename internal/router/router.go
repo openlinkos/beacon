@@ -92,7 +92,7 @@ func (l Labels) match(labels map[string]string) bool {
 // Sink takes the groups: the bridge.
 type Sink interface {
 	HandleWebhook(ctx context.Context, w alertmanager.Webhook) error
-	// HandleSilenced takes a group that nobody was told of, since a person's silence covers all that fires
+	// HandleSilenced takes a group that nobody was told of, since a silence covers all that fires
 	// in it, and the end of one. When the silence ends first, HandleWebhook takes the group as a new one.
 	HandleSilenced(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error
 	Watchdog()
@@ -827,46 +827,45 @@ func (r *Router) Firing() int {
 
 // ---- Silences (the bridge's Silencer)
 
-// activeSilences are the silences that mute at now; an agent's never does.
+// activeSilences are the silences that mute at now; one that only records never does.
 func (r *Router) activeSilences(now time.Time) []store.SilenceRecord {
 	var out []store.SilenceRecord
 	for _, s := range r.store.SilenceRecords() {
-		if !s.ByAgent && !now.Before(s.StartsAt) && now.Before(s.EndsAt) {
+		if !s.RecordOnly && !now.Before(s.StartsAt) && now.Before(s.EndsAt) {
 			out = append(out, s)
 		}
 	}
 	return out
 }
 
-// CreateSilence silences alerts whose labels equal all of labels, from start to end.
-func (r *Router) CreateSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, comment string) (string, error) {
-	return r.createSilence(ctx, labels, start, end, createdBy, comment, false)
+// CreateSilence silences alerts whose labels equal all of labels, from start to end, for createdBy, who is of
+// a kind (person or agent).
+func (r *Router) CreateSilence(_ context.Context, labels map[string]string, start, end time.Time, createdBy, kind, comment string) (string, error) {
+	return r.keepSilence(labels, store.SilenceRecord{StartsAt: start, EndsAt: end, CreatedBy: createdBy, Kind: kind, Comment: comment})
 }
 
-// CreateAgentSilence records an agent's silence. It is listed and can be ended like any other, but it
-// mutes nothing: what it matches still reaches people.
-func (r *Router) CreateAgentSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, comment string) (string, error) {
-	return r.createSilence(ctx, labels, start, end, createdBy, comment, true)
+// RecordSilence records a silence that mutes nothing. It is listed and can be ended like any other, but what
+// it matches still reaches people.
+func (r *Router) RecordSilence(_ context.Context, labels map[string]string, start, end time.Time, createdBy, comment string) (string, error) {
+	return r.keepSilence(labels, store.SilenceRecord{StartsAt: start, EndsAt: end, CreatedBy: createdBy, Comment: comment, RecordOnly: true})
 }
 
-func (r *Router) createSilence(_ context.Context, labels map[string]string, start, end time.Time, createdBy, comment string, byAgent bool) (string, error) {
+func (r *Router) keepSilence(labels map[string]string, s store.SilenceRecord) (string, error) {
 	if len(labels) == 0 {
 		return "", errors.New("a silence needs at least one label")
 	}
-	if !end.After(start) {
+	if !s.EndsAt.After(s.StartsAt) {
 		return "", errors.New("a silence must end after it starts")
 	}
-	ms := make([]store.Matcher, 0, len(labels))
 	for _, k := range slices.Sorted(maps.Keys(labels)) {
-		ms = append(ms, store.Matcher{Name: k, Value: labels[k], IsEqual: true})
+		s.Matchers = append(s.Matchers, store.Matcher{Name: k, Value: labels[k], IsEqual: true})
 	}
 	raw := make([]byte, 8)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
-	id := hex.EncodeToString(raw)
-	err := r.store.PutSilence(store.SilenceRecord{ID: id, Matchers: ms, StartsAt: start, EndsAt: end, CreatedBy: createdBy, Comment: comment, ByAgent: byAgent})
-	return id, err
+	s.ID = hex.EncodeToString(raw)
+	return s.ID, r.store.PutSilence(s)
 }
 
 // ExpireSilence ends a silence now.
