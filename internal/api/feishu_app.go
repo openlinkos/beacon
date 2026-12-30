@@ -72,6 +72,9 @@ type FeishuAppView struct {
 	Error     string    `json:"error,omitempty"` // why it failed
 	Checking  bool      `json:"checking,omitempty"`
 	Steps     []AppStep `json:"steps,omitempty"`
+
+	LastAnswer   string    `json:"last_answer,omitempty"` // Feishu's, while it waits: feishu.AnswerPending and the others
+	LastAnswerAt time.Time `json:"last_answer_at,omitzero"`
 }
 
 // AppStep is one thing the app needs, in the order a person does them.
@@ -100,6 +103,8 @@ type feishuConnect struct {
 	recipient string
 	replace   bool
 	stop      context.CancelFunc
+	answer    string // Feishu's last while it waits, in one word
+	answered  time.Time
 	saving    bool // the person confirmed, and the app goes into the settings: too late to end it
 
 	appID    string
@@ -242,6 +247,7 @@ func appBusy(c *feishuConnect) string {
 // awaitFeishuApp waits for the person, saves the app they created and checks it.
 func (s *Server) awaitFeishuApp(ctx context.Context, c *feishuConnect, reg *feishu.Registration) {
 	defer c.stop()
+	reg.Answered = func(answer string) { s.feishuAnswered(c, answer) }
 	waiting, done := context.WithTimeout(ctx, reg.Open)
 	app, err := s.registrar().Wait(waiting, reg)
 	done()
@@ -251,6 +257,7 @@ func (s *Server) awaitFeishuApp(ctx context.Context, c *feishuConnect, reg *feis
 	s.feishuApp.mu.Lock()
 	ended := s.feishuApp.now != c // as Feishu answered: whoever ended it was told that nothing is connected
 	c.saving = !ended && err == nil
+	c.answer, c.answered = "", time.Time{} // it waits for Feishu no more
 	s.feishuApp.mu.Unlock()
 	if ended {
 		return
@@ -293,6 +300,18 @@ func (s *Server) awaitFeishuApp(ctx context.Context, c *feishuConnect, reg *feis
 		c.check = &check
 	}
 	s.feishuApp.mu.Unlock()
+}
+
+// feishuAnswered keeps what Feishu last answered about c and when, so that one that goes on waiting says why. The log has
+// a line whenever the answer is another one, not for each.
+func (s *Server) feishuAnswered(c *feishuConnect, answer string) {
+	s.feishuApp.mu.Lock()
+	another := c.answer != answer
+	c.answer, c.answered = answer, s.Auth.now()
+	s.feishuApp.mu.Unlock()
+	if another {
+		s.Log.Info("waiting for the Feishu app to be confirmed", "answer", answer)
+	}
 }
 
 // saveFeishuApp puts the app into the settings with the rights whoever started it has now: its ID and secret, sealed as
@@ -452,7 +471,7 @@ func (s *Server) appView(p store.Principal, c *feishuConnect) FeishuAppView {
 	}
 	out := FeishuAppView{State: c.state, StartedBy: c.who.Name, Recipient: c.recipient, AppID: c.appID, Error: c.err, Checking: c.checking}
 	if c.state == appWaiting {
-		out.Expires = c.expires
+		out.Expires, out.LastAnswer, out.LastAnswerAt = c.expires, c.answer, c.answered
 		if p.User == c.user {
 			out.URL = c.url
 		}

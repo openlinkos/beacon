@@ -171,6 +171,70 @@ func TestRegistrationPace(t *testing.T) {
 	}
 }
 
+// TestRegistrationAnswers: each answer that leaves it waiting is told in one word, in order; the one that ends it is
+// Wait's own to answer.
+func TestRegistrationAnswers(t *testing.T) {
+	t.Parallel()
+	const secret = "s3cret-d4"
+	f := fakefeishu.New(t)
+	is := func(status int, text string) func() {
+		return func() { f.Answer(func(string) (int, any) { return status, text }) }
+	}
+	cut := false // no answer at all to the next question
+	next := []func(){
+		func() {}, // as it is before anybody confirms
+		is(400, `{"error": "slow_down"}`),
+		is(200, `{}`),
+		is(200, `{"user_info": {"open_id": "ou_d", "tenant_brand": "feishu"}}`),
+		is(503, `{"client_secret": "`+secret+`"}`),
+		is(429, ``),
+		func() { cut = true },
+		func() { f.Again() },
+		func() { f.Confirm(fakefeishu.App{ID: "cli_d4", Secret: secret, OpenID: "ou_d", Brand: "feishu"}) },
+	}
+	r := &Registrar{Accounts: f.Address,
+		Pause: func(context.Context, time.Duration) error {
+			cut = false
+			next[0]()
+			next = next[1:]
+			return nil
+		},
+		Do: func(req *http.Request) (*http.Response, error) {
+			if cut {
+				return nil, &url.Error{Op: "Post", URL: req.URL.String(), Err: context.DeadlineExceeded}
+			}
+			return noRedirect.Do(req)
+		}}
+	reg, err := r.Begin(t.Context(), "feishu", "Beacon", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var told []string
+	reg.Answered = func(answer string) { told = append(told, answer) }
+	if app, err := r.Wait(t.Context(), reg); err != nil || app.ID != "cli_d4" {
+		t.Errorf("%+v %v", app, err)
+	}
+	if want := []string{"pending", "slow_down", "empty", "empty", "unreachable", "unreachable", "unreachable", "pending"}; !reflect.DeepEqual(told, want) {
+		t.Errorf("told %q", told)
+	}
+
+	// an organisation on Lark is asked about twice at once, which is one answer, Lark's
+	told, next = nil, []func(){
+		func() {
+			f.Answer(func(brand string) (int, any) {
+				if brand == "lark" {
+					return 400, `{"error": "authorization_pending"}`
+				}
+				return 200, `{"user_info": {"tenant_brand": "lark"}}`
+			})
+		},
+		is(400, `{"error": "access_denied"}`),
+	}
+	if _, err := r.Wait(t.Context(), reg); !errors.Is(err, ErrDenied) || !reflect.DeepEqual(told, []string{"pending"}) {
+		t.Errorf("on Lark: told %q, %v", told, err)
+	}
+}
+
 // TestRegistrationBegins: no page is shown that Feishu did not answer, or that is not at Feishu or Lark.
 func TestRegistrationBegins(t *testing.T) {
 	t.Parallel()

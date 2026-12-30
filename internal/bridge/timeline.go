@@ -30,13 +30,15 @@ import (
 // to read more: the session (its replay), the command record (its output), the file transfer (its diff)
 // and the audit entry.
 //
-// An alert's own timeline (get_alert, the alert's page) is a view of it: the alert's window, machines
-// and services, and the kinds it always showed. A reader sees of it what the records' own routes show
-// them: session_audit.go and the session and record filters.
+// An alert's own timeline (get_alert, the alert's page) is a view of it: the alert's window, the kinds it
+// always showed, and of the changes and sessions in that window only those that belong to the alert
+// (changesAround and relatedSessionRecords), so that one that fires for weeks does not gather everything done
+// meanwhile. Whoever wants all of a period asks for its window. A reader sees of it what the records' own
+// routes show them: session_audit.go and the session and record filters.
 
 // Timeline is an alert group's story in time order: when it started and how people were told, what
 // people and agents did, which agents were woken, its monitors' changes of state, and the changes and
-// sessions on its machines around it, from before it started. Heartbeats are there when its labels name
+// sessions that belong to it, from before it started. Heartbeats are there when its labels name
 // a heartbeat, as in the evidence. Next is the cursor of the events after these, when there are more.
 type Timeline struct {
 	Alert      AlertBrief      `json:"alert"`
@@ -719,9 +721,9 @@ func (b *Bridge) ownEvents(g *store.Group, w Window) []Event {
 	return ev
 }
 
-// alertEvents is an alert's own timeline: its events, the changes around it, the sessions on its
-// machines and by the agents that acted on it with their commands, and its heartbeats, as the alert's
-// timeline always told them; and, unless it is that view alone, the other records on its machines.
+// alertEvents is an alert's own timeline: its events, the changes that concern it or may explain it, the
+// sessions on its machines and of the work on it elsewhere, with their commands, and its heartbeats, as the
+// alert's timeline always told them; and, unless it is that view alone, the other records on its machines.
 func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 	g, w := s.group, s.window
 	var out []Event

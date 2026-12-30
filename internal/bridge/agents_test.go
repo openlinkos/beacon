@@ -191,7 +191,7 @@ func TestWakeAgentGivesUp(t *testing.T) {
 	if len(failed) != 2 || strings.Contains(failed[0], "<at") || !strings.Contains(failed[0], "401 Unauthorized") {
 		t.Errorf("failures echoed, without mentions: %q", failed)
 	}
-	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "Delivery to callback second failed") {
+	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "Delivery to callback second failed at 10-30 10:00") {
 		t.Errorf("card: %s", c)
 	}
 }

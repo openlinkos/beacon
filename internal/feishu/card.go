@@ -13,7 +13,8 @@ const (
 	Grey   = "grey"
 )
 
-// NewCard makes a card that every recipient sees the same way and that can be updated in place.
+// NewCard makes a card that every recipient sees the same way and that can be updated in place. It is not
+// forwarded: its buttons and its link to the alert's page are for those it was sent to.
 func NewCard(header map[string]any, elements ...map[string]any) Card {
 	els := make([]any, 0, len(elements))
 	for _, e := range elements {
@@ -23,7 +24,7 @@ func NewCard(header map[string]any, elements ...map[string]any) Card {
 	}
 	return Card{
 		"schema": "2.0",
-		"config": map[string]any{"update_multi": true, "width_mode": "fill", "enable_forward": true},
+		"config": map[string]any{"update_multi": true, "width_mode": "fill", "enable_forward": false},
 		"header": header,
 		"body":   map[string]any{"direction": "vertical", "elements": els},
 	}

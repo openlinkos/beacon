@@ -1191,7 +1191,7 @@ components:
               why: {type: string, description: "machine=<name>, of those the reader reaches, failure_domain=<value>, or service"}
         changes:
           type: array
-          description: Change events in the window, those about the group's services or machines first
+          description: "Change events in the window that concern the group or may explain it: those about its services or machines, listed first, and any other from before it started or within 10 minutes after"
           items:
             allOf:
               - {$ref: "#/components/schemas/Change"}
@@ -1220,7 +1220,7 @@ components:
             machines: {type: array, items: {type: string}, description: "The machines the alert's labels name (machine, host, location, failure_domain), and those the catalogue names for its heartbeats"}
             sessions:
               type: array
-              description: "Sessions in the window, which opens before the group started, on those machines, or by the agents that acknowledged the group or left notes; the oldest first"
+              description: "Sessions in the window, which opens before the group started, that belong to it: those on those machines, those of an agent run it started (ALERT/DELIVERY), and those opened within 10 minutes of an acknowledgement or a note by whoever left it; the oldest first"
               items:
                 type: object
                 properties:
@@ -2051,6 +2051,8 @@ components:
         state: {type: string, enum: [none, waiting, connected, denied, expired, failed]}
         url: {type: string, format: uri, description: "Feishu's page to confirm on, while it waits: for the person who started it and their agents"}
         expires: {type: string, format: date-time, description: "When it stops waiting"}
+        last_answer: {type: string, enum: [pending, slow_down, unreachable, empty], description: "What Feishu last answered, while it waits and once Feishu was asked: pending, nobody has confirmed yet; slow_down, the same, and Beacon asks less often from then on; unreachable, no answer, or that Feishu is busy; empty, a success without the app. Beacon asks again after each"}
+        last_answer_at: {type: string, format: date-time, description: "When it did"}
         started_by: {type: string}
         recipient: {type: string, description: "The recipient's name for whoever confirms"}
         app_id: {type: string, description: "The app's ID (cli_…), once there is one"}
@@ -5240,7 +5242,9 @@ paths:
       description: >-
         Scopes: accounts:write and config:write, of an owner or an owner's agent with the owner role (auth.scope
         otherwise), as POST asks. One is open at a time, and is forgotten when Beacon restarts. url is only for the
-        person who started it and their agents. No answer has the app's secret.
+        person who started it and their agents. While it waits, last_answer and last_answer_at are what Feishu last
+        answered and when: one that stays at waiting after its person confirmed is ended with DELETE and started again.
+        No answer has the app's secret.
       responses:
         "200":
           description: The app being created, or none

@@ -246,6 +246,156 @@ func TestEvidence(t *testing.T) {
 	}
 }
 
+// An alert may fire for weeks. Of the changes and sessions meanwhile, its evidence, its timeline and its card
+// have those that belong to it, and the timeline of a window has them all.
+func TestLongAlertHasOnlyWhatBelongsToIt(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	if err := e.b.HandleWebhook(ctx, outage("firing")); err != nil { // of git-example-com, on pve-us1
+		t.Fatal(err)
+	}
+	id := GroupID(outage("firing").GroupKey)
+	start := time.Date(2026, 10, 30, 1, 58, 0, 0, time.UTC)
+	noted := start.Add(20 * 24 * time.Hour)
+	who := Actor{Name: "alice / codex", Via: "mcp"}
+	e.now = noted
+	if _, err := e.b.AddNote(ctx, id, who, "the renewal is on its way"); err != nil {
+		t.Fatal(err)
+	}
+	e.now = start.Add(27 * 24 * time.Hour)
+
+	for _, c := range []store.Change{
+		{Summary: "before", Time: start.Add(-29 * time.Minute)},
+		{Summary: "told of late", Time: start.Add(changeLag)},
+		{Summary: "just too late", Time: start.Add(changeLag + time.Second)},
+		{Summary: "days later", Time: start.Add(9 * 24 * time.Hour)},
+		{Summary: "another service", Service: "hub-example-com", Machine: "edge-1", Time: start.Add(10 * 24 * time.Hour)},
+		{Summary: "its service", Service: "git-example-com", Time: start.Add(11 * 24 * time.Hour)},
+		{Summary: "its machine", Machine: "pve-us1", Time: start.Add(12 * 24 * time.Hour)},
+	} {
+		c.Source, c.Kind = "ci", "deploy"
+		if _, err := e.b.RecordChange(ctx, c, "ci-token"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, r := range []store.SessionRecord{
+		{Command: "its machine", Machine: "pve-us1", Agent: "bob", Started: start.Add(3 * 24 * time.Hour)},
+		{Command: "hours before the note", Started: noted.Add(-3 * time.Hour)},
+		{Command: "before the note", Started: noted.Add(-actSpan)},
+		{Command: "another alert's run", Run: "0cdfbada62dd/d-1", Started: noted.Add(time.Minute)},
+		{Command: "somebody else", Agent: "bob", Started: noted.Add(time.Minute)},
+		{Command: "after the note", Started: noted.Add(actSpan)},
+		{Command: "just too late", Started: noted.Add(actSpan + time.Second)},
+		{Command: "days after the note", Started: noted.Add(3 * 24 * time.Hour)},
+		{Command: "its run", Agent: "claude", Run: id + "/d-1", Started: noted.Add(4 * 24 * time.Hour)},
+	} {
+		r.ID, r.Kind, r.Via, r.Ended = fmt.Sprintf("%s-aaaaaa-%d", r.Started.Format("20060102-150405"), i), "exec", "ssh", r.Started.Add(time.Second)
+		if r.Agent == "" {
+			r.Agent = who.Name
+		}
+		if r.Machine == "" {
+			r.Machine = "edge-1"
+		}
+		if err := e.st.PutSession(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ev, err := e.b.Evidence(ctx, id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changes, sessions []string
+	for _, c := range ev.Changes {
+		changes = append(changes, strings.TrimSuffix(c.Summary+":"+c.Related, ":"))
+	}
+	for _, s := range ev.Done.Sessions {
+		sessions = append(sessions, s.Command+":"+s.Related)
+	}
+	if got, want := strings.Join(changes, ", "), "its machine:machine, its service:service, told of late, before"; got != want {
+		t.Errorf("changes: %s\nwant: %s", got, want)
+	}
+	const work = "its machine:machine, before the note:agent, after the note:agent, its run:agent"
+	if got := strings.Join(sessions, ", "); got != work {
+		t.Errorf("sessions: %s\nwant: %s", got, work)
+	}
+
+	// the alert's page and get_alert read the one, the console the other
+	tl, err := e.b.Timeline(ctx, id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, evs := range map[string][]Event{"its own timeline": tl.Events, "the timeline narrowed to it": page.Events} {
+		changes, sessions = nil, nil
+		for _, x := range evs {
+			switch x.Kind {
+			case "change":
+				changes = append(changes, x.Text)
+			case "session":
+				sessions = append(sessions, x.Text+":"+x.Related)
+			}
+		}
+		if got := strings.Join(changes, ", "); got != "before, told of late, its service, its machine" {
+			t.Errorf("%s has the changes %s", name, got)
+		}
+		if got := strings.Join(sessions, ", "); got != work {
+			t.Errorf("%s has the sessions %s", name, got)
+		}
+	}
+	g, _ := e.st.Group(id)
+	if c := cardText(e.b.card(ctx, &g)); !strings.Contains(c, "4 sessions on 2 machines, 4 commands") {
+		t.Errorf("the card counts other sessions: %s", c)
+	}
+
+	day := start.Add(9 * 24 * time.Hour)
+	whole, err := e.b.TimelineTrusted(ctx, TimelineQuery{From: day.Add(-time.Hour), To: day.Add(time.Hour), Kinds: []string{KindChange}})
+	if err != nil || len(whole.Events) != 1 || whole.Events[0].Text != "days later" {
+		t.Errorf("a window's timeline has every change: %+v %v", whole.Events, err)
+	}
+}
+
+// An alert that names no machine, and on which nobody has left anything yet, has the sessions of the agent it
+// called.
+func TestAlertHasTheSessionsOfTheRunItStarted(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	w := hook("firing", "critical", "f1")
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(w.GroupKey)
+	for i, run := range []string{id + "/d-1", "0cdfbada62dd/d-1", "nightly", ""} {
+		at := e.now.Add(time.Duration(i) * time.Second)
+		if err := e.st.PutSession(store.SessionRecord{ID: at.Format("20060102-150405") + "-aaaaaa-1", Agent: "alice / codex", Via: "ssh",
+			Machine: "edge-1", Kind: "exec", Command: "uptime", Run: run, Started: at, Ended: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.now = e.now.Add(time.Minute)
+	g, _ := e.st.Group(id)
+	g.Agents = []store.AgentCall{{Hook: "claude-oncall", Kind: "webhook", Event: "firing", Delivery: "d-1", Status: "ok", At: e.now, Done: e.now}}
+	if err := e.st.PutGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := e.b.Timeline(ctx, id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var runs []string
+	for _, x := range tl.Events {
+		if x.Kind == "session" {
+			runs = append(runs, x.Run)
+		}
+	}
+	if len(runs) != 1 || runs[0] != id+"/d-1" {
+		t.Errorf("the sessions of the runs %q", runs)
+	}
+}
+
 func TestEvidenceFreshnessUsesStoredObservations(t *testing.T) {
 	e := newEnv(t)
 	w := outage("firing")

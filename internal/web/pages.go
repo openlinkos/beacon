@@ -23,20 +23,20 @@ import (
 
 // labels are the texts of the alert's and the session's pages that take no arguments.
 type labels struct {
-	Service, RaisedBy, Labels, Probes, Related, Changes, Agents, Notes, Sessions, Commands, Output, Timeline string
-	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason   string
-	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                             string
-	Details, Kind, Ended, ID, Time, What                                                                     string
-	ProbeResults                                                                                             string
-	Response, NoResult, SignIn                                                                               string
-	AcknowledgementNote, FullAcknowledgementNote, LatestNote, AllNotes                                       string
-	Transcript, NoEnd                                                                                        string
+	Service, RaisedBy, Labels, Probes, Related, Agents, Notes, Sessions, Commands, Output, Timeline        string
+	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason string
+	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                           string
+	Details, Kind, Ended, ID, Time, What                                                                   string
+	ProbeResults                                                                                           string
+	Response, NoResult, SignIn                                                                             string
+	AcknowledgementNote, FullAcknowledgementNote, LatestNote, AllNotes                                     string
+	Transcript, NoEnd                                                                                      string
 }
 
 func (s *Server) labels() labels {
 	return labels{
 		Service: s.t("Service"), RaisedBy: s.t("Raised by"), Labels: s.t("Labels"),
-		Probes: s.t("Probes"), Related: s.t("Related alerts"), Changes: s.t("Changes"), Agents: s.t("Agents"), Notes: s.t("Notes"), Timeline: s.t("Timeline"),
+		Probes: s.t("Probes"), Related: s.t("Related alerts"), Agents: s.t("Agents"), Notes: s.t("Notes"), Timeline: s.t("Timeline"),
 		Sessions: s.t("Sessions"), Commands: s.t("Commands"), Output: s.t("Output"), Recording: s.t("Recording"), Replay: s.t("Replay"),
 		Download: s.t("Download the recording"), Machine: s.t("Machine"), Via: s.t("Via"), Started: s.t("Started"),
 		Duration: s.t("Duration"), Exit: s.t("Exit status"), Location: s.t("Location"), Instance: s.t("Target"), Result: s.t("Result"), Reason: s.t("Reason"), OK: s.t("OK"), Failing: s.t("Failing"), Stale: s.t("Stale"), Open: s.t("Still open"),
@@ -252,10 +252,6 @@ type sessionRow struct {
 	Commands                                                          []commandRow
 }
 
-type changeRow struct {
-	At, Source, Kind, Summary, About, Href string
-}
-
 type handoverNote struct{ Preview, Full string }
 
 type alertAgentRun struct {
@@ -288,7 +284,6 @@ type alertPage struct {
 	SessionsLine                                                             string
 	SessionsHint                                                             string
 	Sessions                                                                 []sessionRow
-	Changes                                                                  []changeRow
 	Channel                                                                  string
 	Paused                                                                   bool
 	SharedViewHint                                                           string
@@ -391,7 +386,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 		case "ok":
 			p.Agents = append(p.Agents, s.t("Alert delivered to callback %s at %s", c.Called(), s.clock(c.Done)))
 		case "failed":
-			p.Agents = append(p.Agents, s.t("Delivery to callback %s failed", c.Called()))
+			p.Agents = append(p.Agents, s.t("Delivery to callback %s failed at %s", c.Called(), s.clock(c.Done)))
 		default:
 			p.Agents = append(p.Agents, s.t("Delivery to callback %s pending", c.Called()))
 		}
@@ -408,13 +403,6 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	p.Sessions, p.SessionsLine = s.incidentSessions(ev, a)
 	if a.Principal.MachinesLimited() {
 		p.SessionsHint = s.t("Only sessions on machines you can reach")
-	}
-	for _, c := range ev.Changes {
-		about := c.Service
-		if c.Machine != "" {
-			about = strings.TrimPrefix(about+" "+c.Machine, " ")
-		}
-		p.Changes = append(p.Changes, changeRow{At: s.clock(c.Time), Source: c.Source, Kind: s.changeKindText(c.Kind), Summary: s.changeSummaryText(c.Change), About: about, Href: external(c.URL)})
 	}
 	if s.SSH != nil {
 		if t := s.SSH.PausedSince(); !t.IsZero() {
@@ -624,6 +612,11 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 			row.Text, row.Detail = s.t("Change by %s", e.By), s.changeSummaryText(store.Change{Source: e.By, Kind: e.Type, Summary: e.Text})
 			if e.Type != "" {
 				row.Text = s.t("Change by %s (%s)", e.By, s.changeKindText(e.Type))
+			}
+			for _, about := range []string{e.Service, e.Machine} {
+				if about != "" {
+					row.Text += " · " + about
+				}
 			}
 			if u := external(e.URL); u != "" {
 				row.Href, row.HrefText, row.External = u, u, true

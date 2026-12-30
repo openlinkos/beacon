@@ -68,13 +68,22 @@ type Registrar struct {
 
 // Registration is an app being created: the page where a person confirms it, for as long as it is open.
 type Registration struct {
-	URL  string
-	Open time.Duration
+	URL      string
+	Open     time.Duration
+	Answered func(answer string) // told, by Wait, of each answer that leaves it waiting: one of the words below; nil: nobody
 
 	device   string // what the answer is asked for with; whoever has it gets the app's secret
 	domain   string
 	interval time.Duration
 }
+
+// What Feishu answers while it is waited for, in one word. Nothing else of an answer is told, as answers hold secrets.
+const (
+	AnswerPending     = "pending"     // nobody has confirmed yet
+	AnswerSlowDown    = "slow_down"   // nor yet, and Beacon asks too often
+	AnswerUnreachable = "unreachable" // there was none, or only that Feishu is busy
+	AnswerEmpty       = "empty"       // a success without the app, which says nothing of why
+)
 
 // NewApp is the app a person created. Domain is feishu or lark, as their organisation is on one or the other.
 type NewApp struct {
@@ -137,6 +146,11 @@ func (r *Registrar) Begin(ctx context.Context, domain, name, about string) (*Reg
 // is answered then, for whoever goes on by hand.
 func (r *Registrar) Wait(ctx context.Context, reg *Registration) (NewApp, error) {
 	domain, interval, moved := reg.domain, reg.interval, reg.domain == "lark"
+	told := func(answer string) {
+		if reg.Answered != nil {
+			reg.Answered(answer)
+		}
+	}
 	for {
 		if err := r.Rest(ctx, interval); err != nil {
 			return NewApp{}, err
@@ -151,6 +165,7 @@ func (r *Registrar) Wait(ctx context.Context, reg *Registration) (NewApp, error)
 		case ctx.Err() != nil:
 			return NewApp{}, ctx.Err()
 		case errors.Is(err, ErrUnreachable):
+			told(AnswerUnreachable)
 			interval = min(interval*2, longestInterval)
 			continue
 		case err != nil:
@@ -158,7 +173,9 @@ func (r *Registrar) Wait(ctx context.Context, reg *Registration) (NewApp, error)
 		}
 		switch out.Error {
 		case "authorization_pending":
+			told(AnswerPending)
 		case "slow_down":
+			told(AnswerSlowDown)
 			interval = min(interval+5*time.Second, longestInterval)
 		case "access_denied":
 			return NewApp{}, ErrDenied
@@ -166,6 +183,7 @@ func (r *Registrar) Wait(ctx context.Context, reg *Registration) (NewApp, error)
 			return NewApp{}, ErrExpired
 		case "":
 			if out.ID == "" && out.Secret == "" && status/100 == 2 {
+				told(AnswerEmpty)
 				continue // nothing yet, which the SDKs take for pending as well
 			}
 			app := NewApp{ID: out.ID, Secret: out.Secret, OpenID: out.User.OpenID, Domain: domain}

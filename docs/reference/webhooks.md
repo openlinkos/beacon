@@ -257,7 +257,7 @@ If you write your own receiver, it sends `PUT /api/v1/alerts/{id}/agent-runs/{de
 
 ## Change events {#changes}
 
-A deployment or a change of configuration appears on the timeline of the alerts around it. It notifies nobody.
+A deployment or a change of configuration notifies nobody. It appears on the timeline of alerts that are firing about its `service` or `machine`, and of any alert that started up to 10 minutes before it or starts in the 30 minutes after.
 
 ```bash
 docker compose exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d

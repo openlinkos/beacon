@@ -96,7 +96,7 @@ func (b *Bridge) notesBlock(g *store.Group) map[string]any {
 	return feishu.Markdown(strings.Join(lines, "\n"))
 }
 
-// agentLines say on the card whether the alert reached each hook.
+// agentLines say on the card whether the alert reached each hook, and when: an alert may fire for weeks after.
 func (b *Bridge) agentLines(g *store.Group) []string {
 	var out []string
 	for _, c := range g.Agents {
@@ -112,7 +112,7 @@ func (b *Bridge) agentLines(g *store.Group) []string {
 		case "ok":
 			out = append(out, b.t("Alert delivered to callback %s at %s", mdEscape(c.Called()), b.clock(c.Done)))
 		case "failed":
-			out = append(out, b.t("Delivery to callback %s failed", mdEscape(c.Called())))
+			out = append(out, b.t("Delivery to callback %s failed at %s", mdEscape(c.Called()), b.clock(c.Done)))
 		default:
 			out = append(out, b.t("Delivery to callback %s pending", mdEscape(c.Called())))
 		}
