@@ -31,8 +31,8 @@ type AlertResult struct {
 	Error string `json:"error,omitempty"`
 }
 
-// AckAlerts acknowledges the firing alert groups of ids. One that a person has is left as it is, and so is
-// one anybody has when who is an agent or a token; taking over is for one alert at a time.
+// AckAlerts acknowledges the firing alert groups of ids. One that somebody has is left as it is: taking over is
+// for one alert at a time. A token's acknowledgement holds none, except to another token.
 func (b *Bridge) AckAlerts(ctx context.Context, ids []string, who Actor, note string) ([]AlertResult, error) {
 	return b.each(ctx, ids, who, func(ctx context.Context, g *store.Group) (string, string, error) {
 		if a := g.Ack; a.StopsEscalation() || a != nil && !pausesPeople(who) {
@@ -41,15 +41,15 @@ func (b *Bridge) AckAlerts(ctx context.Context, ids []string, who Actor, note st
 		_, err := b.AckWith(ctx, g.ID, who, note, AckOptions{Expected: ackVersion(g)})
 		return "", "", err
 	}, func(n int) string {
-		if !pausesPeople(who) { // people are still notified
-			return b.t("%s recorded an Agent acknowledgement for %d alerts via %s", who.Name, n, b.viaName(who.Via))
+		if !pausesPeople(who) {
+			return b.t("%s acknowledged %d alerts via %s (people still notified)", who.Name, n, b.viaName(who.Via))
 		}
 		return b.t("%s acknowledged %d alerts via %s", who.Name, n, b.viaName(who.Via))
 	}, noteSuffix(b, strings.TrimSpace(note)))
 }
 
-// SilenceAlerts silences the firing alert groups of ids for d. One that a person silenced for longer keeps
-// that silence, and one that a person silenced at all when who is an agent or a token.
+// SilenceAlerts silences the firing alert groups of ids for d. One that is silenced for longer keeps that
+// silence, and one that is silenced at all when who is a token.
 func (b *Bridge) SilenceAlerts(ctx context.Context, ids []string, d time.Duration, who Actor, comment string) ([]AlertResult, error) {
 	return b.each(ctx, ids, who, func(ctx context.Context, g *store.Group) (string, string, error) {
 		if s := g.Silence; s.Pauses(b.now()) && (!pausesPeople(who) || s.Until.After(b.now().Add(d))) {

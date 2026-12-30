@@ -102,7 +102,7 @@ func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request, who bridge
 }
 
 // createSilence silences every alert that has all of the labels given, for a while: what is firing and what
-// is to come. An agent's or a token's is recorded and shown, and people are still notified.
+// is to come. A token's is recorded and shown, and people are still notified.
 func (s *Server) createSilence(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
 		Matchers map[string]string `json:"matchers"`

@@ -204,7 +204,7 @@ const maxPastTimes = 10
 // windows are the maintenance windows on the page's components, as far back as the history reaches: the
 // active ones, then those to come (the soonest first), then those that ended (the latest first). They
 // are the windows planned through Beacon, and the silences people made whose comment begins with
-// "maintenance:" (an agent's silence mutes nothing, and is no window).
+// "maintenance:" (an agent's silence is no window, as the maintenance it plans covers nothing).
 func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapshot) []window {
 	oldest := dayStart(now, s.d.Location, Days-1)
 	var out []window
@@ -312,7 +312,7 @@ func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapsh
 	}
 	for _, sil := range source.Silences {
 		c := strings.TrimSpace(sil.Comment)
-		if planned[sil.ID] || sil.ByAgent || len(c) < len(bridge.MaintenancePrefix) || !strings.EqualFold(c[:len(bridge.MaintenancePrefix)], bridge.MaintenancePrefix) {
+		if planned[sil.ID] || !sil.Persons() || len(c) < len(bridge.MaintenancePrefix) || !strings.EqualFold(c[:len(bridge.MaintenancePrefix)], bridge.MaintenancePrefix) {
 			continue
 		}
 		var comps []string

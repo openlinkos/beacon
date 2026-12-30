@@ -200,7 +200,9 @@ func TestSeveralAlertsAtOnce(t *testing.T) {
 	alice := ActorOf(store.Principal{User: "alice"}, "console")
 	bob := ActorOf(store.Principal{User: "bob"}, "console")
 	agent := ActorOf(store.Principal{User: "bob", Agent: "duty"}, "mcp")
+	token := ActorOf(store.Principal{Token: "ci"}, "api")
 	shop := e.hook(t, alertOf("firing", "shop", e.now, nil))
+	noted := e.hook(t, alertOf("firing", "noted", e.now, nil))
 	held := e.hook(t, alertOf("firing", "held", e.now, nil))
 	watched := e.hook(t, alertOf("firing", "watched", e.now, nil))
 	over := e.hook(t, alertOf("firing", "over", e.now, nil))
@@ -209,6 +211,9 @@ func TestSeveralAlertsAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.b.Ack(ctx, watched, agent, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.b.Ack(ctx, noted, token, ""); err != nil { // which leaves nobody with it
 		t.Fatal(err)
 	}
 	say := func(rs []AlertResult) string {
@@ -227,20 +232,23 @@ func TestSeveralAlertsAtOnce(t *testing.T) {
 	}
 	audited := len(e.st.AuditLog(1000))
 	e.bot.texts = nil
-	rs, err := e.b.AckAlerts(ctx, []string{shop, held, watched, over, "0123456789ab", shop}, alice, "on it")
+	rs, err := e.b.AckAlerts(ctx, []string{shop, held, watched, noted, over, "0123456789ab", shop}, alice, "on it")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := say(rs); got != "shop is down=ok held is down=alert.acknowledged:bob watched is down=ok over is down=alert.not_firing: =alert.not_found:" {
+	if got := say(rs); got != "shop is down=ok held is down=alert.acknowledged:bob watched is down=alert.acknowledged:bob / duty noted is down=ok over is down=alert.not_firing: =alert.not_found:" {
 		t.Errorf("acknowledged: %q", got)
 	}
 	if g, _ := e.b.Group(held); g.Ack.By != "bob" {
 		t.Errorf("bob's alert went to %s", g.Ack.By)
 	}
+	if g, _ := e.b.Group(watched); g.Ack.By != "bob / duty" {
+		t.Errorf("the agent's alert went to %s", g.Ack.By)
+	}
 	if n := len(e.st.AuditLog(1000)) - audited; n != 2 {
 		t.Errorf("%d entries of the audit log, one for each alert acknowledged expected", n)
 	}
-	if len(e.bot.texts) != 1 || !strings.Contains(e.bot.texts[0], "shop is down") || !strings.Contains(e.bot.texts[0], "watched is down") || !strings.Contains(e.bot.texts[0], "on it") || strings.Contains(e.bot.texts[0], "held") {
+	if len(e.bot.texts) != 1 || !strings.Contains(e.bot.texts[0], "shop is down") || !strings.Contains(e.bot.texts[0], "noted is down") || strings.Contains(e.bot.texts[0], "watched") || !strings.Contains(e.bot.texts[0], "on it") || strings.Contains(e.bot.texts[0], "held") {
 		t.Errorf("the chat gets one message for all: %q", e.bot.texts)
 	}
 

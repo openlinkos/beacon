@@ -318,7 +318,7 @@ func TestSilenceEndsUnderAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := e.now
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, start, start.Add(3*time.Hour), "Bob", "moving the shop"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, start, start.Add(3*time.Hour), "Bob", "person", "moving the shop"); err != nil {
 		t.Fatal(err)
 	}
 	e.after(time.Hour + time.Second)
@@ -366,18 +366,46 @@ func TestSilenceEndsDuringMaintenance(t *testing.T) {
 	}
 }
 
-// An agent's silence paused nobody, so its end tells nobody.
-func TestAgentSilenceEnds(t *testing.T) {
+// The end of an agent's silence tells people again, as a person's does. A token's paused nobody, so its end
+// tells nobody.
+func TestAgentAndTokenSilencesEnd(t *testing.T) {
+	for _, tc := range []struct {
+		key, heard string
+		cards      int
+	}{{"agent:bot", "silence_ended critical", 2}, {"token:bot", "", 1}} {
+		e := newRouted(t)
+		e.post("critical", true)
+		e.after(time.Second)
+		e.heard()
+		if _, err := e.b.Silence(context.Background(), e.group().ID, time.Hour, Actor{Name: "bot", Via: "api", Key: tc.key}, "restarting"); err != nil {
+			t.Fatal(err)
+		}
+		e.after(time.Hour + time.Second)
+		g, heard := e.group(), e.heard()
+		if g.Silence != nil || g.Ack != nil || heard != tc.heard || len(e.fs.sends) != tc.cards {
+			t.Errorf("%s: silence %+v, acknowledged %+v, told %q, %d cards", tc.key, g.Silence, g.Ack, heard, len(e.fs.sends))
+		}
+	}
+}
+
+// An alert that fires while an agent's silence by labels covers it is silenced from the start, by the agent,
+// and people are told of it when the silence ends.
+func TestFiresUnderAnAgentsSilence(t *testing.T) {
 	e := newRouted(t)
-	e.post("critical", true)
-	e.after(time.Second)
-	e.heard()
-	if _, err := e.b.Silence(context.Background(), e.group().ID, time.Hour, Actor{Name: "bot", Via: "api", Key: "agent:bot"}, "restarting"); err != nil {
+	bot := Actor{Name: "alice / bot", Via: "mcp", Key: "agent:bot"}
+	if _, err := e.b.SilenceLabels(context.Background(), map[string]string{"service": "shop"}, time.Hour, bot, "renewing it"); err != nil {
 		t.Fatal(err)
 	}
-	e.after(time.Hour + time.Second)
-	if g := e.group(); g.Silence != nil || g.Ack != nil || e.heard() != "" || len(e.fs.sends) != 1 {
-		t.Errorf("silence %+v, acknowledged %+v, %d cards", g.Silence, g.Ack, len(e.fs.sends))
+	e.post("critical", true)
+	e.after(10 * time.Minute)
+	e.after(10 * time.Minute)
+	if g := e.group(); g.Silence == nil || g.Silence.By != bot.Name || g.Silence.Kind != "agent" || !g.Quiet || e.heard() != "" || len(e.fs.sends) != 0 {
+		t.Fatalf("silence %+v, quiet %v, %d cards", g.Silence, g.Quiet, len(e.fs.sends))
+	}
+	e.after(41 * time.Minute)
+	e.after(time.Second)
+	if g := e.group(); g.Silence != nil || g.Quiet || len(e.fs.sends) != 1 {
+		t.Errorf("after it: silence %+v, quiet %v, %d cards", g.Silence, g.Quiet, len(e.fs.sends))
 	}
 }
 
@@ -470,7 +498,7 @@ func TestFiresAgainUnderASilence(t *testing.T) {
 func TestRecoversUnderASilence(t *testing.T) {
 	e := newRouted(t)
 	ctx := context.Background()
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(3*time.Hour), "Bob", "moving the shop"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(3*time.Hour), "Bob", "person", "moving the shop"); err != nil {
 		t.Fatal(err)
 	}
 	e.post("warning", true)
@@ -502,7 +530,7 @@ func TestRecoversUnderASilence(t *testing.T) {
 func TestAcknowledgedUnderASilence(t *testing.T) {
 	e := newRouted(t)
 	ctx := context.Background()
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(time.Hour), "Bob", "moving the shop"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(time.Hour), "Bob", "person", "moving the shop"); err != nil {
 		t.Fatal(err)
 	}
 	e.post("critical", true)

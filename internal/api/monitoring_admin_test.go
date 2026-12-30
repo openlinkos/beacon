@@ -453,8 +453,8 @@ func TestHealingRulesOfAnAgent(t *testing.T) {
 	}
 }
 
-// TestSilencesByLabels: whoever may write alerts silences by labels, as the command line does; an agent's and
-// a token's quiet nobody.
+// TestSilencesByLabels: whoever may write alerts silences by labels, as the command line does, a person and an
+// agent alike; a token's quiets nobody.
 func TestSilencesByLabels(t *testing.T) {
 	t.Parallel()
 	env := newMonitoringEnv(t)
@@ -477,13 +477,16 @@ func TestSilencesByLabels(t *testing.T) {
 			t.Errorf("%s: %d %v", what, code, out)
 		}
 	}
-	if len(e.AM.Created) != 0 || len(e.AM.Agents) != 0 {
-		t.Fatalf("silences made: %v %v", e.AM.Created, e.AM.Agents)
+	if len(e.AM.Created) != 0 || len(e.AM.Recorded) != 0 {
+		t.Fatalf("silences made: %v %v", e.AM.Created, e.AM.Recorded)
 	}
-	if code, out := c.do("POST", path, env.without, body); code != 201 || out["id"] == nil || len(e.AM.Created) != 0 || len(e.AM.Agents) != 1 || e.AM.Agents[0]["service"] != "shop" {
+	if code, out := c.do("POST", path, e.Token(t, "ci", "alerts:write"), body); code != 201 || out["id"] == nil || len(e.AM.Created) != 0 || len(e.AM.Recorded) != 1 || e.AM.Recorded[0]["service"] != "shop" {
+		t.Errorf("a token's: %d %v, muting %v", code, out, e.AM.Created)
+	}
+	if code, out := c.do("POST", path, env.without, body); code != 201 || len(e.AM.Created) != 1 || len(e.AM.Recorded) != 1 {
 		t.Errorf("an agent's: %d %v, muting %v", code, out, e.AM.Created)
 	}
-	if code, out := c.as(signIn(t, e.Store, "alice"), "POST", path, body); code != 201 || len(e.AM.Created) != 1 {
+	if code, out := c.as(signIn(t, e.Store, "alice"), "POST", path, body); code != 201 || len(e.AM.Created) != 2 {
 		t.Errorf("a person's: %d %v, muting %v", code, out, e.AM.Created)
 	}
 	if log := e.Store.AuditLog(10); !slices.ContainsFunc(log, func(a store.AuditEntry) bool { return a.Action == "silence" && a.Actor == "alice / worker" }) {

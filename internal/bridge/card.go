@@ -331,7 +331,7 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 		if !g.Ack.StopsEscalation() {
 			acts = append(acts, feishu.Button(b.t("Acknowledge"), "primary_filled", val("ack")))
 		}
-		if !g.Silence.Pauses(now) { // a person may still silence what an agent has
+		if !g.Silence.Pauses(now) {
 			acts = append(acts, feishu.Select(b.t("Silence"), [][2]string{
 				{b.t("1 hour"), "1h"}, {b.t("4 hours"), "4h"}, {b.t("24 hours"), "24h"}}, val("silence")))
 		}
@@ -351,7 +351,7 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 		if g.Ack.StopsEscalation() {
 			state = append(state, b.t("Acknowledged by %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
 		} else {
-			state = append(state, b.t("Agent acknowledgement from %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
+			state = append(state, b.t("Acknowledged by token %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
 		}
 		if g.Ack.Note != "" {
 			state = append(state, b.t("Note: %s", quote(clean(g.Ack.Note, maxLine, false))))
@@ -361,7 +361,7 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 	case g.Silence.Pauses(now):
 		state = append(state, b.t("Silenced until %s by %s", b.clock(g.Silence.Until), quote(cleanLine(g.Silence.By))))
 	case g.Silence != nil && now.Before(g.Silence.Until):
-		state = append(state, b.t("Silenced by agent %s until %s (people still notified)", quote(cleanLine(g.Silence.By)), b.clock(g.Silence.Until)))
+		state = append(state, b.t("Silenced by token %s until %s (people still notified)", quote(cleanLine(g.Silence.By)), b.clock(g.Silence.Until)))
 	}
 	return state
 }

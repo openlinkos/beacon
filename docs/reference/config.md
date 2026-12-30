@@ -88,7 +88,7 @@ A check opens a sign-in in the machine's log. With `off`, machines are checked o
 | **Buzz recipients in Feishu after**<br>`escalation.critical.buzz` | `10m` with the app | `0s`: never | When nobody has acknowledged by then. The same for the two below |
 | **Send to Pushover after**<br>`escalation.critical.pushover` | `15m` with Pushover | `0s`: never |  |
 | **Send to Bark after**<br>`escalation.critical.bark` | Never | `0s`: never |  |
-| **An acknowledgement holds for**<br>`ack_ttl` | `4h` | At least `10m` | Then, if the alert still fires, everything starts over |
+| **An acknowledgement holds for**<br>`ack_ttl` | `4h` | At least `10m` | Then, if the alert still fires, everything starts over. An agent's acknowledgement works like a person's. One made with a token from `beacon token create` does not pause notifications |
 
 When Pushover is the only channel, critical alerts go there immediately.
 

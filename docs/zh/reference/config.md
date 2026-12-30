@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-201b14ae
+sourceHash: sha256-c4a95eec
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -89,7 +89,7 @@ import "../../.vitepress/reference/ref.css"
 | **多久未认领发送飞书加急**<br>`escalation.critical.buzz` | 有飞书应用时 `10m` | `0s`：不发送 | 到时间还没人认领才发，下面两项也一样 |
 | **多久未认领发送 Pushover**<br>`escalation.critical.pushover` | 有 Pushover 时 `15m` | `0s`：不发送 |  |
 | **多久未认领发送 Bark**<br>`escalation.critical.bark` | 不发送 | `0s`：不发送 |  |
-| **认领有效期**<br>`ack_ttl` | `4h` | 至少 `10m` | 到期后告警仍未恢复，就重新通知 |
+| **认领有效期**<br>`ack_ttl` | `4h` | 至少 `10m` | 到期后告警仍未恢复，就重新通知。Agent 认领与成员认领的效果相同。用 `beacon token create` 创建的令牌认领时，通知不会暂停 |
 
 只配置了 Pushover 时，严重告警直接发往 Pushover。
 

@@ -756,7 +756,7 @@ func TestManualMaintenance(t *testing.T) {
 	}
 }
 
-// TestAgentMaintenanceHidesNothing: a window an agent or a token schedules is an agent's: its silences
+// TestAgentMaintenanceHidesNothing: a window an agent or a token schedules is announced alone: its silences
 // mute nothing, so people are still paged, and the pages announce it without covering an outage
 // meanwhile. A silence an agent made is no window at all.
 func TestAgentMaintenanceHidesNothing(t *testing.T) {
@@ -768,8 +768,8 @@ func TestAgentMaintenanceHidesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !m.ByAgent || len(e.am.Created) != 0 || len(e.am.Agents) != 1 || e.am.Agents[0]["service"] != "api.example.com" {
-		t.Fatalf("an agent's window: %+v, muting %v, agents' %v", m, e.am.Created, e.am.Agents)
+	if !m.ByAgent || len(e.am.Created) != 0 || len(e.am.Recorded) != 1 || e.am.Recorded[0]["service"] != "api.example.com" {
+		t.Fatalf("an agent's window: %+v, muting %v, agents' %v", m, e.am.Created, e.am.Recorded)
 	}
 	// so is a window a token schedules, the console's sign-in with a token included
 	for _, token := range []bridge.Actor{{Name: "maint-bot", Via: "api", Key: "token:maint-bot"}, {Name: "maint-bot", Via: "console", Key: "token:maint-bot"}} {
@@ -799,11 +799,13 @@ func TestAgentMaintenanceHidesNothing(t *testing.T) {
 		t.Errorf("overall: %s %q", p.Status, p.Summary)
 	}
 
-	// an agent's silence whose comment begins with maintenance: is not a window
-	err = e.st.PutSilence(store.SilenceRecord{ID: "s1", Matchers: []store.Matcher{{Name: "service", Value: "docker.example.com", IsEqual: true}},
-		StartsAt: e.now.Add(-time.Minute), EndsAt: e.now.Add(time.Hour), CreatedBy: "alice / claude", Comment: "maintenance: mirror move", ByAgent: true})
-	if err != nil {
-		t.Fatal(err)
+	// an agent's silence whose comment begins with maintenance: is not a window, nor is one that mutes nothing
+	for _, sil := range []store.SilenceRecord{{ID: "s1", CreatedBy: "alice / claude", Kind: "agent"}, {ID: "s2", CreatedBy: "maint-bot", RecordOnly: true}} {
+		sil.Matchers = []store.Matcher{{Name: "service", Value: "docker.example.com", IsEqual: true}}
+		sil.StartsAt, sil.EndsAt, sil.Comment = e.now.Add(-time.Minute), e.now.Add(time.Hour), "maintenance: mirror move"
+		if err := e.st.PutSilence(sil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	e.state["docker.example.com"] = between(e.now.Add(-10*time.Minute), e.now, minDown)
 	p = e.page("public", "")
@@ -811,8 +813,8 @@ func TestAgentMaintenanceHidesNothing(t *testing.T) {
 		t.Errorf("under an agent's silence: %s", c.Status)
 	}
 	for _, w := range p.Maintenance {
-		if w.ID == "s-s1" {
-			t.Errorf("an agent's silence shown as a window: %+v", w)
+		if w.ID == "s-s1" || w.ID == "s-s2" {
+			t.Errorf("an agent's or a token's silence shown as a window: %+v", w)
 		}
 	}
 

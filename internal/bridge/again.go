@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -142,7 +143,7 @@ func (b *Bridge) tellNews(g *store.Group, n news) bool {
 }
 
 // leftSilence reports whether the group's silence, though it lasts, does not cover every alert that fires
-// in it now. An agent's, which holds nobody back, is taken off at once.
+// in it now. A token's, which holds nobody back, is taken off at once.
 func (b *Bridge) leftSilence(g *store.Group) bool {
 	if g.Silence == nil || !slices.ContainsFunc(b.d.Store.SilenceRecords(), func(s store.SilenceRecord) bool { return s.ID == g.Silence.ID && !coversAll(s, g) }) {
 		return false
@@ -156,8 +157,8 @@ func (b *Bridge) leftSilence(g *store.Group) bool {
 }
 
 // unheld takes a silence that covers the group no longer off it, and an acknowledgement of a lower
-// severity (one that names none was made at the one before) or of fewer alerts. It reports whether no
-// person has the alert then.
+// severity (one that names none was made at the one before) or of fewer alerts. It reports whether nobody
+// has the alert then.
 func (b *Bridge) unheld(g *store.Group, n news) bool {
 	if g.Silence != nil && store.PausesPeople(g.Silence.Kind) {
 		b.dropSilenceAck(g)
@@ -176,8 +177,8 @@ func (b *Bridge) unheld(g *store.Group, n news) bool {
 	return !g.Ack.StopsEscalation()
 }
 
-// HandleSilenced takes a group that a person's silence keeps from people (router.Sink): it is listed as
-// firing and silenced, and its end is recorded, without telling anyone.
+// HandleSilenced takes a group that a silence keeps from people (router.Sink): it is listed as firing and
+// silenced, and its end is recorded, without telling anyone.
 func (b *Bridge) HandleSilenced(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error {
 	if w.CommonLabels["severity"] == "none" {
 		return nil
@@ -222,9 +223,14 @@ func (b *Bridge) HandleSilenced(ctx context.Context, w alertmanager.Webhook, by 
 		if g.Ack != nil && g.Silence != nil && g.Ack.Silence == g.Silence.ID {
 			g.Ack.Silence = by.ID
 		}
-		g.Silence = &store.Silence{ID: by.ID, By: by.CreatedBy, Until: by.EndsAt, Kind: "person"}
+		g.Silence = groupSilence(by)
 	}
 	return b.keep(g, previous)
+}
+
+// groupSilence is a silence that mutes, as a group it covers names it.
+func groupSilence(s store.SilenceRecord) *store.Silence {
+	return &store.Silence{ID: s.ID, By: s.CreatedBy, Until: s.EndsAt, Kind: cmp.Or(s.Kind, "person")}
 }
 
 // describe writes on a group what was delivered of it, and returns when the first of its firing alerts
@@ -283,9 +289,9 @@ func silenceOver(g *store.Group, records []store.SilenceRecord, now time.Time) b
 }
 
 // endSilence takes an ended silence off a firing group, with the acknowledgement it made. Another
-// person's silence that covers the whole group takes its place, and maintenance puts its end off.
-// Otherwise, when the silence held people back and none of them has acknowledged the alert, they are told
-// of it again, once. It reports whether the group changed. The caller holds b.mu and saves the group.
+// silence that covers the whole group takes its place, and maintenance puts its end off. Otherwise, when
+// the silence held people back and nobody has acknowledged the alert, they are told of it again, once. It
+// reports whether the group changed. The caller holds b.mu and saves the group.
 func (b *Bridge) endSilence(g *store.Group) bool {
 	held := store.PausesPeople(g.Silence.Kind)
 	if now := b.now(); held && b.InMaintenance(b.service(g), now) {
@@ -300,7 +306,7 @@ func (b *Bridge) endSilence(g *store.Group) bool {
 			if g.Ack != nil && g.Ack.Silence == g.Silence.ID {
 				g.Ack.Silence = next.ID
 			}
-			g.Silence = &store.Silence{ID: next.ID, By: next.CreatedBy, Until: next.EndsAt, Kind: "person"}
+			g.Silence = groupSilence(*next)
 			b.showCard(g)
 			return true
 		}
@@ -338,13 +344,13 @@ func (b *Bridge) drawAgain(g *store.Group) {
 	}
 }
 
-// otherSilence is the person's silence, other than the group's own, that covers all of the group now and
+// otherSilence is the silence that mutes, other than the group's own, that covers all of the group now and
 // ends last; nil when none does.
 func (b *Bridge) otherSilence(g *store.Group) *store.SilenceRecord {
 	now := b.now()
 	var out *store.SilenceRecord
 	for _, s := range b.d.Store.SilenceRecords() {
-		if s.ID == g.Silence.ID || s.ByAgent || now.Before(s.StartsAt) || !now.Before(s.EndsAt) || !coversAll(s, g) {
+		if s.ID == g.Silence.ID || s.RecordOnly || now.Before(s.StartsAt) || !now.Before(s.EndsAt) || !coversAll(s, g) {
 			continue
 		}
 		if out == nil || s.EndsAt.After(out.EndsAt) {

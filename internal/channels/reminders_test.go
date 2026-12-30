@@ -92,22 +92,24 @@ func TestRemindersDouble(t *testing.T) {
 	}
 }
 
-// TestNoRemindersWhileHeld: a person's acknowledgement stops the reminders, and they go on when it
-// lapses, soon and then from the first pause again; an agent's stops none.
+// TestNoRemindersWhileHeld: an acknowledgement, a person's or an agent's, stops the reminders, and they go
+// on when it lapses, soon and then from the first pause again; a token's stops none.
 func TestNoRemindersWhileHeld(t *testing.T) {
 	ctx := context.Background()
 	s, e, g, now := remindEnv(t)
-	if _, err := e.Bridge.Ack(ctx, g.ID, bridge.Actor{Name: "alice / helper", Via: "mcp", Key: "agent:helper"}, ""); err != nil {
+	if _, err := e.Bridge.Ack(ctx, g.ID, bridge.Actor{Name: "ci", Via: "api", Key: "token:ci"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	sameMinutes(t, "an agent's acknowledgement", reminders(t, s, e, g.ID, now, 20), 5, 15)
-	if _, err := e.Bridge.Ack(ctx, g.ID, bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}, ""); err != nil {
-		t.Fatal(err)
+	sameMinutes(t, "a token's acknowledgement", reminders(t, s, e, g.ID, now, 20), 5, 15)
+	for _, who := range []bridge.Actor{{Name: "alice", Via: "console", Key: "user:alice"}, {Name: "alice / helper", Via: "mcp", Key: "agent:helper"}} {
+		if _, err := e.Bridge.Ack(ctx, g.ID, who, ""); err != nil {
+			t.Fatal(err)
+		}
+		sameMinutes(t, who.Name+"'s acknowledgement", reminders(t, s, e, g.ID, now, 240))
+		*now = now.Add(time.Minute)
+		e.Bridge.Tick(ctx) // the acknowledgement lapses after four hours
+		sameMinutes(t, "after it lapsed", reminders(t, s, e, g.ID, now, 40), 2, 12, 32)
 	}
-	sameMinutes(t, "a person's acknowledgement", reminders(t, s, e, g.ID, now, 240))
-	*now = now.Add(time.Minute)
-	e.Bridge.Tick(ctx) // the acknowledgement lapses after four hours
-	sameMinutes(t, "after it lapsed", reminders(t, s, e, g.ID, now, 40), 2, 12, 32)
 }
 
 // TestReminderNotSentOnceHeld: a reminder that waits for a provider that is down says nothing any more

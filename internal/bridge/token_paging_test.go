@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,9 +10,8 @@ import (
 )
 
 // TestTokensDoNotStopPaging checks that a standalone token's acknowledgement, silence and maintenance
-// window behave as an agent's, whether it comes through REST, MCP or the console: they are recorded, but
-// the buzz and the Pushover emergency still go out and nothing is muted. A person's acknowledgement, on
-// the console, a card or the host's command line, still pauses them.
+// window, whether through REST, MCP or the console, are recorded, but the buzz and the Pushover emergency
+// still go out and nothing is muted, and that a person or an agent takes the alert over from it.
 func TestTokensDoNotStopPaging(t *testing.T) {
 	for _, via := range []string{"api", "mcp", "console"} {
 		t.Run(via, func(t *testing.T) {
@@ -40,11 +40,21 @@ func TestTokensDoNotStopPaging(t *testing.T) {
 			if _, err := e.b.SilenceLabels(ctx, map[string]string{"service": "git-example-com"}, time.Hour, token, "deploy"); err != nil {
 				t.Fatal(err)
 			}
-			if len(e.am.created) != 0 || len(e.am.agent) != 3 {
-				t.Errorf("a token's silences muted alerts: muting %v, recorded %v", e.am.created, e.am.agent)
+			if len(e.am.created) != 0 || len(e.am.recorded) != 3 {
+				t.Errorf("a token's silences muted alerts: muting %v, recorded %v", e.am.created, e.am.recorded)
 			}
 			if got := e.b.Summarize().Acknowledged; got != 0 {
 				t.Errorf("a token's acknowledgement counted: %d", got)
+			}
+			g, _ := e.st.Group(id)
+			card := cardText(e.b.card(ctx, &g))
+			for _, want := range []string{"Acknowledged by token oncall-bot at ", "Silenced by token oncall-bot until ", "people still notified", `"a":"ack"`, `"a":"silence"`} {
+				if !strings.Contains(card, want) {
+					t.Errorf("no %q on the card: %s", want, card)
+				}
+			}
+			if said := strings.Join(e.bot.texts, "\n"); !strings.Contains(said, "(people still notified)") {
+				t.Errorf("the chat: %s", said)
 			}
 
 			e.now = e.now.Add(15 * time.Minute)
@@ -59,34 +69,44 @@ func TestTokensDoNotStopPaging(t *testing.T) {
 				t.Fatalf("a token cancelled the emergency: cancelled %v, %+v", e.push.cancelled, g)
 			}
 
-			// a person on the host's command line takes it over
+			// an agent's acknowledgement takes it from the token
+			view, err = e.b.Ack(ctx, id, ActorOf(store.Principal{User: "alex", Agent: "oncall"}, "mcp"), "restarting it")
+			if err != nil || !view.Ack.StopsEscalation() || view.Ack.From != "oncall-bot" || len(e.push.cancelled) != 1 {
+				t.Fatalf("an agent's acknowledgement: %+v %v, cancelled %v", view.Ack, err, e.push.cancelled)
+			}
+			// and a person on the host's command line from the agent
 			view, err = e.b.Ack(ctx, id, Actor{Name: "cli:root", Via: "cli"}, "on it")
-			if err != nil || !view.Ack.StopsEscalation() || view.Ack.Kind != "person" || len(e.push.cancelled) != 1 {
-				t.Fatalf("a person's acknowledgement on the command line: %+v %v, cancelled %v", view.Ack, err, e.push.cancelled)
+			if err != nil || !view.Ack.StopsEscalation() || view.Ack.Kind != "person" || view.Ack.From != "alex / oncall" {
+				t.Fatalf("a person's acknowledgement on the command line: %+v %v", view.Ack, err)
 			}
 			// and a token's later one does not take ownership from them
 			if view, _ = e.b.Ack(ctx, id, token, "done"); view.Ack.By != "cli:root" {
 				t.Errorf("a token's acknowledgement replaced the person's: %+v", view.Ack)
 			}
+			if said := e.bot.texts[len(e.bot.texts)-1]; !strings.Contains(said, "oncall-bot also acknowledged") || !strings.Contains(said, "cli:root has it") {
+				t.Errorf("the chat: %s", said)
+			}
 		})
 	}
 }
 
-// TestPeoplePausePaging checks the people whose acknowledgements and silences pause notifications to
-// people: one signed in with an account, an on-call person on a card or the phone, the command line.
-func TestPeoplePausePaging(t *testing.T) {
+// TestWhoPausesPaging checks whose acknowledgements and silences pause notifications to people: a person's
+// signed in with an account, on a card or the phone, or at the command line, and an agent's; not those of a
+// credential that names neither.
+func TestWhoPausesPaging(t *testing.T) {
 	for _, who := range []Actor{
 		ActorOf(store.Principal{User: "alice"}, "console"),
 		{Name: "Alice", Via: "feishu"},
 		{Name: "alice", Via: "pushover"},
 		{Name: "cli:root", Via: "cli"},
+		ActorOf(store.Principal{User: "alice", Agent: "oncall"}, "mcp"),
+		ActorOf(store.Principal{User: "alice", Agent: "oncall"}, "api"),
 	} {
 		if !pausesPeople(who) {
 			t.Errorf("%s via %s does not pause paging", who.Name, who.Via)
 		}
 	}
 	for _, who := range []Actor{
-		ActorOf(store.Principal{User: "alice", Agent: "oncall"}, "mcp"),
 		ActorOf(store.Principal{Token: "oncall-bot"}, "api"),
 		ActorOf(store.Principal{Token: "oncall-bot"}, "console"),
 		{Name: "claude-code", Via: "mcp"},

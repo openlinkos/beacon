@@ -2,11 +2,19 @@
 
 ## Unreleased
 
+#### New
+
+- When an agent acknowledges or silences an alert, notifications pause as they do for a person. The card, the chat and the alert's page show which agent has it, and a person can take the alert over at any time.
+
 #### Fixed
 
 - An alert about an expiring resource, sign-ins, the owner role or secrets no longer lists deployments that have nothing to do with it.
 - Once you remove an expired resource, its alert no longer says that it expires soon.
 - With vmalert, removing an expired resource no longer notifies people of its alert a second time.
+
+#### Before you upgrade
+
+- An agent's acknowledgement now pauses notifications for 4 hours, or as long as **An acknowledgement holds for** is set to, and its silence for as long as the silence lasts. Until now people were still notified. This also applies to acknowledgements agents made shortly before the upgrade. If people should always be notified, tell your agents not to acknowledge or silence alerts, or give them a role without `alerts:write`. In the API, `ack.paused` is gone.
 
 ## 0.3.0
 
