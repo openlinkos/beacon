@@ -10,7 +10,7 @@ import (
 )
 
 // The pages people open from the chat (internal/web): an alert's page, with its timeline and the
-// sessions on its machines, and each session's replay. They are reached by signed links that the bridge
+// sessions that belong to it, and each session's replay. They are reached by signed links that the bridge
 // builds from public_url, so that a card, a chat message or an API answer can carry one. Without a
 // public URL or a signer there are no links, and everything that would carry one leaves it out.
 

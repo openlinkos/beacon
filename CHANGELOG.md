@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### Fixed
+
+- An alert's timeline, its page and its Feishu card now leave out deployments and sessions that have nothing to do with it, however long it has been firing. The page lists each change once, and a failed callback shows when it failed.
+
 ## 0.3.0
 
 ### rc.74 (2026-12-30)

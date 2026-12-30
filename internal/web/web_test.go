@@ -379,6 +379,32 @@ func TestAlertPage(t *testing.T) {
 	}
 }
 
+// The page has a change once, in the timeline, with what it was about; and says when a callback failed.
+func TestAlertPageListsAChangeOnce(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	if _, err := e.b.RecordChange(t.Context(), store.Change{Source: "ci", Kind: "deploy", Service: "git-example-com", Machine: "edge-1",
+		Summary: "relay 1.4.2", Time: e.now.Add(-15 * time.Minute)}, "ci-token"); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := e.st.Group(e.id)
+	g.Agents = []store.AgentCall{{Hook: "claude-oncall", Kind: "webhook", Event: "firing", Delivery: "d-1", Status: "failed", At: e.now, Done: e.now}}
+	if err := e.st.PutGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	code, body, _ := e.get(e.link(link.AlertPath(e.id)), "")
+	if code != 200 {
+		t.Fatalf("alert page: %d", code)
+	}
+	if n := strings.Count(body, "relay 1.4.2"); n != 1 {
+		t.Errorf("the change is on the page %d times", n)
+	}
+	for _, want := range []string{"Change by ci (Deploy) · git-example-com · edge-1", "Delivery to callback claude-oncall failed at 2026-11-02 10:00:00"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+}
+
 func TestSessionPage(t *testing.T) {
 	e := newEnv(t, i18n.EN)
 	path := link.SessionPath(sessionID)

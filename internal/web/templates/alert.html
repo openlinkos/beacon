@@ -159,15 +159,6 @@
   </section>{{end}}
 
   <section class="ol-panel">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Changes}}</h2></div>
-    {{if .Changes}}<ul class="ol-list">{{range .Changes}}<li>
-      <span class="ol-list-row"><span class="ol-list-title">{{if .Href}}<a href="{{.Href}}" rel="noopener noreferrer">{{.Summary}}</a>{{else}}{{.Summary}}{{end}}</span></span>
-      <span class="ol-list-meta"><span>{{.At}}</span><span>{{.Source}}</span><span>{{.Kind}}</span>{{if .About}}<span>{{.About}}</span>{{end}}</span>
-    </li>{{end}}</ul>
-    {{else}}<div class="ol-panel-body"><p class="ol-hint">{{.L.None}}</p></div>{{end}}
-  </section>
-
-  <section class="ol-panel">
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Labels}}</h2></div>
     <div class="ol-panel-body"><dl class="ol-dl">{{range .Labels}}<dt>{{.K}}</dt><dd class="ol-mono ol-break">{{.V}}</dd>{{end}}</dl></div>
   </section>

@@ -1191,7 +1191,7 @@ components:
               why: {type: string, description: "machine=<name>, of those the reader reaches, failure_domain=<value>, or service"}
         changes:
           type: array
-          description: Change events in the window, those about the group's services or machines first
+          description: "Change events in the window that concern the group or may explain it: those about its services or machines, listed first, and any other from before it started or within 10 minutes after"
           items:
             allOf:
               - {$ref: "#/components/schemas/Change"}
@@ -1220,7 +1220,7 @@ components:
             machines: {type: array, items: {type: string}, description: "The machines the alert's labels name (machine, host, location, failure_domain), and those the catalogue names for its heartbeats"}
             sessions:
               type: array
-              description: "Sessions in the window, which opens before the group started, on those machines, or by the agents that acknowledged the group or left notes; the oldest first"
+              description: "Sessions in the window, which opens before the group started, that belong to it: those on those machines, those of an agent run it started (ALERT/DELIVERY), and those opened within 10 minutes of an acknowledgement or a note by whoever left it; the oldest first"
               items:
                 type: object
                 properties:

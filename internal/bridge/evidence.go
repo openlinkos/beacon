@@ -22,9 +22,11 @@ import (
 )
 
 // The evidence for an alert group, in one answer for an agent: what the probes see at each location and
-// why they fail, the alert groups firing in the same failure domain, the changes around it, and what
-// people and agents have done about it. The window runs from a while before the group started (30
-// minutes unless asked otherwise) to now, or to 30 minutes after the group resolved.
+// why they fail, the alert groups firing in the same failure domain, the changes that may explain it, and
+// what people and agents have done about it. The window runs from a while before the group started (30
+// minutes unless asked otherwise) to now, or to 30 minutes after the group resolved. An alert may fire for
+// weeks, so being in the window makes nothing a part of it: changesAround and relatedSessionRecords say
+// which changes and sessions belong to it. All of a period is in the timeline of a window.
 
 // RangeQuerier is what the evidence needs of VictoriaMetrics besides the card's instant queries;
 // *vm.Client has it.
@@ -45,6 +47,13 @@ const (
 	maxServices      = 5
 	staleAfter       = 3 * time.Minute // a probe silent this long is stale
 	evidenceTimeout  = 5 * time.Second
+
+	// changeLag is how long after an alert started a change about something else may still be what caused it:
+	// a deployment is told of when it ends, minutes after it began to break things.
+	changeLag = 10 * time.Minute
+	// actSpan is how far from an acknowledgement or a note the sessions of whoever left it are taken for work
+	// on the alert: an acknowledgement says that it begins, a note what it found.
+	actSpan = 10 * time.Minute
 )
 
 // The phases of an alert group's story that a change, a session or a command falls in: before the group
@@ -197,8 +206,9 @@ type RelatedAlert struct {
 	Why       string `json:"why"` // machine=<name>, failure_domain=<value>, or service
 }
 
-// ChangeView is a change event in the window; Related says whether it is about the group's service or
-// one of its machines, Phase whether it came before the group started, while it fired or after.
+// ChangeView is a change event that belongs to the group (changesAround); Related says whether it is about
+// the group's service or one of its machines (empty: it is there for its time), Phase whether it came before
+// the group started, while it fired or after.
 type ChangeView struct {
 	store.Change
 	Related string `json:"related,omitempty"` // service or machine
@@ -214,11 +224,11 @@ type SilenceView struct {
 	EndsAt   time.Time `json:"ends_at"`
 }
 
-// SessionView is a session on one of the group's machines, or by an agent that acted on the group. Page
-// opens its replay in the console. Phase says whether it began before the group started (a
-// possible cause), while it fired or after it resolved. A shell's ShellCommands are the last commands run
-// at its prompt, with their exit statuses, from its transcript (Commands counts them all; get_session
-// has the rest and their output).
+// SessionView is a session on one of the group's machines, or elsewhere in the course of work on the group
+// (relatedSessionRecords). Page opens its replay in the console. Phase says whether it began before the
+// group started (a possible cause), while it fired or after it resolved. A shell's ShellCommands are the last
+// commands run at its prompt, with their exit statuses, from its transcript (Commands counts them all;
+// get_session has the rest and their output).
 type SessionView struct {
 	ID            string         `json:"id"`
 	Agent         string         `json:"agent"`
@@ -230,7 +240,7 @@ type SessionView struct {
 	Ended         *time.Time     `json:"ended,omitempty"`
 	Exit          *int           `json:"exit,omitempty"`
 	Commands      int            `json:"commands,omitempty"` // commands run at an interactive shell's prompt
-	Related       string         `json:"related"`            // machine or agent
+	Related       string         `json:"related"`            // machine, or agent for one on another machine
 	Phase         string         `json:"phase"`              // before, during or after
 	ShellCommands []ShellCommand `json:"shell_commands,omitempty"`
 	Page          string         `json:"page,omitempty"`
@@ -246,7 +256,7 @@ type ShellCommand struct {
 
 // Done is what was done about the group. Machines are those its labels name and those the catalogue
 // names for its heartbeats, whose sessions in the window (from before the group started) are listed with
-// the sessions of the agents that acknowledged it or left notes.
+// those of the work on it elsewhere (relatedSessionRecords).
 type Done struct {
 	Ack      *store.Ack        `json:"ack,omitempty"`
 	Silences []SilenceView     `json:"silences"`
@@ -771,41 +781,50 @@ func (b *Bridge) linkedMachines(g *store.Group) []string {
 	return slices.Compact(names)
 }
 
-// changesAround lists the change events in the window: those about the group's services or machines
-// first, then the newest.
+// changesAround lists the change events that concern g or may explain it, those about its services or machines
+// first, then the newest. One about its services or machines belongs to it whenever it was made in the window;
+// any other only from before g started, which is what the window opens early for, until changeLag after.
 func (b *Bridge) changesAround(g *store.Group, w Window, machines []string) []ChangeView {
-	svcs := b.groupServices(g)
-	out := []ChangeView{}
-	for _, c := range b.d.Store.Changes(store.ChangeFilter{From: w.From, To: w.To, Limit: 500}) {
-		v := ChangeView{Change: c, Phase: phase(g, c.Time)}
+	svcs, until := b.groupServices(g), g.StartsAt.Add(changeLag)
+	related := func(c store.Change) string {
 		switch {
 		case c.Service != "" && slices.Contains(svcs, c.Service):
-			v.Related = "service"
+			return "service"
 		case c.Machine != "" && slices.Contains(machines, c.Machine):
-			v.Related = "machine"
+			return "machine"
 		}
-		out = append(out, v)
+		return ""
+	}
+	out := []ChangeView{}
+	for _, c := range b.d.Store.Changes(store.ChangeFilter{From: w.From, To: w.To, Limit: 500, Keep: func(c store.Change) bool {
+		return !c.Time.After(until) || related(c) != ""
+	}}) {
+		out = append(out, ChangeView{Change: c, Related: related(c), Phase: phase(g, c.Time)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Related != "" && out[j].Related == "" })
 	return out[:min(len(out), maxListed)]
 }
 
-// actors are the tokens that acknowledged g or left notes on it: agents whose sessions belong to it.
-func actors(g *store.Group) []string {
-	var out []string
+// act is an acknowledgement of an alert group or a note on it: who left it, and when.
+type act struct {
+	by string
+	at time.Time
+}
+
+// acts are the acknowledgement of g with a token, and the notes on it.
+func acts(g *store.Group) []act {
+	var out []act
 	if g.Ack != nil && (g.Ack.Via == "api" || g.Ack.Via == "mcp") {
-		out = append(out, g.Ack.By)
+		out = append(out, act{g.Ack.By, g.Ack.At})
 	}
 	for _, n := range g.Notes {
-		if !slices.Contains(out, n.By) {
-			out = append(out, n.By)
-		}
+		out = append(out, act{n.By, n.At})
 	}
 	return out
 }
 
-// sessions lists the latest sessions in the window, which opens before g started, on g's machines or by
-// the agents that acted on it, the oldest first.
+// sessions lists the latest sessions that belong to g in the window, which opens before g started: those on
+// its machines, and those of the work on it elsewhere (relatedSessionRecords); the oldest first.
 func (b *Bridge) sessions(g *store.Group, w Window, machines []string, access *store.SessionAccess) []SessionView {
 	rs := b.relatedSessionRecords(g, w, machines, access)
 	out := make([]SessionView, 0, len(rs))
@@ -826,13 +845,27 @@ func (b *Bridge) sessions(g *store.Group, w Window, machines []string, access *s
 	return out
 }
 
+// relatedSessionRecords are the sessions in the window that belong to g, as access lets its reader see them:
+// those on g's machines, whoever opened them; those of an agent run that g started (ALERT/DELIVERY), wherever
+// they went; and those opened within actSpan of an acknowledgement or a note by whoever left it. The last are
+// for an agent that acknowledges over the API and then works over plain SSH, which names no run. What the same
+// agent does hours later, or in a run that another alert started, is other work.
 func (b *Bridge) relatedSessionRecords(g *store.Group, w Window, machines []string, access *store.SessionAccess) []store.SessionRecord {
-	who := actors(g)
-	if len(machines) == 0 && len(who) == 0 {
+	by := acts(g)
+	if len(machines) == 0 && len(by) == 0 && len(g.Agents) == 0 { // no agent was called, so no run is g's
 		return nil
 	}
+	belongs := func(r store.SessionRecord) bool {
+		if slices.Contains(machines, r.Machine) {
+			return true
+		}
+		if alert, _, ok := strings.Cut(r.Run, "/"); ok {
+			return alert == g.ID
+		}
+		return slices.ContainsFunc(by, func(a act) bool { return a.by == r.Agent && r.Started.Sub(a.at).Abs() <= actSpan })
+	}
 	rs := b.d.Store.SessionsBetween(w.From, w.To, 1000, func(r store.SessionRecord) bool {
-		return (slices.Contains(machines, r.Machine) || slices.Contains(who, r.Agent)) && (access == nil || access.Visible(r))
+		return belongs(r) && (access == nil || access.Visible(r))
 	})
 	return keepSessions(rs, g.StartsAt, machines)
 }

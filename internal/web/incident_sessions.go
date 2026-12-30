@@ -4,8 +4,8 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 )
 
-// incidentSessions are the sessions on the alert's machines and by the agents that acted on it, with a
-// line that counts them.
+// incidentSessions are the sessions that belong to the alert, as its timeline has them, with a line that
+// counts them.
 func (s *Server) incidentSessions(ev bridge.Evidence, a access) ([]sessionRow, string) {
 	views := ev.Done.Sessions
 	rows := s.sessions(views, a)

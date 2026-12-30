@@ -13,8 +13,8 @@ import (
 
 // Change events are what changed around an alert: deployments, Flux reconciliations, configuration
 // changes. Senders (CI, Flux, scripts) post them to the gateway with a changes:write token; the evidence
-// and the timeline of an alert show those around it. They are data, like metrics: kept for
-// changes.keep, not echoed to the chat; who posted each is kept with it.
+// and the timeline of an alert show those that concern it or may explain it (changesAround). They are data,
+// like metrics: kept for changes.keep, not echoed to the chat; who posted each is kept with it.
 
 var (
 	sourceRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`)

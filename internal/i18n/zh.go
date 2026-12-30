@@ -125,6 +125,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Alert delivered to callback %s":                      "告警已发送给 %s",
 	"Recovery notice delivered to callback %s":            "恢复通知已发送给 %s",
 	"Delivery to callback %s failed":                      "发送给 %s 失败",
+	"Delivery to callback %s failed at %s":                "%[2]s 发送给 %[1]s 失败",
 	"Delivery to callback %s pending":                     "等待发送给 %s",
 	"Alert response":                                      "告警处置",
 	"Awaiting human acknowledgement":                      "等待认领",
