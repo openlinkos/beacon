@@ -23,7 +23,7 @@ import type { Collection, Folder, Item, ItemType, Passkey, TOTPCode } from './sh
 
 type Activity = { time: string; actor: string; via: string; action: string; detail?: string; reason?: string; machine?: string }
 
-// vaultActionWords names what was done to an item, as its activity and the timeline say it.
+// vaultActionWords names what was done to an item, as its activity and the operation log say it.
 export const vaultActionWords: Record<string, string> = {
   'vault.item.create': msg('Item created'),
   'vault.item.update': msg('Item changed'),

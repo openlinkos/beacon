@@ -1,5 +1,5 @@
 // Self-healing in words: what a healing rule or a person had done about an alert (the alert's agents in the API, and
-// the timeline's events of the kind job), how it went and why not. A run of a saved job is told by its codes
+// its record's events of the kind job), how it went and why not. A run of a saved job is told by its codes
 // (internal/bridge/healing.go), whose sentences for the chat and the shared page are in healing_words.go; a
 // callback by whether it was reached and what its agent's run reported.
 import { answer } from './callback'
@@ -80,7 +80,7 @@ export function callReason(t: T, c: Outcome): string {
 
 export type JobEvent = { rule?: string; rule_name?: string; by?: string; target_name?: string; result?: string; machines?: string[]; failure_reason?: string; text?: string }
 
-// jobEventText says a run on a timeline: who or what ran which job, and how it went.
+// jobEventText says a run in an alert's record: who or what ran which job, and how it went.
 export function jobEventText(t: T, e: JobEvent): { title: string; detail: string } {
   const job = e.target_name ?? ''
   const rule = e.rule_name || e.rule

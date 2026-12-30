@@ -121,6 +121,17 @@ export function Only({ on, onChange, children }: { on: boolean; onChange: (on: b
   return <button type="button" className={'filter-chip' + (on ? ' active' : '')} aria-pressed={on} onClick={() => onChange(!on)}>{children}</button>
 }
 
+// FilterBy is a value of an unfolded record, in its words, that filters the list by it; pressed again, it stops.
+export function FilterBy({ name, value, code }: { name: string; value: string; code?: boolean }) {
+  const { t } = useI18n()
+  const on = useQueryParam(name) === value
+  return (
+    <button type="button" className="link-button" aria-pressed={on} title={on ? t('Clear filter') : t('Filter by {what}', { what: value })} onClick={() => setFilter({ [name]: on ? null : value })}>
+      {code ? <code>{value}</code> : value}
+    </button>
+  )
+}
+
 // ClearFilters is at the end of the row while something narrows the list.
 export function ClearFilters({ count, onClear }: { count: number; onClear: () => void }) {
   const { t } = useI18n()

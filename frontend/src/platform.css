@@ -165,11 +165,6 @@ form:has(> .settings-save) :is(input, select, textarea) { scroll-margin-bottom: 
 .hook-generated { display: flex; flex-direction: column; gap: 6px; }
 .hook-generated p { margin: 0; }
 
-/* ---- the timeline's filters */
-.tl-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
-.tl-filters label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
-.tl-kinds { display: flex; flex-wrap: wrap; }
-
 /* ---- two-factor sign-in */
 .qr-block { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
 .qr-code { flex: none; width: 176px; height: 176px; border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--border); }

@@ -14,11 +14,12 @@ import type { I18n } from '../../lib/i18n'
 import { href, Link, navigate, useQueryParam } from '../../lib/router'
 import { viaText } from '../../lib/words'
 import {
-  Choose, ClearFilters, DataTable, ExportCSV, Moment, NoRecords, Only, openRow, PAGE, PageHeader, Pager, SearchRecords, setFilter, TimeRange, useAsked, useFilters, usePaged, useTimeRange, Who,
+  Choose, ClearFilters, DataTable, ExportCSV, FilterBy, Moment, NoRecords, Only, openRow, PAGE, PageHeader, Pager, SearchRecords, setFilter, TimeRange, useAsked, useFilters, usePaged, useTimeRange, Who,
 } from '../../ui'
 import type { Column } from '../../ui'
-import { CommandOutput, FileDiff } from '../platform/timeline'
-import { TargetFilter, useTargets, WhoFilter } from './filters'
+import { CommandOutput } from './command-output'
+import { FileDiff } from './file-diff'
+import { RunFilter, TargetFilter, useTargets, WhoFilter } from './filters'
 import { Target, useEngines } from './marks'
 import { SessionPage } from './sessions'
 import { enc } from './types'
@@ -60,13 +61,14 @@ function SessionFact({ id, state, from }: { id: string; state?: CommandRecord['s
 
 // ---- commands
 
-const commandFilters = ['range', 'from', 'to', 'person', 'actor', 'machine', 'account', 'kind', 'result']
+const commandFilters = ['range', 'from', 'to', 'person', 'actor', 'machine', 'account', 'kind', 'result', 'run', 'alert']
 
 // useCommandQuery is what the list asks for. What jobs ran is in their run history and what Beacon ran for a page of
-// its own is no one's command: both are left out unless the kind is asked for by name.
+// its own is no one's command: both are left out unless the kind is asked for by name. Of one agent run, or of an
+// alert's, the list has what their jobs ran too.
 function useCommandQuery(machine?: string) {
-  const asked = useAsked('q', 'person', 'actor', 'machine', 'account', 'kind', 'result')
-  return { ...asked, ...(machine && { machine }), ...useTimeRange(), exclude: asked.kind ? '' : 'job,beacon' }
+  const asked = useAsked('q', 'person', 'actor', 'machine', 'account', 'kind', 'result', 'run', 'alert')
+  return { ...asked, ...(machine && { machine }), ...useTimeRange(), exclude: asked.kind ? '' : asked.run || asked.alert ? 'beacon' : 'job,beacon' }
 }
 
 export function CommandRecordsPage({ session }: { session?: string }) {
@@ -125,6 +127,7 @@ export function CommandTable({ machine: of, from = '/commands' }: { machine?: st
         <Choose label={t('Account')} value={account} choices={[{ options: [...names].sort().map(a => [a, a]) }]} onChange={v => setFilter({ account: v })} />
         {!of?.startsWith('database:') && <Choose label={t('Kind')} value={kind} choices={[{ options: kinds }]} onChange={v => setFilter({ kind: v })} />}
         <Only on={query.result === 'failed'} onChange={on => setFilter({ result: on ? 'failed' : null })}>{t('Failed only')}</Only>
+        <RunFilter />
         <ClearFilters count={count} onClear={clear} />
       </>}
       expand={c => <CommandDetail c={c} from={from} />} unfolded={open || undefined}
@@ -167,6 +170,7 @@ export function CommandDetail({ c, from }: { c: CommandRecord; from?: string }) 
     c.rows !== undefined && [t('Rows'), format.number(c.rows)],
     !!c.prepared && [t('Parameters'), t('Not recorded')],
     !!c.secrets?.length && [t('Vault items'), <UsedItems secrets={c.secrets} />],
+    from && !!c.run && [t('Agent run'), <FilterBy name="run" value={c.run} code />],
     from && !!c.reason && [t('Reason'), <span className="pre-wrap">{c.reason}</span>],
     from && !gone && !isOpen(c) && c.recording_available === false && [t('Replay'), t('Not recorded')],
   ] as ([string, ReactNode] | false | '' | undefined)[]).filter(x => !!x)
@@ -184,7 +188,7 @@ export function CommandDetail({ c, from }: { c: CommandRecord; from?: string }) 
 
 // ---- file transfers
 
-const transferFilters = ['range', 'from', 'to', 'person', 'actor', 'machine', 'operation', 'result']
+const transferFilters = ['range', 'from', 'to', 'person', 'actor', 'machine', 'operation', 'result', 'run', 'alert']
 const operations = ['upload', 'download', 'rename', 'remove', 'mkdir', 'rmdir', 'chmod', 'attributes', 'symlink', 'hardlink', 'copy']
 
 // setsAttributes says whether x is a line of its own for what was set on a file. What a client set on a file it uploaded
@@ -227,7 +231,7 @@ export function TransferTable({ rows }: { rows: TransferRecord[] }) {
 
 export function TransfersPage({ session }: { session?: string }) {
   const { t, format } = useI18n()
-  const asked = useAsked('q', 'person', 'actor', 'machine', 'operation', 'result')
+  const asked = useAsked('q', 'person', 'actor', 'machine', 'operation', 'result', 'run', 'alert')
   const query = { ...asked, ...useTimeRange() }
   const open = useQueryParam('record')
   const list = usePaged<{ transfers: TransferRecord[] }>('/file-transfers', query)
@@ -245,6 +249,7 @@ export function TransfersPage({ session }: { session?: string }) {
           <TargetFilter targets={targets} />
           <Choose label={t('Operation')} value={asked.operation} choices={[{ options: operations.map(o => [o, operationText[o]]) }]} onChange={v => setFilter({ operation: v })} />
           <Choose label={t('Result')} value={asked.result} choices={[{ options: Object.entries(resultText) }]} onChange={v => setFilter({ result: v })} />
+          <RunFilter />
           <ClearFilters count={count} onClear={clear} />
         </>}
         expand={x => <TransferDetail x={x} from="/file-transfers" />} unfolded={open || undefined}
@@ -291,6 +296,7 @@ function TransferDetail({ x, from }: { x: TransferRecord; from?: string }) {
         {!x.diff && x.sha256_after && <div><dt>{x.sha256_before ? t('after') : 'SHA-256'}</dt><dd className="mono-text" title={x.sha256_after}>{x.sha256_after.slice(0, 16)}…</dd></div>}
         {!x.diff && x.diff_omitted && <div><dd className="muted-text">{omitted[x.diff_omitted] ?? x.diff_omitted}</dd></div>}
         <div><dt>{t('Through')}</dt><dd>{transferWords(t).protocolText[x.protocol] ?? x.protocol}</dd></div>
+        {from && x.run && <div><dt>{t('Agent run')}</dt><dd><FilterBy name="run" value={x.run} code /></dd></div>}
         {from && <SessionFact id={x.session} state={x.session_state} from={from} />}
       </dl>
     </>

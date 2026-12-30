@@ -759,7 +759,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Your role cannot see clusters":                          "你的角色不能查看集群",
 	"You have no access to a cluster":                        "你还没有可用的集群",
 	"Your role cannot change SSH access":                     "你的角色不能修改 SSH 访问",
-	"Your role cannot see the timeline":                      "你的角色不能查看时间线",
 	"No page at this address":                                "这个地址没有页面",
 	"System theme":                                           "跟随系统主题",
 	"Nothing here":                                           "暂无内容",

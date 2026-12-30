@@ -1,7 +1,7 @@
 // The console's shared components. Areas import from here; their styles are in src/styles, and each
 // area's own in its file (access.css, monitoring.css, vault.css, platform.css, overview.css).
 export { DataTable, Filters } from './DataTable'
-export { Choose, ClearFilters, Moment, NoRecords, Only, PAGE, Pager, SearchRecords, setFilter, TimeRange, useAsked, useFilters, usePaged, useTimeRange } from './RecordFilters'
+export { Choose, ClearFilters, FilterBy, Moment, NoRecords, Only, PAGE, Pager, SearchRecords, setFilter, TimeRange, useAsked, useFilters, usePaged, useTimeRange } from './RecordFilters'
 export type { Choices } from './RecordFilters'
 export type { Column } from './DataTable'
 export { Dialog, Modal, useAsk, useConfirm } from './Modal'
