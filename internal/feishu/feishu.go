@@ -212,6 +212,14 @@ func dispatch(verificationToken, encryptKey string, h Handler) *dispatcher.Event
 				return nil, errors.New("card callback without an operator or action")
 			}
 			a := Action{OpenID: ev.Event.Operator.OpenID, Value: ev.Event.Action.Value, Form: ev.Event.Action.FormValue}
+			if o := ev.Event.Action.Option; o != "" { // what was chosen in a list (Select)
+				v := make(map[string]any, len(a.Value)+1)
+				for k, x := range a.Value {
+					v[k] = x
+				}
+				v["d"] = o
+				a.Value = v
+			}
 			if ev.Event.Context != nil {
 				a.MessageID = ev.Event.Context.OpenMessageID
 			}

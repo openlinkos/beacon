@@ -310,6 +310,8 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 		els = append(els, feishu.Markdown("<font color='grey'>"+strings.Join(state, "\n")+"</font>"))
 	}
 	els = append(els, b.agentBlock(g), b.sessionsBlock(sessions), b.notesBlock(g))
+	// What opens a page looks like a link, not like the buttons that act. They are buttons all the same: the card's
+	// markdown holds no link, so that none can come from an alert's text.
 	var links []map[string]any
 	if timelineURL != "" {
 		links = append(links, feishu.LinkButton(b.t("View timeline"), timelineURL))
@@ -323,14 +325,12 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	if u := b.link(b.d.Config.Links.GrafanaService, g); u != "" {
 		links = append(links, feishu.LinkButton(b.t("Open dashboard"), u))
 	}
+	linkLine := feishu.Row(links...)
 	if firing {
-		val := func(a string, extra ...string) map[string]any {
+		val := func(a string) map[string]any {
 			v := map[string]any{"a": a, "g": g.ID}
 			if g.Episode != "" {
 				v["e"] = g.Episode
-			}
-			if len(extra) == 2 {
-				v[extra[0]] = extra[1]
 			}
 			return v
 		}
@@ -339,17 +339,15 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 			acts = append(acts, feishu.Button(b.t("Acknowledge"), "primary_filled", val("ack")))
 		}
 		if !g.Silence.Pauses(now) { // a person may still silence what an agent has
-			acts = append(acts,
-				feishu.Button(b.t("Silence 1h"), "default", val("silence", "d", "1h")),
-				feishu.Button(b.t("Silence 4h"), "default", val("silence", "d", "4h")),
-				feishu.Button(b.t("Silence 24h"), "default", val("silence", "d", "24h")))
+			acts = append(acts, feishu.Select(b.t("Silence"), [][2]string{
+				{b.t("1 hour"), "1h"}, {b.t("4 hours"), "4h"}, {b.t("24 hours"), "24h"}}, val("silence")))
 		}
-		els = append(els, feishu.Hr(), feishu.Row(acts...), feishu.Row(links...)) // what acts apart from what opens a page
+		els = append(els, feishu.Hr(), feishu.Row(acts...), linkLine)
 		if !g.Ack.StopsEscalation() {
 			els = append(els, feishu.NoteForm("ack_note", b.t("What are you doing about it?"), b.t("Acknowledge with note"), val("note")))
 		}
-	} else if len(links) > 0 {
-		els = append(els, feishu.Hr(), feishu.Row(links...))
+	} else if linkLine != nil {
+		els = append(els, feishu.Hr(), linkLine)
 	}
 	return feishu.NewCard(feishu.Header(b.title(g), subtitle, colour, tags...), els...)
 }

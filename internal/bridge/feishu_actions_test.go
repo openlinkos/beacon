@@ -86,6 +86,9 @@ func feishuCardCallback(t *testing.T, b *Bridge, messageID string, value map[str
 		"operator": map[string]any{"open_id": "ou_a"},
 		"action":   map[string]any{"value": value, "form_value": map[string]string{"note": "Following up on the earlier alert."}},
 	}
+	if value["a"] == "silence" && value["d"] == nil { // chosen in the card's list, as Feishu sends it
+		event["action"].(map[string]any)["option"] = "1h"
+	}
 	if messageID != "" {
 		event["context"] = map[string]any{"open_message_id": messageID}
 	}

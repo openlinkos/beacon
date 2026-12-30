@@ -264,7 +264,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Silence ended":                              "静默结束",
 	"Severity raised":                            "严重级别升高",
 	"Alert added":                                "新增告警",
-	"Acknowledgement ended":                      "认领到期",
+	"Acknowledgement ended":                      "认领已失效",
 	"New: %s":                                    "新增：%s",
 	"Severity raised from %s to %s":              "严重级别从%s升为%s",
 	"{from} to {to}":                             "从{from}升为{to}",
@@ -346,6 +346,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"What happened": "经过",
 	"Silence":       "静默",
 	"24 hours":      "24 小时",
+	"4 hours":       "4 小时",
 	"Note":          "备注",
 	// machines and the pause switch
 	"Address":              "地址",

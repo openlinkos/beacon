@@ -4,6 +4,12 @@
 
 ## 0.3.0
 
+### rc.74 (2026-12-30)
+
+#### New
+
+- A Feishu alert card has fewer buttons. **Silence** is one list with 1, 4 and 24 hours, and what opens a page (the timeline, the runbook) looks like a link, so that **Acknowledge** stands out on a phone.
+
 ### rc.73 (2026-12-30)
 
 #### Fixed
