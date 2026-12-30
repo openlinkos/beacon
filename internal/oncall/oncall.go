@@ -80,7 +80,6 @@ type Payload struct {
 	Links struct {
 		Alert    string `json:"alert"`
 		Evidence string `json:"evidence"`
-		Timeline string `json:"timeline"`
 		MCP      string `json:"mcp"`
 		Runbook  string `json:"runbook"`
 	} `json:"links"`
@@ -530,7 +529,6 @@ func Environment(p Payload) []string {
 		{"BEACON_ALERT_STATUS", p.Alert.Status},
 		{"BEACON_ALERT_URL", p.Links.Alert},
 		{"BEACON_EVIDENCE_URL", p.Links.Evidence},
-		{"BEACON_TIMELINE_URL", p.Links.Timeline},
 		{"BEACON_MCP_URL", p.Links.MCP},
 		{"BEACON_RUNBOOK_URL", link(p.Links.Runbook)},
 		{"BEACON_RUN", run},

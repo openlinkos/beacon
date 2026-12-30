@@ -14,6 +14,7 @@
 
 - 读取告警的脚本和 Agent 需要调整。在 `GET /api/v1/alerts/{id}` 和 `get_alert` 的返回结果里，`timeline` 改为 `record`，列出告警自身的事件，`evidence.changes` 改为 `evidence.changes_before`。告警开始之后的变更，用 `GET /api/v1/changes` 按服务或机器查询。
 - 告警里的会话（`evidence.done.sessions`）只包含由它启动的 Agent 运行，每个会话都带有 `run`。全部会话用 `GET /api/v1/sessions` 查询。
+- 告警的 HTTP 回调、操作回调和自愈作业的输入里不再有 `links.timeline`，`beacon-oncall` 也不再设置 `BEACON_TIMELINE_URL`。用到它们的程序，请改为从 `links.alert`（`BEACON_ALERT_URL`）读取告警。要持续读取成员和 Agent 的操作，请在会话、命令记录、文件传输和操作日志里使用 `after`，见[说明](https://beacon.openlinkos.com/zh/reference/webhooks#after)。
 
 ## 0.3.0
 

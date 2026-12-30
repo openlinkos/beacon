@@ -26,7 +26,7 @@ type AgentCallback struct {
 	SetBy   string    `json:"set_by"`
 	SetAt   time.Time `json:"set_at"`
 
-	After string `json:"after"` // the place it was sent everything up to: TimelinePage.Resume
+	After string `json:"after"` // the place it was sent everything up to: the Resume of its last call
 
 	LastAt      time.Time `json:"last_at,omitzero"`      // of the last call that was answered well
 	FailedSince time.Time `json:"failed_since,omitzero"` // of the first call that failed since; zero: none

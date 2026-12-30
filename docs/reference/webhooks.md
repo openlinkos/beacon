@@ -93,7 +93,7 @@ A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` i
     "runbook": "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ServiceDown.md",
     "page": "https://beacon.example.com/link/…"
   },
-  "hint": "This alert group fired. Get its evidence and its record in one call: …",
+  "hint": "This alert group fired. Get its evidence and record in one call: …",
   "untrusted": {"fields": ["alert.title", "alert.labels"], "note": "…"}
 }
 ```
@@ -104,7 +104,7 @@ A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` i
 | `at` | When it happened. Refuse one that is old |
 | `hook` | The rule's `id` |
 | `alert` | `id`, `status`, `severity`, `title`, `description`, `service` (`services` when there are several), the common `labels`, how many `alerts` fire, `raised_by`, `starts_at` and `resolved_at` |
-| `links.alert` | The alert with its evidence and response record, for a token with `status:read`. `evidence` and `timeline` are the same address |
+| `links.alert` | The alert with its evidence and response record, for a token with `status:read`. `evidence` is the same address |
 | `links.mcp` | Beacon's MCP endpoint |
 | `links.runbook`, `links.dashboard` | From the settings or the rule engine's alert |
 | `links.page` | A signed link to the alert's page that needs no sign-in |
@@ -141,7 +141,7 @@ An agent's activity callback sends it what people and agents do, as it is record
   ],
   "more": false,
   "resume": "eyJjIjo0MTJ9",
-  "links": {"timeline": "https://beacon.example.com/api/v1/timeline?after=…", "mcp": "https://beacon.example.com/mcp"},
+  "links": {"mcp": "https://beacon.example.com/mcp"},
   "hint": "People and agents did this since the last call. …",
   "untrusted": {"fields": ["events[].by", "events[].text"], "note": "…"}
 }
@@ -150,9 +150,9 @@ An agent's activity callback sends it what people and agents do, as it is record
 | Field | What it is |
 | --- | --- |
 | `event` | `activity`, or `test` for **Send a test**: answer `2xx` and run nothing |
-| `events` | At most 100, oldest first, as `GET /api/v1/timeline` gives them |
+| `events` | At most 100, oldest first. [Each one](#events) is a command, a session or another record |
 | `more` | More is recorded already. The next call has it |
-| `resume` | Where the call ended. `after` in the [timeline](api.md#timeline) continues there |
+| `resume` | Where this call ended and the next one goes on |
 | `hint`, `untrusted`, `links.mcp` | As [above](#the-payload) |
 
 | Kind | What is sent |
@@ -170,9 +170,26 @@ An agent's activity callback sends it what people and agents do, as it is record
 - A call that fails is repeated as [above](#delivery-and-retries), then every 5 minutes until it succeeds, so nothing is skipped. The chat is told once.
 - There are no calls while the agent is disabled or has no token, key or sign-in that works. They go on afterwards where they stopped.
 
+### Events {#events}
+
+An event leaves out the fields it has no value for.
+
+| Field | What it is |
+| --- | --- |
+| `at`, `kind` | When it happened, and `command`, `sql`, `kube` (a request to a cluster), `session`, `file`, `secret`, `config` (settings, people and permissions) or `sign_in` |
+| `by`, `via` | Who did it, and how, such as `ssh`, `mcp` or `console` |
+| `machine`, `target` | The machine it was done on. For anything else, such as a cluster, a database or an agent, `target` names it |
+| `type` | The kind of session, what was done with the file, or the action as in the operation log |
+| `text`, `summary` | The command, the path or the details, and the whole event in one line |
+| `result`, `exit` | How it went, and a command's exit code |
+| `run`, `reason` | The agent's run and its reason, as the agent gave them |
+| `session`, `command`, `transfer`, `audit` | The numbers to read more with: `get_session` takes the first three, `audit` is the entry in the operation log |
+
 ### Read on from a place {#after}
 
-`after` on the timeline, the audit log and the commands returns what was recorded since, oldest first, and a new `resume`. Records count from when they were written, so a command that ran for an hour is not missed. An RFC 3339 time works for the first request: from then on, use `resume`, because a command that began before that time and ended after it is only found with `resume`.
+An agent can also ask for what is new. With `after`, the [sessions](api.md#sessions), the [command records](api.md#command-records), the file transfers, the operation log and the sign-ins return what was recorded since, oldest first, and a `resume` for the next request. Each list has its own `resume`, and a call's does not work there.
+
+Begin with an RFC 3339 time and use `resume` from then on. Records count from when they were written, so with `resume` a command that ran for an hour is not missed, while a time leaves it out when it began before.
 
 ## Check the signature {#checking-the-signature}
 
@@ -231,7 +248,7 @@ The program used in [Let an agent handle alerts](../guide/agent-alerts.md). `bea
 | `401` | The signature is wrong, or the delivery is older than 15 minutes |
 | `503` | 32 programs wait already, or it is stopping. Beacon tries again |
 
-The program finds the alert in its environment: `BEACON_EVENT`, `BEACON_DELIVERY`, `BEACON_HOOK`, `BEACON_RUN`, `BEACON_ALERT_ID`, `BEACON_ALERT_TITLE`, `BEACON_ALERT_SERVICE`, `BEACON_ALERT_SEVERITY`, `BEACON_ALERT_STATUS`, `BEACON_ALERT_URL`, `BEACON_EVIDENCE_URL`, `BEACON_TIMELINE_URL`, `BEACON_MCP_URL` and `BEACON_RUNBOOK_URL`.
+The program finds the alert in its environment: `BEACON_EVENT`, `BEACON_DELIVERY`, `BEACON_HOOK`, `BEACON_RUN`, `BEACON_ALERT_ID`, `BEACON_ALERT_TITLE`, `BEACON_ALERT_SERVICE`, `BEACON_ALERT_SEVERITY`, `BEACON_ALERT_STATUS`, `BEACON_ALERT_URL`, `BEACON_EVIDENCE_URL`, `BEACON_MCP_URL` and `BEACON_RUNBOOK_URL`.
 
 The scripts `claude-code.sh` and `codex.sh` let the agent use Beacon's tools and nothing on its own computer. They read:
 
@@ -257,7 +274,7 @@ If you write your own receiver, it sends `PUT /api/v1/alerts/{id}/agent-runs/{de
 
 ## Change events {#changes}
 
-A deployment or a change of configuration notifies nobody. An alert shows the changes from 30 minutes before it started to 10 minutes after, those to its own `service` or `machine` first.
+A deployment or a change of configuration notifies nobody. An alert that starts in the 30 minutes after it, or started up to 10 minutes before it, shows it under **Changes before it started**.
 
 ```bash
 docker compose exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d

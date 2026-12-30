@@ -8,10 +8,10 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
-// The order things were recorded in, for a reader that comes back for what it has not seen (the lists'
-// after). A record of the events logs has its sequence number; what a record says began can lie long
-// before it was written, so a place in time is not enough. Sessions are rows, so the order they were
-// recorded in is kept beside them.
+// The order things were recorded in, for a reader that comes back for what it has not seen: an agent's
+// activity callback, or whoever reads a list with after. A record of the events logs has its sequence number;
+// what a record says began can lie long before it was written, so a place in time is not enough. Sessions are
+// rows, so the order they were recorded in is kept beside them.
 
 // bucketSessionOrder has the ids of the sessions under the number each was recorded with, the newest
 // maxSessionOrder of them.
@@ -103,8 +103,10 @@ func (s *Store) Recorded() (Place, error) {
 		}
 		*l.at = head
 	}
-	var err error
-	p.Sessions, err = s.SessionHead()
+	err := s.db.View(func(tx kv.Tx) error {
+		p.Sessions = tx.Sequence(bucketSessionOrder)
+		return nil
+	})
 	return p, err
 }
 
@@ -123,35 +125,8 @@ func (s *Store) RecordedBefore(from time.Time) (Place, error) {
 		}
 		*l.at = at
 	}
-	var err error
-	p.Sessions, err = s.SessionBefore(from)
-	return p, err
-}
-
-// AuditHead is the sequence number of the operation log's last entry; CommandHead, TransferHead, SignInHead
-// and SessionHead are those of the last command record, file transfer, sign-in and session. AuditBefore and
-// the others are the numbers before everything of from or later, as RecordedBefore says.
-func (s *Store) AuditHead() (uint64, error)    { return s.audit.Head() }
-func (s *Store) CommandHead() (uint64, error)  { return s.cmds.Head() }
-func (s *Store) TransferHead() (uint64, error) { return s.moves.Head() }
-func (s *Store) SignInHead() (uint64, error)   { return s.signIns.Head() }
-
-func (s *Store) SessionHead() (n uint64, err error) {
-	err = s.db.View(func(tx kv.Tx) error {
-		n = tx.Sequence(bucketSessionOrder)
-		return nil
-	})
-	return n, err
-}
-
-func (s *Store) AuditBefore(from time.Time) (uint64, error)    { return s.audit.Before(from) }
-func (s *Store) CommandBefore(from time.Time) (uint64, error)  { return s.cmds.Before(from) }
-func (s *Store) TransferBefore(from time.Time) (uint64, error) { return s.moves.Before(from) }
-func (s *Store) SignInBefore(from time.Time) (uint64, error)   { return s.signIns.Before(from) }
-
-func (s *Store) SessionBefore(from time.Time) (n uint64, err error) {
-	err = s.db.View(func(tx kv.Tx) error {
-		n = tx.Sequence(bucketSessionOrder)
+	err := s.db.View(func(tx kv.Tx) error {
+		p.Sessions = tx.Sequence(bucketSessionOrder)
 		tx.Range(bucketSessionOrder, kv.Range{Reverse: true}, func(k, id []byte) bool {
 			var r SessionRecord
 			if decodeKey(tx, bucketSessions, id, &r) {
@@ -159,12 +134,21 @@ func (s *Store) SessionBefore(from time.Time) (n uint64, err error) {
 					return false
 				}
 				if !r.Started.Before(from) {
-					n = binary.BigEndian.Uint64(k) - 1
+					p.Sessions = binary.BigEndian.Uint64(k) - 1
 				}
 			}
 			return true
 		})
 		return nil
 	})
-	return n, err
+	return p, err
 }
+
+// AuditHead is the sequence number of the operation log's last entry, and CommandHead of the last command
+// record. AuditBefore and CommandBefore are the numbers before everything of from or later, as
+// RecordedBefore says.
+func (s *Store) AuditHead() (uint64, error)   { return s.audit.Head() }
+func (s *Store) CommandHead() (uint64, error) { return s.cmds.Head() }
+
+func (s *Store) AuditBefore(from time.Time) (uint64, error)   { return s.audit.Before(from) }
+func (s *Store) CommandBefore(from time.Time) (uint64, error) { return s.cmds.Before(from) }

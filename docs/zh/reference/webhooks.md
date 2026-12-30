@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-40295476
+sourceHash: sha256-f1382268
 ---
 
 # Webhook
@@ -97,7 +97,7 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
     "runbook": "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ServiceDown.md",
     "page": "https://beacon.example.com/link/…"
   },
-  "hint": "This alert group fired. Get its evidence and its record in one call: …",
+  "hint": "This alert group fired. Get its evidence and record in one call: …",
   "untrusted": {"fields": ["alert.title", "alert.labels"], "note": "…"}
 }
 ```
@@ -108,7 +108,7 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `at` | 发生的时间，可以用来拒绝过旧的调用 |
 | `hook` | 规则的 `id` |
 | `alert` | `id`、`status`、`severity`、`title`、`description`、`service`（多个时是 `services`）、共同的 `labels`、触发中的告警数 `alerts`、`raised_by`、`starts_at` 和 `resolved_at` |
-| `links.alert` | 告警的详情和处理记录，需要 `status:read` 令牌。`evidence` 和 `timeline` 是同一个地址 |
+| `links.alert` | 告警的诊断信息和处理记录，需要 `status:read` 令牌。`evidence` 是同一个地址 |
 | `links.mcp` | Beacon 的 MCP 地址 |
 | `links.runbook`、`links.dashboard` | 来自设置，或规则引擎发来的告警 |
 | `links.page` | 告警页面的签名链接，不用登录 |
@@ -145,7 +145,7 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
   ],
   "more": false,
   "resume": "eyJjIjo0MTJ9",
-  "links": {"timeline": "https://beacon.example.com/api/v1/timeline?after=…", "mcp": "https://beacon.example.com/mcp"},
+  "links": {"mcp": "https://beacon.example.com/mcp"},
   "hint": "People and agents did this since the last call. …",
   "untrusted": {"fields": ["events[].by", "events[].text"], "note": "…"}
 }
@@ -154,9 +154,9 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | 字段 | 含义 |
 | --- | --- |
 | `event` | `activity`。点**发送测试**时为 `test`，返回 `2xx` 即可，不要运行程序 |
-| `events` | 最多 100 条，从早到晚排列，格式与 `GET /api/v1/timeline` 相同 |
+| `events` | 最多 100 条，从早到晚排列，每条的内容见[记录的字段](#events) |
 | `more` | 还有更多记录，会在下一次发送 |
-| `resume` | 这次结束的位置。在[时间线](api.md#timeline)里作为 `after` 传入，就从这里继续 |
+| `resume` | 这次结束的位置，下一次发送从这里继续 |
 | `hint`、`untrusted`、`links.mcp` | 与[上面](#the-payload)相同 |
 
 | 类型 | 发送的内容 |
@@ -174,9 +174,26 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 - 发送失败时先按[上面](#delivery-and-retries)的方式重试，之后每 5 分钟重试一次，直到成功，不会遗漏。失败会在聊天里通知一次。
 - Agent 停用后，或者没有可用的令牌、密钥和登录时，不会发送。恢复后从停止的位置继续。
 
+### 记录的字段 {#events}
+
+没有值的字段不会出现。
+
+| 字段 | 含义 |
+| --- | --- |
+| `at`、`kind` | 时间和类别：`command`、`sql`、`kube`（对集群的请求）、`session`、`file`、`secret`、`config`（设置、成员和权限）或 `sign_in` |
+| `by`、`via` | 操作人和途径，例如 `ssh`、`mcp`、`console` |
+| `machine`、`target` | 在哪台机器上操作。操作的是集群、数据库、Agent 等其他对象时，写在 `target` 里 |
+| `type` | 会话的类型、文件的操作方式，或操作日志里的动作 |
+| `text`、`summary` | 命令、文件路径或详情；整条记录的一句话摘要 |
+| `result`、`exit` | 结果；命令的退出码 |
+| `run`、`reason` | 属于 Agent 的哪一次运行，以及 Agent 写明的原因 |
+| `session`、`command`、`transfer`、`audit` | 查看详情用的编号。前三个用于 `get_session`，`audit` 是操作日志里的编号 |
+
 ### 从指定位置继续读取 {#after}
 
-时间线、操作日志和命令记录都支持 `after`，返回这个位置之后的记录，从早到晚排列，并给出新的 `resume`。位置按记录写入的先后计算，所以运行一小时的命令也不会遗漏。第一次可以用 RFC 3339 时间，之后请用 `resume`：在这个时间之前开始、之后才结束的命令，只有用 `resume` 才能读到。
+Agent 也可以自己定时读取新的记录。[会话](api.md#sessions)、[命令记录](api.md#command-records)、文件传输、操作日志和登录日志都支持 `after`，返回这个位置之后的记录，从早到晚排列，并给出下一次用的 `resume`。每个列表的 `resume` 只能用于这个列表，回调里的 `resume` 不能用在这里。
+
+第一次传入 RFC 3339 时间，之后用 `resume`。位置按记录写入的先后计算，用 `resume` 不会遗漏运行一小时的命令；只用时间，会漏掉在这个时间之前开始的命令。
 
 ## 校验签名 {#checking-the-signature}
 
@@ -235,7 +252,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 | `401` | 签名错误，或调用已超过 15 分钟 |
 | `503` | 已有 32 个在排队，或正在停止。Beacon 会重试 |
 
-程序可以从环境变量读取告警：`BEACON_EVENT`、`BEACON_DELIVERY`、`BEACON_HOOK`、`BEACON_RUN`、`BEACON_ALERT_ID`、`BEACON_ALERT_TITLE`、`BEACON_ALERT_SERVICE`、`BEACON_ALERT_SEVERITY`、`BEACON_ALERT_STATUS`、`BEACON_ALERT_URL`、`BEACON_EVIDENCE_URL`、`BEACON_TIMELINE_URL`、`BEACON_MCP_URL` 和 `BEACON_RUNBOOK_URL`。
+程序可以从环境变量读取告警：`BEACON_EVENT`、`BEACON_DELIVERY`、`BEACON_HOOK`、`BEACON_RUN`、`BEACON_ALERT_ID`、`BEACON_ALERT_TITLE`、`BEACON_ALERT_SERVICE`、`BEACON_ALERT_SEVERITY`、`BEACON_ALERT_STATUS`、`BEACON_ALERT_URL`、`BEACON_EVIDENCE_URL`、`BEACON_MCP_URL` 和 `BEACON_RUNBOOK_URL`。
 
 `claude-code.sh` 和 `codex.sh` 启动的 Agent 只能用 Beacon 的工具，不能操作自己所在的电脑。这两个脚本读取下面的变量：
 
@@ -261,7 +278,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 
 ## 变更事件 {#changes}
 
-部署和配置修改不会通知任何人。告警会列出开始前 30 分钟到开始后 10 分钟之间的变更，同一 `service` 或 `machine` 的排在前面。
+部署和配置修改不会通知任何人。在它之后 30 分钟内或之前 10 分钟内开始的告警，会在**告警前的变更**里显示它。
 
 ```bash
 docker compose exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d

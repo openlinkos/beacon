@@ -135,9 +135,12 @@ func TestActivityCallback(t *testing.T) {
 	e.command("alice / builder", "edge-2", "rm -rf /srv\x1b[31m\u202e", now)
 	e.Bridge.CallBackNow()
 	p := e.to.got[0]
-	if p.Event != "activity" || p.Agent != "watcher" || p.Resume == "" || p.More || !strings.Contains(p.Links.Timeline, "after=") ||
+	if p.Event != "activity" || p.Agent != "watcher" || p.Resume == "" || p.More || !strings.HasSuffix(p.Links.MCP, "/mcp") ||
 		!slices.Contains(p.Untrusted.Fields, "events[].text") {
 		t.Fatalf("payload %+v", p)
+	}
+	if bytes.Contains(e.to.bodies[0], []byte("timeline")) {
+		t.Fatalf("it speaks of a timeline: %s", e.to.bodies[0])
 	}
 	if got := e.to.calls(); len(got) != 1 || !slices.Equal(got[0], []string{"command make", "command rm -rf /srv"}) {
 		t.Fatalf("called with %q", got)

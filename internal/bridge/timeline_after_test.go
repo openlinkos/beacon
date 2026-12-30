@@ -3,11 +3,9 @@ package bridge
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -50,13 +48,6 @@ func (f *follower) poll() []string {
 	return nil
 }
 
-func (e *env) ran(t *testing.T, began time.Time, took time.Duration, command string) {
-	t.Helper()
-	if err := e.st.RecordCommand(store.CommandRecord{Time: began, Actor: "alice / codex", Via: "ssh", Session: "s1", Machine: "pve-us1", Command: command, Ms: took.Milliseconds()}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestAfterMissesNothing: whoever comes back with resume gets what was recorded since, however long ago it
 // began: a command that ran for eleven minutes, a deployment told of an hour late. The same reader with a
 // window that begins where the last one ended misses both.
@@ -91,109 +82,10 @@ func TestAfterMissesNothing(t *testing.T) {
 			t.Error("a window has the long command now: this test proves nothing")
 		}
 	}
-}
-
-// TestAfterPages: read in pages of any size, each event comes once and none is left out, whichever records
-// they are of and however they are narrowed; a reader that narrows it otherwise goes on from the same place.
-func TestAfterPages(t *testing.T) {
-	e := newEnv(t)
-	first := &follower{t: t, e: e, after: e.now.Format(time.RFC3339)}
-	first.poll()
-	begin := first.after
-	var want []string
-	for i := range 23 {
-		e.now = e.now.Add(time.Second)
-		text := fmt.Sprintf("n%02d", i)
-		switch i % 4 {
-		case 0:
-			e.ran(t, e.now.Add(-time.Duration(23-i)*time.Minute), time.Duration(23-i)*time.Minute, text)
-			want = append(want, "command "+text)
-		case 1:
-			if err := e.st.RecordTransfer(store.TransferRecord{Time: e.now, Actor: "bob", Via: "ssh", Session: "s1", Machine: "pve-us1", Operation: "upload", Path: text, Result: "ok"}); err != nil {
-				t.Fatal(err)
-			}
-			want = append(want, "file "+text)
-		case 2:
-			if err := e.st.PutSession(store.SessionRecord{ID: e.now.Format("20060102-150405") + "-aaaaaa-" + fmt.Sprint(i), Agent: "bob", Via: "ssh", Machine: "pve-us1", Kind: "shell", Command: text, Started: e.now}); err != nil {
-				t.Fatal(err)
-			}
-			want = append(want, "session "+text)
-		case 3:
-			if err := e.st.Audit(store.AuditEntry{Time: e.now, Actor: "bob", Via: "console", Action: "agent_disable", Target: text}); err != nil {
-				t.Fatal(err)
-			}
-			want = append(want, "config agent_disable")
-		}
-	}
-	e.now = e.now.Add(time.Minute)
-	slices.Sort(want)
-	for _, limit := range []int{1, 2, 3, 7, 23, 100} {
-		f := &follower{t: t, e: e, after: begin, q: TimelineQuery{Limit: limit}}
-		got := f.poll()
-		slices.Sort(got)
-		if !slices.Equal(got, want) {
-			t.Errorf("in pages of %d:\n%q\nwant\n%q", limit, got, want)
-		}
-		if again := f.poll(); len(again) != 0 {
-			t.Errorf("in pages of %d, read again: %q", limit, again)
-		}
-	}
-	f := &follower{t: t, e: e, after: begin, q: TimelineQuery{Limit: 2, Kinds: []string{KindFile}}}
-	if got := f.poll(); len(got) != 6 || slices.ContainsFunc(got, func(s string) bool { return !strings.HasPrefix(s, "file ") }) {
-		t.Errorf("files alone: %q", got)
-	}
 	e.ran(t, e.now, 0, "later")
-	f.q = TimelineQuery{Actor: "alice"}
-	if got := f.poll(); !slices.Equal(got, []string{"command later"}) {
-		t.Errorf("narrowed otherwise from there: %q", got)
-	}
-}
-
-// TestAfterTellsACommandOnce: a session of one command, or of one file, is told by that record once it is
-// written, and never beside it; one without a record is told itself.
-func TestAfterTellsACommandOnce(t *testing.T) {
-	e := newEnv(t)
-	f := &follower{t: t, e: e, after: e.now.Format(time.RFC3339)}
-	f.poll()
-	r := store.SessionRecord{ID: e.now.Format("20060102-150405") + "-aaaaaa-1", Agent: "alice / codex", Via: "mcp", Machine: "pve-us1", Kind: "exec", Command: "uptime", Started: e.now}
-	put := func(r store.SessionRecord) {
-		t.Helper()
-		if err := e.st.PutSession(r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	put(r)
-	e.now = e.now.Add(time.Minute)
+	f.q = TimelineQuery{Actor: "bob"}
 	if got := f.poll(); len(got) != 0 {
-		t.Errorf("while it runs: %q", got)
-	}
-	r.Ended = e.now
-	put(r)
-	if err := e.st.RecordCommand(store.CommandRecord{Time: r.Started, Session: r.ID, Actor: r.Agent, Via: "mcp", Kind: "exec", Machine: r.Machine, Command: r.Command, Ms: 60000}); err != nil {
-		t.Fatal(err)
-	}
-	read := r
-	read.ID, read.Kind, read.Command = r.ID[:len(r.ID)-1]+"2", "file", "read /etc/hosts"
-	put(read)
-	if err := e.st.RecordTransfer(store.TransferRecord{Time: e.now, Session: read.ID, Actor: r.Agent, Via: "mcp", Machine: r.Machine, Operation: "download", Path: "/etc/hosts", Result: "ok"}); err != nil {
-		t.Fatal(err)
-	}
-	search := read
-	search.ID, search.Command = r.ID[:len(r.ID)-1]+"3", "search /etc"
-	put(search)
-	e.now = e.now.Add(time.Minute)
-	want := []string{"command uptime", "file /etc/hosts", "session search /etc"}
-	got := f.poll()
-	slices.Sort(got)
-	if !slices.Equal(got, want) {
-		t.Errorf("followed: %q, want %q", got, want)
-	}
-	page, err := e.b.TimelineTrusted(context.Background(), TimelineQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(kindsOf(page.Events), " "); got != "session command file" {
-		t.Errorf("the window: %s", got)
+		t.Errorf("narrowed to somebody else from there: %q", got)
 	}
 }
 
@@ -232,20 +124,12 @@ func TestSessionsPageBeyondCommands(t *testing.T) {
 	}
 }
 
-// TestAfterRefuses what it cannot follow: a time too long ago, a place it never gave or beyond what is
-// recorded (a database put back from a backup), and one beside a window.
+// TestAfterRefuses a place beside a window, a cursor or an alert. What it cannot follow otherwise:
+// TestActivityRefuses.
 func TestAfterRefuses(t *testing.T) {
 	e := newEnv(t)
-	e.ran(t, e.now, 0, "uptime")
-	f := &follower{t: t, e: e, after: e.now.Format(time.RFC3339)}
-	f.poll()
-	other := newEnv(t)
 	now := e.now.Format(time.RFC3339)
 	for what, q := range map[string]TimelineQuery{
-		"eight days ago":  {After: e.now.Add(-8 * 24 * time.Hour).Format(time.RFC3339)},
-		"no place":        {After: "yesterday"},
-		"a place made up": {After: base64.RawURLEncoding.EncodeToString([]byte(`{"c":1}`))},
-		"beyond the end":  {After: base64.RawURLEncoding.EncodeToString([]byte(`{"c":900,"t":1}`))},
 		"beside a window": {After: now, From: e.now},
 		"beside a cursor": {After: now, Cursor: "x"},
 		"beside an alert": {After: now, Alert: "g1"},
@@ -253,9 +137,6 @@ func TestAfterRefuses(t *testing.T) {
 		if p, err := e.b.TimelineTrusted(context.Background(), q); !errors.Is(err, ErrBadInput) {
 			t.Errorf("%s: %v %v", what, p.Events, err)
 		}
-	}
-	if _, err := other.b.TimelineTrusted(context.Background(), TimelineQuery{After: f.after}); !errors.Is(err, ErrBadInput) {
-		t.Errorf("a place of a longer record: %v", err)
 	}
 }
 

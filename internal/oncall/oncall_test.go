@@ -70,7 +70,6 @@ func payload(delivery, event string, at time.Time) []byte {
 		"links": map[string]string{
 			"alert":    "https://status.example.com/api/v1/alerts/0cdfbada62dd",
 			"evidence": "https://status.example.com/api/v1/alerts/0cdfbada62dd/evidence",
-			"timeline": "https://status.example.com/api/v1/alerts/0cdfbada62dd/timeline",
 			"mcp":      "https://status.example.com/mcp",
 		},
 		"hint": "This alert group fired.",
@@ -254,7 +253,6 @@ func TestEnvironment(t *testing.T) {
 		"BEACON_ALERT_SEVERITY=critical", "BEACON_ALERT_STATUS=firing",
 		"BEACON_ALERT_URL=https://status.example.com/api/v1/alerts/0cdfbada62dd",
 		"BEACON_EVIDENCE_URL=https://status.example.com/api/v1/alerts/0cdfbada62dd/evidence",
-		"BEACON_TIMELINE_URL=https://status.example.com/api/v1/alerts/0cdfbada62dd/timeline",
 		"BEACON_MCP_URL=https://status.example.com/mcp",
 		"BEACON_RUNBOOK_URL=https://github.com/example/ops/blob/main/runbooks/ServiceDown.md",
 		"BEACON_RUN=0cdfbada62dd/9f3c", // what the agent passes back as its run
@@ -266,7 +264,7 @@ func TestEnvironment(t *testing.T) {
 	var q Payload
 	q.Alert.Services = []string{"a", "b"}
 	got := Environment(q)
-	if len(got) != len(want) || got[5] != "BEACON_ALERT_SERVICE=a,b" || got[12] != "BEACON_RUNBOOK_URL=" {
+	if len(got) != len(want) || got[5] != "BEACON_ALERT_SERVICE=a,b" || got[11] != "BEACON_RUNBOOK_URL=" {
 		t.Errorf("sparse payload: %v", got)
 	}
 }
@@ -286,7 +284,7 @@ func TestRunbookIsALink(t *testing.T) {
 	} {
 		var p Payload
 		p.Links.Runbook = runbook
-		if got := Environment(p)[12]; got != "BEACON_RUNBOOK_URL="+want {
+		if got := Environment(p)[11]; got != "BEACON_RUNBOOK_URL="+want {
 			t.Errorf("%q: %s", runbook, got)
 		}
 	}
