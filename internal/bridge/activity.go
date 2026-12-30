@@ -23,9 +23,9 @@ import (
 
 // The activity callback of an agent: what people and agents do, sent to an agent that supervises them as it
 // is recorded, by the signed call an alert's HTTP callback makes. Each call has the events recorded since the
-// last one that was answered well, read as the agent itself would read them in the timeline (TimelineQuery's
-// After), so it holds nothing the agent may not read and skips nothing. What the agent did itself is left
-// out, or each run it starts would call it again.
+// last one that was answered well, read as the agent itself may read them (activity_read.go), so it holds
+// nothing the agent may not read and skips nothing. What the agent did itself is left out, or each run it
+// starts would call it again.
 //
 // The calls are made by the instance that leads, one at a time for each agent. One that fails is tried again
 // with the backoff of an alert's callback, and after that every few minutes for as long as it takes. While
@@ -55,7 +55,7 @@ const (
 // ActivityKinds are what an activity callback can be sent.
 var ActivityKinds = []string{ActivityCommand, ActivitySession, ActivityFile, ActivitySecret, ActivityAccess, ActivityAgent, ActivitySignIn}
 
-// activityReads are the timeline's kinds each is read from.
+// activityReads are the kinds of events each is read from.
 var activityReads = map[string][]string{
 	ActivityCommand: {KindCommand, KindSQL, KindKube}, ActivitySession: {KindSession}, ActivityFile: {KindFile}, ActivitySecret: {KindSecret},
 	ActivityAccess: {KindConfig, KindSecret}, ActivityAgent: {KindConfig}, ActivitySignIn: {KindSignIn},
@@ -235,7 +235,7 @@ func (b *Bridge) SetCallback(ctx context.Context, who Actor, agent string, in Ca
 	case secret != "" && (len(secret) < minSecret || len(secret) > maxSecret || strings.ContainsFunc(secret, func(r rune) bool { return r <= ' ' || r > '~' })):
 		return CallbackSet{}, fmt.Errorf("%w: secret is %d to %d printable characters without spaces", ErrBadInput, minSecret, maxSecret)
 	}
-	here, err := b.TimelineTrusted(ctx, TimelineQuery{After: b.now().UTC().Format(time.RFC3339Nano), Limit: 1})
+	here, err := b.readActivity(ctx, nil, b.now().UTC().Format(time.RFC3339Nano), nil, 1)
 	if err != nil {
 		return CallbackSet{}, err
 	}
@@ -492,13 +492,13 @@ func (b *Bridge) nextCall(ctx context.Context, c store.AgentCallback, s *calling
 	reads = slices.Compact(reads)
 	after := s.after
 	for range activityPages {
-		page, err := b.TimelineRecords(ctx, p, TimelineQuery{After: after, Kinds: reads, Limit: activityPage})
+		page, err := b.readActivity(ctx, &p, after, reads, activityPage)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, false
 			}
 			b.d.Log.Warn("activity callback: the records could not be read from where it was; it goes on with what is recorded from now on", "agent", c.Agent, "err", err)
-			here, err := b.TimelineTrusted(ctx, TimelineQuery{After: b.now().UTC().Format(time.RFC3339Nano), Limit: 1})
+			here, err := b.readActivity(ctx, nil, b.now().UTC().Format(time.RFC3339Nano), nil, 1)
 			if err != nil {
 				return nil, false
 			}
@@ -523,7 +523,7 @@ var timelineReaders = []string{"status:read", "sessions:read", "machines:ssh", "
 
 // activityCall is the call that carries events, read at page: the one that failed when that one carried the
 // first of these, all of them.
-func (b *Bridge) activityCall(c store.AgentCallback, s *calling, events []Event, page TimelinePage) *activityCall {
+func (b *Bridge) activityCall(c store.AgentCallback, s *calling, events []Event, page activityBatch) *activityCall {
 	call := &activityCall{delivery: newDelivery(), resume: page.Resume}
 	for _, e := range events {
 		raw, _ := json.Marshal(e)
