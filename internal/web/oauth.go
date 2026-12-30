@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,20 +71,25 @@ type consentConfirm struct {
 	CodeSent string
 }
 
-var consentTmpl = parse("consent.html")
+var (
+	consentTmpl = parse("consent.html")
+	leaveTmpl   = parse("leave.html")
+)
 
-// hostRe is what the consent page's Content-Security-Policy takes from a redirect URI: an origin of
-// plain host characters, nothing that could end the directive.
-var hostRe = regexp.MustCompile(`^(https|http)://[A-Za-z0-9.\-]+(:[0-9]{1,5})?$|^http://\[::1\](:[0-9]{1,5})?$`)
+// leavePage sends the browser on to a client, at To, by itself and with a link.
+type leavePage struct {
+	shell
+	To, Continue string
+}
 
-// consentCSP lets the consent form lead to the client's redirect URI: browsers hold the redirect that
-// answers a form to the page's form-action.
-func consentCSP(w http.ResponseWriter, q oauth.Request) {
-	origin := q.FormAction()
-	if !hostRe.MatchString(origin) {
-		return
-	}
-	w.Header().Set("Content-Security-Policy", strings.Replace(CSP, "form-action 'self'", "form-action 'self' "+origin, 1))
+// leave answers the consent form by sending the browser on to the client: to is the client's registered redirect
+// URI, checked by Parse, with the code or the error. It is a page and not a redirect, for browsers (Chrome and
+// Safari) hold every redirect that follows a form to the form-action of the form's page, and a client's address may
+// redirect once more, to a host Beacon cannot know: the browser would stop there, the form still on the screen.
+// Going on from a page is no form's navigation. The URL holds the code, so nothing keeps the page (renderStatus),
+// and the browser's history has the client's in its place.
+func (s *Server) leave(w http.ResponseWriter, q oauth.Request, to string) {
+	s.renderStatus(w, http.StatusOK, leaveTmpl, leavePage{shell: s.bare(s.t("Returning to %s…", q.ClientName)), To: to, Continue: s.t("Continue")})
 }
 
 func (s *Server) oauthBroken(w http.ResponseWriter, r *http.Request, p *oauth.Problem) {
@@ -120,7 +124,12 @@ func (s *Server) consentLabels() consentLabels {
 // otherwise it shows the person a page and sends nothing anywhere.
 func (s *Server) oauthProblem(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, p *oauth.Problem) {
 	if p.Redirect != "" && s.allowedBefore(v, q.ClientID) {
-		http.Redirect(w, r, p.RedirectURL(s.OAuth.Issuer(r)), http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse, of a client the person allowed
+		to := p.RedirectURL(s.OAuth.Issuer(r))
+		if r.Method == http.MethodPost {
+			s.leave(w, q, to)
+			return
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse, of a client the person allowed
 		return
 	}
 	s.oauthBroken(w, r, p)
@@ -293,7 +302,7 @@ func (s *Server) consentProvenance(page *consentPage, q oauth.Request) {
 		page.Provenance = s.t("This client registered at %s and chose its name itself. Allow only a sign-in you started yourself.", s.clock(q.Registered))
 	}
 	if !q.RedirectLocal() {
-		page.RedirectWarning = s.t("This signs in the website %s, not a program on this computer. Allow it only if you trust that site.", q.FormAction())
+		page.RedirectWarning = s.t("This signs in the website %s, not a program on this computer. Allow it only if you trust that site.", q.RedirectOrigin())
 	}
 }
 
@@ -303,7 +312,7 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 		About: s.t("It signs in as an agent, which has an identity of its own and acts for you within what you allow."),
 		New:   c.As == asNew, AgentName: c.Name, Roles: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), Error: c.Problem, Confirm: c.Confirm,
 		SignedInAs: s.t("Signed in as %s (%s).", v.Account.DisplayName, v.Account.Username),
-		Return:     s.t("You go back to %s afterwards.", q.FormAction())}
+		Return:     s.t("You go back to %s afterwards.", q.RedirectOrigin())}
 	s.consentProvenance(&page, q)
 	page.CSRF = v.Session.CSRF
 	for k, vals := range q.Fields() {
@@ -333,7 +342,6 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 		}
 		page.Durations = append(page.Durations, option{Value: strconv.Itoa(i), Label: label, Selected: i == c.Duration})
 	}
-	consentCSP(w, q)
 	s.renderStatus(w, status, consentTmpl, page)
 }
 
@@ -380,9 +388,8 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	}
 	f := r.PostForm
 	if f.Get("decision") != "allow" {
-		consentCSP(w, q)
 		_ = s.Store.Audit(store.AuditEntry{Time: s.now(), Actor: v.name(), Via: "console", Action: "oauth_deny", Detail: q.ClientName})
-		http.Redirect(w, r, s.OAuth.Denied(r, q), http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse
+		s.leave(w, q, s.OAuth.Denied(r, q))
 		return
 	}
 	c := consentChoice{As: f.Get("as"), Name: strings.TrimSpace(f.Get("agent")), Preset: f.Get("preset"), Machines: store.AllAccess()}
@@ -461,8 +468,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		again(http.StatusInternalServerError, s.t("That did not work: see the log."))
 		return
 	}
-	consentCSP(w, q)
-	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse
+	s.leave(w, q, to)
 }
 
 // confirmed takes the password, and the code, that the form asked for again, for this session as the console

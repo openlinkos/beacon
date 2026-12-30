@@ -69,8 +69,8 @@ func TestDisabledAgentKeepsItsSignIn(t *testing.T) {
 	}
 	form.Set("as", "test-client")
 	form.Set("duration", "1")
-	if code, body, hd := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "disabled") {
-		t.Errorf("allowing a client to act as it: %d %q %s", code, hd.Get("Location"), body)
+	if code, body, hd := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || sentTo(body, hd) != "" || !strings.Contains(body, "disabled") {
+		t.Errorf("allowing a client to act as it: %d %s", code, body)
 	}
 
 	set(false)

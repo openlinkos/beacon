@@ -55,9 +55,9 @@ func TestAuthorizeErrorsRedirectOnlyToAllowedClients(t *testing.T) {
 		form.Set(m[1], html.UnescapeString(m[2]))
 	}
 	form.Set("decision", "deny")
-	if code, _, hd := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), landing+"?") ||
-		!strings.Contains(hd.Get("Location"), "error=access_denied") {
-		t.Errorf("deny: %d %q", code, hd.Get("Location"))
+	if code, page, hd := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusOK || !strings.HasPrefix(sentTo(page, hd), landing+"?") ||
+		!strings.Contains(sentTo(page, hd), "error=access_denied") {
+		t.Errorf("deny: %d %q", code, sentTo(page, hd))
 	}
 	// a broken form posted by bob, signed in, for a client he never allowed: Beacon's page
 	broken := url.Values{}
@@ -66,8 +66,8 @@ func TestAuthorizeErrorsRedirectOnlyToAllowedClients(t *testing.T) {
 	}
 	broken.Del("response_type")
 	broken.Set("decision", "allow")
-	if code, _, hd := br.do(http.MethodPost, "/oauth/authorize", broken); code != http.StatusBadRequest || hd.Get("Location") != "" {
-		t.Errorf("a broken form for a client bob never allowed: %d %q", code, hd.Get("Location"))
+	if code, page, hd := br.do(http.MethodPost, "/oauth/authorize", broken); code != http.StatusBadRequest || sentTo(page, hd) != "" {
+		t.Errorf("a broken form for a client bob never allowed: %d %q", code, sentTo(page, hd))
 	}
 
 	// once bob has allowed it, its errors go back to it
@@ -80,6 +80,11 @@ func TestAuthorizeErrorsRedirectOnlyToAllowedClients(t *testing.T) {
 	code, _, hd = br.do(http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil)
 	if to, _ := url.Parse(hd.Get("Location")); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), landing) || to.Query().Get("error") != "unsupported_response_type" {
 		t.Errorf("a client bob allowed: %d %q", code, hd.Get("Location"))
+	}
+	broken.Set("csrf", form.Get("csrf"))
+	code, page, hd = br.do(http.MethodPost, "/oauth/authorize", broken)
+	if to, _ := url.Parse(sentTo(page, hd)); code != http.StatusOK || !strings.HasPrefix(sentTo(page, hd), landing) || to.Query().Get("error") != "unsupported_response_type" {
+		t.Errorf("a broken form for a client bob allowed: %d %q", code, sentTo(page, hd))
 	}
 	// alice has not
 	alice := b.browser()

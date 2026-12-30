@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### Fixed
+
+- Signing in from some websites, such as Cursor on the web, no longer stops on the page where you press **Allow**. The browser returns to the website.
+
 ## 0.3.0
 
 ### rc.77 (2026-12-30)

@@ -872,7 +872,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// hostOf is the host of a URL, for the consent page's Content-Security-Policy.
+// hostOf is a URL's origin, as a person reads it.
 func hostOf(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -881,5 +881,5 @@ func hostOf(raw string) string {
 	return u.Scheme + "://" + u.Host
 }
 
-// FormAction is the source the consent page's form may lead to: the client's redirect URI's origin.
-func (q Request) FormAction() string { return hostOf(q.RedirectURI) }
+// RedirectOrigin is where the answer goes, for the person to read: the origin of the client's redirect URI.
+func (q Request) RedirectOrigin() string { return hostOf(q.RedirectURI) }

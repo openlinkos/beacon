@@ -66,7 +66,7 @@ func (br *browser) answer(t *testing.T, c *client, choices url.Values) (int, str
 		form[k] = v
 	}
 	code, body, hd := br.do(http.MethodPost, "/oauth/authorize", form)
-	return code, body, hd.Get("Location")
+	return code, body, sentTo(body, hd)
 }
 
 var host = bridge.Actor{Name: "cli:root", Via: "cli"}
@@ -408,8 +408,8 @@ func TestConsentIsForTheAgentAsShown(t *testing.T) {
 		form.Set("as", "helper")
 		c.change(b)
 		code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form)
-		if code != http.StatusConflict || hd.Get("Location") != "" || !strings.Contains(page, "Agent helper changed meanwhile.") || !strings.Contains(page, c.says) || chosen(page) != "" {
-			t.Errorf("%s: %d %q %s", what, code, hd.Get("Location"), page)
+		if code != http.StatusConflict || sentTo(page, hd) != "" || !strings.Contains(page, "Agent helper changed meanwhile.") || !strings.Contains(page, c.says) || chosen(page) != "" {
+			t.Errorf("%s: %d %s", what, code, page)
 		}
 		if a, _ := b.env.Store.Agent("helper"); len(b.env.Store.Grants("")) != 0 || a.Client != "" {
 			t.Errorf("%s: the client has a sign-in", what)
@@ -419,7 +419,7 @@ func TestConsentIsForTheAgentAsShown(t *testing.T) {
 			form.Set(m[1], html.UnescapeString(m[2]))
 		}
 		form.Set("as", "helper")
-		if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther || !strings.Contains(hd.Get("Location"), "code=") {
+		if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusOK || !strings.Contains(sentTo(page, hd), "code=") {
 			t.Errorf("%s, once it was read: %d %s", what, code, page)
 		}
 	}

@@ -759,6 +759,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Nothing found":                                          "无结果",
 	"Valid for":                                              "有效期",
 	"You go back to %s afterwards.":                          "完成后返回 %s。",
+	"Returning to %s…":                                       "正在返回 %s…",
 	"The request is invalid: sign in again from the client.": "请求无效，请从客户端重新登录。",
 	"Unknown client: it must register, or name its metadata document, first.": "未知客户端：它须先注册，或提供元数据文档。",
 	"The client asked to return you to an address it did not register.":       "客户端要求返回到一个它没有登记的地址。",
