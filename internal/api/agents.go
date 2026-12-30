@@ -44,7 +44,7 @@ type agentBody struct {
 	Scopes        []string  `json:"scopes"`
 	MachineAccess *string   `json:"machine_access"`
 	Machines      *[]string `json:"machines"`
-	Expires       string    `json:"expires"`
+	Expires       string    `json:"expires"`    // ctl.ParseTTL
 	Disabled      *bool     `json:"disabled"`   // of a change
 	Directory     *bool     `json:"directory"`  // of a change
 	Until         *string   `json:"until"`      // when the agent ends, RFC 3339; "" for no end
@@ -224,7 +224,7 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request, who bridge.
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
 }
 
-// newAgentToken gives an agent another token: {expires} (such as 90d; 30 days by default). The secret is
+// newAgentToken gives an agent another token: {expires} (such as 90d, or never; 30 days by default). The secret is
 // in the answer, shown this once, with snippets that use it.
 func (s *Server) newAgentToken(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {

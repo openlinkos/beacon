@@ -135,7 +135,7 @@ func (s *Server) allowedBefore(v *viewer, clientID string) bool {
 	now := s.now()
 	for _, a := range s.Store.Agents(v.Account.Username) {
 		for _, g := range s.Store.Grants(a.Name) {
-			if g.Client == clientID && now.Before(g.Expires) {
+			if g.Client == clientID && !g.Expired(now) {
 				return true
 			}
 		}
@@ -255,8 +255,8 @@ func (s *Server) expectedAgent(v *viewer, q oauth.Request) (store.Agent, bool) {
 
 // credentialed reports whether some credential of the agent works at now.
 func (s *Server) credentialed(agent string, now time.Time) bool {
-	return slices.ContainsFunc(s.Store.AgentTokens(agent), func(t store.Token) bool { return now.Before(t.Expires) }) ||
-		slices.ContainsFunc(s.Store.Grants(agent), func(g store.Grant) bool { return now.Before(g.Expires) })
+	return slices.ContainsFunc(s.Store.AgentTokens(agent), func(t store.Token) bool { return !t.Expired(now) }) ||
+		slices.ContainsFunc(s.Store.Grants(agent), func(g store.Grant) bool { return !g.Expired(now) })
 }
 
 // newAgentName is a name for a new agent after base that no agent has: base; base-username when someone
@@ -328,8 +328,11 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 	slices.SortFunc(page.Machines, func(a, b option) int { return strings.Compare(a.Value, b.Value) })
 	for i, d := range oauth.Durations {
 		label := s.t("%d days", int(d.Hours()/24))
-		if d.Hours() == 24 {
+		switch d {
+		case 24 * time.Hour:
 			label = s.t("1 day")
+		case store.NoEnd:
+			label = s.t("No end")
 		}
 		page.Durations = append(page.Durations, option{Value: strconv.Itoa(i), Label: label, Selected: i == c.Duration})
 	}
@@ -440,7 +443,10 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		}
 		who.Recent = true
 	}
-	until := s.now().Add(oauth.Durations[i])
+	var until time.Time // without an end
+	if d := oauth.Durations[i]; d != store.NoEnd {
+		until = s.now().Add(d)
+	}
 	var a store.Agent
 	if c.As == asNew {
 		a, err = s.Bridge.OAuthAgent(r.Context(), who, q.ClientID, q.ClientName, c.Name, c.Preset, c.Machines, until)

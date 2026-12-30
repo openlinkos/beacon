@@ -482,7 +482,7 @@ func principalIn(tx kv.Tx, key, cred string, since, now time.Time) (Principal, b
 		return personPrincipal(tx, a, now), true
 	case SubjectToken:
 		var t Token
-		if !decodeKey(tx, bucketTokens, []byte(sub.Name), &t) || t.Agent != "" || !now.Before(t.Expires) {
+		if !decodeKey(tx, bucketTokens, []byte(sub.Name), &t) || t.Agent != "" || t.Expired(now) {
 			return Principal{}, false
 		}
 		return resolveRules(tx, Principal{Token: t.Name, Scopes: slices.Clone(t.Scopes), Expires: t.Expires}, now, []accessLayer{layerFor(tx, key, now)}), true
@@ -490,13 +490,13 @@ func principalIn(tx kv.Tx, key, cred string, since, now time.Time) (Principal, b
 		with, ok := SubjectOf(cred)
 		if ok && with.Kind == SubjectToken {
 			var t Token
-			if !decodeKey(tx, bucketTokens, []byte(with.Name), &t) || t.Agent != sub.Name || !now.Before(t.Expires) || t.Created.After(since) {
+			if !decodeKey(tx, bucketTokens, []byte(with.Name), &t) || t.Agent != sub.Name || t.Expired(now) || t.Created.After(since) {
 				return Principal{}, false
 			}
 			return agentTokenPrincipal(tx, t, now)
 		}
 		for _, g := range grants(tx, func(g Grant) bool { return cred == "grant:"+g.ID && g.Agent == sub.Name }) {
-			if now.Before(g.Expires) {
+			if !g.Expired(now) {
 				return grantPrincipal(tx, g, now)
 			}
 		}

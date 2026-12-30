@@ -33,7 +33,7 @@ user sign-out NAME                  (their console sessions end; they may sign i
 user remove NAME                    (for good, with their agents and their personal vault)
 ` + userGroupUsage
 
-const agentUsage = `agent add NAME -owner USER [-role readonly|auditor|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE] [-until END]
+const agentUsage = `agent add NAME -owner USER [-role readonly|auditor|oncall|operator|owner] [-machines all|a,b] [-expires 365d|never] [-ssh-key KEY|@FILE] [-until END]
 agent add NAME -owner USER -scopes a,b    (custom scopes, still within USER's role)
 agent list
 ` + agentRoleUsage + `
@@ -292,7 +292,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		fs.StringVar(preset, "preset", "", "the same as -role, its name before")
 		scopes := fs.String("scopes", "", "comma-separated scopes instead of a role (custom), within the owner's role")
 		machines := fs.String("machines", "", "the machines it reaches: all (clusters and databases too), or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
-		expires := fs.String("expires", "365d", "its token's lifetime, such as 90d or 720h")
+		expires := fs.String("expires", "365d", "its token's lifetime, such as 90d or 720h, or never")
 		sshKey := fs.String("ssh-key", "", "a public key for the SSH channel (an authorized_keys line), or @FILE")
 		until := fs.String("until", "", "when the agent ends, with every credential it has: 72h, 90d, 2026-12-31 or an RFC 3339 time; it does not when empty")
 		pos, ok := positional(fs, args[1:])
@@ -328,8 +328,8 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		fmt.Fprintf(stderr, "agent %s (%s, may do %s) made; its token %s expires %s. The secret is shown only now:\n",
-			out.Agent.Actor, out.Agent.Preset, strings.Join(out.Agent.Scopes, ","), out.Token.Name, tokenEnd(out).Local().Format(time.DateOnly))
+		fmt.Fprintf(stderr, "agent %s (%s, may do %s) made; its token %s %s. The secret is shown only now:\n",
+			out.Agent.Actor, out.Agent.Preset, strings.Join(out.Agent.Scopes, ","), out.Token.Name, expiresWords(tokenEnd(out)))
 		fmt.Fprintln(stdout, out.Secret)
 		printConnect(stderr, out)
 		return 0
@@ -410,12 +410,28 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-// tokenEnd is when an agent's new token stops working: with the agent, at the latest.
+// tokenEnd is when an agent's new token stops working: with the agent, at the latest; zero: never.
 func tokenEnd(out bridge.AgentCreated) time.Time {
-	if end := out.Agent.Ends; !end.IsZero() && end.Before(out.Token.Expires) {
+	if end := out.Agent.Ends; !end.IsZero() && (out.Token.Expires.IsZero() || end.Before(out.Token.Expires)) {
 		return end
 	}
 	return out.Token.Expires
+}
+
+// expiresWords says when a token expires, or that it does not.
+func expiresWords(t time.Time) string {
+	if t.IsZero() {
+		return "never expires"
+	}
+	return "expires " + t.Local().Format(time.DateOnly)
+}
+
+// expiryColumn is when a token expires, in a list.
+func expiryColumn(t time.Time) string {
+	if t.IsZero() {
+		return "never"
+	}
+	return t.Format(time.DateOnly)
 }
 
 // printConnect prints what connects an agent just made, for each kind of client: the lines the console's

@@ -72,7 +72,8 @@ func (c OAuthClient) evictable(now time.Time) bool {
 	return c.Used.IsZero() && now.Sub(c.Created) >= ClientFresh && now.Sub(c.Asked) >= ClientFresh
 }
 
-// Grant is what a person allowed an OAuth client: to be one of their agents, Agent, until Expires. It says
+// Grant is what a person allowed an OAuth client: to be one of their agents, Agent, until Expires or, where they
+// chose so, without an end (Endless, with no Expires; Expired tells). It says
 // nothing of its own about what that agent may do, which is read afresh on every request, so that a change of
 // the agent holds for its sign-ins at once. Preset and MachineAccess are a ceiling only sign-ins from before
 // that have, chosen on the consent page of the time: one keeps it until it ends, as the person allowed no
@@ -92,10 +93,14 @@ type Grant struct {
 	Created  time.Time `json:"created"`
 	LastUsed time.Time `json:"last_used,omitzero"`
 	Expires  time.Time `json:"expires"`
+	Endless  bool      `json:"endless,omitempty"`
 	Refresh  string    `json:"refresh,omitempty"`
 	Spent    []string  `json:"spent,omitempty"`
 	Code     string    `json:"code,omitempty"`
 }
+
+// Expired reports whether the grant has expired at now.
+func (g Grant) Expired(now time.Time) bool { return !g.Endless && !now.Before(g.Expires) }
 
 // Issued is what a grant's token request gets: an access token, and a refresh token with offline_access.
 type Issued struct {
@@ -308,7 +313,7 @@ func (s *Store) issue(tx kv.Tx, g *Grant, refresh bool) (Issued, error) {
 		return Issued{}, err
 	}
 	out := Issued{Access: access, AccessExpires: now.Add(AccessTTL)}
-	if g.Expires.Before(out.AccessExpires) {
+	if !g.Endless && g.Expires.Before(out.AccessExpires) {
 		out.AccessExpires = g.Expires
 	}
 	if refresh {
@@ -341,7 +346,10 @@ func (s *Store) CreateGrant(g Grant, offline bool) (Issued, error) {
 	}
 	now := s.now().UTC()
 	g.ID, g.Created, g.LastUsed = id, now, now
-	if !now.Before(g.Expires) {
+	if g.Endless {
+		g.Expires = time.Time{}
+	}
+	if g.Expired(now) {
 		return Issued{}, errors.New("a grant must end in the future")
 	}
 	g.MachineAccess = g.normal()
@@ -437,7 +445,7 @@ func (s *Store) RefreshGrant(refresh, client string) (Issued, error) {
 			replayed, gone = true, g
 			return deleteGrants(tx, now, func(x Grant) bool { return x.ID == g.ID })
 		}
-		if !now.Before(g.Expires) {
+		if g.Expired(now) {
 			_ = deleteGrants(tx, now, func(x Grant) bool { return x.ID == g.ID })
 			return ErrBadGrant
 		}
@@ -561,7 +569,7 @@ func (s *Store) verifyAccess(secret string) (Principal, bool) {
 			return nil
 		}
 		gs := grants(tx, func(x Grant) bool { return x.ID == a.Grant })
-		if len(gs) == 0 || !now.Before(gs[0].Expires) {
+		if len(gs) == 0 || gs[0].Expired(now) {
 			return nil
 		}
 		g = gs[0]

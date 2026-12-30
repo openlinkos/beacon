@@ -59,8 +59,8 @@ const (
 	documentationURL = "https://beacon.openlinkos.com/guide/people"
 )
 
-// Durations are how long a person may allow a client, as the consent page offers them.
-var Durations = []time.Duration{24 * time.Hour, 30 * 24 * time.Hour, 90 * 24 * time.Hour}
+// Durations are how long a person may allow a client, as the consent page offers them: the last without an end.
+var Durations = []time.Duration{24 * time.Hour, 30 * 24 * time.Hour, 90 * 24 * time.Hour, store.NoEnd}
 
 // Server speaks the protocol. PublicURL is the issuer (Beacon's public_url; empty: the request's own
 // scheme and host). Auth counts failed token requests with the API's limits; Fetch fetches client ID
@@ -94,7 +94,7 @@ type pending struct {
 	Agent   string
 	Made    time.Time           // when the agent was made: its name may be given again
 	Access  store.MachineAccess // the most the sign-in reaches (store.Grant)
-	Until   time.Time           // when the grant ends
+	Until   time.Time           // when the grant ends; zero: it does not
 	Expires time.Time           // when the code does
 }
 
@@ -635,7 +635,7 @@ func hashCode(code string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// Code issues the authorization code for an allowed request, to act as agent until the given time, and returns
+// Code issues the authorization code for an allowed request, to act as agent until the given time (zero: without an end), and returns
 // where to send the person: the client's redirect URI with the code, the state and the issuer (RFC 9207).
 func (s *Server) Code(r *http.Request, q Request, agent string, until time.Time) (string, error) {
 	code, err := api.RandomCode()
@@ -810,7 +810,7 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, id string) {
 	// Every grant gets a refresh token, valid as long as the person allowed on the consent page: MCP
 	// clients refresh by themselves, and Claude Code does not ask for offline_access. What it may do is the
 	// agent's, read on every request: the grant holds no copy of it (store.Grant).
-	in, err := s.Store.CreateGrant(store.Grant{Agent: p.Agent, Client: p.ClientID, ClientName: p.ClientName, Scope: scope, MachineAccess: p.Access, Expires: p.Until, Code: h}, true)
+	in, err := s.Store.CreateGrant(store.Grant{Agent: p.Agent, Client: p.ClientID, ClientName: p.ClientName, Scope: scope, MachineAccess: p.Access, Expires: p.Until, Endless: p.Until.IsZero(), Code: h}, true)
 	if errors.Is(err, store.ErrAgentDisabled) {
 		oauthError(w, http.StatusForbidden, "access_denied", err.Error())
 		return

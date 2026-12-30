@@ -303,7 +303,7 @@ func (g *Gate) Reachers(name string) ([]Reacher, error) {
 		}
 	}
 	for _, t := range g.d.Store.Tokens() {
-		if t.Agent == "" && g.now().Before(t.Expires) {
+		if t.Agent == "" && !t.Expired(g.now()) {
 			if p, ok := g.d.Store.TokenPrincipal(t); ok {
 				add("token", p)
 			}

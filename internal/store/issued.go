@@ -59,12 +59,12 @@ func (s *Store) DisabledAgent(secret string) (string, bool) {
 		case strings.HasPrefix(secret, AccessPrefix):
 			var a accessRecord
 			if decodeKey(tx, bucketAccess, []byte(h), &a) && now.Before(a.Expires) {
-				for _, g := range grants(tx, func(g Grant) bool { return g.ID == a.Grant && now.Before(g.Expires) }) {
+				for _, g := range grants(tx, func(g Grant) bool { return g.ID == a.Grant && !g.Expired(now) }) {
 					name = g.Agent
 				}
 			}
 		case strings.HasPrefix(secret, RefreshPrefix):
-			for _, g := range grants(tx, func(g Grant) bool { return g.Refresh == h && now.Before(g.Expires) }) {
+			for _, g := range grants(tx, func(g Grant) bool { return g.Refresh == h && !g.Expired(now) }) {
 				name = g.Agent
 			}
 		}
@@ -90,6 +90,6 @@ func issuedOAuth(tx kv.Tx, secret, h string, now time.Time) bool {
 		return decodeKey(tx, bucketAccess, []byte(h), &a) && now.Before(a.Expires.Add(RetiredFor))
 	}
 	return len(grants(tx, func(g Grant) bool {
-		return (g.Refresh == h || slices.Contains(g.Spent, h)) && now.Before(g.Expires.Add(RetiredFor))
+		return (g.Refresh == h || slices.Contains(g.Spent, h)) && !g.Expired(now.Add(-RetiredFor))
 	})) > 0
 }

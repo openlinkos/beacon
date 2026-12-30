@@ -37,7 +37,7 @@ var plainDetails = []string{
 	"push_token", "push_token_rotate", "pushover_cancel", "raise_alert", "remembered_device_add", "remembered_device_remove",
 	"report_agent_run", "revoke_page_links", "revoke_token", "settings.update", "setup", "setup_link", "silence",
 	"ssh_key_add", "ssh_key_remove", "ssh_refused", "ssh_share", "ssh_share_end", "ssh_share_join", "ssh_share_leave",
-	"ssh_share_remove", "ssh_terminate", "takeover", "token_claim", "token_machines",
+	"ssh_share_remove", "ssh_terminate", "takeover", "token_claim", "token_lifetime", "token_machines",
 	"token_renew", "token_ssh_key_add", "token_ssh_key_remove", "two_factor_disable", "two_factor_email_disable",
 	"two_factor_email_enable", "two_factor_enable", "two_factor_recovery_codes", "two_factor_replace",
 	"two_factor_reset", "user_delete", "user_email", "user_email_confirm", "user_invite", "user_invite_withdraw",

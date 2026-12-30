@@ -32,6 +32,7 @@ type People interface {
 	RemoveCallback(ctx context.Context, who bridge.Actor, agent string) error
 	TestCallback(ctx context.Context, who bridge.Actor, agent string) (bridge.CallbackTest, error)
 	NewAgentToken(ctx context.Context, who bridge.Actor, name string, ttl time.Duration) (bridge.AgentCreated, error)
+	SetTokenLifetime(ctx context.Context, who bridge.Actor, name string, ttl time.Duration) (bridge.TokenListView, error)
 	AddSSHKey(ctx context.Context, who bridge.Actor, agent, line, comment string) (bridge.SSHKeyView, error)
 	RemoveSSHKey(ctx context.Context, who bridge.Actor, agent, fingerprint string) error
 	DeleteUser(ctx context.Context, who bridge.Actor, username string) ([]string, error)
@@ -50,7 +51,7 @@ type InviteRequest struct {
 	Note string `json:"note,omitempty"`
 }
 
-// AgentRequest makes an agent for Owner with a token lasting TTL (365d, 720h). Machines is its machine
+// AgentRequest makes an agent for Owner with a token lasting TTL (365d, 720h, never). Machines is its machine
 // access as the command line writes it (store.ParseMachineList); none when empty. Until is when it ends, as
 // the command line writes it too (parseUntil); it does not when empty.
 type AgentRequest struct {
@@ -79,7 +80,7 @@ type UsersResponse struct {
 }
 
 // PeoplePaths are what PeopleHandler serves.
-var PeoplePaths = []string{"/v1/setup", "/v1/users", "/v1/users/", "/v1/invitations/", "/v1/user-groups", "/v1/user-groups/", "/v1/agents", "/v1/agents/", "/v1/claims"}
+var PeoplePaths = []string{"/v1/setup", "/v1/users", "/v1/users/", "/v1/invitations/", "/v1/user-groups", "/v1/user-groups/", "/v1/agents", "/v1/agents/", "/v1/claims", "PUT /v1/tokens/{name}/lifetime"}
 
 // PeopleHandler serves PeoplePaths, beside Handler.
 func PeopleHandler(p People) http.Handler {

@@ -50,7 +50,7 @@ func (s *Store) GrantOf(cred string) string {
 func liveSignIn(tx kv.Tx, via string, now time.Time) (Grant, bool) {
 	id, ok := strings.CutPrefix(via, "grant:")
 	var g Grant
-	return g, ok && decodeKey(tx, bucketGrants, []byte(id), &g) && now.Before(g.Expires)
+	return g, ok && decodeKey(tx, bucketGrants, []byte(id), &g) && !g.Expired(now)
 }
 
 // withinSignIn ends t no later than the sign-in it is issued through, and refuses it when that has ended.
@@ -62,9 +62,7 @@ func (t *Token) withinSignIn(tx kv.Tx, now time.Time) error {
 	if !ok {
 		return fmt.Errorf("%w: the sign-in this token is issued through has ended", ErrNotFound)
 	}
-	if g.Expires.Before(t.Expires) {
-		t.Expires = g.Expires
-	}
+	t.Expires = earlier(t.Expires, g.Expires)
 	return nil
 }
 
