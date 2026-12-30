@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2d426aa4
+sourceHash: sha256-f0c489c3
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -159,7 +159,7 @@ docker compose exec beacon beacon machine list
 | `beacon agent role claude-code owner` | 修改 Agent 的[角色](permissions.md#presets)，不能超过它的所有者。改为 `owner` 后，它可以代你管理 Beacon。用 `-scopes a,b` 代替角色，就只授予这些作用域 |
 | `beacon agent machines claude-code web-1,web-2@72h` | 设置 Agent 能使用的机器，可以带截止时间 |
 | `beacon agent until claude-code 90d` | 设置 Agent 的截止时间，到期后它的凭据全部失效。`never` 取消截止时间 |
-| `beacon agent token claude-code -expires 90d` | 为 Agent 再输出一个令牌，原有的令牌仍然可用 |
+| `beacon agent token claude-code -expires 90d` | 为 Agent 再输出一个令牌，原有的令牌仍然可用。`-expires never` 创建长期有效的令牌 |
 | `beacon agent ssh-key claude-code add @key.pub` | 允许用这个公钥以 Agent 的身份登录 SSH，`remove FINGERPRINT` 取消 |
 | `beacon agent disable claude-code` | 停用 Agent，它的凭据全部被拒绝，用 `beacon agent enable claude-code` 恢复 |
 | `beacon agent directory claude-code on` | 让 Agent 看到[所有者可见的全部名称](vault.md#agents)，从中找到要申请的内容。`off` 关闭 |
@@ -172,8 +172,9 @@ docker compose exec beacon beacon machine list
 
 | 命令 | 作用 |
 | --- | --- |
-| `beacon token create report -scopes status:read -expires 90d` | 创建令牌并输出 |
+| `beacon token create report -scopes status:read -expires 90d` | 创建令牌并输出。`-expires never` 创建长期有效的令牌 |
 | `beacon token list` | 列出令牌 |
+| `beacon token expires claude-code 90d` | 修改 Agent 令牌的有效期，从现在起计算。`never` 改为长期有效，令牌本身不变 |
 | `beacon token revoke report` | 删除令牌 |
 | `beacon token machines report web-1` | 设置令牌能使用的机器 |
 | `beacon token ssh-key report add @key.pub` | 允许用这个公钥以令牌的身份登录 SSH，`remove FINGERPRINT` 取消 |

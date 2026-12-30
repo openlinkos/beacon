@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### New
+
+- An agent's token or browser sign-in can be given without an end: choose **No end** under **Valid for** or on the page in the browser. **Edit** in a token's menu changes how long it lasts, and the token itself stays the same.
+
 ## 0.3.0
 
 ### rc.77 (2026-12-30)
