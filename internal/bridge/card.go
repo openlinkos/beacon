@@ -348,9 +348,9 @@ func (b *Bridge) cardLines(ctx context.Context, g *store.Group, now time.Time) [
 		if loc := b.locations(ctx, g); loc != "" {
 			out = append(out, b.t("**Locations**: %s", loc))
 		}
-	}
-	if d := b.descriptionIn("", g); d != "" {
-		out = append(out, b.t("**Description**: %s", mdEscape(clean(d, maxLong, true))))
+		if d := b.descriptionIn("", g); d != "" { // of the failure, so not once it is over
+			out = append(out, b.t("**Description**: %s", mdEscape(clean(d, maxLong, true))))
+		}
 	}
 	if firing || g.Ack.StopsEscalation() {
 		state := ""
@@ -394,7 +394,7 @@ func (b *Bridge) joined(before, s string) string {
 }
 
 // handling says how a group stands with people now, as cards and the chats' messages show it: who acknowledged it,
-// with their note, cut at maxShort since the whole of it is on the alert's page, and until when it is silenced; or
+// with their note in a few words (maxQuote; the alert's page has the whole of it), and until when it is silenced; or
 // that nobody has it, with why people were told again and what a token recorded, which pauses nothing
 // (store.PausesPeople). quote makes names and notes safe for where they are shown.
 func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) string) []string {
@@ -411,7 +411,7 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 		if a.Note == "" {
 			state = append(state, b.t("Acknowledged by %s at %s", by, at))
 		} else {
-			state = append(state, b.t("Acknowledged by %s at %s: %s", by, at, quote(clean(a.Note, maxShort, false))))
+			state = append(state, b.t("Acknowledged by %s at %s: %s", by, at, quote(clean(a.Note, maxQuote, false))))
 		}
 	}
 	if s.Pauses(now) {

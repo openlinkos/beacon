@@ -36,6 +36,7 @@ func UntrustedFields(fields ...string) Untrusted { return untrusted(fields...) }
 const (
 	maxLine  = 300  // a title, a label value, a command
 	maxShort = 120  // a label name, a reason, a revision
+	maxQuote = 60   // a note beside who has the alert; the alert's page has the whole of it
 	maxLong  = 2000 // a description, a note, a change's summary
 	maxURL   = 2000
 )

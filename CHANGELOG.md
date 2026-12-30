@@ -4,7 +4,7 @@
 
 #### New
 
-- A Feishu alert card is now a list of short lines: when the alert started, what it is about, a description, who is handling it and how self-healing jobs went. Acknowledging and silencing are in one list, **Handle**, and cards sent before still work. Notes and deliveries to HTTP callbacks and GitHub workflows are on the alert's page.
+- A Feishu alert card is now a list of short lines: when the alert started, what it is about, who is handling it and how self-healing jobs went, and a description while the alert fires. Acknowledging and silencing are in one list, **Handle**, and cards sent before still work. Notes and deliveries to HTTP callbacks and GitHub workflows are on the alert's page.
 
 #### Fixed
 

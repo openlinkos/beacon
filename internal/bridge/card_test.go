@@ -117,7 +117,7 @@ func TestCardIsShort(t *testing.T) {
 			firing("yellow", silences, "**Handling**: Acknowledged by alice / claude at 10:00: restarting it")},
 		{"the note is long", func(g *store.Group) {
 			g.Ack = &store.Ack{By: "Alice", At: at, Kind: "person", Note: "first line\nand " + strings.Repeat("é", 200)}
-		}, firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00: first line and "+strings.Repeat("é", 104)+"…")},
+		}, firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00: first line and "+strings.Repeat("é", 44)+"…")},
 		{"since yesterday", func(g *store.Group) { g.Ack = &store.Ack{By: "Alice", At: at.Add(-12 * time.Hour), Kind: "person"} },
 			firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10-29 22:00")},
 		{"the note mentions and links", func(g *store.Group) {
@@ -165,10 +165,10 @@ func TestCardIsShort(t *testing.T) {
 
 		{"it is over", func(g *store.Group) {
 			g.Status, g.ResolvedAt, g.Telling = "resolved", at.Add(time.Minute), EventSilenceEnded
-		}, []string{"git.example.com is down [Resolved] green", "**Started**: 10-30 09:58", "**Resolved**: 10-30 10:01 (after 3 min)", object, description, "---", links}},
+		}, []string{"git.example.com is down [Resolved] green", "**Started**: 10-30 09:58", "**Resolved**: 10-30 10:01 (after 3 min)", object, "---", links}},
 		{"it is over, and an agent had it", func(g *store.Group) {
 			g.Status, g.StartsAt, g.ResolvedAt, g.Ack = "resolved", at.Add(-27*24*time.Hour-5*time.Hour), at, ackOf(agentAck)
-		}, []string{"git.example.com is down [Resolved] green", "**Started**: 10-03 05:00", "**Resolved**: 10-30 10:00 (after 27 d)", object, description,
+		}, []string{"git.example.com is down [Resolved] green", "**Started**: 10-03 05:00", "**Resolved**: 10-30 10:00 (after 27 d)", object,
 			"**Handling**: Acknowledged by alice / claude at 10:00: restarting it", "---", links}},
 	} {
 		g := fired
