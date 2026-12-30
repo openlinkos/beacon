@@ -22,7 +22,7 @@ The names are as in the list **Type** of the console, the second column is `type
 | Stackfield | `stackfield` | The URL of a room's Chat Message webhook |
 | Bitrix24 | `bitrix24` | An inbound webhook's URL with the `im` scope, such as `https://example.bitrix24.com/rest/1/abc123/`. The chat: `chat42` for a group, a user's number for one person |
 | Matrix | `matrix` | A homeserver, a room ID and an access token |
-| Feishu group bot | `feishu` | The bot's webhook URL, and its signing secret when it has one. A Lark bot works too. For buttons, use the [Feishu app](#feishu-app) |
+| Feishu group bot | `feishu` | The bot's webhook URL, and its signing secret when it has one. A Lark bot works too. To act on alerts in the chat, use the [Feishu app](#feishu-app) |
 | DingTalk | `dingtalk` | The group bot's webhook URL, and its signing secret when it has one |
 | WeCom | `wecom` | The group bot's webhook URL |
 
@@ -161,9 +161,11 @@ If **Send a test** says the bot has a webhook, delete it (`deleteWebhook`) or ma
 
 ## Feishu app {#feishu-app}
 
-Alerts arrive as cards with buttons, in a group or in each recipient's own chat with the app. The same card changes when someone acts on it and when the alert ends.
+Alerts arrive as cards you can act on, in a group or in each recipient's own chat with the app. The same card changes when someone acts on it and when the alert ends.
 
 A card shows when the alert started, what it is about, a description, who is handling it and how self-healing jobs went. Notes and the rest of the record are on the alert's page: click **Open alert**.
+
+To act on an alert, open **Handle** on its card and choose **Acknowledge** or a silence of 1, 4 or 24 hours. The choice takes effect at once, and the list keeps only what is still to be done.
 
 ### Create by scanning {#feishu-scan}
 
@@ -181,12 +183,12 @@ An owner can have Feishu create the app and connect it, without copying anything
    | Add the app to the alert group | **Alert chat ID** names a group the new app is not in |
    | Enter new open IDs | Recipients still have those of the app you replaced |
 
-The new app reaches only the person who created it. Before you add other recipients, widen its **availability** in the Feishu open platform and publish a version, then find their open IDs as in step 3 of [Create by hand](#feishu-manual). If the buttons on a card do nothing, check the callback in steps 6 and 7 there.
+The new app reaches only the person who created it. Before you add other recipients, widen its **availability** in the Feishu open platform and publish a version, then find their open IDs as in step 3 of [Create by hand](#feishu-manual). If choosing from **Handle** on a card does nothing, check the callback in steps 6 and 7 there.
 
 An agent with the owner role can start this for you: `POST /api/v1/settings/alerting/feishu-app` answers the link for you to confirm, and `GET` on the same address shows the result or, until you confirm, Feishu's last answer (`last_answer`).
 
 ::: warning
-**Replace app**, on the channel of an app that is connected, switches to a new one. Cards already sent no longer change, their buttons stop working, and every other recipient needs a new open ID.
+**Replace app**, on the channel of an app that is connected, switches to a new one. Cards already sent no longer change, nobody can act on them, and every other recipient needs a new open ID.
 :::
 
 ### Create by hand {#feishu-manual}
@@ -209,19 +211,19 @@ An agent with the owner role can start this for you: `POST /api/v1/settings/aler
 
 ### Quota {#feishu-quota}
 
-Feishu's free plan gives all of an organisation's custom apps 10,000 API calls a month. A card, a change to it and a buzz each cost one, and without a group one for each recipient. The card someone clicks on changes for free. If your quota is different, set it as `feishu.monthly_budget` ([System settings](config.md#feishu)). From 70 % only critical alerts use the app, from 90 % cards change only when a recipient clicks and when the alert ends, and at 100 % the app is quiet until the month ends. Add the group bot as well, and it sends what the app does not.
+Feishu's free plan gives all of an organisation's custom apps 10,000 API calls a month. A card, a change to it and a buzz each cost one, and without a group one for each recipient. The card someone acts on changes for free. If your quota is different, set it as `feishu.monthly_budget` ([System settings](config.md#feishu)). From 70 % only critical alerts use the app, from 90 % cards change only when a recipient acts and when the alert ends, and at 100 % the app is quiet until the month ends. Add the group bot as well, and it sends what the app does not.
 
 ### Cards without a group {#feishu-direct}
 
 Each recipient has a card of their own, and when one of them acknowledges or silences the alert, everyone's card shows it. When a card does not reach someone, the others still get theirs. The alert's **Notification record** names that person and the reason, and after two failures in a row they are listed under **To handle** on the overview. Messages about sessions, changes and requests come only from the [group bot](#rule-channels), with or without an alert chat.
 
-To receive the button clicks over HTTP instead, see `feishu.callback` in [System settings](config.md#feishu).
+To receive what people choose on cards over HTTP instead, see `feishu.callback` in [System settings](config.md#feishu).
 
 ## Actions from the chat {#chat-actions}
 
-- Only the recipients under **Monitoring › Notification rules** can press the buttons. Beacon recognises each by their ID in that chat, and anyone else who clicks gets a message saying so.
-- **Acknowledge** stops the escalation. **Silence** lasts 1, 4 or 24 hours. Both are recorded under the name of the person who clicked.
-- Buttons on a message about an earlier failure, or after the recovery, do nothing.
+- Only the recipients under **Monitoring › Notification rules** can act on an alert. Beacon recognises each by their ID in that chat, and anyone else who tries gets a message saying so.
+- **Acknowledge** stops the escalation. **Silence** lasts 1, 4 or 24 hours. Both are recorded under the name of the person who acted.
+- A message about an earlier failure, or one after the recovery, can no longer be acted on.
 - Receiving the clicks needs no public address. For a Telegram channel with an API address of its own, only an owner can turn the buttons on. When it cannot receive the clicks, the channel's form says why.
 
 ## Notification rule channels {#rule-channels}
@@ -230,7 +232,7 @@ The Feishu app, and the three types whose **Used for** is set to **Notification 
 
 | Channel | What to fill in | Used for |
 | --- | --- | --- |
-| Feishu app | [Steps](#feishu-app) | Cards with buttons, and the buzz |
+| Feishu app | [Steps](#feishu-app) | Cards you can act on, and the buzz |
 | Feishu group bot | The webhook URL and the signing secret. A keyword must be `Beacon`, or as in `feishu.webhook_keyword` | What the app does not send |
 | Pushover | The user key and an application token. How often the alarm repeats (at least 30 seconds) and when it stops (at most 3 hours) | The phone, until someone acknowledges |
 | Bark | The device URL | The phone, ringing through silent mode |
