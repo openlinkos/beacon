@@ -18,7 +18,8 @@ import (
 const (
 	agentRoleUsage   = "agent role NAME readonly|auditor|oncall|operator|owner\nagent role NAME -scopes a,b    (custom scopes, still within its owner's role)"
 	agentUntilUsage  = "agent until NAME END|never    (END: 72h, 90d, 2026-12-31 or an RFC 3339 time)"
-	agentTokenUsage  = "agent token NAME [-expires 365d]"
+	agentTokenUsage  = "agent token NAME [-expires 365d|never]"
+	tokenEndUsage    = "token expires NAME 365d|never    (an agent's token, from now; its secret stays)"
 	agentSSHKeyUsage = "agent ssh-key NAME add KEY|@FILE | agent ssh-key NAME remove FINGERPRINT"
 )
 
@@ -84,7 +85,7 @@ func agentUntil(args []string, stdout, stderr io.Writer) int {
 func agentToken(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("agent token", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	expires := fs.String("expires", "365d", "the token's lifetime, such as 90d or 720h")
+	expires := fs.String("expires", "365d", "the token's lifetime, such as 90d or 720h, or never")
 	pos, ok := positional(fs, args)
 	if !ok || len(pos) != 1 {
 		fmt.Fprintln(stderr, agentTokenUsage)
@@ -99,7 +100,7 @@ func agentToken(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	fmt.Fprintf(stderr, "agent %s has a new token, %s, which expires %s. The secret is shown only now:\n", out.Agent.Actor, out.Token.Name, tokenEnd(out).Local().Format(time.DateOnly))
+	fmt.Fprintf(stderr, "agent %s has a new token, %s, which %s. The secret is shown only now:\n", out.Agent.Actor, out.Token.Name, expiresWords(tokenEnd(out)))
 	fmt.Fprintln(stdout, out.Secret)
 	printConnect(stderr, out)
 	var others []string
@@ -111,6 +112,25 @@ func agentToken(args []string, stdout, stderr io.Writer) int {
 	if len(others) > 0 {
 		fmt.Fprintf(stderr, "\n(its other tokens keep working: %s; beacon token revoke NAME deletes one)\n", strings.Join(others, ", "))
 	}
+	return 0
+}
+
+// tokenExpires gives an agent's token another lifetime from now, or none; its secret stays.
+func tokenExpires(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 2 {
+		fmt.Fprintln(stderr, tokenEndUsage)
+		return 2
+	}
+	c, ok := dial(stderr)
+	if !ok {
+		return 1
+	}
+	t, err := c.SetTokenLifetime(context.Background(), args[0], args[1])
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "token %s of agent %s / %s %s\n", t.Name, t.Owner, t.Agent, expiresWords(t.Expires))
 	return 0
 }
 

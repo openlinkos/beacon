@@ -6,21 +6,21 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, errorText, useResource } from '../../lib/api'
+import { api, errorText, refresh, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { href, Link, navigate, useFormLink } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { accessOf, machineAccessText, scopesText } from '../../lib/words'
 import { localInput } from '../../lib/zone'
-import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Modal, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
+import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, Modal, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
 import type { Column } from '../../ui'
 import { grantHelp, grantLabel, modes, usePassword } from '../vault/shared'
 import type { Grant, GrantMode } from '../vault/shared'
 import { AccessRequestTable, useAccessRequests } from './access-requests'
 import { KeyDialog } from './account'
 import { CallbackFact } from './activity-callback'
-import { ConnectAgent, ConnectClient, NewToken } from './agents-connect'
+import { ConnectAgent, ConnectClient, EditToken, NewToken } from './agents-connect'
 import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneChosen, openPlace, useAgentRole, usePlaces, visibility, VisibilityField } from './agents-parts'
 import type { Agent, Person, Reach, SignIn } from './agents-parts'
 import { auditText } from './audit-words'
@@ -43,7 +43,7 @@ export function AgentTable({ agents, loading, error, all, action, active }: { ag
   const { t } = useI18n()
   const roleOf = useAgentRole()
   const columns: Column<Agent>[] = [
-    { key: 'name', header: t('Agent'), primary: true, width: '26%', render: a => <NamedMark icon="bot" name={a.name} sub={signedIn(a)}>{a.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</NamedMark> },
+    { key: 'name', header: t('Agent'), primary: true, width: '26%', value: a => (a.display_name ?? a.name) + ' ' + a.name, render: a => <NamedMark icon="bot" name={a.display_name ?? a.name} sub={[a.display_name && a.name, signedIn(a)].filter(Boolean).join(' · ')}>{a.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</NamedMark> },
     ...(all ? [{ key: 'owner', header: t('Owner'), render: a => <Who name={a.owner} /> } as Column<Agent>] : []),
     { key: 'preset', header: t('Role'), width: '120px', value: a => roleOf(a.preset) },
     { key: 'machines', header: t('Machines'), width: '24%', phone: false, value: a => machineAccessText(t, reachOf(a), a.machines), render: a => <MachinesCell access={reachOf(a)} machines={a.preset === 'auditor' ? [] : a.machines} /> },
@@ -103,18 +103,18 @@ export function AgentsPage({ selected }: { selected?: string }) {
         </ObjectPage>
       )}
       {connecting && (
-        <ConnectAgent people={admin ? people.data?.users ?? [] : undefined} taken={connecting.agents.map(a => a.name)} onClose={shut} onMade={() => agents.reload()}
+        <ConnectAgent people={admin ? people.data?.users ?? [] : undefined} taken={connecting.agents.map(a => a.name)} onClose={shut} onMade={() => { void refresh('/me'); return agents.reload() }}
           onDone={name => { shut(); navigate(href('/agents/' + encodeURIComponent(name))) }} />
       )}
     </div>
   )
 }
 
-const parts = ['role', 'machines', 'visibility', 'until'] as const
+const parts = ['name', 'role', 'machines', 'visibility', 'until'] as const
 type Part = typeof parts[number]
 
-// EditAgent changes one of an agent's role, within its owner's, the machines it uses, what it sees and when it ends. It holds from
-// the agent's next request, whatever it signed in with.
+// EditAgent changes one of an agent's display name, its role, within its owner's, the machines it uses, what it sees and when it
+// ends. It holds from the agent's next request, whatever it signed in with.
 function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n()
   const me = useMe()
@@ -122,10 +122,10 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
   const role = agent.owner === me.username ? me.role : owner.data?.role
   const roleOf = useAgentRole()
   const draft = useDraft({
-    preset: agent.preset, until: localInput(agent.until), directory: !!agent.directory,
+    name: agent.display_name ?? '', preset: agent.preset, until: localInput(agent.until), directory: !!agent.directory,
     reach: { access: agent.everything ? 'all' : agent.machine_access === 'all' ? 'machines' : agent.machines?.length ? 'named' : 'none', machines: agent.machines ?? [] } as Reach,
   }, agent.version)
-  const { value: { preset, reach, until, directory }, own, set } = draft
+  const { value: { name, preset, reach, until, directory }, own, set } = draft
   // an auditor signs in to no machine: one that becomes something else is given its machines with its role
   const reaches = part === 'machines' || (part === 'role' && agent.preset === 'auditor' && preset !== 'auditor')
   const [unchosen, setUnchosen] = useState(false) // saved with machines to choose and none chosen
@@ -140,9 +140,10 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
     setError('')
     try {
       await again.run(() => draft.save((_, version) => api.patch('/agents/' + encodeURIComponent(agent.name), {
-        if_version: version, preset: own.preset, directory: own.directory, ...(own.reach && accessBody(own.reach)),
+        if_version: version, display_name: own.name, preset: own.preset, directory: own.directory, ...(own.reach && accessBody(own.reach)),
         ...(own.until !== undefined && { until: own.until && new Date(own.until).toISOString() }),
       })))
+      if (part === 'name') void refresh('/me') // every page shows it
       toast(t('Saved'))
       onSaved()
     } catch (err) {
@@ -162,11 +163,17 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
       )}>
       <form id="agent-edit-form" className="admin-form" onSubmit={e => void save(e)}>
         <FormProblem draft={draft} error={error} labels={{
+          name: [t('Display name'), v => v || t('None')],
           preset: [t('Role'), roleOf],
           reach: [t('Machines'), r => (r.access === 'all' ? t('All machines, clusters and databases') : r.access === 'machines' ? t('All machines') : r.access === 'none' ? t('No machines') : r.machines.join(t(', ')))],
           until: [t('Valid until'), v => v.replace('T', ' ') || t('No end')],
           directory: [t('Visibility'), v => t(visibility(v))],
         }} />
+        {part === 'name' && (
+          <Field label={t('Display name')} htmlFor="agent-display-name">
+            <input id="agent-display-name" value={name} onChange={e => set({ name: e.target.value })} maxLength={64} autoFocus autoComplete="off" />
+          </Field>
+        )}
         {part === 'role' && <AgentRoleField role={role} value={preset} custom={agent.preset === 'custom'} onChange={p => set({ preset: p })} />}
         {reaches && (
           <Field label={t('Machines')}>
@@ -313,7 +320,9 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const roleOf = useAgentRole()
   const [confirm, confirmDialog] = useConfirm()
   const [form, toggleForm, closeForm] = useOpen<Part | 'vault' | 'connect' | 'token' | 'key' | 'enable'>()
+  const [tokenOpen, toggleToken, closeToken] = useOpen<string>() // the name of the token whose expiry is edited
   const edited = parts.find(p => p === form)
+  const token = agent.tokens?.find(tk => tk.name === tokenOpen)
   const path = '/agents/' + encodeURIComponent(agent.name)
   const others = useCan('machines:write') && me.kind === 'person' // who may ask what somebody else's access comes to
   const people = useCan('accounts:write') && me.kind !== 'agent'
@@ -342,6 +351,9 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const audits = agent.preset === 'auditor'
   const may = (
     <SettingsPage>
+      <SettingsGroup title={t('Display name')} actions={change('name')}>
+        <p className="agent-fact">{agent.display_name ?? <span className="muted-text">{t('None')}</span>}</p>
+      </SettingsGroup>
       <SettingsGroup title={t('Role')} actions={change('role')}>
         <p className="agent-fact">{roleOf(agent.preset)}</p>
         {agent.scopes.length
@@ -384,14 +396,19 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           columns={[
             { key: 'name', header: t('Token'), primary: true, render: tk => <Mono>{tk.name}</Mono> },
             { key: 'created', header: t('Created'), render: tk => format.date(tk.created), phone: false },
-            { key: 'expires', header: t('Expires'), render: tk => <time title={format.dateTime(tk.expires)}>{format.relative(tk.expires)}</time> },
+            { key: 'expires', header: t('Expires'), render: tk => tk.expires ? <time title={format.dateTime(tk.expires)}>{format.relative(tk.expires)}</time> : t('No end') },
             { key: 'renewed', header: t('Renewed'), render: tk => tk.renewed ? format.relative(tk.renewed) : '—', phone: false },
             {
-              key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '110px', render: tk => (
-                <button type="button" className="button btn-sm danger" onClick={() => confirm({
-                  title: t('Revoke {name}?', { name: tk.name }), consequence: t('Requests with it are refused from now on and what it has open on machines closes.'), confirmLabel: t('Revoke token'),
-                  run: () => run(() => api.del('/tokens/' + encodeURIComponent(tk.name)), t('{name} revoked', { name: tk.name })),
-                })}>{t('Revoke')}</button>
+              key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '56px', render: tk => (
+                <Menu label={t('Actions for {name}', { name: tk.name })} items={[
+                  ...(tk.expires && Date.parse(tk.expires) <= Date.now() ? [] : [{ label: t('Edit'), icon: 'edit', onSelect: () => toggleToken(tk.name) }]),
+                  {
+                    label: t('Revoke'), icon: 'trash', danger: true, onSelect: () => confirm({
+                      title: t('Revoke {name}?', { name: tk.name }), consequence: t('Requests with it are refused from now on and what it has open on machines closes.'), confirmLabel: t('Revoke token'),
+                      run: () => run(() => api.del('/tokens/' + encodeURIComponent(tk.name)), t('{name} revoked', { name: tk.name })),
+                    }),
+                  },
+                ]} />
               ),
             },
           ]}
@@ -404,7 +421,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
             { key: 'client', header: t('Client'), primary: true },
             ...(agent.grants?.some(g => g.limited) ? [{ key: 'limited', header: t('Allowed'), value: g => g.limited ? limits(g) : roleOf(agent.preset) } as Column<SignIn>] : []),
             { key: 'last_used', header: t('Last used'), render: g => g.last_used ? format.relative(g.last_used) : '—' },
-            { key: 'expires', header: t('Expires'), phone: false, render: g => <time title={format.dateTime(g.expires)}>{format.relative(g.expires)}</time> },
+            { key: 'expires', header: t('Expires'), phone: false, render: g => g.expires ? <time title={format.dateTime(g.expires)}>{format.relative(g.expires)}</time> : t('No end') },
             {
               key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '110px', render: g => (
                 <button type="button" className="button btn-sm danger" onClick={() => confirm({
@@ -440,10 +457,10 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   return (
     <>
       <ObjectPage
-        title={agent.name}
+        title={agent.display_name ?? agent.name}
         mark={<Mark icon="bot" size="lg" />}
         status={agent.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}
-        meta={<><span>{roleOf(agent.preset)}</span>{signedIn(agent) && <span>{signedIn(agent)}</span>}</>}
+        meta={<>{agent.display_name && <span>{agent.name}</span>}<span>{roleOf(agent.preset)}</span>{signedIn(agent) && <span>{signedIn(agent)}</span>}</>}
         actions={<>
           <button type="button" className="button" aria-expanded={form === 'enable'} onClick={able}><Icon name={agent.disabled ? 'check' : 'lock'} size="xs" /><span>{agent.disabled ? t('Enable') : t('Disable')}</span></button>
           <button type="button" className="button primary" aria-expanded={form === 'connect'} onClick={() => toggleForm('connect')}><Icon name="plug" size="xs" /><span>{t('Connect')}</span></button>
@@ -474,6 +491,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
       {form === 'enable' && <EnableAgent agent={agent.name} onClose={closeForm} onEnabled={() => { closeForm(); onChanged() }} />}
       {form === 'connect' && <ConnectClient agent={agent.name} onClose={closeForm} onMade={onChanged} />}
       {form === 'token' && <NewToken agent={agent.name} onClose={closeForm} onMade={onChanged} />}
+      {token && <EditToken token={token} onClose={closeToken} onSaved={() => { closeToken(); onChanged() }} />}
       {form === 'key' && <KeyDialog path={path + '/ssh-keys'} onClose={closeForm} onAdded={() => { closeForm(); onChanged() }} />}
       {confirmDialog}
     </>

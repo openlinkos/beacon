@@ -118,8 +118,11 @@ const MaxDrill = 2 * time.Hour
 
 var userRe = regexp.MustCompile(`^[A-Za-z0-9._@:-]{1,64}$`)
 
-// ParseTTL accepts Go durations and whole days ("365d").
+// ParseTTL accepts Go durations, whole days ("365d") and never, which is store.NoEnd.
 func ParseTTL(s string) (time.Duration, error) {
+	if s == "never" {
+		return store.NoEnd, nil
+	}
 	if d, ok := strings.CutSuffix(s, "d"); ok {
 		n, err := strconv.Atoi(d)
 		if err != nil || n <= 0 {
@@ -127,7 +130,11 @@ func ParseTTL(s string) (time.Duration, error) {
 		}
 		return time.Duration(n) * 24 * time.Hour, nil
 	}
-	return time.ParseDuration(s)
+	d, err := time.ParseDuration(s)
+	if err == nil && d < 0 {
+		return 0, errors.New("a lifetime is not negative")
+	}
+	return d, err
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

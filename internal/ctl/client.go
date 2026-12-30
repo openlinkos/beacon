@@ -83,7 +83,7 @@ type TokenInfo struct {
 	Subject   string    `json:"subject"`
 	Created   time.Time `json:"created"`
 	CreatedBy string    `json:"created_by"`
-	Expires   time.Time `json:"expires"`
+	Expires   time.Time `json:"expires,omitzero"` // none without an end
 	SSHKeys   []string  `json:"ssh_keys,omitempty"`
 	Lifetime  string    `json:"lifetime,omitempty"`
 	Renewed   time.Time `json:"renewed,omitzero"`

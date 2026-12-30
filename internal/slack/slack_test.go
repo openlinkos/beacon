@@ -24,14 +24,14 @@ func TestBlocksAndTheirReplacement(t *testing.T) {
 	}
 	var sent []json.RawMessage
 	_ = json.Unmarshal(raw, &sent)
-	after := Replace(sent, []string{"Acknowledged by Alice at 12-07 10:00 via Slack"}, buttons[1:])
+	after := Replace(sent, []string{"Acknowledged by Alice at 10:00"}, buttons[1:])
 	out, _ := json.Marshal(after)
 	if len(after) != 4 || strings.Count(string(out), ActionsBlock) != 1 || strings.Contains(string(out), "beacon_ack") || !strings.Contains(string(out), "Acknowledged by Alice") {
 		t.Fatalf("replaced: %s", out)
 	}
 	var again []json.RawMessage
 	_ = json.Unmarshal(out, &again)
-	if final := Replace(again, []string{"Silenced until 12-07 11:00 by Alice"}, nil); len(final) != 3 || strings.Contains(mustJSON(final), "Acknowledged by Alice") {
+	if final := Replace(again, []string{"Silenced until 11:00 by Alice"}, nil); len(final) != 3 || strings.Contains(mustJSON(final), "Acknowledged by Alice") {
 		t.Errorf("replaced again: %s", mustJSON(final))
 	}
 	if Escape("<@U1> & <!here>") != "&lt;@U1&gt; &amp; &lt;!here&gt;" {

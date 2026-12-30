@@ -40,7 +40,7 @@ VictoriaMetrics keeps them. Query them there, or with a `metrics:read` token at 
 | `beacon_rotation_members` | `rotation` | Addresses it answers with |
 | `beacon_location_in_rotation` | `location`, `rotation`, `role` | 1 when a location's address is among them |
 | `beacon_rotation_unknown_address` | `rotation`, `address` | An address among them that no location has |
-| `beacon_token_expiry_timestamp_seconds` | `token`, `subject` | When a token expires |
+| `beacon_token_expiry_timestamp_seconds` | `token`, `subject` | When a token expires. A token without an end has none |
 | `beacon_ssh_machines` |  | Machines |
 | `beacon_ssh_connector_machines` |  | Machines that connect to Beacon themselves (behind NAT) |
 | `beacon_ssh_connectors` |  | Those connected now |

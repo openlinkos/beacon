@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c4a95eec
+sourceHash: sha256-44646542
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -81,7 +81,7 @@ import "../../.vitepress/reference/ref.css"
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
-| **接收人**<br>`feishu.on_call.name` |  |  | 卡片上显示的名字。只有接收人能在聊天里点按钮，因此只有所有者可以修改接收人，也可以在 Beacon 的主机上用 `beacon config recipients` 修改 |
+| **接收人**<br>`feishu.on_call.name` |  |  | 卡片上显示的名字。只有接收人能在聊天里处理告警，因此只有所有者可以修改接收人，也可以在 Beacon 的主机上用 `beacon config recipients` 修改 |
 | **飞书 open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | 有飞书应用后才能填写，至少要有一人填写 |
 | **Telegram 用户 ID**<br>`feishu.on_call.telegram_id` |  | 数字 | 有 Telegram 渠道后才能填写 |
 | **Slack 成员 ID**<br>`feishu.on_call.slack_id` |  | `U…`、`W…` | 有 Slack 渠道后才能填写 |
@@ -171,7 +171,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
-| `feishu.callback` | `websocket` | `websocket`、`http` | 按钮回调的方式：飞书长连接，或 `POST /hooks/feishu` |
+| `feishu.callback` | `websocket` | `websocket`、`http` | 接收卡片操作的方式：飞书长连接，或 `POST /hooks/feishu` |
 | `secrets.feishu_verification_token` |  |  | `http` 时必填 |
 | `secrets.feishu_encrypt_key` |  |  | `http` 时必填 |
 | `feishu.monthly_budget` | 10000 | 至少 100 | 每月调用飞书 API 的次数 |

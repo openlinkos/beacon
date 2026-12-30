@@ -49,6 +49,22 @@ func JobRunWords(lang i18n.Lang, rule, by, job, status string, machines []string
 	return title, strings.Join(parts, " · ")
 }
 
+// onCard reports whether an alert's card shows a call: a run of a saved job, or one that was refused. What became
+// of telling an HTTP address or a workflow is in the alert's record, on its page.
+func onCard(c store.AgentCall) bool { return c.Kind == store.KindJob || c.Status == store.CallRefused }
+
+// healingLines are a card's lines about the jobs run for its alert, one for each run.
+func (b *Bridge) healingLines(g *store.Group) []string {
+	var out []string
+	for _, c := range g.Agents {
+		if onCard(c) {
+			title, detail := JobRunWords(b.rt().Lang, c.Called(), b.d.Store.Called(c.By), c.JobName, c.Status, c.Machines, c.Reason, cleanLine(c.Error))
+			out = append(out, b.t("**Self-healing**: %s", mdEscape(title+" · "+detail)))
+		}
+	}
+	return out
+}
+
 // runReason says why a run did not start or ended badly: by its code, or as the record has it.
 func runReason(lang i18n.Lang, reason, text string) string {
 	switch reason {

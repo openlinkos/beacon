@@ -43,8 +43,8 @@ type TokenView struct {
 	MachineAccessView
 	SSHKeys []string  `json:"ssh_keys,omitempty"` // fingerprints of the keys it signs in with
 	Created time.Time `json:"created,omitzero"`
-	Expires time.Time `json:"expires"`
-	// Lifetime is what the token was created with, as `token create -expires` takes it (365d, 12h); a
+	Expires time.Time `json:"expires,omitzero"` // none without an end
+	// Lifetime is what the token was created with, as `token create -expires` takes it (365d, 12h, never); a
 	// renewal makes it expire this long from then.
 	Lifetime string    `json:"lifetime"`
 	Renewed  time.Time `json:"renewed,omitzero"`
@@ -125,7 +125,7 @@ func (b *Bridge) RenewToken(ctx context.Context, p store.Principal, who Actor) (
 	}
 	secret, t, err := b.d.Store.RenewTokenRecorded(p.Token, func(t store.Token) []store.AuditEntry {
 		return []store.AuditEntry{{Actor: p.Name(), Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "token_renew", Target: t.Name,
-			Detail: "expires " + t.Expires.UTC().Format(time.DateOnly) + "; the old secret works until " + t.OldUntil.UTC().Format(time.RFC3339)}}
+			Detail: expiryText(t.Expires) + "; the old secret works until " + t.OldUntil.UTC().Format(time.RFC3339)}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -133,8 +133,11 @@ func (b *Bridge) RenewToken(ctx context.Context, p store.Principal, who Actor) (
 	case err != nil:
 		return Renewed{}, err
 	}
-	loc := b.loc()
-	b.echo(ctx, b.t("Token %s renewed, expires %s", t.Name, t.Expires.In(loc).Format(time.DateOnly)))
+	if t.Expires.IsZero() {
+		b.echo(ctx, b.t("Token %s renewed, without an end", t.Name))
+	} else {
+		b.echo(ctx, b.t("Token %s renewed, expires %s", t.Name, t.Expires.In(b.loc()).Format(time.DateOnly)))
+	}
 	p.Expires = t.Expires
 	return Renewed{Token: b.credentialView(p, t, who.Via), Secret: secret, OldValidUntil: t.OldUntil}, nil
 }

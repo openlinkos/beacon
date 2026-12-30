@@ -24,7 +24,7 @@ export const auditWords: Record<string, string> = {
   mail_test: msg('Test email sent'), group_create: msg('Group made'), group_delete: msg('Group removed'), group_update: msg('Group changed'),
   group_member_add: msg('Group member added'), group_member_remove: msg('Group member removed'),
   // tokens and enrolment
-  create_token: msg('Token made'), revoke_token: msg('Token revoked'), token_renew: msg('Token renewed'), token_claim: msg('Token claimed'),
+  create_token: msg('Token made'), revoke_token: msg('Token revoked'), token_renew: msg('Token renewed'), token_lifetime: msg('Token expiry changed'), token_claim: msg('Token claimed'),
   token_machines: msg('Token\'s machines changed'), token_ssh_key_add: msg('SSH key added to a token'), token_ssh_key_remove: msg('SSH key removed from a token'),
   enroll: msg('Enrolled for the gateway'), enroll_rotate: msg('Enrolled again with a new token'),
   push_token: msg('Push token made'), push_token_rotate: msg('Push token replaced'),

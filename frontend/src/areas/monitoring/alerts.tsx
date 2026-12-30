@@ -14,7 +14,7 @@ import { Icon } from '../../icons'
 import { api, ApiError, apiURL, csrf, ensureOK, errorText, refresh, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { fullURL, href, Link, navigate, setQuery } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { viaText } from '../../lib/words'
 import { Card, Counts, DataTable, Dialog, EmptyState, Field, Mark, Modal, Moment, ObjectPage, PageHeader, SkeletonRows, Who, WhoLink, copyText, saveFile, shut, toast, useConfirm, useOpen } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
@@ -209,6 +209,7 @@ export function AlertsPage({ query, selected, episode, silence }: {
   silence?: string // or a silence that covers no alert now, unfolded in its list
 }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const view = (views as readonly string[]).includes(query.get('view') ?? '') ? query.get('view') as View : silence ? 'silenced' : 'firing'
   const severity = query.get('severity') ?? ''
   const machine = query.get('machine') ?? ''
@@ -243,7 +244,7 @@ export function AlertsPage({ query, selected, episode, silence }: {
       const n = results.filter(r => r.ok).length
       if (n > 0) toast(done(n))
       const rest = results.filter(r => !r.ok)
-      if (rest.length > 0) toast(leftOut(t, rest, new Map(picked.map(a => [a.id, a.title]))), 'info')
+      if (rest.length > 0) toast(leftOut(t, called, rest, new Map(picked.map(a => [a.id, a.title]))), 'info')
       clear()
     } finally {
       await Promise.all([refresh('/alerts'), refresh('/silences')])
@@ -253,8 +254,8 @@ export function AlertsPage({ query, selected, episode, silence }: {
   const muted = view === 'silenced' || (view === 'firing' && list.data?.alerts.some(activeSilence))
   const every: Column<Alert>[] = [
     {
-      key: 'title', header: t('Alert'), primary: true, value: a => a.title + ' ' + (a.raised_by ?? a.service ?? ''),
-      render: a => <RowName mark={<AlertMark severity={a.severity} />} name={a.title} sub={a.raised_by ? t('Raised by {name}', { name: a.raised_by }) : isOwnAlert(a) ? undefined : a.service} />,
+      key: 'title', header: t('Alert'), primary: true, value: a => a.title + ' ' + (called(a.raised_by) || (a.service ?? '')),
+      render: a => <RowName mark={<AlertMark severity={a.severity} />} name={a.title} sub={a.raised_by ? t('Raised by {name}', { name: called(a.raised_by) }) : isOwnAlert(a) ? undefined : a.service} />,
     },
     {
       key: 'severity', header: t('Severity'), width: '110px', value: a => severityOrder(a.severity), searchable: false,
@@ -343,9 +344,9 @@ export function AlertsPage({ query, selected, episode, silence }: {
 }
 
 // leftOut names the alerts of several that were left as they are, each with why.
-function leftOut(t: ReturnType<typeof useI18n>['t'], results: BulkResult[], titles: Map<string, string>): string {
-  const why = (r: BulkResult) => (r.code === 'alert.acknowledged' ? t('{who} has it', { who: r.by ?? '' })
-    : r.code === 'alert.silenced' ? t('{who} silenced it for longer', { who: r.by ?? '' })
+function leftOut(t: ReturnType<typeof useI18n>['t'], called: (who?: string) => string, results: BulkResult[], titles: Map<string, string>): string {
+  const why = (r: BulkResult) => (r.code === 'alert.acknowledged' ? t('{who} has it', { who: called(r.by) })
+    : r.code === 'alert.silenced' ? t('{who} silenced it for longer', { who: called(r.by) })
       : errorText(new ApiError(0, r.code ?? '', r.error ?? '')))
   const said = results.slice(0, 5).map(r => (titles.get(r.id) ?? r.title ?? r.id) + ' (' + why(r) + ')')
   if (results.length > said.length) said.push(t('{count} more', { count: results.length - said.length }))
@@ -386,6 +387,7 @@ function Incidents({ first, error, severity, machine, filters, onOpen }: {
   onOpen: (o: Outcome) => void
 }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const [older, setOlder] = useState<Outcome[]>([])
   const [cursor, setCursor] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
@@ -405,7 +407,7 @@ function Incidents({ first, error, severity, machine, filters, onOpen }: {
   const columns: Column<Outcome>[] = [
     {
       key: 'title', header: t('Alert'), primary: true, value: o => o.title,
-      render: o => <RowName mark={<AlertMark severity={o.severity} over />} name={o.title} sub={o.raised_by && t('Raised by {name}', { name: o.raised_by })} />,
+      render: o => <RowName mark={<AlertMark severity={o.severity} over />} name={o.title} sub={o.raised_by && t('Raised by {name}', { name: called(o.raised_by) })} />,
     },
     ...incidentColumns(t, format),
   ]
@@ -433,6 +435,7 @@ function activeSilence(a: Alert): { id: string; by: string; until: string; kind?
 // incident's.
 function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onClose: () => void }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const me = useMe()
   const canWrite = useCan('alerts:write')
   const canNote = useCan('alerts:write|alerts:raise')
@@ -698,7 +701,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
       {silence && (
         <div className="mon-banner" data-tone={silence.mutes ? undefined : 'warning'} role="status">
           <div>
-            <p>{t('Silenced by {who} until {when}', { who: silence.by, when: format.dateTime(silence.until) })}</p>
+            <p>{t('Silenced by {who} until {when}', { who: called(silence.by), when: format.dateTime(silence.until) })}</p>
             {!silence.mutes && <p>{t('People are still notified.')}</p>}
           </div>
           {canWrite && <button type="button" className="button btn-sm" disabled={busy} onClick={() => endSilence(silence.id, silence.mutes)}>{t('End silence')}</button>}
@@ -731,6 +734,7 @@ function MachineLinks({ names }: { names: string[] }) {
 // is related, since when, and who has it.
 function RelatedAlerts({ alerts }: { alerts: Related[] }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const why = (r: Related) => (r.why.startsWith('machine=') ? t('Same machine') : r.why === 'service' ? t('Same monitor') : t('Same failure domain'))
   return (
     <Card title={t('Related alerts')}>
@@ -740,7 +744,7 @@ function RelatedAlerts({ alerts }: { alerts: Related[] }) {
             <AlertMark severity={r.severity} />
             <span>
               <Link href={href(alertPath(r.id))}>{r.title}</Link>
-              <small className="muted-text">{r.raised_by && t('Raised by {name}', { name: r.raised_by }) + ' · '}{why(r)} · {format.relative(r.starts_at)}</small>
+              <small className="muted-text">{r.raised_by && t('Raised by {name}', { name: called(r.raised_by) }) + ' · '}{why(r)} · {format.relative(r.starts_at)}</small>
             </span>
             {r.acknowledged_by ? <Who name={r.acknowledged_by} kind={whoKind(r.acknowledged_kind)} /> : <span className="pill-status warning">{t('Unacknowledged')}</span>}
           </li>
@@ -830,11 +834,12 @@ function ExportAlert({ id }: { id: string }) {
 // wrote. upside is an upside-down monitor's, whose checks fail when they pass.
 function ResponseRecord({ events, upside }: { events: RecordEvent[]; upside?: boolean }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const found = useChecked()
   const about = (e: RecordEvent) => {
     switch (e.kind) {
       case 'severity_raised': return e.from && e.result && t('{from} to {to}', { from: t(severityWords[e.from] ?? e.from), to: t(severityWords[e.result] ?? e.result) })
-      case 'acknowledged': return e.from && t('took over from {who}', { who: e.from })
+      case 'acknowledged': return e.from && t('took over from {who}', { who: called(e.from) })
       case 'silenced': return e.until && t('until {when}', { when: format.dateTime(e.until) })
       case 'probe_now': return !!e.probes?.length && found({
         results: e.probes.filter(p => p.status !== 'missing').map(p => ({ ...p, ok: p.status === 'ok' })), missing: e.probes.filter(p => p.status === 'missing').map(p => p.location),
@@ -930,6 +935,7 @@ function sessionStart(id: string) {
 // over its time. Acting on the alert is for its current episode, on the alert's own page.
 function EarlierIncident({ alert: a, outcome: o, until, service, onClose }: { alert: Alert; outcome: Outcome; until?: string; service: ReactNode; onClose: () => void }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const audit = useResource<{ entries: AuditEntry[] }>('/audit', { query: { target: a.id, from: o.started_at, to: until, limit: 1000 } })
   const passed = o.passing_check?.id === o.verification?.id ? undefined : o.passing_check // the latest check says it already
   const checks: [string, Verification | undefined][] = [[t('Latest check'), o.verification], [t('Last complete pass'), passed]]
@@ -968,7 +974,7 @@ function EarlierIncident({ alert: a, outcome: o, until, service, onClose }: { al
                   <dt>{label}</dt>
                   <dd>
                     {t('{passed} passing, {failed} failing, {missing} without a result', { passed: v.passed, failed: v.failed, missing: v.missing })}
-                    <small className="muted-text mon-line">{v.by} · {format.dateTime(v.at)}</small>
+                    <small className="muted-text mon-line">{called(v.by)} · {format.dateTime(v.at)}</small>
                   </dd>
                 </div>
               ))}
@@ -991,6 +997,7 @@ function EarlierIncident({ alert: a, outcome: o, until, service, onClose }: { al
 // made meanwhile is refused rather than taken over unseen.
 function TakeOverModal({ alert, ack, onClose, onDone }: { alert: Alert; ack: Ack; onClose: () => void; onDone: () => void }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -1009,7 +1016,7 @@ function TakeOverModal({ alert, ack, onClose, onDone }: { alert: Alert; ack: Ack
     }
   }
   return (
-    <Modal open title={t('Take over from {who}?', { who: ack.by })} onClose={onClose} footer={(
+    <Modal open title={t('Take over from {who}?', { who: called(ack.by) })} onClose={onClose} footer={(
       <>
         <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
         <button type="submit" form="takeover-form" className="button primary" disabled={busy}>{t('Take over alert')}</button>
@@ -1017,7 +1024,7 @@ function TakeOverModal({ alert, ack, onClose, onDone }: { alert: Alert; ack: Ack
     )}>
       <form id="takeover-form" className="ws-form" onSubmit={save}>
         <p className="confirm-consequence">
-          {t('{who} acknowledged this alert {when}. You become its owner.', { who: ack.by, when: format.relative(ack.at) })}
+          {t('{who} acknowledged this alert {when}. You become its owner.', { who: called(ack.by), when: format.relative(ack.at) })}
         </p>
         {ack.note && (
           <blockquote className="mon-said">
@@ -1044,6 +1051,7 @@ function SilenceForm({ count = 1, current, replaces = false, onClose, onSave }: 
   onSave: (body: { duration: string; comment: string }) => Promise<void>
 }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const [duration, setDuration] = useState('1h')
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1070,7 +1078,7 @@ function SilenceForm({ count = 1, current, replaces = false, onClose, onSave }: 
       <form id="silence-form" className="ws-form" onSubmit={save}>
         {current && (
           <p className="confirm-consequence">
-            {t('{who} silenced it until {when}.', { who: current.by, when: format.dateTime(current.until) })
+            {t('{who} silenced it until {when}.', { who: called(current.by), when: format.dateTime(current.until) })
               + ' ' + (replaces ? t('Yours replaces it, starting now.') : t('Theirs stays, and yours is recorded beside it.'))}
           </p>
         )}

@@ -110,7 +110,7 @@ func TestPeopleCommands(t *testing.T) {
 		t.Fatalf("an agent without machines: %d %s", code, errOut)
 	}
 	sameScopes(strings.TrimSpace(out), errOut)
-	if code, out, _ := cli("agent", "list"); code != 0 || !strings.Contains(out, "ci-bot") || !strings.Contains(out, "edge-1") || !regexp.MustCompile(`docs-bot +alice +oncall`).MatchString(out) {
+	if code, out, _ := cli("agent", "list"); code != 0 || !strings.Contains(out, "ci-bot") || !strings.Contains(out, "edge-1") || !regexp.MustCompile(`docs-bot +- +alice +oncall`).MatchString(out) {
 		t.Errorf("agent list: %d %s", code, out)
 	}
 	supervising(t, cli, "docs-bot")

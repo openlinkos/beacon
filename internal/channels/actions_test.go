@@ -265,7 +265,7 @@ func TestTelegramPressAcknowledgesForThePersonOnCall(t *testing.T) {
 		t.Errorf("audit: %+v", log)
 	}
 	edit := f.last("editMessageText")
-	if !strings.HasPrefix(fmt.Sprint(edit["text"]), text+stateMark+"Acknowledged by Alice at ") || !strings.HasSuffix(fmt.Sprint(edit["text"]), "via Telegram") ||
+	if !strings.HasPrefix(fmt.Sprint(edit["text"]), text+stateMark+"Acknowledged by Alice at ") || strings.Contains(fmt.Sprint(edit["text"]), "Telegram") ||
 		dataOf(t, edit["reply_markup"], "ack") != "" || dataOf(t, edit["reply_markup"], "silence") == "" || edit["message_id"] != float64(42) {
 		t.Errorf("the message changed to: %v", edit)
 	}
@@ -611,7 +611,7 @@ func TestSlackPressOverSocketMode(t *testing.T) {
 	upd := f.last("chat.update")
 	state, _ := json.Marshal(upd["blocks"])
 	if upd["ts"] != "1700000000.000100" || upd["channel"] != "C0123ABCD" || !strings.Contains(string(state), "Acknowledged by Alice at") ||
-		!strings.Contains(string(state), "via Slack") || valueOf(upd["blocks"], "ack") != "" || valueOf(upd["blocks"], "silence") == "" {
+		strings.Contains(string(state), "Slack") || valueOf(upd["blocks"], "ack") != "" || valueOf(upd["blocks"], "silence") == "" {
 		t.Errorf("the message changed to: %v", upd)
 	}
 	if f.count("chat.postEphemeral") != 1 {

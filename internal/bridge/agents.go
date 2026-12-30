@@ -344,7 +344,7 @@ func answered(body []byte) string {
 }
 
 // recordCall saves a call's progress on its group. When the call is done, it is also audited and
-// echoed to the chat, and the card shows it.
+// echoed to the chat.
 func (b *Bridge) recordCall(ctx context.Context, groupID string, c store.AgentCall) {
 	b.mu.Lock()
 	defer b.release(ctx)
@@ -360,9 +360,6 @@ func (b *Bridge) recordCall(ctx context.Context, groupID string, c store.AgentCa
 	// A runner can report before the webhook response is recorded, or during a transport retry.
 	c.Run, c.RunStart = g.Agents[i].Run, g.Agents[i].RunStart
 	g.Agents[i] = c
-	if c.Status != "pending" && c.Event == "firing" && g.Firing() {
-		b.showCard(&g)
-	}
 	if err := b.saveGroup(g); err != nil {
 		b.d.Log.Error("save group", "err", err)
 	}

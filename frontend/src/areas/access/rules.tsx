@@ -8,7 +8,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
-import { bothNames } from '../../lib/people'
+import { bothAgentNames, bothNames } from '../../lib/people'
 import { href, Link, setQuery, useQueryParam } from '../../lib/router'
 import { roleName, useCan, useMe } from '../../lib/session'
 import { localInput } from '../../lib/zone'
@@ -239,7 +239,7 @@ export function AccessRulesPage() {
             <option value="">{t('Granted to')}</option>
             <optgroup label={t('People')}>{subjects.people.map(p => <option key={p.username} value={'user:' + p.username}>{bothNames(p)}</option>)}</optgroup>
             {subjects.groups.length > 0 && <optgroup label={t('User group')}>{subjects.groups.map(g => <option key={g.name} value={'group:' + g.name}>{g.name}</option>)}</optgroup>}
-            {subjects.agents.length > 0 && <optgroup label={t('Agent')}>{subjects.agents.map(a => <option key={a.name} value={'agent:' + a.name}>{a.name}</option>)}</optgroup>}
+            {subjects.agents.length > 0 && <optgroup label={t('Agent')}>{subjects.agents.map(a => <option key={a.name} value={'agent:' + a.name}>{bothAgentNames(a)}</option>)}</optgroup>}
             {tokens.length > 0 && <optgroup label={t('Token')}>{tokens.map(n => <option key={n} value={'token:' + n}>{n}</option>)}</optgroup>}
           </select>
         </label>
@@ -297,7 +297,7 @@ function SubjectsPicker({ value, subjects, onChange }: { value: Subject[]; subje
   const [name, setName] = useState('')
   const options: { value: string; label: string }[] = kind === 'person' && subjects.listed ? subjects.people.map(p => ({ value: p.username, label: bothNames(p) }))
     : kind === 'group' ? subjects.groups.map(g => ({ value: g.name, label: g.name }))
-      : kind === 'agent' ? subjects.agents.map(a => ({ value: a.name, label: a.name + ' (' + a.owner + ')' })) : []
+      : kind === 'agent' ? subjects.agents.map(a => ({ value: a.name, label: bothAgentNames(a) + ' (' + a.owner + ')' })) : []
   const add = (who = name) => {
     const s: Subject = kind === 'everyone' ? { kind } : { kind, name: who.trim() }
     if (kind !== 'everyone' && !s.name) return

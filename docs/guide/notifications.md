@@ -35,11 +35,11 @@ If someone was not notified, the **Notification record** on the page shows wheth
 
 ## Acknowledge from the chat {#chat}
 
-Alert messages from the Feishu app, Slack and Telegram can carry **Acknowledge** and **Silence** buttons, so recipients can handle an alert in the chat.
+Recipients can acknowledge or silence an alert in the chat, right on the message from the Feishu app, Slack or Telegram.
 
-1. Edit the channel and set **Actions from the chat** to **On**. The Feishu app needs no setting: its messages always have the buttons, in a group or sent to each recipient directly.
+1. Edit the channel and set **Actions from the chat** to **On**, and its messages get **Acknowledge** and **Silence** buttons. The Feishu app needs no setting: its cards always have a **Handle** list with the same actions, in a group or sent to each recipient directly.
 
-2. Once the channel is saved, open **Monitoring › Notification rules**, click **Add recipient** and enter the person's ID in that chat. The buttons work only for recipients.
+2. Once the channel is saved, open **Monitoring › Notification rules**, click **Add recipient** and enter the person's ID in that chat. Only recipients can act on alerts.
 
 The [Feishu app](../reference/channels.md#feishu-app) is created by scanning a QR code. To create a bot and find the IDs, see [Slack](../reference/channels.md#slack) and [Telegram](../reference/channels.md#telegram).
 

@@ -80,7 +80,7 @@ A check opens a sign-in in the machine's log. With `off`, machines are checked o
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can use the buttons in the chat, so only an owner changes the recipients, or `beacon config recipients` on Beacon's host |
+| **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can act on alerts in the chat, so only an owner changes the recipients, or `beacon config recipients` on Beacon's host |
 | **Feishu open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | One recipient needs it for the Feishu app, and it is asked for once there is one |
 | **Telegram user ID**<br>`feishu.on_call.telegram_id` |  | A number | Asked for once there is a Telegram channel |
 | **Slack member ID**<br>`feishu.on_call.slack_id` |  | `U…`, `W…` | Asked for once there is a Slack channel |
@@ -170,7 +170,7 @@ The token needs `config:write` and `accounts:write`. An agent's, without the rol
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `feishu.callback` | `websocket` | `websocket`, `http` | How button presses arrive: Feishu's connection, or `POST /hooks/feishu` |
+| `feishu.callback` | `websocket` | `websocket`, `http` | How what people choose on cards arrives: Feishu's connection, or `POST /hooks/feishu` |
 | `secrets.feishu_verification_token` |  |  | Needed with `http` |
 | `secrets.feishu_encrypt_key` |  |  | Needed with `http` |
 | `feishu.monthly_budget` | 10000 | At least 100 | Calls to Feishu's API a month |

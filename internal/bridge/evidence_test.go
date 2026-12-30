@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
-	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
@@ -603,15 +602,6 @@ func TestEvidenceRefusesUnsafeServices(t *testing.T) {
 	}
 }
 
-// plainCard is the card as JSON without the escaping of &, < and >, as Feishu reads it.
-func plainCard(c feishu.Card) string {
-	var sb strings.Builder
-	enc := json.NewEncoder(&sb)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(c)
-	return sb.String()
-}
-
 func TestNotes(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -631,10 +621,8 @@ func TestNotes(t *testing.T) {
 	if err != nil || len(v.Notes) != 1 || v.Notes[0].By != "claude-code" || v.Notes[0].Via != "mcp" || v.Ack != nil {
 		t.Fatalf("AddNote: %+v %v", v, err)
 	}
-	c := plainCard(e.fs.patches[len(e.fs.patches)-1])
-	if !strings.Contains(c, "**Notes**") || !strings.Contains(c, "claude-code (MCP, 10-30 10:00): &#60;at id=all&#62;&#60;/at&#62; relay is &#42;down&#42;, see &#91;this&#93;(https://evil.example)") ||
-		strings.Contains(c, "<at") {
-		t.Errorf("the card's notes, escaped: %s", c)
+	if len(e.fs.patches) != 0 {
+		t.Errorf("the card changed for a note, which it does not show: %d times", len(e.fs.patches))
 	}
 	if echo := e.bot.texts[len(e.bot.texts)-1]; !strings.HasPrefix(echo, `claude-code left a note on "git.example.com is down" via MCP: `) || strings.Contains(echo, "<at") {
 		t.Errorf("echo: %q", echo)
@@ -642,16 +630,9 @@ func TestNotes(t *testing.T) {
 	if a := e.st.AuditLog(1); a[0].Action != "add_note" || a[0].Actor != "claude-code" || a[0].Via != "mcp" {
 		t.Errorf("audit: %+v", a)
 	}
-	for _, n := range []string{"two", "three", "four"} {
-		_, _ = e.b.AddNote(ctx, id, Actor{Name: "alice", Via: "api"}, n)
-	}
-	c = plainCard(e.fs.patches[len(e.fs.patches)-1])
-	if !strings.Contains(c, "alice (API, 10-30 10:00): four") || strings.Contains(c, "relay is") || strings.Contains(c, "): three") {
-		t.Errorf("the latest note alone: %s", c)
-	}
 	// notes on a resolved group are kept too
 	_ = e.b.HandleWebhook(ctx, hook("resolved", "critical", "f1"))
-	if v, err := e.b.AddNote(ctx, id, who, "root cause: a full disk"); err != nil || len(v.Notes) != 5 {
+	if v, err := e.b.AddNote(ctx, id, who, "root cause: a full disk"); err != nil || len(v.Notes) != 2 {
 		t.Errorf("a closing note: %v", err)
 	}
 }

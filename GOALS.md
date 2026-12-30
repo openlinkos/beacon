@@ -25,7 +25,7 @@ Teams that host their own services, from one person with a dozen machines to a s
 | --- | --- |
 | **5. Standard protocols** | SSH, HTTP with JSON, Prometheus queries and MCP, with no configuration language of our own. MCP tools carry the names and meaning of agents' own tools. Results are structured and error codes stable |
 | **6. Records, not approvals** | Sessions are recorded. Commands, file transfers, SQL statements and Kubernetes requests are kept for at least six months, and the audit log has a hash chain. There are no approval workflows, command filters or session locks. People can pause access, end sessions and limit which machines and clusters may be used |
-| **7. Credentials stay in Beacon** | Machines are reached with certificates valid for minutes; clusters, databases and Telnet devices with credentials Beacon keeps and does not show again. Secrets are encrypted in the database. Tokens have scopes and expire |
+| **7. Credentials stay in Beacon** | Machines are reached with certificates valid for minutes; clusters, databases and Telnet devices with credentials Beacon keeps and does not show again. Secrets are encrypted in the database. Tokens have scopes, and expire unless given without an end on purpose |
 | **8. Configured in the console** | Monitors, machines, access rules, vault items and settings are changed in the console, with a history. Monitors and machines can also be changed through the API, MCP, the command line and files |
 | **9. Small** | The centre runs on 2 CPUs and 4 GB. The probe, and the connection program on a machine, stay within 20 MB of memory. Installing takes 30 minutes |
 | **10. Open source** | Apache-2.0, with everything in this repository. No lock-in to a model, a chat service or a cloud |

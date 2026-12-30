@@ -55,7 +55,7 @@ func (locationsVM) Query(context.Context, string) ([]vm.Sample, error) {
 	return []vm.Sample{{Labels: map[string]string{"location": "edge-1" + mention + fakeLink}, Value: 0}}, nil
 }
 
-// TestCardsEscapeAlertText: what an alert, a probe's labels or a person's note says goes onto the card as
+// TestCardsEscapeAlertText: what an alert, a probe's labels or a person's words with an acknowledgement say goes onto the card as
 // text: it mentions nobody and links nowhere.
 func TestCardsEscapeAlertText(t *testing.T) {
 	e := newEnv(t)
@@ -70,7 +70,7 @@ func TestCardsEscapeAlertText(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := GroupID(w.GroupKey)
-	if _, err := e.b.Ack(ctx, id, Actor{Name: "alice", Via: "api"}, "on it "+mention+" "+fakeLink); err != nil {
+	if _, err := e.b.Ack(ctx, id, Actor{Name: "alice", Via: "console", Key: "user:alice"}, "on it "+mention+" "+fakeLink); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.b.Silence(ctx, id, time.Hour, Actor{Name: "alice", Via: "api"}, "quiet "+mention+" "+fakeLink); err != nil {
@@ -102,15 +102,19 @@ func TestCardsEscapeAlertText(t *testing.T) {
 	}
 }
 
-// TestNotesAndAgentsOnCardsEscape: the card's other blocks escape what they quote too.
-func TestNotesAndAgentsOnCardsEscape(t *testing.T) {
+// TestHandlingAndRunsOnCardsEscape: the card's lines on who has an alert, why people are told again and the jobs run
+// for it escape what they quote too.
+func TestHandlingAndRunsOnCardsEscape(t *testing.T) {
 	e := newEnv(t)
 	g := &store.Group{ID: "g1", Status: "firing", Severity: "critical", StartsAt: e.now,
-		Labels: map[string]string{"alertname": "ServiceDown", "service": "git"},
-		Agents: []store.AgentCall{{Hook: "hook" + mention, Event: "firing", Status: "failed"}},
-		Notes:  []store.Note{{By: "alice" + mention, Via: "api", At: e.now, Text: fakeLink}}}
+		Labels:  map[string]string{"alertname": "ServiceDown", "service": "git"},
+		Telling: EventAlertAdded, Joins: []store.Join{{At: e.now, Alerts: []string{"disk" + mention}, Count: 1}},
+		Ack:     &store.Ack{By: "ci" + mention, At: e.now, Kind: "unattributed"},
+		Silence: &store.Silence{ID: "s1", By: "deploy" + fakeLink, Until: e.now.Add(time.Hour), Kind: "unattributed"},
+		Agents: []store.AgentCall{{Hook: "hook" + mention, Kind: store.KindJob, JobName: "job" + fakeLink, Event: "firing", Status: "failed",
+			Machines: []string{"edge" + fakeLink}, Error: "exit " + fakeLink}}}
 	all := strings.Join(markdownOf(t, e.b.card(context.Background(), g)), "\n")
-	for _, want := range []string{"hook", "alice", "Approve the fix"} {
+	for _, want := range []string{"disk", "ci", "deploy", "hook", "job", "edge", "exit"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the card lacks %q: %s", want, all)
 		}

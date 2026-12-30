@@ -38,13 +38,14 @@ func (s *Server) registerAgents(mux *http.ServeMux) {
 
 type agentBody struct {
 	Name          string    `json:"name"`
+	DisplayName   *string   `json:"display_name"` // what people read for the name; "" for none
 	Owner         string    `json:"owner"`
 	Role          *string   `json:"role"`
 	Preset        *string   `json:"preset"` // the role's earlier name
 	Scopes        []string  `json:"scopes"`
 	MachineAccess *string   `json:"machine_access"`
 	Machines      *[]string `json:"machines"`
-	Expires       string    `json:"expires"`
+	Expires       string    `json:"expires"`    // ctl.ParseTTL
 	Disabled      *bool     `json:"disabled"`   // of a change
 	Directory     *bool     `json:"directory"`  // of a change
 	Until         *string   `json:"until"`      // when the agent ends, RFC 3339; "" for no end
@@ -86,6 +87,8 @@ func (s *Server) agentError(w http.ResponseWriter, err error, notFound string) {
 		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, store.ErrExists):
 		writeError(w, http.StatusConflict, "agent.exists", err.Error())
+	case errors.Is(err, store.ErrDisplayNameTaken):
+		writeError(w, http.StatusConflict, "agent.display_name_taken", err.Error())
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "agent.changed", "the agent changed since it was read; read it again")
 	case errors.Is(err, store.ErrNotFound):
@@ -157,6 +160,9 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		preset = *role
 	}
 	agent := bridge.AgentInput{Name: strings.TrimSpace(in.Name), Owner: in.Owner, Preset: preset, TTL: ttl, SSHKeys: in.SSHKeys}
+	if in.DisplayName != nil {
+		agent.DisplayName = *in.DisplayName
+	}
 	until, err := in.ends()
 	if err != nil {
 		s.agentError(w, err, "")
@@ -207,7 +213,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Disabled: in.Disabled, Directory: in.Directory, Preset: role, Scopes: in.Scopes, Machines: machines, Until: until, IfVersion: in.IfVersion})
+	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{DisplayName: in.DisplayName, Disabled: in.Disabled, Directory: in.Directory, Preset: role, Scopes: in.Scopes, Machines: machines, Until: until, IfVersion: in.IfVersion})
 	if err != nil {
 		s.agentError(w, err, "agent.not_found")
 		return
@@ -224,7 +230,7 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request, who bridge.
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
 }
 
-// newAgentToken gives an agent another token: {expires} (such as 90d; 30 days by default). The secret is
+// newAgentToken gives an agent another token: {expires} (such as 90d, or never; 30 days by default). The secret is
 // in the answer, shown this once, with snippets that use it.
 func (s *Server) newAgentToken(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {

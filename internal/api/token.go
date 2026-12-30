@@ -4,19 +4,22 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/ctl"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Tokens. GET /api/v1/tokens lists what the caller may see (an administrator every token; a person
 // their agents'; an agent its own; a token of its own itself). A token renews itself before it expires
-// (POST /api/v1/tokens/{name}/renew, its own name only). Deleting a token takes the agent itself, its
+// (POST /api/v1/tokens/{name}/renew, its own name only). Whoever may give an agent a token changes the
+// lifetime of one it has (PATCH). Deleting a token takes the agent itself, its
 // owner or an administrator for an agent's token, and machines:write with access to all machines for
 // one that reaches machines (bridge.DeleteToken). An owner makes a legacy token an agent's (claim).
 
 func init() {
-	Routes = append(Routes, "GET /api/v1/token", "GET /api/v1/tokens", "DELETE /api/v1/tokens/{name}", "POST /api/v1/tokens/{name}/renew",
+	Routes = append(Routes, "GET /api/v1/token", "GET /api/v1/tokens", "PATCH /api/v1/tokens/{name}", "DELETE /api/v1/tokens/{name}", "POST /api/v1/tokens/{name}/renew",
 		"POST /api/v1/tokens/{name}/claim")
 }
 
@@ -25,6 +28,7 @@ func (s *Server) registerToken(mux *http.ServeMux) {
 	// drill check reads; it gives way to GET /api/v1/me.
 	mux.Handle("GET /api/v1/token", s.withPrincipal("", s.whoami))
 	mux.Handle("GET /api/v1/tokens", s.with("", s.listTokens))
+	mux.Handle("PATCH /api/v1/tokens/{name}", s.recently("", s.setTokenLifetime))
 	mux.Handle("DELETE /api/v1/tokens/{name}", s.with("", s.revokeToken))
 	mux.Handle("POST /api/v1/tokens/{name}/renew", s.withPrincipal("", s.renewToken))
 	mux.Handle("POST /api/v1/tokens/{name}/claim", s.recently("accounts:write", s.claimToken))
@@ -89,6 +93,31 @@ func (s *Server) renewToken(w http.ResponseWriter, r *http.Request, p store.Prin
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// setTokenLifetime gives an agent's token another lifetime from now: {expires}, such as 90d, or never.
+func (s *Server) setTokenLifetime(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Expires string `json:"expires"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	var ttl time.Duration // refused, after who may not is
+	if in.Expires != "" {
+		d, err := ctl.ParseTTL(in.Expires)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		ttl = d
+	}
+	v, err := s.Bridge.SetTokenLifetime(r.Context(), who, r.PathValue("name"), ttl)
+	if err != nil {
+		s.agentError(w, err, "token.not_found")
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // revokeToken deletes a token (bridge.DeleteToken). A token the caller may not delete gets the same

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -37,6 +38,7 @@ func away(t *testing.T) (address string) {
 var (
 	hiddenField = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
 	agentShown  = regexp.MustCompile(`name="as" value="([^"]*)" checked`)
+	sentOn      = regexp.MustCompile(`<meta http-equiv="refresh" content="0; url=([^"]*)">`)
 )
 
 // allows is alice's browser: it signs her in, takes the page as it stands but for change, and goes where the answer
@@ -91,14 +93,20 @@ func allows(t *testing.T, change url.Values, chosen *string, back func(address s
 			form[k] = v
 		}
 		res, text, err := do(http.MethodPost, base+"/oauth/authorize", "application/x-www-form-urlencoded", form.Encode())
-		if err != nil || res.StatusCode != http.StatusSeeOther {
-			t.Errorf("the consent: %v %s", err, text)
+		if err != nil {
+			t.Errorf("the consent: %v", err)
 			return err
 		}
-		if back != nil {
-			return back(res.Header.Get("Location"))
+		sent := sentOn.FindStringSubmatch(text)
+		if res.StatusCode != http.StatusOK || sent == nil {
+			t.Errorf("the consent: %d %s", res.StatusCode, text)
+			return errors.New("the consent page sends the browser nowhere")
 		}
-		if _, text, err = do(http.MethodGet, res.Header.Get("Location"), "", ""); err != nil || !strings.Contains(text, "You can close this page") {
+		client := html.UnescapeString(sent[1])
+		if back != nil {
+			return back(client)
+		}
+		if _, text, err = do(http.MethodGet, client, "", ""); err != nil || !strings.Contains(text, "You can close this page") {
 			t.Errorf("the page at the end: %v %s", err, text)
 		}
 		return err

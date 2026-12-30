@@ -143,8 +143,25 @@ func (b *Bridge) clock(t time.Time) string {
 	return t.In(loc).Format("01-02 15:04")
 }
 
+// hour is a time without its date, which is told only when it is not today's.
+func (b *Bridge) hour(t time.Time) string {
+	at := b.clock(t)
+	if day, hour, _ := strings.Cut(at, " "); strings.HasPrefix(b.clock(b.now()), day+" ") {
+		return hour
+	}
+	return at
+}
+
 // dur renders a duration roughly, the way people say it.
 func (b *Bridge) dur(d time.Duration) string { return Roughly(b.rt().Lang, d) }
+
+// lasted is dur in few words, for a card: from a week on, the days alone.
+func (b *Bridge) lasted(d time.Duration) string {
+	if d >= 7*24*time.Hour {
+		return b.t("%d d", int(d.Hours())/24)
+	}
+	return b.dur(d)
+}
 
 // Roughly renders a duration the way people say it, in l: the cards' and the pages' way.
 func Roughly(l i18n.Lang, d time.Duration) string {
@@ -163,6 +180,8 @@ func Roughly(l i18n.Lang, d time.Duration) string {
 	return i18n.T(l, "%d d %d h", int(d.Hours())/24, int(d.Hours())%24)
 }
 
+// cardHash is what a card shows that changes while its alert fires: the alerts, who has it, until when it is
+// silenced and how the jobs run for it went.
 func cardHash(g *store.Group) string {
 	parts := make([]string, 0, len(g.Alerts)+1)
 	for _, a := range g.Alerts {
@@ -176,7 +195,12 @@ func cardHash(g *store.Group) string {
 	if g.Silence != nil {
 		sil = g.Silence.ID
 	}
-	parts = append(parts, g.Status, ack, sil, noteDigest(g))
+	parts = append(parts, g.Status, ack, sil)
+	for _, c := range g.Agents {
+		if onCard(c) {
+			parts = append(parts, c.Hook+":"+c.Event+":"+c.Status)
+		}
+	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(sum[:8])
 }
@@ -223,16 +247,16 @@ func (b *Bridge) withLocations(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, locationsKey{}, b.locations(ctx, &g))
 }
 
-// card renders the group's card: what is wrong and since when, who has it, and what to do about it. How people
-// were told of it, every note and the sessions of its agent runs are on the alert's page, one press away.
+// card renders the group's card: what is wrong and since when, who has it and how the jobs run for it went, each on
+// a line with its label, and what to do about it. How people and agents were told of it, its notes and the sessions
+// of its agent runs are on the alert's page, one press away.
 func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
-	// A resolved card points to the retained incident without minting another share link.
-	pageURL := b.notificationPage(g)
-	if g.Firing() {
-		pageURL = b.incidentPage(g)
+	// The link is signed whenever a card is drawn, and cardHash leaves it out: a card is never drawn for its link.
+	pageURL := b.incidentPage(g)
+	if !g.Firing() {
+		pageURL = b.resolvedPage(g)
 	}
-	now := b.now()
-	title, firing := b.title(g), g.Firing()
+	now, firing := b.now(), g.Firing()
 	colour := feishu.Orange
 	switch {
 	case !firing:
@@ -244,67 +268,13 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	case g.Severity == "info":
 		colour = feishu.Blue
 	}
-	var subtitle string
-	tags := []map[string]any{feishu.Tag(b.severityName(g.Severity), map[bool]string{true: "red", false: "orange"}[g.Severity == "critical"])}
-	if firing {
-		subtitle = b.t("Since %s (%s)", b.clock(g.StartsAt), b.dur(now.Sub(g.StartsAt)))
-	} else {
-		subtitle = b.t("Resolved at %s after %s", b.clock(g.ResolvedAt), b.dur(g.ResolvedAt.Sub(g.StartsAt)))
-		tags = []map[string]any{feishu.Tag(b.t("Resolved"), "green")}
+	tag := feishu.Tag(b.severityName(g.Severity), map[bool]string{true: "red", false: "orange"}[g.Severity == "critical"])
+	if !firing {
+		tag = feishu.Tag(b.t("Resolved"), "green")
 	}
 
-	// Everything quoted into the card's markdown is text from outside Beacon or from people: escaped, it
-	// mentions nobody and links nowhere (mdEscape).
-	var md []string
-	if s := b.telling(g, mdEscape); s != "" {
-		md = append(md, "**"+s+"**")
-	}
-	if d := b.descriptionIn("", g); d != "" {
-		md = append(md, mdEscape(clean(d, maxLong, true)))
-	}
-	if by := raisedBy(g); by != "" {
-		md = append(md, b.t("**Raised by**: %s", mdEscape(by)))
-	}
-	if svc := b.service(g); svc != "" {
-		if !strings.Contains(title, svc) {
-			md = append(md, b.t("**Service**: %s", mdEscape(cleanLine(svc))))
-		}
-	} else if svcs := b.services(g); len(svcs) > 0 {
-		const show = 10
-		shown := make([]string, 0, show)
-		for _, s := range svcs[:min(len(svcs), show)] {
-			shown = append(shown, mdEscape(cleanLine(s)))
-		}
-		list := strings.Join(shown, ", ")
-		if len(svcs) > show {
-			list = b.t("%s and %d more", list, len(svcs)-show)
-		}
-		md = append(md, b.t("**Services**: %s", list))
-	}
-	n := 0
-	for _, a := range g.Alerts {
-		if a.Status == "firing" {
-			n++
-		}
-	}
-	if firing && n > 1 {
-		md = append(md, b.t("**Alerts**: %d firing", n))
-	}
-	if firing {
-		if loc := b.locations(ctx, g); loc != "" {
-			md = append(md, b.t("**Locations**: %s", loc))
-		}
-	}
-
-	var els []map[string]any
-	if len(md) > 0 {
-		els = append(els, feishu.Markdown(strings.Join(md, "\n")))
-	}
-	if state := b.handling(g, now, mdEscape); len(state) > 0 {
-		els = append(els, feishu.Markdown("<font color='grey'>"+strings.Join(state, "\n")+"</font>"))
-	}
-	els = append(els, b.agentBlock(g), b.noteBlock(g))
-	// What opens a page looks like a link, not like the buttons that act. They are buttons all the same: the card's
+	els := []map[string]any{feishu.Markdown(strings.Join(b.cardLines(ctx, g, now), "\n"))}
+	// What opens a page looks like a link, not like the list that acts. They are buttons all the same: the card's
 	// markdown holds no link, so that none can come from an alert's text.
 	var links []map[string]any
 	if pageURL != "" {
@@ -319,51 +289,148 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	if u := b.link(b.d.Config.Links.GrafanaService, g); u != "" {
 		links = append(links, feishu.LinkButton(b.t("Open dashboard"), u))
 	}
-	var acts []map[string]any
-	if firing {
-		val := func(a string) map[string]any {
-			v := map[string]any{"a": a, "g": g.ID}
-			if g.Episode != "" {
-				v["e"] = g.Episode
-			}
-			return v
-		}
-		if !g.Ack.StopsEscalation() {
-			acts = append(acts, feishu.Button(b.t("Acknowledge"), "primary_filled", val("ack")))
-		}
-		if !g.Silence.Pauses(now) {
-			acts = append(acts, feishu.Select(b.t("Silence"), [][2]string{
-				{b.t("1 hour"), "1h"}, {b.t("4 hours"), "4h"}, {b.t("24 hours"), "24h"}}, val("silence")))
-		}
+	if list := b.handleList(g, now); list != nil || len(links) > 0 {
+		els = append(els, feishu.Hr(), feishu.Row(list), feishu.Row(links...))
 	}
-	if len(acts)+len(links) > 0 {
-		els = append(els, feishu.Hr(), feishu.Row(acts...), feishu.Row(links...))
-	}
-	return feishu.NewCard(feishu.Header(title, subtitle, colour, tags...), els...)
+	return feishu.NewCard(feishu.Header(b.title(g), colour, tag), els...)
 }
 
-// handling says who acknowledged a group (with their note) and until when it is silenced, as cards and
-// the chats' messages show it; quote makes the names and the note safe for where they are shown.
+// handleList offers in one list what is left to do about a firing group: acknowledge it while nobody has it, and
+// silence it while no silence holds. Nil when nothing is. HandleAction takes what is chosen.
+func (b *Bridge) handleList(g *store.Group, now time.Time) map[string]any {
+	if !g.Firing() {
+		return nil
+	}
+	var options [][2]string
+	if !g.Ack.StopsEscalation() {
+		options = append(options, [2]string{b.t("Acknowledge"), "ack"})
+	}
+	if !g.Silence.Pauses(now) {
+		options = append(options, [2]string{b.t("Silence 1 hour"), "1h"}, [2]string{b.t("Silence 4 hours"), "4h"}, [2]string{b.t("Silence 24 hours"), "24h"})
+	}
+	if len(options) == 0 {
+		return nil
+	}
+	value := map[string]any{"a": "handle", "g": g.ID}
+	if g.Episode != "" {
+		value["e"] = g.Episode
+	}
+	return feishu.Select(b.t("Handle"), options, value)
+}
+
+// cardLines are the lines of a card's body, one for each thing there is to say. Everything they quote is text from
+// outside Beacon or from people: escaped, it mentions nobody and links nowhere (mdEscape).
+func (b *Bridge) cardLines(ctx context.Context, g *store.Group, now time.Time) []string {
+	var out []string
+	firing := g.Firing()
+	if firing {
+		out = append(out, b.startedLine(g))
+	} else {
+		out = append(out, b.t("**Started**: %s", b.clock(g.StartsAt)),
+			b.t("**Resolved**: %s (after %s)", b.clock(g.ResolvedAt), b.lasted(g.ResolvedAt.Sub(g.StartsAt))))
+	}
+	if object := b.object(g); object != "" {
+		out = append(out, b.t("**Object**: %s", object))
+	}
+	if by := b.d.Store.Called(raisedBy(g)); by != "" {
+		out = append(out, b.t("**Raised by**: %s", mdEscape(by)))
+	}
+	if firing {
+		n := 0
+		for _, a := range g.Alerts {
+			if a.Status == "firing" {
+				n++
+			}
+		}
+		if n > 1 {
+			out = append(out, b.t("**Alerts**: %d firing", n))
+		}
+		if loc := b.locations(ctx, g); loc != "" {
+			out = append(out, b.t("**Locations**: %s", loc))
+		}
+		if d := b.descriptionIn("", g); d != "" { // of the failure, so not once it is over
+			out = append(out, b.t("**Description**: %s", mdEscape(clean(d, maxLong, true))))
+		}
+	}
+	if firing || g.Ack.StopsEscalation() {
+		state := ""
+		for _, s := range b.handling(g, now, mdEscape) {
+			state = b.joined(state, s)
+		}
+		out = append(out, b.t("**Handling**: %s", state))
+	}
+	return append(out, b.healingLines(g)...)
+}
+
+// startedLine says when a firing group began, and how long ago.
+func (b *Bridge) startedLine(g *store.Group) string {
+	return b.t("**Started**: %s (%s ago)", b.clock(g.StartsAt), b.lasted(b.now().Sub(g.StartsAt)))
+}
+
+// object is what a group is about, for a card: its service, or the first of its several.
+func (b *Bridge) object(g *store.Group) string {
+	if svc := b.service(g); svc != "" {
+		return mdEscape(cleanLine(svc))
+	}
+	const show = 10
+	svcs := b.services(g)
+	shown := make([]string, 0, show)
+	for _, s := range svcs[:min(len(svcs), show)] {
+		shown = append(shown, mdEscape(cleanLine(s)))
+	}
+	list := strings.Join(shown, ", ")
+	if len(svcs) > show {
+		list = b.t("%s and %d more", list, len(svcs)-show)
+	}
+	return list
+}
+
+// joined puts one short statement after another, if there is one before it.
+func (b *Bridge) joined(before, s string) string {
+	if before == "" {
+		return s
+	}
+	return b.t("%s · %s", before, s)
+}
+
+// handling says how a group stands with people now, as cards and the chats' messages show it: who acknowledged it,
+// with their note in a few words (maxQuote; the alert's page has the whole of it), and until when it is silenced; or
+// that nobody has it, with why people were told again and what a token recorded, which pauses nothing
+// (store.PausesPeople). quote makes names and notes safe for where they are shown.
 func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) string) []string {
 	var state []string
-	if g.Ack != nil {
-		by := quote(cleanLine(g.Ack.By))
-		if g.Ack.StopsEscalation() {
-			state = append(state, b.t("Acknowledged by %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
+	a, s := g.Ack, g.Silence
+	if s != nil && !now.Before(s.Until) {
+		s = nil
+	}
+	if a != nil && s != nil && a.Silence != "" && a.Silence == s.ID && a.By == s.By {
+		a = nil // the silence made it, and says as much
+	}
+	if a.StopsEscalation() {
+		by, at := quote(cleanLine(b.d.Store.Called(a.By))), b.hour(a.At)
+		if a.Note == "" {
+			state = append(state, b.t("Acknowledged by %s at %s", by, at))
 		} else {
-			state = append(state, b.t("Acknowledged by token %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
-		}
-		if g.Ack.Note != "" {
-			state = append(state, b.t("Note: %s", quote(clean(g.Ack.Note, maxLine, false))))
+			state = append(state, b.t("Acknowledged by %s at %s: %s", by, at, quote(clean(a.Note, maxQuote, false))))
 		}
 	}
-	switch {
-	case g.Silence.Pauses(now):
-		state = append(state, b.t("Silenced until %s by %s", b.clock(g.Silence.Until), quote(cleanLine(g.Silence.By))))
-	case g.Silence != nil && now.Before(g.Silence.Until):
-		state = append(state, b.t("Silenced by token %s until %s (people still notified)", quote(cleanLine(g.Silence.By)), b.clock(g.Silence.Until)))
+	if s.Pauses(now) {
+		state = append(state, b.t("Silenced until %s by %s", b.hour(s.Until), quote(cleanLine(b.d.Store.Called(s.By)))))
 	}
-	return state
+	if len(state) > 0 {
+		return state
+	}
+	why := b.telling(g, quote)
+	if a != nil {
+		why = b.joined(why, b.t("Token %s recorded an acknowledgement", quote(cleanLine(a.By))))
+	}
+	if s != nil {
+		why = b.joined(why, b.t("Token %s recorded a silence until %s", quote(cleanLine(s.By)), b.hour(s.Until)))
+	}
+	if why == "" {
+		return []string{b.t("Unacknowledged")}
+	}
+	return []string{b.t("Unacknowledged · %s", why)}
 }
 
 // currentCardAction binds an action to an episode, or to its message for cards sent before episode
@@ -386,7 +453,7 @@ func (b *Bridge) plainBody(g *store.Group) string {
 	if s := b.telling(g, chatSafe); s != "" {
 		lines = append(lines, s)
 	}
-	if by := raisedBy(g); by != "" { // before what they wrote, which a phone may cut
+	if by := b.d.Store.Called(raisedBy(g)); by != "" { // before what they wrote, which a phone may cut
 		lines = append(lines, b.t("Raised by %s", chatSafe(by)))
 	}
 	if d := b.descriptionIn("", g); d != "" {
@@ -413,13 +480,19 @@ func (b *Bridge) plainFiring(g *store.Group) string {
 
 func (b *Bridge) plainResolved(g *store.Group) string {
 	text := b.t("Resolved: %s, after %s", chatSafe(cleanLine(b.title(g))), b.dur(g.ResolvedAt.Sub(g.StartsAt)))
-	if by := raisedBy(g); by != "" {
+	if by := b.d.Store.Called(raisedBy(g)); by != "" {
 		text += "\n" + b.t("Raised by %s", chatSafe(by))
 	}
-	if u := b.notificationPage(g); u != "" {
+	if u := b.resolvedPage(g); u != "" {
 		text += "\n" + u
 	}
 	return text
+}
+
+// resolvedPage is where the chat's message of g's end leads: the page a signed link opens, as a firing card's does,
+// or the console's, after sign-in, where no link can be signed.
+func (b *Bridge) resolvedPage(g *store.Group) string {
+	return cmp.Or(b.incidentPage(g), b.notificationPage(g))
 }
 
 // notificationPage takes the recipient back to the alert after sign-in, without handing out read-only access.

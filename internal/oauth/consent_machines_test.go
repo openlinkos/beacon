@@ -44,8 +44,8 @@ func TestConsentMachines(t *testing.T) {
 	asked := func(br *browser, f url.Values, what, want string) {
 		t.Helper()
 		code, body, hd := br.do(http.MethodPost, "/oauth/authorize", f)
-		if code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, html.EscapeString(want)) {
-			t.Errorf("%s: %d %q", what, code, hd.Get("Location"))
+		if code != http.StatusBadRequest || sentTo(body, hd) != "" || !strings.Contains(body, html.EscapeString(want)) {
+			t.Errorf("%s: %d %q", what, code, sentTo(body, hd))
 		}
 	}
 
@@ -78,11 +78,11 @@ func TestConsentMachines(t *testing.T) {
 
 	f.Set("machines", "some")
 	f["machine"] = []string{"box", "ca"}
-	code, _, hd := bob.do(http.MethodPost, "/oauth/authorize", f)
-	if code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), redirect) {
-		t.Fatalf("allowing box and the critical machine: %d %q", code, hd.Get("Location"))
+	code, body, hd := bob.do(http.MethodPost, "/oauth/authorize", f)
+	if code != http.StatusOK || !strings.HasPrefix(sentTo(body, hd), redirect) {
+		t.Fatalf("allowing box and the critical machine: %d %q", code, sentTo(body, hd))
 	}
-	to, _ := url.Parse(hd.Get("Location"))
+	to, _ := url.Parse(sentTo(body, hd))
 	exchange := url.Values{"grant_type": {"authorization_code"}, "code": {to.Query().Get("code")}, "redirect_uri": {redirect}, "client_id": {client}, "code_verifier": {verifier}}
 	_, tok := token(t, b, exchange)
 	p, ok := st.Authenticate(tok["access_token"].(string))

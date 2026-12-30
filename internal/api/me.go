@@ -43,7 +43,7 @@ type Me struct {
 	Name        string `json:"name"`                   // as the audit log names the caller
 	Summary     string `json:"summary"`                // the rest in one line of English (summaryOf)
 	Username    string `json:"username,omitempty"`     // the person; for an agent, the person it acts for
-	DisplayName string `json:"display_name,omitempty"` // the person's
+	DisplayName string `json:"display_name,omitempty"` // the person's; for an agent, its own
 	Agent       string `json:"agent,omitempty"`
 	Preset      string `json:"preset,omitempty"`    // an agent's preset
 	Directory   bool   `json:"directory,omitempty"` // the agent is shown the names of what it may ask for (store.Directory)
@@ -77,6 +77,10 @@ type Me struct {
 	// Timezone is the time zone of Beacon's settings, which its messages and status pages use, for a person:
 	// the console, in the browser's, says so where the two differ.
 	Timezone string `json:"timezone,omitempty"`
+
+	// AgentNames are the display names of the agents a person reads of, by the name records have ("person /
+	// agent"), for the console to show in its place.
+	AgentNames map[string]string `json:"agent_names,omitempty"`
 
 	// GettingStartedHidden is set once a person hid the overview's list of first steps.
 	GettingStartedHidden bool `json:"getting_started_hidden,omitempty"`
@@ -139,6 +143,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	if cs, ok := sessionOf(r); ok {
 		out.CSRF, out.Expires = cs.CSRF, cs.Expires
 	}
+	if p.Person() {
+		out.AgentNames = s.Bridge.AgentNames(p)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -164,7 +171,7 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 		out.Kind = "agent"
 		if s.Auth != nil {
 			a, _ := s.Auth.Store.Agent(p.Agent)
-			out.Directory = a.Directory
+			out.Directory, out.DisplayName = a.Directory, a.DisplayName
 		}
 	case p.User != "":
 		out.Kind = "person"
@@ -233,7 +240,10 @@ func (s *Server) summaryOf(p store.Principal, role string) string {
 	if s.SSH != nil && s.SSH.Paused() {
 		parts = append(parts, "access is paused for everyone")
 	}
-	if !p.Expires.IsZero() {
+	switch {
+	case p.Token != "" && p.Expires.IsZero():
+		parts = append(parts, "this token has no end")
+	case !p.Expires.IsZero():
 		with := "this token works"
 		if p.Grant != "" && p.Token == "" {
 			with = "this sign-in works"

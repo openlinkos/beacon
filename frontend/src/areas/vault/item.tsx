@@ -8,7 +8,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { leave } from '../../lib/panels'
-import { useMe } from '../../lib/session'
+import { useCalled, useMe } from '../../lib/session'
 import { Dialog, Fold, Menu, SkeletonRows, Who, copyText, hueOf, toast, useConfirm } from '../../ui'
 import { placeName } from '../platform/entries'
 import { useEntryWords, useWords } from '../platform/entry-words'
@@ -75,6 +75,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
   borrowed?: boolean
 }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const me = useMe()
   const manages = useManagesVault()
   const detail = useResource<Item>(id ? '/vault/items/' + encodeURIComponent(id) : null)
@@ -467,10 +468,10 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
         </div>
 
         <p className="vault-item-meta">
-          <span>{t('Created {when} by {who}', { when: format.dateTime(item.created_at), who: item.created_by || '–' })}</span>
-          <span>{t('Changed {when} by {who}', { when: format.dateTime(item.updated_at), who: item.updated_by || '–' })}</span>
+          <span>{t('Created {when} by {who}', { when: format.dateTime(item.created_at), who: called(item.created_by) || '–' })}</span>
+          <span>{t('Changed {when} by {who}', { when: format.dateTime(item.updated_at), who: called(item.updated_by) || '–' })}</span>
           {item.password_changed_at && <span>{t('Password changed {when}', { when: format.dateTime(item.password_changed_at) })}</span>}
-          {item.deleted_at && <span>{t('Moved to the trash {when} by {who}', { when: format.dateTime(item.deleted_at), who: item.deleted_by || '–' })}</span>}
+          {item.deleted_at && <span>{t('Moved to the trash {when} by {who}', { when: format.dateTime(item.deleted_at), who: called(item.deleted_by) || '–' })}</span>}
         </p>
       </div>
       {filing === 'folder' && (
@@ -597,6 +598,7 @@ function TOTPRow({ item, unlock }: { item: Item; unlock: <T>(call: (password?: s
 
 function ItemHistory({ id }: { id: string }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const history = useResource<{ activity: Activity[] }>(`/vault/items/${encodeURIComponent(id)}/history`)
   const list = useMemo(() => history.data?.activity ?? [], [history.data])
   const words = useEntryWords()
@@ -611,7 +613,7 @@ function ItemHistory({ id }: { id: string }) {
           return (
             <li key={i}>
               <time dateTime={a.time} title={format.dateTime(a.time)}>{format.relative(a.time)}</time>
-              <span><strong>{a.actor}</strong> {used ? detail : vaultActionWords[a.action] ? t(vaultActionWords[a.action]) : a.action}</span>
+              <span><strong>{called(a.actor)}</strong> {used ? detail : vaultActionWords[a.action] ? t(vaultActionWords[a.action]) : a.action}</span>
               {!used && detail && <small className="muted-text">{detail}</small>}
               {a.reason && a.reason !== detail && <small className="muted-text">{t('why: {reason}', { reason: a.reason })}</small>}
             </li>

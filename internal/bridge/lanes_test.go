@@ -82,9 +82,9 @@ func (f slowFeishu) SendCard(ctx context.Context, _ string, c feishu.Card, _ str
 func (f slowFeishu) PatchCard(ctx context.Context, id string, c feishu.Card) error {
 	text := "open"
 	switch s := cardText(c); {
-	case strings.Contains(s, "Resolved at"):
+	case strings.Contains(s, "**Resolved**"):
 		text = "resolved"
-	case strings.Contains(s, "Acknowledged"):
+	case strings.Contains(s, "Acknowledged by"):
 		text = "acknowledged"
 	case strings.Contains(s, "Open the current alert card to act."):
 		text = "outdated"

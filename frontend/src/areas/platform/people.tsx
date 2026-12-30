@@ -10,7 +10,7 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { fullURL, href, Link, navigate } from '../../lib/router'
-import { roleName, useMe } from '../../lib/session'
+import { roleName, useCalled, useMe } from '../../lib/session'
 import { Card, DataTable, Dialog, EmptyState, Field, FormProblem, ObjectPage, PageHeader, toast, useConfirm, useDraft } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { SessionsTable } from './account'
@@ -226,6 +226,7 @@ function LinkDialog({ title, link, onClose }: { title: string; link: OneTimeLink
 
 function PersonPage({ user, self, onClose, onChanged }: { user: User; self: boolean; onClose: () => void; onChanged: () => void }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const me = useMe()
   const [confirm, confirmDialog] = useConfirm()
   const [editing, toggleEditing, closeEditing] = useOpen()
@@ -325,7 +326,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
         <div><dt>{t('Email address')}</dt><dd>{user.email ? <EmailState email={user.email} confirmed={user.email_verified} /> : <span className="muted-text">{t('None')}</span>}</dd></div>
         <div><dt>{t('Groups')}</dt><dd className="tag-list">{memberOf.length ? memberOf.map(g => <Link key={g.name} href={href('/groups/' + encodeURIComponent(g.name))}>{g.name}</Link>) : <span className="muted-text">{t('None')}</span>}</dd></div>
         <div><dt>{t('Last sign-in')}</dt><dd>{user.last_sign_in ? <time dateTime={user.last_sign_in}>{format.dateTime(user.last_sign_in)}</time> : t('Never')}</dd></div>
-        <div><dt>{t('Joined')}</dt><dd>{format.date(user.created)}{user.created_by && user.created_by !== 'setup' ? ' · ' + t('invited by {name}', { name: user.created_by }) : ''}</dd></div>
+        <div><dt>{t('Joined')}</dt><dd>{format.date(user.created)}{user.created_by && user.created_by !== 'setup' ? ' · ' + t('invited by {name}', { name: called(user.created_by) }) : ''}</dd></div>
       </dl>
     </Card>
   )

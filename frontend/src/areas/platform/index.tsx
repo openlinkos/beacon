@@ -95,8 +95,8 @@ export const platform: Area = {
       .map(p => ({ id: p.username, label: p.display_name || p.username, sub: p.username, group: t('People'), icon: 'user', href: href('/people/' + encodeURIComponent(p.username)) })),
   }, {
     id: 'agents',
-    search: async (q, { t, signal }) => (await api.get<{ agents: { name: string; owner: string }[] }>('/agents', { signal }).catch(() => ({ agents: [] }))).agents
-      .filter(a => a.name.includes(q) || a.owner.includes(q))
-      .map(a => ({ id: a.name, label: a.name, sub: a.owner, group: t('Agents'), icon: 'bot', href: href('/agents/' + encodeURIComponent(a.name)) })),
+    search: async (q, { t, signal }) => (await api.get<{ agents: { name: string; display_name?: string; owner: string }[] }>('/agents', { signal }).catch(() => ({ agents: [] }))).agents
+      .filter(a => a.name.includes(q) || a.owner.includes(q) || a.display_name?.toLowerCase().includes(q))
+      .map(a => ({ id: a.name, label: a.display_name ?? a.name, sub: a.display_name ? a.owner + ' / ' + a.name : a.owner, group: t('Agents'), icon: 'bot', href: href('/agents/' + encodeURIComponent(a.name)) })),
   }],
 }

@@ -74,7 +74,7 @@ func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 
 	patches := len(e.fs.patches)
 	a := e.b.ChatAction(ctx, ChatPress{Via: "telegram", UserID: "1001", Action: "ack", Group: g.ID, Episode: g.Episode})
-	if a.Refused || !a.Update || a.Text != "Acknowledged" || len(a.State) != 1 || !strings.Contains(a.State[0], "Acknowledged by Alice at 10-30 10:00 via Telegram") {
+	if a.Refused || !a.Update || a.Text != "Acknowledged" || len(a.State) != 1 || a.State[0] != "Acknowledged by Alice at 10:00" {
 		t.Fatalf("ack: %+v", a)
 	}
 	if len(a.Buttons) != 3 || slices.ContainsFunc(a.Buttons, func(b ChatButton) bool { return b.Action == "ack" }) {
@@ -91,7 +91,7 @@ func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 	if len(log) != 1 || log[0].Actor != "Alice" || log[0].Via != "telegram" || log[0].Action != "ack" || log[0].Target != g.ID {
 		t.Errorf("audit: %+v", log)
 	}
-	if len(e.fs.patches) != patches+1 || !strings.Contains(cardText(e.fs.patches[len(e.fs.patches)-1]), "via Telegram") {
+	if len(e.fs.patches) != patches+1 || !strings.Contains(cardText(e.fs.patches[len(e.fs.patches)-1]), "Acknowledged by Alice at 10:00") {
 		t.Errorf("the Feishu card shows the acknowledgement: %d patches", len(e.fs.patches)-patches)
 	}
 	if n := len(e.bot.texts); n == 0 || e.bot.texts[n-1] != `Alice acknowledged "git.example.com is down" via Telegram` {

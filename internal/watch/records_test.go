@@ -181,8 +181,10 @@ func TestOwnerRoleGivenAndTakenBackAtOnce(t *testing.T) {
 	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_create", Target: "owner", Detail: "alice operator every machine"})
 	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_update", Target: "root", Detail: "owner named owner -> owner none"})
 	e.audit(store.AuditEntry{Actor: "alice", Via: "oauth", Action: "oauth_allow", Target: "helper", Detail: "owner everything until 2026-12-31 viewer none until 2026-12-31"})
+	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_create", Target: "named", Detail: `alice operator none; display name "x owner -> owner"`})
+	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_update", Target: "named", Detail: `operator none -> operator none; display name "none -> owner all"`})
 	e.run(time.Minute)
-	e.want("other roles, and a client that calls itself an owner")
+	e.want("other roles, and a client or an agent that calls itself an owner")
 	for _, own := range []store.AuditEntry{
 		{Actor: "alice", Via: "api", Action: "agent_create", Target: "mine", Detail: "alice owner every machine"},
 		{Actor: "alice", Via: "oauth", Action: "oauth_allow", Target: "desk", Detail: "Some Client owner every machine until 2026-12-31"},

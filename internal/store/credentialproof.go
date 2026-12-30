@@ -61,7 +61,7 @@ func (s *Store) TeamPrincipal(tx kv.Tx, p Principal) (Principal, Agent, bool) {
 			return Principal{}, Agent{}, false
 		}
 		gs := grants(tx, func(g Grant) bool { return g.ID == a.Grant })
-		if len(gs) != 1 || gs[0].Agent != p.Agent || !now.Before(gs[0].Expires) {
+		if len(gs) != 1 || gs[0].Agent != p.Agent || gs[0].Expired(now) {
 			return Principal{}, Agent{}, false
 		}
 		current, _ = grantPrincipal(tx, gs[0], now)
@@ -78,7 +78,7 @@ func (s *Store) TeamPrincipal(tx kv.Tx, p Principal) (Principal, Agent, bool) {
 }
 
 func matchesTeamToken(t Token, hash string, now time.Time) bool {
-	return hash != "" && now.Before(t.Expires) && (hash == t.Hash || hash == t.OldHash && now.Before(t.OldUntil))
+	return hash != "" && !t.Expired(now) && (hash == t.Hash || hash == t.OldHash && now.Before(t.OldUntil))
 }
 
 // TeamAgent finds a delegation's recipient and live owner from the current transaction.

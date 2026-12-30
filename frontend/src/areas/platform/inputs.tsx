@@ -10,7 +10,7 @@ import { api, ApiError, errorText, refresh, say, useResource } from '../../lib/a
 import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { href, navigate } from '../../lib/router'
-import { useMe } from '../../lib/session'
+import { useCalled, useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, Fold, Modal, Mono, SecretInput, toast, Who, WhoLink } from '../../ui'
 import { channelFieldWord, providerWords, typeWords } from '../monitoring/shared'
 import type { MonitorType } from '../monitoring/shared'
@@ -64,6 +64,7 @@ function written(v: unknown, label: (name: string) => string, indent = ''): Reac
 // InputDialog is one request: the form while it is open, then what became of it.
 export function InputDialog({ id }: { id: string }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const me = useMe()
   const path = '/inputs/' + encodeURIComponent(id)
   const request = useResource<InputRequest>(path)
@@ -112,7 +113,7 @@ export function InputDialog({ id }: { id: string }) {
   const warnings: string[] = []
   if (target?.gone) warnings.push(t('What this request changes is not there any more.'))
   else {
-    if (target?.agent_changed) warnings.push(t('{agent} changed this {time}, so check where the value goes.', { agent: target.agent_changed.by, time: format.relative(target.agent_changed.at) }))
+    if (target?.agent_changed) warnings.push(t('{agent} changed this {time}, so check where the value goes.', { agent: called(target.agent_changed.by, true), time: format.relative(target.agent_changed.at) }))
     if (r.use?.given) warnings.push(t('The agent gave this address, so check it first.'))
     else if (r.use?.facts?.some(f => f.new !== undefined)) warnings.push(t('The agent changes what is marked, so check it first.'))
     if (r.use?.lookalike) warnings.push(t('The address uses letters that can look like others, so check it.'))
@@ -129,7 +130,7 @@ export function InputDialog({ id }: { id: string }) {
       </>
     )}>
       <dl className="facts">
-        <div><dt>{t('Asked by')}</dt><dd><WhoLink name={r.asker} /></dd></div>
+        <div><dt>{t('Asked by')}</dt><dd><WhoLink name={r.asker} both /></dd></div>
         <div><dt>{t('Reason')}</dt><dd>{t('“{text}”', { text: r.reason })}</dd></div>
         {r.use ? <div><dt>{t('Once filled in')}</dt><dd>{r.use.text}</dd></div> : r.summary && <div><dt>{t('Request')}</dt><dd>{r.summary}</dd></div>}
         {r.use?.facts?.map((f, i) => <FactRow key={i} fact={f} target={target} />)}

@@ -144,6 +144,8 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Its certificate is not from a trusted authority.":                                         "它的证书不是由受信任的机构签发。",
 	"Its certificate has expired.":                                                             "它的证书已过期。",
 	"The password is too long.":                                                                "密码太长。",
+	"The display name has at most 64 characters, none invisible, and no slash between spaces.": "显示名最多 64 个字符，不能有不可见字符，也不能有两侧带空格的斜杠。",
+	"Another agent of this person has this name.":                                              "此人的另一个 Agent 已使用这个名称。",
 	"The display name has at most 64 characters.":                                              "显示名称最多 64 个字符。",
 	"The note is one line of at most 200 characters.":                                          "备注只能一行，最多 200 个字符。",
 	"You cannot remove your own account. Another owner can.":                                   "不能删除自己的账号，可由其他所有者删除。",

@@ -176,13 +176,13 @@ func (e *echoer) flush(ctx context.Context, all bool) {
 	lang := e.g.lang()
 	for _, b := range due {
 		var sb strings.Builder
-		sb.WriteString(i18n.T(lang, "%s on %s:", b.agent, b.machine))
+		sb.WriteString(i18n.T(lang, "%s on %s:", e.g.d.Store.Called(b.agent), b.machine))
 		for _, l := range b.lines {
 			sb.WriteString("\n- " + l)
 		}
 		if b.more > 0 {
 			sb.WriteString("\n- " + i18n.T(lang, "and %d more", b.more))
 		}
-		e.g.post(ctx, sb.String())
+		e.g.send(ctx, sb.String()) // as it is: a command in it is quoted
 	}
 }

@@ -83,7 +83,7 @@ func (s *Store) retiredToken(h string) bool {
 	if at, ok := s.retired[h]; ok && now.Before(at) {
 		return true
 	}
-	if t, ok := s.tokens[h]; ok && now.Before(t.Expires.Add(RetiredFor)) {
+	if t, ok := s.tokens[h]; ok && !t.Expired(now.Add(-RetiredFor)) {
 		return true
 	}
 	for _, t := range s.tokens {

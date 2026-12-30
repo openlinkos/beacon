@@ -166,7 +166,7 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 
 	registerTool(s, &mcp.Tool{Name: "add_note", Title: "Leave a note on an alert",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
-		Description: "Leave a note on an alert group, firing or resolved: what you found, what you did, what is next. People read it on the alert's card and in the alert chat. It does " +
+		Description: "Leave a note on an alert group, firing or resolved: what you found, what you did, what is next. People read it on the alert's page and in the alert chat. It does " +
 			"not acknowledge the alert; ack_alert does. One that begins with public: is shown on the status pages, and takes alerts:write."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in noteIn) (*mcp.CallToolResult, bridge.GroupView, error) {
 			who, err := acting(ctx, in.runArgs, "alerts:write", "alerts:raise")

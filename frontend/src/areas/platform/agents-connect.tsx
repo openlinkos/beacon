@@ -7,12 +7,12 @@ import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { bothNames } from '../../lib/people'
+import { bothAgentNames, bothNames } from '../../lib/people'
 import { useMe } from '../../lib/session'
-import { Dialog, Field, Modal } from '../../ui'
+import { Dialog, Field, Modal, toast } from '../../ui'
 import { grantHelp, grantLabel, modes, usePassword } from '../vault/shared'
 import type { GrantMode } from '../vault/shared'
-import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneChosen, openPlace, presetFor, usePlaces, within } from './agents-parts'
+import { accessBody, AgentRoleField, DaysSelect, lasting, lifetime, MachinesPicker, noneChosen, openPlace, presetFor, usePlaces, within } from './agents-parts'
 import type { Agent, AgentToken, Person, Place, Reach } from './agents-parts'
 import { CopyLine } from './parts'
 import { useSignInAgain } from './twofactor'
@@ -79,7 +79,7 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
   const { t } = useI18n()
   const me = useMe()
   const [form, setForm] = useState({
-    client: clients[0].key, name: null as string | null, owner: me.username ?? '', preset: presetFor(me.role),
+    client: clients[0].key, name: null as string | null, display: '', owner: me.username ?? '', preset: presetFor(me.role),
     reach: { access: 'all', machines: [] } as Reach, vault: {} as Record<string, GrantMode | ''>, days: null as number | null, key: '',
   })
   const [error, setError] = useState('')
@@ -94,7 +94,8 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
   const client = clientOf(form.client)
   const name = form.name ?? free(client.agent, [...taken, ...others])
   // a sign-in asks in the browser how long it lasts, so its agent has no end unless one is chosen; a token has one
-  const days = form.days || (client.signsIn ? form.days ?? 0 : 90)
+  // unless no end is
+  const days = form.days ?? (client.signsIn ? 0 : 90)
   const roleOf = (owner: string) => (owner === me.username ? me.role : people?.find(p => p.username === owner)?.role) ?? 'viewer'
 
   // open gives the agent what was chosen of the vault, and says of each place it could not open why.
@@ -125,8 +126,8 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
     const key = client.key === 'shell' ? form.key.trim() : ''
     try {
       const created = await again.run(() => api.post<Created>('/agents', {
-        name, owner: form.owner, preset: form.preset, until, ...accessBody(form.preset === 'auditor' && noneChosen(form.reach) ? { access: 'none', machines: [] } : form.reach),
-        expires: client.signsIn ? undefined : `${days}d`, ssh_keys: key ? [key] : undefined,
+        name, display_name: form.display.trim() || undefined, owner: form.owner, preset: form.preset, until, ...accessBody(form.preset === 'auditor' && noneChosen(form.reach) ? { access: 'none', machines: [] } : form.reach),
+        expires: client.signsIn ? undefined : lifetime(days), ssh_keys: key ? [key] : undefined,
       }))
       const closed = await open(created.agent.name, until ?? lasting(365))
       await onMade()
@@ -169,6 +170,9 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
               <input id="agent-name" value={name} onChange={e => setForm({ ...form, name: e.target.value.toLowerCase() })} required maxLength={40} autoFocus autoComplete="off" spellCheck={false} />
             </Field>
           </div>
+          <Field label={t('Display name')} htmlFor="agent-display">
+            <input id="agent-display" value={form.display} onChange={e => setForm({ ...form, display: e.target.value })} maxLength={64} autoComplete="off" />
+          </Field>
           {people && (
             <Field label={t('Owner')} htmlFor="agent-owner">
               <select id="agent-owner" value={form.owner} onChange={e => setForm({ ...form, owner: e.target.value, preset: within(form.preset, roleOf(e.target.value)), vault: { ...form.vault, personal: '' } })}>
@@ -184,7 +188,7 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
           )}
           {places.length > 0 && <VaultField places={places} value={form.vault} onChange={vault => setForm({ ...form, vault })} />}
           <Field label={t('Valid for')} htmlFor="agent-days" help={!days && Object.values(form.vault).some(Boolean) ? t('Vault access ends after 365 days.') : undefined}>
-            <DaysSelect id="agent-days" value={days} endless={client.signsIn} onChange={d => setForm({ ...form, days: d })} />
+            <DaysSelect id="agent-days" value={days} endless onChange={d => setForm({ ...form, days: d })} />
           </Field>
           {client.key === 'shell' && (
             <Field label={t('SSH public key')} htmlFor="agent-key" help={t('Optional, for ssh, scp and rsync. Such as the content of ~/.ssh/id_ed25519.pub.')}>
@@ -219,7 +223,7 @@ export function ConnectClient({ agent, onClose, onMade }: { agent: string; onClo
       if (client.signsIn) {
         setMade({ connection: (await api.get<{ connection: Connection }>(path)).connection })
       } else {
-        const out = await again.run(() => api.post<Created>(path + '/tokens', { expires: `${days}d` }))
+        const out = await again.run(() => api.post<Created>(path + '/tokens', { expires: lifetime(days) }))
         setMade({ connection: out, secret: out.secret })
         onMade()
       }
@@ -242,7 +246,7 @@ export function ConnectClient({ agent, onClose, onMade }: { agent: string; onClo
       <form id="connect-form" className="admin-form" onSubmit={e => void connect(e)}>
         {error && <p className="operation-error" role="alert">{error}</p>}
         <ClientField value={key} onChange={setKey} />
-        {!client.signsIn && <Field label={t('Token expires after')} htmlFor="connect-days"><DaysSelect id="connect-days" value={days} onChange={setDays} /></Field>}
+        {!client.signsIn && <Field label={t('Valid for')} htmlFor="connect-days"><DaysSelect id="connect-days" value={days} endless onChange={setDays} /></Field>}
         {again.fields}
       </form>
     </Dialog>
@@ -272,7 +276,7 @@ function Paste({ client, name, connection, secret, onClose, children }: { client
       body = (
         <>
           <CopyField name={t('MCP address')} text={connection.address} />
-          <CopyField name={t('Header')} text={`Authorization: Bearer ${secret}`} secret />
+          <CopyField name={t('Header (no browser sign-in)')} text={`Authorization: Bearer ${secret}`} secret />
           <CopyField name={t('Token')} text={secret ?? ''} secret />
           {connection.private_address && <p className="field-help">{t('A client hosted elsewhere cannot reach this address.')}</p>}
         </>
@@ -303,9 +307,9 @@ function Paste({ client, name, connection, secret, onClose, children }: { client
 
 // NewToken makes another token of an agent, one of agents when none is given, and then shows its secret with the ways
 // to use it.
-export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: string; agents?: string[]; onClose: () => void; onMade: () => void }) {
+export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: string; agents?: { name: string; display_name?: string }[]; onClose: () => void; onMade: () => void }) {
   const { t } = useI18n()
-  const [whose, setWhose] = useState(agent ?? agents[0] ?? '')
+  const [whose, setWhose] = useState(agent ?? agents[0]?.name ?? '')
   const [days, setDays] = useState(90)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -317,7 +321,7 @@ export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: stri
     setBusy(true)
     setError('')
     try {
-      setCreated(await again.run(() => api.post<Created>('/agents/' + encodeURIComponent(whose) + '/tokens', { expires: `${days}d` })))
+      setCreated(await again.run(() => api.post<Created>('/agents/' + encodeURIComponent(whose) + '/tokens', { expires: lifetime(days) })))
       onMade()
     } catch (err) {
       setError(again.problem(err))
@@ -350,11 +354,51 @@ export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: stri
         {!agent && (
           <Field label={t('Agent')} htmlFor="token-agent" help={t('A machine or script gets its token from beacon enroll or beacon token create on the host.')}>
             <select id="token-agent" value={whose} onChange={e => setWhose(e.target.value)} required>
-              {agents.map(a => <option key={a} value={a}>{a}</option>)}
+              {agents.map(a => <option key={a.name} value={a.name}>{bothAgentNames(a)}</option>)}
             </select>
           </Field>
         )}
-        <Field label={t('Token expires after')} htmlFor="token-expires"><DaysSelect id="token-expires" value={days} onChange={setDays} /></Field>
+        <Field label={t('Valid for')} htmlFor="token-expires"><DaysSelect id="token-expires" value={days} endless onChange={setDays} /></Field>
+        {again.fields}
+      </form>
+    </Dialog>
+  )
+}
+
+// EditToken changes how long a token of an agent lasts, counted from now; its secret stays.
+export function EditToken({ token, onClose, onSaved }: { token: { name: string; lifetime: string }; onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n()
+  const [days, setDays] = useState(token.lifetime === 'never' ? 0 : 90)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const again = useSignInAgain('token-edit')
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await again.run(() => api.patch('/tokens/' + encodeURIComponent(token.name), { expires: lifetime(days) }))
+      toast(t('Saved'))
+      onSaved()
+    } catch (err) {
+      setError(again.problem(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={t('Edit {name}', { name: token.name })} onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="token-edit-form" className="button primary" disabled={busy}>{t('Save')}</button>
+        </>
+      )}>
+      <form id="token-edit-form" className="admin-form" onSubmit={e => void save(e)}>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+        <Field label={t('Valid for')} htmlFor="token-edit-days" help={days ? t('Counted from now.') : undefined}><DaysSelect id="token-edit-days" value={days} endless onChange={setDays} /></Field>
         {again.fields}
       </form>
     </Dialog>

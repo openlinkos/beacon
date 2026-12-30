@@ -13,7 +13,7 @@ import { sameDestination, sameMailServer } from '../../lib/destination'
 import { msg, useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
 import { href, navigate, useFormLink } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, DurationInput, EmptyState, Field, Fold, FormProblem, PageHeader, SecretInput, Tag, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
@@ -401,6 +401,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   onChanged: () => unknown // something of the channel changed, and the form stays
 }) {
   const { t, format, language } = useI18n()
+  const called = useCalled()
   const me = useMe()
   const [type, setType] = useState(channel?.type ?? (language === 'zh' ? 'feishu' : 'slack'))
   const [secrets, setSecrets] = useState<Record<string, string>>({})
@@ -590,7 +591,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
 
   const replaceApp = () => confirm({
     title: t('Replace the Feishu app?'),
-    consequence: [t('Cards already sent stop changing, and their buttons stop working.'), t('Other recipients need new open IDs.')].join(language === 'zh' ? '' : ' '),
+    consequence: [t('Cards already sent stop changing, and nobody can act on them.'), t('Other recipients need new open IDs.')].join(language === 'zh' ? '' : ' '),
     confirmLabel: t('Replace app'),
     run: () => { setChecked(undefined); setTest(null); setProblem(''); setReplacing(true); return Promise.resolve() },
   })
@@ -647,7 +648,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     <Dialog
       open
       title={channel ? channel.name : t('Add channel')}
-      subtitle={rule ? undefined : channel ? t(providerWords[channel.type] ?? channel.type) + ' · ' + t('Updated {when} by {who}', { when: format.dateTime(channel.updated), who: channel.by || '–' }) : undefined}
+      subtitle={rule ? undefined : channel ? t(providerWords[channel.type] ?? channel.type) + ' · ' + t('Updated {when} by {who}', { when: format.dateTime(channel.updated), who: called(channel.by) || '–' }) : undefined}
       onClose={onClose}
       footer={editable && (foot ??
         <>
@@ -762,7 +763,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
           )}
           {firstRecipient && !creating && (
             <>
-              <Field label={t('Recipient')} htmlFor="channel-recipient" error={errors.recipient || undefined} help={t('Only recipients can use the buttons on its cards.')}>
+              <Field label={t('Recipient')} htmlFor="channel-recipient" error={errors.recipient || undefined} help={t('Only recipients can act on its cards.')}>
                 <input id="channel-recipient" value={recipient.name} onChange={e => { setErrors({}); setRecipient({ ...recipient, name: e.target.value }) }} />
               </Field>
               <Field label={t('Feishu open ID')} htmlFor="channel-open_id" error={errors.open_id || undefined}>

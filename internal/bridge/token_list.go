@@ -12,7 +12,8 @@ import (
 // TokenListView is a token as a list shows it: never the secret or its hash. Kind is agent (an agent's
 // credential; what it may do follows the agent), machine (an enrolled probe's, host's, heartbeat's or
 // another machine's), or standalone (a token of its own, made on the host). Scopes are a token of its
-// own's. Current is the caller's own; Revocable says whether the caller may delete it here.
+// own's. One without an end has no Expires. Current is the caller's own; Revocable says whether the caller may
+// delete it here.
 type TokenListView struct {
 	Name               string    `json:"name"`
 	Kind               string    `json:"kind"`
@@ -24,7 +25,7 @@ type TokenListView struct {
 	*MachineAccessView           // a token of its own that reaches machines; an agent's reach is its agent's
 	CreatedBy          string    `json:"created_by,omitempty"`
 	Created            time.Time `json:"created"`
-	Expires            time.Time `json:"expires"`
+	Expires            time.Time `json:"expires,omitzero"`
 	Lifetime           string    `json:"lifetime"`
 	Renewed            time.Time `json:"renewed,omitzero"`
 	Expired            bool      `json:"expired"`
@@ -51,16 +52,14 @@ func (b *Bridge) Tokens(who Actor) ([]TokenListView, error) {
 	if !ok && !admin {
 		return nil, ErrForbidden
 	}
-	owners := map[string]string{} // agent → owner
+	agents := map[string]store.Agent{}
 	for _, a := range b.d.Store.Agents("") {
-		owners[a.Name] = a.Owner
+		agents[a.Name] = a
 	}
-	now := b.now()
 	all := b.d.Store.Tokens()
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Created.After(all[j].Created) })
 	out := []TokenListView{}
 	for _, t := range all {
-		owner := owners[t.Agent]
 		switch {
 		case admin:
 		case p.Agent != "":
@@ -68,7 +67,7 @@ func (b *Bridge) Tokens(who Actor) ([]TokenListView, error) {
 				continue
 			}
 		case p.Person():
-			if t.Agent == "" || owner != p.User {
+			if t.Agent == "" || agents[t.Agent].Owner != p.User {
 				continue
 			}
 		default:
@@ -76,20 +75,26 @@ func (b *Bridge) Tokens(who Actor) ([]TokenListView, error) {
 				continue
 			}
 		}
-		v := TokenListView{Name: t.Name, Kind: tokenKind(t), Agent: t.Agent, Owner: owner, Subject: t.Subject, Scopes: []string{},
-			Legacy: store.Legacy(t), CreatedBy: t.CreatedBy, Created: t.Created, Expires: t.Expires, Lifetime: store.FormatTTL(t.Lifetime),
-			Renewed: t.Renewed, Expired: !now.Before(t.Expires), Current: who.Cred == "token:"+t.Name}
-		if t.Agent == "" {
-			v.Scopes = slices.Clone(t.Scopes)
-			if t.Has("machines:ssh") || t.Has("machines:write") {
-				access := AccessView(t.Live(now))
-				v.MachineAccessView = &access
-			}
-		}
-		v.Revocable = Revocable(t) && b.mayDelete(who, t) == nil
-		out = append(out, v)
+		out = append(out, b.tokenListView(who, t, agents[t.Agent]))
 	}
 	return out, nil
+}
+
+// tokenListView is t as who sees it in a list; a is the agent it is of, if any, with which it ends.
+func (b *Bridge) tokenListView(who Actor, t store.Token, a store.Agent) TokenListView {
+	now := b.now()
+	v := TokenListView{Name: t.Name, Kind: tokenKind(t), Agent: t.Agent, Owner: a.Owner, Subject: t.Subject, Scopes: []string{},
+		Legacy: store.Legacy(t), CreatedBy: t.CreatedBy, Created: t.Created, Expires: a.EndOf(t.Expires), Lifetime: store.FormatTTL(t.Lifetime),
+		Renewed: t.Renewed, Expired: t.Expired(now) || a.Ended(now), Current: who.Cred == "token:"+t.Name}
+	if t.Agent == "" {
+		v.Scopes = slices.Clone(t.Scopes)
+		if t.Has("machines:ssh") || t.Has("machines:write") {
+			access := AccessView(t.Live(now))
+			v.MachineAccessView = &access
+		}
+	}
+	v.Revocable = Revocable(t) && b.mayDelete(who, t) == nil
+	return v
 }
 
 // mayDelete reports whether who may delete t through DeleteToken.

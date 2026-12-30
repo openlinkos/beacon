@@ -5,7 +5,7 @@ import { useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { bothNames } from '../../lib/people'
 import { useQueryParam } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { Choose, Only, setFilter } from '../../ui'
 import type { Choices } from '../../ui'
 import type { Agent } from '../platform/agents'
@@ -18,6 +18,7 @@ const byName = (a: [string, string], b: [string, string]) => a[1].localeCompare(
 export function WhoFilter({ username }: { username?: boolean }) {
   const { t } = useI18n()
   const me = useMe()
+  const called = useCalled()
   const admin = useCan('accounts:write') && me.kind === 'person'
   const people = useResource<{ users: { username: string; display_name: string }[] }>(admin ? '/users' : null)
   const seen = useResource<{ sessions: { agent: string; principal?: string }[] }>(admin ? null : '/sessions', { query: { limit: 200 } })
@@ -36,9 +37,9 @@ export function WhoFilter({ username }: { username?: boolean }) {
     }
     return [
       { label: t('People'), options: [...names].map(([v, text]): [string, string] => ['person:' + v, text]).sort(byName) },
-      { label: 'Agent', options: [...others].map((v): [string, string] => ['actor:' + v, v]).sort(byName) },
+      { label: 'Agent', options: [...others].map((v): [string, string] => ['actor:' + v, called(v, true)]).sort(byName) },
     ]
-  }, [people.data, seen.data, agents.data, admin, me.username, t])
+  }, [people.data, seen.data, agents.data, admin, me.username, called, t])
   return (
     <Choose label={t('Done by')} choices={choices} value={actor ? 'actor:' + actor : person && 'person:' + person}
       onChange={v => setFilter({ [name]: v.startsWith('person:') ? v.slice(7) : null, actor: v.startsWith('actor:') ? v.slice(6) : null })} />

@@ -75,13 +75,6 @@ func TestFeishuAppRecoveryRetriesAcrossRestart(t *testing.T) {
 	if len(app.messageIDs) != 1 {
 		t.Fatal("duplicate or early retry reached the app")
 	}
-	if _, err := restarted.AddNote(ctx, id, Actor{Name: "Alex", Via: "api"}, "Checked service logs after recovery."); err != nil {
-		t.Fatal(err)
-	}
-	// The pending recovery owns resolved-card updates, and includes a note added meanwhile.
-	if len(app.messageIDs) != 1 {
-		t.Fatal("a note bypassed recovery backoff")
-	}
 	e.now = e.now.Add(time.Second)
 	app.reject = false
 	restarted.Tick(ctx)
@@ -89,7 +82,7 @@ func TestFeishuAppRecoveryRetriesAcrossRestart(t *testing.T) {
 	if len(g.ChatRecoveries) != 0 || !slices.Equal(app.messageIDs, []string{"om_1", "om_1"}) {
 		t.Fatalf("the accepted retry did not clear the queue: pending=%d patches=%v", len(g.ChatRecoveries), app.messageIDs)
 	}
-	for _, want := range []string{`"template":"green"`, "Checked service logs after recovery.", "%2Fepisodes%2F" + episode} {
+	for _, want := range []string{`"template":"green"`, "%2Fepisodes%2F" + episode} {
 		if text := cardText(app.cards[1]); !strings.Contains(text, want) {
 			t.Errorf("the recovered card lacks %q: %s", want, text)
 		}

@@ -93,7 +93,7 @@ func (s *Service) say(ctx context.Context, lines []string) {
 		return
 	}
 	for _, t := range lines {
-		if err := bot.Send(ctx, t); err != nil {
+		if err := bot.Send(ctx, s.d.Store.CalledIn(t)); err != nil {
 			s.d.Log.WarnContext(ctx, "could not echo the vault action")
 		}
 	}

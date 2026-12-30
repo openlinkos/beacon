@@ -46,8 +46,11 @@ func TestAgentPausesPeople(t *testing.T) {
 				}
 				g, _ := e.st.Group(id)
 				card := cardText(e.b.card(ctx, &g))
-				if !strings.Contains(card, "Acknowledged by "+who.Name+" at ") || strings.Contains(card, "still notified") || strings.Contains(card, `"a":"ack"`) ||
-					silence && (!strings.Contains(card, " by "+who.Name) || strings.Contains(card, `"a":"silence"`)) {
+				state := "**Handling**: Acknowledged by " + who.Name + " at 10:15: looking"
+				if silence {
+					state += " · Silenced until 14:15 by " + who.Name
+				}
+				if !strings.Contains(card, state) || strings.Contains(card, `"value":"ack"`) || strings.Contains(card, `"value":"1h"`) == silence {
 					t.Errorf("the card: %s", card)
 				}
 				if said := e.bot.texts[len(e.bot.texts)-1]; strings.Contains(said, "still notified") {

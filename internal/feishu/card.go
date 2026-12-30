@@ -34,11 +34,8 @@ func NewCard(header map[string]any, elements ...map[string]any) Card {
 func Text(s string) map[string]any { return map[string]any{"tag": "plain_text", "content": s} }
 
 // Header is the card header; template is one of the colour constants.
-func Header(title, subtitle, template string, tags ...map[string]any) map[string]any {
+func Header(title, template string, tags ...map[string]any) map[string]any {
 	h := map[string]any{"title": Text(title), "template": template}
-	if subtitle != "" {
-		h["subtitle"] = Text(subtitle)
-	}
 	if len(tags) > 0 {
 		list := make([]any, len(tags))
 		for i, t := range tags {
@@ -60,15 +57,7 @@ func Markdown(s string) map[string]any { return map[string]any{"tag": "markdown"
 // Hr is a divider.
 func Hr() map[string]any { return map[string]any{"tag": "hr"} }
 
-// Button sends value back to the service when clicked. kind is default, primary_filled or danger.
-func Button(label, kind string, value map[string]any) map[string]any {
-	return map[string]any{
-		"tag": "button", "text": Text(label), "type": kind, "size": "small",
-		"behaviors": []any{map[string]any{"type": "callback", "value": value}},
-	}
-}
-
-// LinkButton opens url. It has no frame and a link's colour, to stand apart from the buttons that act.
+// LinkButton opens url. It has no frame and a link's colour, to stand apart from what acts.
 func LinkButton(label, url string) map[string]any {
 	return map[string]any{
 		"tag": "button", "text": Text(label), "type": "primary_text", "size": "small",
@@ -77,7 +66,7 @@ func LinkButton(label, url string) map[string]any {
 }
 
 // Select is a list to choose one of options from, each a label and the value that comes back as the action's "d"
-// with value, like a button's.
+// with value.
 func Select(placeholder string, options [][2]string, value map[string]any) map[string]any {
 	opts := make([]any, len(options))
 	for i, o := range options {

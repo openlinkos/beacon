@@ -1,7 +1,7 @@
 // Tokens: those the caller may see (GET /tokens), agents', machines' and standalone ones, with what each may do
 // and when it expires; a row opens the token in a dialog (/tokens/:name). A new one is an agent's, made in a
 // dialog that then shows its secret once; machines' are made with beacon enroll and beacon token on the host.
-// Revoke where the API says the caller may (revocable); an owner turns a legacy token into an agent's
+// How long an agent's lasts is edited in a dialog too. Revoke where the API says the caller may (revocable); an owner turns a legacy token into an agent's
 // (POST /tokens/{name}/claim).
 import { accessOf, machineAccessText, scopesText, scopeText } from '../../lib/words'
 import { useState } from 'react'
@@ -12,16 +12,16 @@ import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { bothNames } from '../../lib/people'
 import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { useCalled, useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Few, Field, Menu, Mono, PageHeader, Tag, toast, useConfirm, Who } from '../../ui'
 import type { Column } from '../../ui'
-import { NewToken } from './agents-connect'
+import { EditToken, NewToken } from './agents-connect'
 import { MachinesCell, NamedMark } from './parts'
 import { useSignInAgain } from './twofactor'
 
 type Token = {
   name: string; kind: 'agent' | 'machine' | 'standalone'; agent?: string; owner?: string; subject?: string; scopes: string[]; legacy?: boolean
-  machine_summary?: string; machine_access?: string; everything?: boolean; machines?: string[]; created_by?: string; created: string; expires: string; lifetime: string; renewed?: string
+  machine_summary?: string; machine_access?: string; everything?: boolean; machines?: string[]; created_by?: string; created: string; expires?: string; lifetime: string; renewed?: string
   expired: boolean; current: boolean; revocable: boolean
 }
 type Person = { username: string; display_name: string; role: string }
@@ -31,19 +31,22 @@ const marks: Record<string, string> = { agent: 'bot', machine: 'server', standal
 
 export function TokensPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
+  const called = useCalled()
   const admin = useCan('accounts:write')
   const kind = useQueryParam('kind')
   const tokens = useResource<{ tokens: Token[] }>('/tokens', { interval: 60_000 })
   const me = useMe()
   const people = useResource<{ users: Person[] }>(admin ? '/users' : null)
-  const agents = useResource<{ agents: { name: string }[] }>(me.kind === 'person' ? '/agents' : null)
+  const agents = useResource<{ agents: { name: string; display_name?: string }[] }>(me.kind === 'person' ? '/agents' : null)
   const [making, toggleMaking, closeMaking] = useOpen()
   const [confirm, confirmDialog] = useConfirm()
   const [claiming, toggleClaiming, closeClaiming] = useOpen<string>() // the token's name
+  const [editing, toggleEditing, closeEditing] = useOpen<string>() // the token's name
   const kinds: Record<string, string> = { agent: t('Agent'), machine: t('Machine'), standalone: t('Standalone') }
   const rows = (tokens.data?.tokens ?? []).filter(tk => !kind || tk.kind === kind)
   const open = tokens.data?.tokens.find(tk => tk.name === selected)
   const claimed = tokens.data?.tokens.find(tk => tk.name === claiming)
+  const edited = tokens.data?.tokens.find(tk => tk.name === editing)
   const close = () => navigate(href('/tokens') + location.search)
 
   function revoke(tk: Token) {
@@ -60,11 +63,12 @@ export function TokensPage({ selected }: { selected?: string }) {
     })
   }
 
-  const whose = (tk: Token) => tk.agent ? `${tk.owner} / ${tk.agent}`
-    : tk.subject ? t('Writes as {subject}', { subject: tk.subject }) : tk.created_by ? t('Made by {name}', { name: tk.created_by }) : ''
+  const whose = (tk: Token) => tk.agent ? called(`${tk.owner} / ${tk.agent}`)
+    : tk.subject ? t('Writes as {subject}', { subject: tk.subject }) : tk.created_by ? t('Made by {name}', { name: called(tk.created_by) }) : ''
   const ofAgent = <span className="muted-text">{t('What its agent may')}</span>
   const menu = (tk: Token) => {
     const items = []
+    if (tk.agent && !tk.expired && me.kind === 'person') items.push({ label: t('Edit'), icon: 'edit', onSelect: () => toggleEditing(tk.name) })
     if (tk.revocable) items.push({ label: t('Revoke'), icon: 'trash', danger: true, onSelect: () => revoke(tk) })
     if (tk.legacy && admin) items.push({ label: t('Convert to agent'), icon: 'bot', onSelect: () => toggleClaiming(tk.name) })
     if (tk.agent) items.push({ label: t('Open the agent'), icon: 'bot', onSelect: () => navigate(href('/agents/' + encodeURIComponent(tk.agent ?? ''))) })
@@ -84,16 +88,16 @@ export function TokensPage({ selected }: { selected?: string }) {
     },
     { key: 'machines', header: t('Machines'), width: '22%', phone: false, value: tk => tk.machine_access ? machineAccessText(t, accessOf(tk), tk.machines) : '', render: tk => <MachinesCell access={accessOf(tk)} machines={tk.machines} /> },
     {
-      key: 'expires', header: t('Expires'), width: '150px', value: tk => tk.expires,
+      key: 'expires', header: t('Expires'), width: '150px', value: tk => tk.expires ?? t('No end'),
       render: tk => tk.expired
         ? <span className="pill-status danger">{t('Expired')}</span>
-        : <time dateTime={tk.expires} title={format.dateTime(tk.expires)}>{format.relative(tk.expires)}</time>,
+        : tk.expires ? <time dateTime={tk.expires} title={format.dateTime(tk.expires)}>{format.relative(tk.expires)}</time> : t('No end'),
     },
     { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '56px', render: menu },
   ]
 
-  const names = (agents.data?.agents ?? []).map(a => a.name)
-  const newButton = names.length > 0 && (
+  const own = agents.data?.agents ?? []
+  const newButton = own.length > 0 && (
     <button type="button" className="button primary" aria-expanded={!!making} onClick={() => toggleMaking()}>
       <Icon name="plus" size="xs" /><span>{t('New token')}</span>
     </button>
@@ -128,9 +132,9 @@ export function TokensPage({ selected }: { selected?: string }) {
             {open.subject && <div><dt>{t('Writes as')}</dt><dd><Mono>{open.subject}</Mono></dd></div>}
             <div><dt>{t('May do')}</dt><dd>{open.kind === 'agent' ? ofAgent : <ul className="fact-list">{open.scopes.map(s => <li key={s} title={s}>{scopeText(t, s)}</li>)}</ul>}</dd></div>
             {open.machine_access && <div><dt>{t('Machines')}</dt><dd>{open.machines?.length ? <span className="tag-list">{open.machines.map(m => <Tag key={m} name={m} />)}</span> : machineAccessText(t, accessOf(open))}</dd></div>}
-            <div><dt>{t('Created')}</dt><dd><time dateTime={open.created}>{format.dateTime(open.created)}</time>{open.created_by ? ' · ' + open.created_by : ''}</dd></div>
+            <div><dt>{t('Created')}</dt><dd><time dateTime={open.created}>{format.dateTime(open.created)}</time>{open.created_by ? ' · ' + called(open.created_by) : ''}</dd></div>
             {open.renewed && <div><dt>{t('Renewed')}</dt><dd><time dateTime={open.renewed}>{format.dateTime(open.renewed)}</time></dd></div>}
-            <div><dt>{t('Expires')}</dt><dd>{open.expired ? <span className="pill-status danger">{t('Expired')}</span> : <time dateTime={open.expires}>{format.dateTime(open.expires)}</time>}</dd></div>
+            <div><dt>{t('Expires')}</dt><dd>{open.expired ? <span className="pill-status danger">{t('Expired')}</span> : open.expires ? <time dateTime={open.expires}>{format.dateTime(open.expires)}</time> : t('No end')}</dd></div>
           </dl>
         </Dialog>
       )}
@@ -141,7 +145,8 @@ export function TokensPage({ selected }: { selected?: string }) {
         <ClaimDialog key={claimed.name} token={claimed} people={people.data?.users ?? []} onClose={closeClaiming}
           onDone={async () => { closeClaiming(); await tokens.reload() }} />
       )}
-      {making && <NewToken agents={names} onClose={closeMaking} onMade={() => void tokens.reload()} />}
+      {edited && <EditToken key={edited.name} token={edited} onClose={closeEditing} onSaved={() => { closeEditing(); void tokens.reload() }} />}
+      {making && <NewToken agents={own} onClose={closeMaking} onMade={() => void tokens.reload()} />}
       {confirmDialog}
     </div>
   )

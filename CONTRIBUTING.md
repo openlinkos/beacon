@@ -70,7 +70,7 @@ Nobody reads a long page. [Machines](docs/guide/machines.md) is the model.
 - **What people read goes through `internal/i18n`**: card text, toasts and chat messages are English format strings passed to `i18n.T` or `(*Bridge).t`, with the Chinese in `zh.go`. `TestCatalogue` fails on a missing or unused translation, `TestNoChinese` on Chinese anywhere else.
 - **Every operation is REST and MCP**, through the same bridge method, with a scope check, an audit entry and an echo to the alert chat. API errors are `{"error", "code"}`; codes are stable and listed in `internal/api/openapi.yaml`.
 - **Secrets and settings** live encrypted in Beacon's database under `<data-dir>/master.key`, are never logged and never put in errors.
-- **Security first**: tokens are stored hashed, with scopes and an expiry; a machine's token writes only as its own subject. Do not weaken a check to make a test pass.
+- **Security first**: tokens are stored hashed, with scopes and an expiry unless given without an end; a machine's token writes only as its own subject. Do not weaken a check to make a test pass.
 - **The probe protocol** is shared across versions: add fields and routes, never change or remove them.
 - **Probe agents stay small**: about 15 MB resident, 64 MB hard limit. No new dependency in `cmd/beacon-probe` without measuring.
 - **Close to how agents work**: SSH, the shell, HTTP with JSON, Prometheus queries, MCP; no protocol or configuration language of our own. **No approval workflows**: Beacon records; the agent's harness decides. **Beacon calls no model.**

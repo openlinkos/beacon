@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ee1e4980
+sourceHash: sha256-e8aa5aa0
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -41,7 +41,7 @@ import "../../.vitepress/reference/ref.css"
 | `beacon_rotation_members` | `rotation` | 解析出的地址数 |
 | `beacon_location_in_rotation` | `location`、`rotation`、`role` | 拨测节点的地址在这个轮询里时为 1 |
 | `beacon_rotation_unknown_address` | `rotation`、`address` | 轮询里不属于任何拨测节点的地址 |
-| `beacon_token_expiry_timestamp_seconds` | `token`、`subject` | 令牌到期时间 |
+| `beacon_token_expiry_timestamp_seconds` | `token`、`subject` | 令牌到期时间，长期有效的令牌没有 |
 | `beacon_ssh_machines` |  | 机器数 |
 | `beacon_ssh_connector_machines` |  | 主动连接 Beacon（NAT 后）的机器数 |
 | `beacon_ssh_connectors` |  | 其中已连接的数量 |

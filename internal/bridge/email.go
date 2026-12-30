@@ -75,8 +75,8 @@ func (b *Bridge) InviteWith(ctx context.Context, who Actor, in InviteInput) (Lin
 	return linkView(l, u), nil
 }
 
-// displayName is how a message names who: a person's display name with their username, or the name the
-// audit log gives.
+// displayName is how a message names who: a person's display name with their username, an agent's with its name,
+// or the name the audit log gives.
 func (b *Bridge) displayName(who Actor) string {
 	if p, ok := b.caller(who); ok && p.Person() {
 		if a, ok := b.d.Store.Account(p.User); ok && a.DisplayName != "" && a.DisplayName != a.Username {
@@ -84,7 +84,7 @@ func (b *Bridge) displayName(who Actor) string {
 		}
 		return p.User
 	}
-	return who.Name
+	return b.d.Store.CalledFully(who.Name)
 }
 
 // ResetLinkWith is ResetLink that may send the link to the person's confirmed address: then it is not

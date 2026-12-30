@@ -50,7 +50,7 @@ func TestAlertJoinsAnAcknowledgedGroup(t *testing.T) {
 	if got := e.heard(); got != "alert_added critical" || len(e.fs.sends) != 2 {
 		t.Fatalf("db-1: told %q, %d cards", got, len(e.fs.sends))
 	}
-	if c := e.lastCard(); !strings.Contains(c, "New: db-1 is down") || !strings.Contains(c, `"a":"ack"`) {
+	if c := e.lastCard(); !strings.Contains(c, "New: db-1 is down") || !strings.Contains(c, `"value":"ack"`) {
 		t.Errorf("card: %s", c)
 	}
 	e.after(11 * time.Minute)
@@ -216,7 +216,7 @@ func TestAcknowledgementRunsOut(t *testing.T) {
 	if got := e.heard(); got != "ack_ended critical" || e.group().Ack != nil {
 		t.Errorf("told %q", got)
 	}
-	if len(e.fs.sends) != 2 || !strings.Contains(e.lastCard(), "Acknowledgement ended") || !strings.Contains(e.lastCard(), `"a":"ack"`) {
+	if len(e.fs.sends) != 2 || !strings.Contains(e.lastCard(), "Acknowledgement ended") || !strings.Contains(e.lastCard(), `"value":"ack"`) {
 		t.Errorf("%d cards: %s", len(e.fs.sends), e.lastCard())
 	}
 	e.after(9 * time.Minute)

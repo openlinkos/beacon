@@ -103,7 +103,7 @@ components:
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, screenshot.not_found, channel.not_found, channel.exists, channel.changed, status.not_found, maintenance.not_found, maintenance.ended, maintenance.changed, maintenance.by_person,
             token.too_soon, token.not_renewable, token.not_found, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, user.changed, group.not_found, group.exists, group.changed, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
-            agent.not_found, agent.exists, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
+            agent.not_found, agent.exists, agent.display_name_taken, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
             input.not_secret_field, input.destination_blank, input.ambiguous_key, input.no_target, input.changed, input.failed, input.interrupted,
             access_request.not_found, access_request.closed, access_request.too_many, access_request.refused, access_request.held, access_request.own,
             access_request.person_lacks, access_request.role, access_request.sign_in,
@@ -3323,8 +3323,8 @@ components:
         machine_summary: {type: string, description: The machine access in a sentence}
         ssh_keys: {type: array, items: {type: string}, description: Fingerprints of the keys it signs in to the SSH channel with}
         created: {type: string, format: date-time}
-        expires: {type: string, format: date-time}
-        lifetime: {type: string, examples: ["365d", "12h0m0s"], description: "What it was created with, as token create -expires takes it; a renewal makes it expire this long from then"}
+        expires: {type: string, format: date-time, description: "Absent for a token without an end"}
+        lifetime: {type: string, examples: ["365d", "12h0m0s", "never"], description: "What it was given last, as token create -expires takes it; a renewal makes it expire this long from then, or, with never, leaves it without an end"}
         renewed: {type: string, format: date-time, description: The last renewal}
         renewable: {type: boolean, description: "False for an enrolled machine's token, which enroll -rotate replaces"}
         renewable_at: {type: string, format: date-time, description: When it may next renew itself (at most once a day)}
@@ -3376,12 +3376,13 @@ components:
         An agent as its owner sees it. scopes are what it may do now, the intersection of what it asks for
         and its owner's role, read on every request. wanted is what its preset, or its custom scopes, asks for.
       properties:
-        name: {type: string}
+        name: {type: string, description: "What it signs in with, and what identifies it"}
+        display_name: {type: string, examples: ["Night watch"], description: "What people read for its name in the console, on cards and in the chat. Absent: its name"}
         owner: {type: string}
-        actor: {type: string, examples: ["alice / ops-bot"], description: How the audit log and the chat name it}
+        actor: {type: string, examples: ["alice / ops-bot"], description: "How every record names it, and what filters by actor take, whatever its display name"}
         role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
         preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "The same as role, under its earlier name"}
-        version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes, the machines, the end, disabled or directory change; 0 for a record from before versions, until it changes. Send it back as if_version"}
+        version: {type: integer, minimum: 0, description: "Rises when the display name, the preset, the custom scopes, the machines, the end, disabled or directory change; 0 for a record from before versions, until it changes. Send it back as if_version"}
         until: {type: string, format: date-time, description: "When the agent ends: from then on none of its credentials work. Absent: it does not end"}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
@@ -3401,8 +3402,8 @@ components:
             properties:
               name: {type: string}
               created: {type: string, format: date-time}
-              expires: {type: string, format: date-time}
-              lifetime: {type: string}
+              expires: {type: string, format: date-time, description: "Absent for a token without an end"}
+              lifetime: {type: string, examples: ["90d", "never"]}
               renewed: {type: string, format: date-time}
         grants:
           type: array
@@ -3422,7 +3423,7 @@ components:
               machine_summary: {type: string}
               created: {type: string, format: date-time}
               last_used: {type: string, format: date-time}
-              expires: {type: string, format: date-time}
+              expires: {type: string, format: date-time, description: "Absent for a sign-in without an end"}
         client: {type: string, description: "The OAuth client it was made for or first signed in with, when one was"}
         created: {type: string, format: date-time}
         created_by: {type: string}
@@ -3467,8 +3468,8 @@ components:
               properties:
                 name: {type: string}
                 created: {type: string, format: date-time}
-                expires: {type: string, format: date-time}
-                lifetime: {type: string}
+                expires: {type: string, format: date-time, description: "Absent for a token without an end"}
+                lifetime: {type: string, examples: ["90d", "never"]}
             secret: {type: string, description: "The token's secret, shown once; present when the agent was made with expires"}
     AgentConnection:
       type: object
@@ -3720,8 +3721,8 @@ components:
         machine_summary: {type: string}
         created_by: {type: string}
         created: {type: string, format: date-time}
-        expires: {type: string, format: date-time}
-        lifetime: {type: string}
+        expires: {type: string, format: date-time, description: "Absent for a token without an end"}
+        lifetime: {type: string, examples: ["90d", "never"]}
         renewed: {type: string, format: date-time}
         expired: {type: boolean}
         current: {type: boolean}
@@ -5748,8 +5749,8 @@ paths:
       tags: [Incidents]
       summary: Leave a note on an alert group
       description: >-
-        Scope: alerts:write or alerts:raise. What was found or done, at most 2000 characters, on a firing or resolved group. The card
-        shows the latest notes; the note is audited and echoed to the alert chat. It does not acknowledge the group. One that begins
+        Scope: alerts:write or alerts:raise. What was found or done, at most 2000 characters, on a firing or resolved group. The
+        alert's page shows it; the note is audited and echoed to the alert chat. It does not acknowledge the group. One that begins
         with public: is shown on the status pages, and one by whoever has alerts:raise alone never is: they are refused such a
         note (auth.scope, 403).
       parameters:
@@ -8484,8 +8485,9 @@ paths:
                   summary: {type: string, examples: ["operator role, for alice (owner); all machines, clusters and databases, including those added later; this token works until 2027-01-31T00:00:00Z"], description: "What the caller is, may use and until when, in one line of English"}
                   name: {type: string, description: As the audit log names the caller}
                   username: {type: string, description: "The person; for an agent, the person it acts for"}
-                  display_name: {type: string}
+                  display_name: {type: string, description: "The person's; for an agent, its own, where it has one"}
                   agent: {type: string}
+                  agent_names: {type: object, additionalProperties: {type: string}, description: "For a person: the display names of agents, by the name records have (alice / ops-bot): their own agents' and those of the agents that raised or handled an alert, or everyone's for whoever manages agents or reads every record"}
                   token: {type: string, description: The token the caller came with}
                   subject: {type: string, description: "What a machine's or service's token writes as"}
                   preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "An agent's own role; role is its owner's"}
@@ -8524,7 +8526,7 @@ paths:
                       mcp: {type: string}
                       repo: {type: string, format: uri}
                       home: {type: string, description: "The public site: the default status page, the first one, or Beacon's home page"}
-                  expires: {type: string, format: date-time, description: "When the credential, or the console's session, ends"}
+                  expires: {type: string, format: date-time, description: "When the credential, or the console's session, ends; absent for a token without an end"}
                   csrf: {type: string, description: "The console session's CSRF secret; only with the console's session"}
                   groups: {type: array, items: {type: string}, description: "The person's user groups; for an agent, its owner's"}
                   terminal: {$ref: "#/components/schemas/TerminalPrefs"}
@@ -9659,6 +9661,36 @@ paths:
                   tokens: {type: array, items: {$ref: "#/components/schemas/TokenItem"}}
         default: {$ref: "#/components/responses/Error"}
   /tokens/{name}:
+    patch:
+      tags: [Identity & Agents]
+      summary: Change how long an agent's token lasts
+      description: >-
+        For whoever may give the agent a token (POST /agents/{name}/tokens), and as that does, a person's session
+        needs a recent sign-in (auth.recent_sign_in, 403). expires counts from now: such as 90d (1 hour to 2 years), or
+        never. The token keeps its secret, and ends with its agent and with the OAuth sign-in it was issued through at
+        the latest. An agent that ends gives no token never, and nobody makes a token last longer through an OAuth
+        sign-in it was not issued through (auth.scope, 403). A token that expired stays so (bad_input). A token that does
+        not exist and one of an agent the caller does not manage get the same answer, token.not_found (404). Changed only
+        with its audit entry (token_lifetime; audit.not_recorded, 503, otherwise), and echoed to the alert chat.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expires]
+              properties:
+                expires: {type: string, examples: ["90d", "never"]}
+      responses:
+        "200":
+          description: The token, as a list shows it
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenItem"}
+        default: {$ref: "#/components/responses/Error"}
     delete:
       tags: [Identity & Agents]
       summary: Delete a token
@@ -9690,7 +9722,7 @@ paths:
       summary: Give your token a new secret before it expires
       description: >-
         Sent with the token named in the path (token.not_yours, 403, otherwise). The token keeps its name,
-        scopes, subject, machines and SSH keys and expires its lifetime from now; the secret it had keeps
+        scopes, subject, machines and SSH keys and expires its lifetime from now, or not at all when that is never; the secret it had keeps
         working for ten minutes, so a client can swap its token file without a race. At most once every 24 hours
         (token.too_soon, 429); never for an enrolled machine's token, which `beacon enroll -rotate` replaces,
         nor for an OAuth access token, which its client refreshes (token.not_renewable, 403). Renewed only with
@@ -9766,8 +9798,9 @@ paths:
         as 90d, makes a token and the answer carries its secret, shown once. With expires or the owner role a
         person's session needs a recent sign-in (auth.recent_sign_in, 403: enter the password again with POST
         /sign-in/confirm); an agent's or a token's credential does not. Audited (agent_create) and
-        echoed to the alert chat. An agent of that name already is agent.exists (409); an unknown owner
-        is bad_input (400).
+        echoed to the alert chat. An agent of that name, or one of the owner's with it as its display name, is
+        agent.exists (409); a display name that is another of the owner's agents' name or display name is
+        agent.display_name_taken (409); an unknown owner is bad_input (400).
       requestBody:
         required: true
         content:
@@ -9778,6 +9811,7 @@ paths:
               required: [name]
               properties:
                 name: {type: string, description: "2 to 40 lower-case letters, digits, dots, dashes and underscores"}
+                display_name: {type: string, maxLength: 64, description: "What people read for its name, in any script, on one line. Left out or empty: its name"}
                 owner: {type: string, description: "Whose agent; when left out, the caller, or the person the calling agent acts for"}
                 role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "When left out, the strongest within the owner's role but owner, which is given only by name"}
                 preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "Another name for role; send one of them"}
@@ -9787,7 +9821,7 @@ paths:
                   description: "Custom only. The people's scopes, within the owner's role and within what the caller may do. At least one."
                 machine_access: {type: string, enum: [all, named], description: "all: every machine, cluster and database its owner reaches, those added later included; only a person, or an agent that has it, gives it. named (or left out): only the machines listed"}
                 machines: {type: array, items: {type: string}, description: "The machines named; left out or empty, with machine_access named or left out, the agent reaches no machine. A machine named may end (machine_until)"}
-                expires: {type: string, examples: ["90d", "12h"], description: "The first token's lifetime; absent: no token"}
+                expires: {type: string, examples: ["90d", "12h", "never"], description: "The first token's lifetime, never for one without an end; absent: no token"}
                 until: {type: string, format: date-time, description: "When the agent ends, with every credential it has. Absent or empty: it does not end, which an agent that ends gives no other agent (auth.scope, 403)"}
                 ssh_keys: {type: array, items: {type: string}, description: "Public keys for the SSH channel, authorized_keys lines. They work while the agent has a token or a sign-in. A person's session needs a recent sign-in"}
       responses:
@@ -9816,10 +9850,11 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
-      summary: Change an agent's role, custom scopes, machines or end, or disable it
+      summary: Change an agent's display name, role, custom scopes, machines or end, or disable it
       description: >-
         The agent's owner, or accounts:write; an agent without it changes no agent, itself included. A field left
-        out stays. Its role, custom scopes and machines follow the same rules as making an agent: within the
+        out stays. A display name that is another of the owner's agents' name or display name is
+        agent.display_name_taken (409). Its role, custom scopes and machines follow the same rules as making an agent: within the
         owner's role, and within what the caller has. Sending a role other than custom clears custom scopes.
         Narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine;
         only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
@@ -9834,7 +9869,7 @@ paths:
         directory shows the agent the names in its owner's personal vault among others, so its owner alone turns it on, or
         an agent of theirs that has it; whoever may change the agent turns it off. While it is on, nobody else gives the
         agent a credential.
-        Audited (agent_update, with the role and scopes before and after; agent_disable, agent_enable) and
+        Audited (agent_update, with the role and scopes before and after and a new display name; agent_disable, agent_enable) and
         echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9846,6 +9881,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
+                display_name: {type: string, maxLength: 64, description: "What people read for its name, in any script, on one line; empty: its name. Left out, it stays"}
                 role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
                 preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "Another name for role; send one of them"}
                 scopes:
@@ -9958,7 +9994,7 @@ paths:
         asks for and reaches every machine it reaches. For another agent it takes one with the owner role, since
         the token is that agent's way in. A person's session needs a recent sign-in (auth.recent_sign_in, 403). While the agent holds
         a grant on its owner's personal vault, or on an item in it, only that owner gives it a token (auth.scope, 403, for
-        anyone else). A token issued through an OAuth sign-in ends with that sign-in at the latest. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
+        anyone else). A token issued through an OAuth sign-in ends with that sign-in at the latest. expires such as 90d (30 days by default; 1 hour to 2 years), or never, which an agent that ends gives no token (auth.scope, 403). The secret is in
         the answer only, with snippets that use it. Audited (agent_token) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9968,7 +10004,7 @@ paths:
             schema:
               type: object
               properties:
-                expires: {type: string, examples: ["90d"]}
+                expires: {type: string, examples: ["90d", "never"]}
       responses:
         "201":
           description: The agent and the new token's secret

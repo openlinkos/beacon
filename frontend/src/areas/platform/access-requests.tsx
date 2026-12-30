@@ -130,7 +130,7 @@ function AccessRequestDialog({ id }: { id: string }) {
       </>
     )}>
       <dl className="facts">
-        <div><dt>{t('Requested by')}</dt><dd><WhoLink name={r.asked_by} /></dd></div>
+        <div><dt>{t('Requested by')}</dt><dd><WhoLink name={r.asked_by} both /></dd></div>
         <div><dt>{t('Access')}</dt><dd><strong>{r.summary}</strong></dd></div>
         {role && <div><dt>{t('Current role')}</dt><dd>{role}</dd></div>}
         <div><dt>{t('Reason')}</dt><dd>{t('“{text}”', { text: r.reason })}</dd></div>

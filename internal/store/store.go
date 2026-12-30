@@ -236,6 +236,7 @@ func (g *Group) Firing() bool { return g.Status == "firing" }
 // Lifetime is how long it was made to last; a renewal (renew.go) gives it a new secret that expires
 // Lifetime from now, and the old secret (OldHash) stays valid until OldUntil, so that a client can swap
 // its token file without a race. Tokens from before Lifetime was kept get Expires - Created when loaded.
+// With the lifetime NoEnd it does not expire (Expired, which alone tells whether it has).
 //
 // Agent names the agent (principals.go) whose credential the token is: then it has no scopes, machines
 // or keys of its own, and may do what the agent may. Via is the OAuth sign-in it was issued through, if any
@@ -722,16 +723,17 @@ func (s *Store) createToken(name, subject string, scopes []string, ttl time.Dura
 	if subject != "" && !subjectRe.MatchString(subject) {
 		return "", Token{}, fmt.Errorf("subject %q: use lower case letters, digits and dashes", subject)
 	}
-	if ttl < time.Hour || ttl > 2*366*24*time.Hour {
-		return "", Token{}, errors.New("a token must expire between 1 hour and 2 years from now")
+	if err := checkTTL(ttl); err != nil {
+		return "", Token{}, err
 	}
 	secret, err := newSecret(TokenPrefix)
 	if err != nil {
 		return "", Token{}, err
 	}
 	now := s.now().UTC()
-	t := Token{Name: name, Hash: hashToken(secret), Scopes: slices.Clone(scopes), Subject: subject, Created: now, CreatedBy: by, Expires: now.Add(ttl), Lifetime: ttl,
+	t := Token{Name: name, Hash: hashToken(secret), Scopes: slices.Clone(scopes), Subject: subject, Created: now, CreatedBy: by, Lifetime: ttl,
 		MachineAccess: NamedAccess()} // no machine until it is given some
+	t.Expires = t.lasts(now)
 	b, _ := json.Marshal(t)
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
@@ -862,6 +864,16 @@ func (s *Store) updateToken(name string, change func(kv.Tx, *Token) error) (Toke
 }
 
 func (s *Store) updateTokenRecorded(name string, change func(kv.Tx, *Token) error, record Record[Token]) (Token, error) {
+	return s.changeToken(name, func(tx kv.Tx, t *Token) error {
+		lifetime, expires := t.Lifetime, t.Expires
+		err := change(tx, t)
+		t.Lifetime, t.Expires = lifetime, expires
+		return err
+	}, record)
+}
+
+// changeToken is updateTokenRecorded for a change that may alter the token's expiry too (SetTokenLifetimeRecorded).
+func (s *Store) changeToken(name string, change func(kv.Tx, *Token) error, record Record[Token]) (Token, error) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
 	var t Token
@@ -884,11 +896,11 @@ func (s *Store) updateTokenRecorded(name string, change func(kv.Tx, *Token) erro
 		if t.Lifetime == 0 {
 			t.Lifetime = t.Expires.Sub(t.Created)
 		}
-		hash, expires := t.Hash, t.Expires
+		hash := t.Hash
 		if err := change(tx, &t); err != nil {
 			return err
 		}
-		t.Name, t.Hash, t.Expires = name, hash, expires
+		t.Name, t.Hash = name, hash
 		if t.Agent == "" { // an agent's token reaches what its agent does
 			t.MachineAccess = t.normal()
 			if err := t.check(); err != nil {
@@ -929,7 +941,7 @@ func (s *Store) TokenBySSHKey(fingerprint string) (Token, bool) {
 	defer s.mu.RUnlock()
 	for _, t := range s.tokens {
 		for _, k := range t.SSHKeys {
-			if k.Fingerprint == fingerprint && s.now().Before(t.Expires) {
+			if k.Fingerprint == fingerprint && !t.Expired(s.now()) {
 				return t, true
 			}
 		}
@@ -954,7 +966,7 @@ func (s *Store) VerifyToken(secret string) (Token, bool) {
 	if ok && recheck != nil && recheck() {
 		t, ok = s.rechecked(t, h)
 	}
-	if !ok || !s.now().Before(t.Expires) || t.Via != "" && len(s.withSignIn([]Token{t})) == 0 {
+	if !ok || t.Expired(s.now()) || t.Via != "" && len(s.withSignIn([]Token{t})) == 0 {
 		return Token{}, false
 	}
 	return t, true

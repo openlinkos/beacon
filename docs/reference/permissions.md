@@ -36,6 +36,7 @@ An agent can do only what both its role and its owner's role allow. Within that,
 - A person alone looks after their own sign-in and account, allows a client on the consent page and makes connection tokens. The vault keeps [a few things](vault.md#agents) for people too.
 - A client that signs in through the browser signs in as one of the person's agents and may do what that agent may, except use Kubernetes clusters. The tokens and SSH keys it makes end with its sign-in.
 - An agent can have an end. From then on, all its tokens, sign-ins and SSH keys are refused, and none of them can outlast it.
+- A token or a browser sign-in given with **No end** works until it is revoked, or its agent ends or is deleted. An agent that has an end gives none.
 - A disabled agent is refused everywhere with `agent.disabled`: its tokens, SSH keys and sign-ins. What it has open closes, its [callback](webhooks.md#activity) is not called, and the jobs and self-healing rules it saved do not run. **Enable** gives everything back, so it needs what giving the agent a new token needs, a recent sign-in included; disabling needs only what managing the agent needs.
 - Agents and tokens that an agent made belong to their own owners, and keep working when it is disabled or deleted. The audit log lists what it made.
 - An agent's access is chosen on its page: all machines, clusters and databases, or the machines you name. [Access rules](#access-rules) can add more. It can never reach more than its owner can, and one with the role **Owner** is held to the same.
@@ -125,7 +126,8 @@ A machine is not added twice. An address or a host key that another machine has 
 | | |
 | --- | --- |
 | Form | `lbt_` and 52 characters. Beacon keeps only a SHA-256 |
-| Lifetime | 1 hour to 2 years |
+| Lifetime | 1 hour to 2 years, or no end when whoever gives it chooses that (`never`) |
+| Changing an agent's token | `PATCH /api/v1/tokens/{name}` with `expires`, counted from now, by whoever may give that agent a token. The secret stays |
 | Renewing | `POST /api/v1/tokens/{name}/renew`, by the token itself, at most once a day. The old secret works for ten more minutes |
 | Tokens made after a sign-in through the browser | End with that sign-in at the latest |
 | Tokens of enrolled machines | Replaced with `beacon enroll -rotate` |
@@ -146,7 +148,7 @@ A machine is not added twice. An address or a host key that another machine has 
 | Remembered device | Skips the second step for 30 days |
 | Passkeys | Work only at the host of `public_url`. After a change of host, everyone adds them again |
 | Email codes | Work for 10 minutes. Need a mail server and a confirmed address |
-| New password | Ends the person's other sign-ins, their agents' browser sign-ins and remembered devices. Agents' tokens keep working, except those made after such a browser sign-in |
+| New password | Ends the person's other sign-ins, their agents' browser sign-ins, those without an end included, and remembered devices. Agents' tokens keep working, except those made after such a browser sign-in |
 | Reset link used | Also removes the person's SSH keys and passkeys |
 | Person removed | Their account, agents, personal vault, attachments and Sends are deleted for good. The jobs they saved are switched off |
 | Names in the audit log | A person `alice`, their agent `alice / claude-code`, the command line `cli:root`, Beacon itself `beacon` |
