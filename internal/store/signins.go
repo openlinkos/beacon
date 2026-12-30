@@ -118,7 +118,7 @@ func signInOf(e events.Event) SignIn {
 }
 
 // SignInsWhere returns the attempts f selects (Actor is the username, Object the kind, Action the
-// result), in f's order: what a timeline pages through.
+// result), in f's order, as far as f's limit.
 func (s *Store) SignInsWhere(f events.Filter) ([]SignIn, error) {
 	got, _, err := s.signIns.Query(f)
 	if err != nil {

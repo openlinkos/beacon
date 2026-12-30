@@ -130,12 +130,3 @@ func ofRun(run, alert string) (holds []string) {
 	}
 	return holds
 }
-
-// RunContext is the JSON fragment a record's context holds for run, to find a run's records with
-// ContextContains; "" for none.
-func RunContext(run string) string {
-	if run == "" {
-		return ""
-	}
-	return `"run":"` + run + `"`
-}

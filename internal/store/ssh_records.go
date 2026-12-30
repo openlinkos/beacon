@@ -187,7 +187,7 @@ func (s *Store) commandEvent(r CommandRecord) events.Event {
 // command or the path; Account and Session the machine's account and the session, exactly; Failed those
 // that ended with an exit status that is not 0 or with an error; Run the records of one agent run
 // and Alert those of every run for an alert group (run.go). Ascending and After read them oldest first,
-// after a place (events.Filter), as a timeline pages; MaxSeq leaves out those written after it.
+// after a place (events.Filter); MaxSeq leaves out those written after it.
 type RecordFilter struct {
 	Person, Actor, Machine, Kind, Risk, Search string
 	By                                         string
@@ -294,7 +294,7 @@ func commandOf(e events.Event) CommandRecord {
 }
 
 // CommandRecordsWhere returns the command records f selects (Object is the machine, Action the kind,
-// OnBehalf the person), in f's order: what a timeline pages through.
+// OnBehalf the person), in f's order, as far as f's limit.
 func (s *Store) CommandRecordsWhere(f events.Filter) ([]CommandRecord, error) {
 	got, _, err := s.cmds.Query(f)
 	if err != nil {
@@ -507,7 +507,7 @@ func transferOf(e events.Event) TransferRecord {
 }
 
 // TransferRecordsWhere returns the file transfers f selects (Object is the machine, Action the
-// operation), in f's order: what a timeline pages through.
+// operation), in f's order, as far as f's limit.
 func (s *Store) TransferRecordsWhere(f events.Filter) ([]TransferRecord, error) {
 	got, _, err := s.moves.Query(f)
 	if err != nil {

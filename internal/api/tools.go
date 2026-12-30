@@ -64,7 +64,6 @@ var tools = map[string]toolDef{
 
 	"list_sessions": {DomainSessions, "read", "GET /api/v1/sessions", []string{"status:read", "machines:ssh"}},
 	"get_session":   {DomainSessions, "read", "GET /api/v1/sessions/{id}", []string{"sessions:read", "machines:ssh"}},
-	"get_timeline":  {DomainSessions, "read", "GET /api/v1/timeline", []string{"status:read", "sessions:read", "machines:ssh", "kubernetes:access"}},
 
 	"list_secrets":  {DomainVault, "read", "GET /api/v1/vault/items", []string{"secrets:use"}},
 	"use_secret":    {DomainVault, "write", "POST /api/v1/vault/items/{id}/use", []string{"secrets:use"}},

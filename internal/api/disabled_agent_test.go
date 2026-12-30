@@ -46,7 +46,7 @@ func TestDisableAgent(t *testing.T) {
 			t.Fatalf("a disabled agent's token: %d %v", code, out)
 		}
 	}
-	for _, r := range [][2]string{{"PATCH", path}, {"POST", "/api/v1/tokens/codex/renew"}, {"GET", "/api/v1/alerts"}, {"GET", "/api/v1/timeline"}} {
+	for _, r := range [][2]string{{"PATCH", path}, {"POST", "/api/v1/tokens/codex/renew"}, {"GET", "/api/v1/alerts"}, {"GET", "/api/v1/audit"}} {
 		if code, out := c.do(r[0], r[1], codex, `{"disabled": false}`); code != 403 || out["code"] != "agent.disabled" {
 			t.Errorf("%s %s with a disabled agent's token: %d %v", r[0], r[1], code, out)
 		}

@@ -63,7 +63,6 @@ const areas: Area[] = [
   { id: 'sessions', title: msg('Sessions'), icon: 'terminal', tools: [
     machine('list_sessions', 'GET /api/v1/sessions', 'read', msg('List recorded SSH and tool sessions within your machine scope.'), ['status:read', 'machines:ssh']),
     machine('get_session', 'GET /api/v1/sessions/{id}', 'read', msg("Read a session's transcript and recording state, one command's output in pages, or a file's diff."), ['sessions:read', 'machines:ssh']),
-    machine('get_timeline', 'GET /api/v1/timeline', 'read', msg('Read what happened in a window, by machine, cluster, actor, agent run or alert.'), ['status:read', 'sessions:read', 'machines:ssh', 'kubernetes:access']),
   ] },
   { id: 'vault', title: msg('Vault'), icon: 'lock', tools: [
     { name: 'list_secrets', rest: 'GET /api/v1/vault/items', access: 'read', scopes: ['secrets:use'], feature: 'vault', summary: msg('List the vault items granted to the caller, without their secrets.') },

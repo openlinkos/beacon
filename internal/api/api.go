@@ -92,6 +92,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.registerVault(mux)
 	mux.Handle("GET /api/v1/alerts", s.withPrincipal("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.withPrincipal("status:read", s.getAlert))
+	mux.Handle("POST /api/v1/alerts/{id}/export", s.withPrincipal("status:read", s.exportAlert)) // bundle.go
 	mux.Handle("GET /api/v1/alerts/{id}/notifications", s.with("status:read", s.alertNotifications))
 	mux.Handle("POST /api/v1/alerts", s.with("alerts:write|alerts:raise", s.raiseAlert))
 	mux.Handle("POST /api/v1/alerts/bulk", s.with("alerts:write", s.bulkAlerts))
@@ -110,7 +111,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.registerConnectTokens(mux) // connect_tokens.go: people's own SSH clients with a connection token
 	s.registerOverview(mux)      // overview.go: the console's overview
 	s.registerSetup(mux)         // setup.go: what this Beacon still needs
-	s.registerTimeline(mux)      // timeline.go: what happened, a command's output, a file's diff, the incident bundle
+	s.registerOutputs(mux)       // outputs.go: a command's output, a file's diff
 	s.registerKube(mux)          // kubernetes.go: clusters, their check and kubeconfigs
 	s.registerDatabases(mux)     // databases.go: databases Beacon keeps the logins of, and SQL on them
 	s.registerToken(mux)
@@ -135,6 +136,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
 var Routes = []string{
 	"GET /api/v1/alerts", "POST /api/v1/alerts", "GET /api/v1/alerts/{id}", "GET /api/v1/alerts/{id}/notifications", "POST /api/v1/alerts/{id}/ack",
+	"POST /api/v1/alerts/{id}/export",
 	"POST /api/v1/alerts/bulk", "GET /api/v1/silences", "POST /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
 	"POST /api/v1/alerts/{id}/silence", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
 	"PUT /api/v1/alerts/{id}/agent-runs/{delivery}", "GET /api/v1/agent-hooks/{name}/first-drill",

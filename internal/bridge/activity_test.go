@@ -139,9 +139,6 @@ func TestActivityCallback(t *testing.T) {
 		!slices.Contains(p.Untrusted.Fields, "events[].text") {
 		t.Fatalf("payload %+v", p)
 	}
-	if bytes.Contains(e.to.bodies[0], []byte("timeline")) {
-		t.Fatalf("it speaks of a timeline: %s", e.to.bodies[0])
-	}
 	if got := e.to.calls(); len(got) != 1 || !slices.Equal(got[0], []string{"command make", "command rm -rf /srv"}) {
 		t.Fatalf("called with %q", got)
 	}

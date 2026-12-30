@@ -88,7 +88,7 @@ func sameAlert(a store.Alert) string {
 	return router.Fingerprint(labels)
 }
 
-// keepNews writes on the group what its timeline and the notices say of the news.
+// keepNews writes on the group what its record and the notices say of the news.
 func (b *Bridge) keepNews(g *store.Group, n news) {
 	now := b.now()
 	if n.rose {

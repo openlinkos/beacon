@@ -103,9 +103,6 @@ type Deps struct {
 	// the session's transcript, or as they were recorded so far when it is still open; nil without the SSH
 	// channel.
 	ShellCommands func(sessionID string) []ShellCommand
-	// MonitorEvents are the monitors' changes of state between from and to, for the timeline; nil
-	// without monitors.
-	MonitorEvents func(from, to time.Time) []MonitorChange
 	// UpsideDown reports whether the monitor of this id is upside down, a passing check making it down,
 	// for the evidence's probe results and the alert's page; nil without monitors.
 	UpsideDown func(monitor string) bool

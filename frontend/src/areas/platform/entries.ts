@@ -287,9 +287,7 @@ const wordings: [string, string[], Say][] = [
   ['channels: .result', ['failed: {why}'], (v, w) => w.t('Failed') + ': ' + w.fault(v.why)],
   ['channels: channel_add channel_change channel_remove', ['{type}: {channel}'], v => ({ name: v.channel, detail: v.type })],
   ['configdb: config_put config_delete config_import config_revert config_migrate', ['version {n}', '?: {text}'], (v, w) => wide(w.t('version {n}', v), v.text)],
-  ['api: timeline_export', ['{from} to {to}'], v => v.from + ' – ' + v.to],
-  ['api: timeline_export', ['{count} events'], msg('{count} events')],
-  ['api: timeline_export', ['machines {names}'], (v, w) => w.t('Machine') + ' ' + v.names],
+  ['api: alert_export', ['{a} sessions; {b} commands; {c} file transfers; {d} audit entries'], (v, w) => wide(w.t('Sessions') + ' ' + v.a, w.t('Commands') + ' ' + v.b, w.t('File transfers') + ' ' + v.c)],
 
   // the vault
   ['vault: vault.item.create', ['{item} (a clone of {id})'], v => ({ name: v.item, detail: '' })],

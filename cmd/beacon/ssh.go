@@ -26,7 +26,7 @@ import (
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
-// shellCommands reads, for the evidence and the timeline, the commands run at a shell's prompt from a
+// shellCommands reads, for an alert's evidence and the activity callbacks, the commands run at a shell's prompt from a
 // session's transcript, without their output.
 func shellCommands(gate *sshgate.Gate) func(string) []bridge.ShellCommand {
 	return func(id string) []bridge.ShellCommand {

@@ -1725,88 +1725,6 @@ components:
         diff: {type: string, description: A unified diff of the change}
         diff_omitted: {type: string, enum: [secret, binary, too_large, unknown]}
         note: {type: string}
-    TimelineEvent:
-      type: object
-      description: >-
-        One entry of a timeline. kind is started, severity_raised (from the severity before, result the one it took),
-        alert_added (another alert began to fire in the group: text which), notified, buzzed, pushover, notification, acknowledged, silenced, silence_ended, agent, agent_run, job, probe_now, resolved (the kind alert), note, change, heartbeat, monitor or screenshot (the kind monitor),
-        session, command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
-        A session opened for one command, or for one file that a tool read or wrote, is told by that command or file alone.
-        A monitor's change of state says the state it took in result and the one it left in type, the monitor's name in target_name,
-        and why and where in parts: failure_reason, locations and location_names; in a group monitor's alert, a member's says the
-        group it is in as member_of. A screenshot says its check in parts: location,
-        location_name, failure_reason and http_status. A saved job run for the alert (job) says the healing rule that
-        ran it in rule (absent: by hand), the job's name in target_name, how it went in result and why not in
-        failure_reason; job is its run.
-      properties:
-        at: {type: string, format: date-time}
-        kind: {type: string}
-        by: {type: string}
-        via: {type: string}
-        text: {type: string}
-        type: {type: string}
-        machine: {type: string}
-        service: {type: string}
-        target: {type: string}
-        id: {type: string}
-        result: {type: string}
-        exit: {type: integer}
-        url: {type: string}
-        related: {type: string}
-        phase: {type: string, enum: [before, during, after]}
-        run: {type: string}
-        reason: {type: string}
-        summary: {type: string}
-        alert: {type: string}
-        session: {type: string}
-        command: {type: integer, description: "The command record's seq: GET /commands/{seq}/output"}
-        transfer: {type: integer, description: "The file transfer's seq: GET /file-transfers/{id}/diff"}
-        audit: {type: integer, description: The audit entry's seq in the hash chain}
-        from: {type: string, description: "The severity before, when it rose; whose acknowledgement another took over"}
-        replay: {type: string}
-        diff: {type: boolean}
-        location: {type: string, description: "A screenshot's probe location, by its id"}
-        location_name: {type: string, description: "That location's public name"}
-        failure_reason: {type: string, description: "Why a screenshot's check failed, or why a monitor changed state: the reason (body, http_status, connect, no_push, …)"}
-        seen: {type: string, description: "On a monitor's change of state, what the check saw, where failure_reason alone hides it: an HTTP status, a DNS answer, a value"}
-        expected: {type: string, description: And what the monitor expects}
-        target_name: {type: string, description: "A monitor's name, on its change of state; a vault item's, on what was done with it, for whoever sees the item"}
-        locations: {type: array, items: {type: string}, description: "On a monitor's change of state, the locations failing by id; a group's: its monitors failing"}
-        location_names: {type: array, items: {type: string}, description: "The same by name: the locations' public names, or the group's monitors' names"}
-        member_of: {type: string, description: "In a group monitor's alert, a member's change of state: the group it is in, the alert's own or a group within it"}
-        http_status: {type: integer, description: "The status of a screenshot's page"}
-        rule: {type: string, description: "The id of the healing rule that ran a job"}
-        rule_name: {type: string, description: "What that rule was called then, when that is not its id"}
-        job: {type: string, description: "A run of a saved job: GET /jobs/{id}"}
-        machines: {type: array, items: {type: string}, description: "The machines a job ran on"}
-    TimelinePage:
-      type: object
-      properties:
-        window:
-          type: object
-          properties:
-            from: {type: string, format: date-time}
-            to: {type: string, format: date-time}
-        alert: {type: object}
-        kinds: {type: array, items: {type: string}}
-        untrusted: {type: object}
-        events: {type: array, items: {$ref: "#/components/schemas/TimelineEvent"}}
-        next: {type: string, description: The cursor of the next page; absent at the end}
-        resume: {type: string, description: "With after: what after takes next time"}
-        more: {type: boolean, description: "With after: more was recorded already; ask again at once"}
-    TimelineQuery:
-      type: object
-      properties:
-        from: {type: string, format: date-time}
-        to: {type: string, format: date-time}
-        machines: {type: array, items: {type: string}}
-        cluster: {type: string}
-        database: {type: string}
-        actor: {type: string}
-        run: {type: string}
-        alert: {type: string}
-        before: {type: string}
-        kinds: {type: array, items: {type: string, enum: [alert, monitor, change, session, command, file, sql, kube, secret, sign_in, config, note]}}
     Job:
       type: object
       properties:
@@ -5663,6 +5581,29 @@ paths:
                   notifications: {type: array, items: {$ref: "#/components/schemas/NotificationRecord"}, description: "Who was told of the current episode, the newest first: at most 50"}
                   notifications_before: {type: string, description: "The before of /alerts/{id}/notifications for the rest, when there are more"}
         default: {$ref: "#/components/responses/Error"}
+  /alerts/{id}/export:
+    post:
+      tags: [Incidents]
+      summary: The incident bundle of an alert
+      description: >-
+        Scope: status:read. A zip for whoever was not there: alert.json, the alert as GET /alerts/{id} answers it with its whole
+        record and no signed links; sessions.json, commands.json and file-transfers.json, those of the agent runs for it since
+        the evidence's window opened; each session's recording (recording.cast), its transcript and its commands' outputs;
+        the files' diffs; the audit entries on the alert and of those runs, with the chain's links to the nearest signed
+        checkpoint; and MANIFEST.json with the SHA-256 of every file and how to check them. It holds what the caller may see (the
+        commands, the file transfers and the sessions' detail: sessions:read or machines:ssh, by machine access), at most
+        20,000 entries in its lists and 256 MiB: what is cut, or could not be read, is named in the manifest. The export is on
+        the audit log (alert_export) before it is given; audit.not_recorded when it cannot be.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: before, in: query, schema: {type: string, examples: ["2h"]}, description: "How long before the alert started the evidence's window opens: 30m by default, at most 24h"}
+      responses:
+        "200":
+          description: The bundle
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        default: {$ref: "#/components/responses/Error"}
   /alerts/{id}/notifications:
     get:
       tags: [Incidents]
@@ -7517,62 +7458,6 @@ paths:
                   left: {type: integer, description: How many steps are not done}
                   lacks: {type: string, description: "Steps are left out that the caller's role does not do, and how to ask for one that does; left out itself when there are none"}
                   new: {type: boolean, description: "Whether Beacon is still being set up: its first account is less than a week old, or it has neither a machine nor a monitor"}
-        default: {$ref: "#/components/responses/Error"}
-  /timeline:
-    get:
-      tags: [Governance]
-      summary: What happened, in time order, for any window
-      description: >-
-        Scope: status:read, sessions:read, machines:ssh or kubernetes:access; each reader sees what the records' own routes show
-        them (alerts, changes, monitors and the audit log with status:read; sessions by their machine access, their commands and
-        transfers with sessions:read or machines:ssh; sign-ins: an administrator every one, a person their own). Events of every
-        kind in time order: the alert groups and what was done about them, changes, monitors' changes of state, sessions, commands
-        and SQL statements, file transfers, requests to Kubernetes clusters, uses of the vault, sign-ins and the rest of the audit
-        log. Each carries who, how, the agent run and its reason, what it touched, a one-line summary, and the ids to read more.
-        Paged with a cursor. For whoever comes back for what is new, after gives instead what was recorded since, in the order
-        it was recorded, so that a long command which ended just now is not missed.
-      parameters:
-        - {name: from, in: query, schema: {type: string, format: date-time}, description: "The window's start; an hour before to by default"}
-        - {name: to, in: query, schema: {type: string, format: date-time}, description: "The window's end; now by default. The window is at most 7 days"}
-        - {name: machine, in: query, schema: {type: string}, description: "Only these machines' events; give several, or comma-separated"}
-        - {name: cluster, in: query, schema: {type: string}, description: Only this Kubernetes cluster's requests and sessions}
-        - {name: database, in: query, schema: {type: string}, description: "Only this database's sessions, statements and changes (one Beacon keeps the login of); not with cluster"}
-        - {name: actor, in: query, schema: {type: string}, description: "A person (with their agents), person / agent, an agent or a token"}
-        - {name: run, in: query, schema: {type: string}, description: "An agent run (ALERT/DELIVERY, or one id): everything it did, over its alert's window when from and to are left out"}
-        - {name: alert, in: query, schema: {type: string}, description: "An alert group: its window, its machines and services"}
-        - {name: before, in: query, schema: {type: string}, description: "With alert: how long before it started the window opens; 30m by default, at most 24h"}
-        - {name: kinds, in: query, schema: {type: string}, description: "Comma-separated: alert, monitor, change, session, command, file, sql, kube, secret, sign_in, config, note"}
-        - {name: cursor, in: query, schema: {type: string}, description: next of the page before}
-        - {name: after, in: query, schema: {type: string}, description: "Instead of a window: the resume of the last answer, or an RFC 3339 time to begin at, at most 7 days back. Not with from, to, alert, before or cursor"}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
-      responses:
-        "200":
-          description: A page of the timeline
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/TimelinePage"}
-        default: {$ref: "#/components/responses/Error"}
-  /timeline/export:
-    post:
-      tags: [Governance]
-      summary: The incident bundle of a timeline
-      description: >-
-        Scope as GET /timeline; the body takes the same filters as JSON (none: the last hour). A zip holding timeline.json; for
-        each session in it its recording (recording.cast), its transcript and its commands' outputs; the files' diffs; the audit
-        entries with the chain's links to the nearest signed checkpoint; and MANIFEST.json with the SHA-256 of every file and how
-        to check them. It holds what the caller may see, at most 20,000 events and 256 MiB: what is cut, or could not be read, is named in the manifest.
-        The export is on the audit log (timeline_export) before it is given; audit.not_recorded when it cannot be.
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/TimelineQuery"}
-      responses:
-        "200":
-          description: The bundle
-          content:
-            application/zip:
-              schema: {type: string, format: binary}
         default: {$ref: "#/components/responses/Error"}
   /jobs:
     get:
@@ -10969,7 +10854,7 @@ paths:
     get:
       tags: [Monitoring]
       summary: What a location's browser saw of a browser monitor's page
-      description: "Scope: status:read or config:write. The JPEG of the page as the location's browser saw it at the monitor's latest failed check (failure) or its latest passed one (success), at most 1 MiB, as get_monitor, the alert's evidence and the timeline list them with their url. Served as an image alone (nosniff, a sandboxing content security policy). screenshot.not_found when there is none: a probe sends one when a check fails after passing, every five minutes while it keeps failing, when it recovers and hourly while it passes; each is kept until a newer one of its kind replaces it, the monitor or the location no longer checks the page in a browser, or 30 days pass."
+      description: "Scope: status:read or config:write. The JPEG of the page as the location's browser saw it at the monitor's latest failed check (failure) or its latest passed one (success), at most 1 MiB, as get_monitor and the alert's evidence list them with their url. Served as an image alone (nosniff, a sandboxing content security policy). screenshot.not_found when there is none: a probe sends one when a check fails after passing, every five minutes while it keeps failing, when it recovers and hourly while it passes; each is kept until a newer one of its kind replaces it, the monitor or the location no longer checks the page in a browser, or 30 days pass."
       parameters:
         - {$ref: "#/components/parameters/ID"}
         - {name: location, in: path, required: true, schema: {type: string}, description: A probe location's id}

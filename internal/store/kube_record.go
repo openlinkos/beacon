@@ -85,10 +85,6 @@ func VaultPlace(vault, machine, session string) string {
 	return contextOf(AuditEntry{Vault: vault, Machine: machine, Session: session})
 }
 
-// MachineContext is the JSON fragment the context of an event about the vault holds for the machine where a
-// secret was used, to find them with ContextAny.
-func MachineContext(machine string) string { return `"machine":"` + machine + `"` }
-
 // VaultRun adds to the context of an event about the vault the agent run it was for and why. The reason is
 // the caller's own words, so an entry that told nothing private tells something then, for whoever it is
 // about alone.

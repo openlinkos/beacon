@@ -99,7 +99,7 @@ func TestEvidenceRoutes(t *testing.T) {
 	for _, ev := range events {
 		kinds = append(kinds, ev.(map[string]any)["kind"].(string))
 	}
-	if code != 200 || strings.Join(kinds, " ") != "started notified note" || full["timeline"] != nil {
+	if code != 200 || strings.Join(kinds, " ") != "started notified note" {
 		t.Errorf("record: %d %v", code, kinds)
 	}
 

@@ -208,3 +208,32 @@ func TestAuditByMachine(t *testing.T) {
 		t.Errorf("on web, for whoever does not reach it: %q of %q", got, all)
 	}
 }
+
+// TestListsNeedAScope: each list of records answers a credential with one of the scopes that read it, and refuses
+// any other, however the list is narrowed.
+func TestListsNeedAScope(t *testing.T) {
+	t.Parallel()
+	e, c, _ := bastionSetup(t)
+	tokens := map[string]string{}
+	for _, scope := range []string{"status:read", "sessions:read", "machines:ssh", "kubernetes:access", "secrets:use", "alerts:write"} {
+		tokens[scope] = e.Token(t, strings.ReplaceAll(scope, ":", "-"), scope)
+	}
+	for path, may := range map[string][]string{
+		"/api/v1/sessions":       {"status:read", "machines:ssh", "kubernetes:access"},
+		"/api/v1/commands":       {"sessions:read", "machines:ssh", "kubernetes:access"},
+		"/api/v1/file-transfers": {"sessions:read", "machines:ssh"},
+		"/api/v1/audit":          {"status:read"},
+	} {
+		for scope, token := range tokens {
+			want := 403
+			if slices.Contains(may, scope) {
+				want = 200
+			}
+			for _, narrow := range []string{"", "?alert=a1b2", "?machine=web"} {
+				if code, out := c.do("GET", path+narrow, token, ""); code != want || code == 403 && out["code"] != "auth.scope" {
+					t.Errorf("%s%s with %s: %d %v, want %d", path, narrow, scope, code, out["code"], want)
+				}
+			}
+		}
+	}
+}

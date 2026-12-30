@@ -36,9 +36,9 @@ func (h headers) RoundTrip(r *http.Request) (*http.Response, error) {
 	return h.next.RoundTrip(r)
 }
 
-// TestReconstructThroughMCP: an agent reads the record through MCP without new kinds of tool: get_timeline
-// for a window or a run, get_session for a command's output and a file's diff; and names its run on
-// the tools that act, as an argument or in a header.
+// TestReconstructThroughMCP: an agent reads the record through MCP without new kinds of tool: list_sessions for
+// the sessions and the commands of a run or of an alert, get_session for a command's output and a file's diff;
+// and names its run on the tools that act, as an argument or in a header.
 func TestReconstructThroughMCP(t *testing.T) {
 	t.Parallel()
 	e := testutil.New(t)
@@ -79,23 +79,23 @@ func TestReconstructThroughMCP(t *testing.T) {
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{Gate: gate}, &api.Auth{Store: e.Store}, slog.Default()))
 	defer srv.Close()
 	reader := connect(t, srv.URL, e.Token(t, "reader", "status:read", "sessions:read"))
-	res, text := call(t, reader, "get_timeline", map[string]any{"run": "G1/d1"})
-	var page struct {
-		Events []struct {
-			Kind     string `json:"kind"`
-			Command  uint64 `json:"command"`
-			Transfer uint64 `json:"transfer"`
-			Reason   string `json:"reason"`
-		} `json:"events"`
+	for _, of := range []map[string]any{{"run": "G1/d1"}, {"alert": "G1"}} {
+		if res, text := call(t, reader, "list_sessions", of); res.IsError || !strings.Contains(text, `"id":"`+id+`"`) || !strings.Contains(text, `"total":1`) {
+			t.Fatalf("list_sessions of %v: %s", of, text)
+		}
+		of["commands"] = true
+		res, text := call(t, reader, "list_sessions", of)
+		var page struct {
+			Commands []store.CommandRecord `json:"commands"`
+		}
+		structured, _ := json.Marshal(res.StructuredContent)
+		_ = json.Unmarshal(structured, &page)
+		if len(page.Commands) != 1 || page.Commands[0].Seq != cmds[0].Seq || page.Commands[0].Reason != "read the logs" {
+			t.Fatalf("list_sessions of %v: %s", of, text)
+		}
 	}
-	structured, _ := json.Marshal(res.StructuredContent)
-	_ = json.Unmarshal(structured, &page)
-	var got []string
-	for _, ev := range page.Events {
-		got = append(got, ev.Kind)
-	}
-	if strings.Join(got, " ") != "command file" || page.Events[0].Command != cmds[0].Seq || page.Events[0].Reason != "read the logs" {
-		t.Fatalf("get_timeline by run: %s", text)
+	if _, text := call(t, reader, "list_sessions", map[string]any{"run": "G1/d2"}); strings.Contains(text, id) {
+		t.Fatalf("list_sessions of another run: %s", text)
 	}
 	if res, text := call(t, reader, "get_session", map[string]any{"command": cmds[0].Seq, "limit": 4}); res.IsError ||
 		!strings.Contains(text, `"output":"one\n"`) || !strings.Contains(text, `"next_offset":4`) || !strings.Contains(text, `"id":"`+id+`"`) {
@@ -107,8 +107,8 @@ func TestReconstructThroughMCP(t *testing.T) {
 	if res, text := call(t, reader, "get_session", map[string]any{"command": 999}); !res.IsError || !strings.Contains(text, "command.not_found") {
 		t.Fatalf("an unknown command: %s", text)
 	}
-	if res, text := call(t, reader, "get_timeline", map[string]any{"kinds": []string{"nope"}}); !res.IsError {
-		t.Fatalf("bad kinds: %s", text)
+	if res, text := call(t, reader, "list_sessions", map[string]any{"run": "a/b/c"}); !res.IsError || !strings.Contains(text, "bad_input") {
+		t.Fatalf("a bad run: %s", text)
 	}
 
 	// The run, as an argument and as a header.
@@ -132,15 +132,15 @@ func TestReconstructThroughMCP(t *testing.T) {
 			t.Errorf("run %s: %+v", run, entries)
 		}
 	}
-	_, text = call(t, reader, "get_alert", map[string]any{"id": group})
+	_, text := call(t, reader, "get_alert", map[string]any{"id": group})
 	if !strings.Contains(text, `"run":"`+group+`/d2"`) {
 		t.Errorf("get_alert's record lacks the run: %s", text)
 	}
 }
 
-// An alert on no machine brings no machine's records through MCP: get_timeline narrowed to it, and
-// get_alert, hold none of the file transfers and statements in its window.
-func TestAlertTimelineWithoutMachinesThroughMCP(t *testing.T) {
+// TestAlertWithoutMachinesThroughMCP: an alert on no machine brings no machine's records through MCP: get_alert
+// holds none of the file transfers and statements of its time.
+func TestAlertWithoutMachinesThroughMCP(t *testing.T) {
 	t.Parallel()
 	e := testutil.New(t)
 	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: t.TempDir(), Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
@@ -162,14 +162,11 @@ func TestAlertTimelineWithoutMachinesThroughMCP(t *testing.T) {
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{Gate: gate}, &api.Auth{Store: e.Store}, slog.Default()))
 	defer srv.Close()
 	reader := connect(t, srv.URL, e.Token(t, "reader", "status:read", "sessions:read"))
-	if _, text := call(t, reader, "get_timeline", map[string]any{"kinds": []string{"file", "sql"}}); !strings.Contains(text, "/etc/motd") {
-		t.Fatalf("the records are not in the window's timeline: %s", text)
+	if _, text := call(t, reader, "list_sessions", map[string]any{"commands": true}); !strings.Contains(text, "SELECT 1") {
+		t.Fatalf("the records are not there to read: %s", text)
 	}
-	for tool, args := range map[string]map[string]any{"get_timeline": {"alert": testutil.GroupID()}, "get_alert": {"id": testutil.GroupID()}} {
-		res, text := call(t, reader, tool, args)
-		if res.IsError || strings.Contains(text, "/etc/motd") || strings.Contains(text, "SELECT 1") {
-			t.Errorf("%s of an alert on no machine: %s", tool, text)
-		}
+	if res, text := call(t, reader, "get_alert", map[string]any{"id": testutil.GroupID()}); res.IsError || strings.Contains(text, "/etc/motd") || strings.Contains(text, "SELECT 1") {
+		t.Errorf("an alert on no machine: %s", text)
 	}
 }
 

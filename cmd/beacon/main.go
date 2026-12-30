@@ -611,7 +611,6 @@ func serve(args []string, stderr io.Writer) int {
 		deps.Recheck = gate.Recheck
 		deps.Jobs = api.AlertJobs(gate)
 	}
-	deps.MonitorEvents = monitorChanges(cdb, evaluator) // for the timeline
 	deps.UpsideDown = func(id string) bool { m, ok := cdb.Monitor(id); return ok && m.UpsideDown }
 	deps.MonitorDescription = func(id string) string { m, _ := cdb.Monitor(id); return m.Description }
 

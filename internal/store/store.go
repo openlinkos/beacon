@@ -1559,8 +1559,8 @@ func (s *Store) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
 // (newest first unless f.Ascending): what a reader needs to check the chain.
 func (s *Store) AuditEvents(f events.Filter) ([]events.Event, int, error) { return s.audit.Query(f) }
 
-// AuditWhere returns the audit entries f selects (Object is the target), in f's order: what a timeline
-// pages through.
+// AuditWhere returns the audit entries f selects (Object is the target), in f's order, as far as
+// f's limit.
 func (s *Store) AuditWhere(f events.Filter) ([]AuditEntry, error) {
 	f.Uncounted = true
 	got, _, err := s.audit.Query(f)

@@ -76,8 +76,8 @@ func TestAuditorReadsAndChangesNothing(t *testing.T) {
 		"/api/v1/file-transfers":                   "/etc/hosts",
 		"/api/v1/sessions":                         rec.ID,
 		"/api/v1/sessions/" + rec.ID:               rec.ID,
-		"/api/v1/timeline?machines=db":             "pg_dump orders",
-		"/api/v1/timeline?after=" + stampOf(at):    "pg_dump orders",
+		"/api/v1/audit?machine=db":                 "pg_dump orders",
+		"/api/v1/commands?after=" + stampOf(at):    "pg_dump orders",
 		"/api/v1/sign-ins":                         "sign_ins",
 		"/api/v1/sessions/" + rec.ID + "/commands": "pg_dump orders",
 	} {
@@ -100,7 +100,7 @@ func TestAuditorReadsAndChangesNothing(t *testing.T) {
 	fill := strings.NewReplacer("{name}", "db", "{id}", rec.ID, "{kind}", "alert", "{account}", "deploy", "{delivery}", "d1", "{section}", "ssh", "{username}", "bob",
 		"{share}", "s1", "{visit}", "v1", "{version}", "1", "{namespace}", "n", "{pod}", "p", "{container}", "c", "{location}", "l")
 	// what anyone signed in may ask, each for themselves, and the handler decides: refused, or nothing of theirs is there
-	own := []string{"/api/v1/me/", "/api/v1/favourites", "/api/v1/connection-tokens", "/api/v1/timeline/export", "/api/v1/tokens/{name}/renew", "/api/v1/devices/", "/api/v1/agents", "/favourite", "/api/v1/inputs", "/api/v1/access-requests"}
+	own := []string{"/api/v1/me/", "/api/v1/favourites", "/api/v1/connection-tokens", "/api/v1/alerts/{id}/export", "/api/v1/tokens/{name}/renew", "/api/v1/devices/", "/api/v1/agents", "/favourite", "/api/v1/inputs", "/api/v1/access-requests"}
 	before := e.Store.AuditLog(1000)
 	for _, r := range Routes {
 		method, path, _ := strings.Cut(r, " ")
@@ -117,7 +117,7 @@ func TestAuditorReadsAndChangesNothing(t *testing.T) {
 		}
 	}
 	for _, a := range e.Store.AuditLog(1000)[:len(e.Store.AuditLog(1000))-len(before)] {
-		if a.Actor == "alice / watcher" && a.Action != "timeline_export" {
+		if a.Actor == "alice / watcher" {
 			t.Errorf("an auditor changed something: %+v", a)
 		}
 	}

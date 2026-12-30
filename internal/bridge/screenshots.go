@@ -9,8 +9,8 @@ import (
 )
 
 // Screenshots of monitors' pages, as the probes' browsers saw them (store.Screenshot): what a monitor's
-// page, get_monitor, an alert's evidence and the timeline say of them, and where each one's image is
-// read (status:read).
+// page, get_monitor and an alert's evidence say of them, and where each one's image is read
+// (status:read).
 
 // ScreenshotView is a kept screenshot without its image: whose page, from which location, of a failed
 // check or a passed one (Kind), when, why it failed and the page's status, and URL, where its JPEG is
@@ -48,21 +48,9 @@ func (b *Bridge) Screenshots(monitors ...string) []ScreenshotView {
 	return out
 }
 
-// screenshotsIn are the screenshots of the monitors taken within w, the oldest first; every monitor's
-// when monitors is nil.
+// screenshotsIn are the screenshots of the monitors taken within w, the oldest first.
 func (b *Bridge) screenshotsIn(monitors []string, w Window) []ScreenshotView {
-	var shots []store.Screenshot
-	if monitors == nil {
-		shots = b.d.Store.Screenshots()
-	} else if len(monitors) > 0 {
-		shots = b.d.Store.Screenshots(monitors...)
-	}
-	out := []ScreenshotView{}
-	for _, s := range shots {
-		if !s.At.Before(w.From) && !s.At.After(w.To) {
-			out = append(out, b.screenshotView(s))
-		}
-	}
+	out := slices.DeleteFunc(b.Screenshots(monitors...), func(s ScreenshotView) bool { return s.At.Before(w.From) || s.At.After(w.To) })
 	slices.SortStableFunc(out, func(x, y ScreenshotView) int { return x.At.Compare(y.At) })
 	return out
 }

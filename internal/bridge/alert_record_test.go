@@ -1,12 +1,15 @@
 package bridge
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/web/link"
 )
 
 // recordOf is the whole record of the alert group id.
@@ -20,7 +23,7 @@ func recordOf(t *testing.T, b *Bridge, id string) []Event {
 }
 
 // An alert's record has what happened to the alert itself, in time order, and none of what was done meanwhile:
-// neither a change or a session on its machine, nor its monitor's changes of state.
+// neither a change nor a session on its machine.
 func TestAlertRecord(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
@@ -31,9 +34,6 @@ func TestAlertRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := GroupID(w.GroupKey)
-	e.b.d.MonitorEvents = func(from, to time.Time) []MonitorChange {
-		return []MonitorChange{{At: start, Seq: 1, Monitor: "git-example-com", Status: "down", Previous: "up", Reason: "connect"}}
-	}
 	if _, err := e.b.RecordChange(ctx, store.Change{Source: "ci", Kind: "deploy", Machine: "pve-us1", Summary: "relay 1.4.2", Time: start.Add(-5 * time.Minute)}, "ci"); err != nil {
 		t.Fatal(err)
 	}
@@ -112,5 +112,38 @@ func TestLatestOfRecord(t *testing.T) {
 	}
 	if got, _ := LatestOfRecord(nil); got == nil {
 		t.Error("an empty record is null")
+	}
+}
+
+// TestAlertExportHasNoSignedLink: what is exported of an alert is handed on, so it holds none of the links that open
+// a page to whoever has them, which its reader is otherwise given.
+func TestAlertExportHasNoSignedLink(t *testing.T) {
+	e := newEnv(t)
+	withPages(t, e)
+	w := outage("firing")
+	if err := e.b.HandleWebhook(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(w.GroupKey)
+	at := e.now.Add(-time.Minute)
+	if err := e.st.PutSession(store.SessionRecord{ID: at.Format("20060102-150405") + "-abcdef-1", Agent: "alice / claude", Via: "mcp", Machine: "edge-1", Kind: "exec", Command: "uptime",
+		Started: at, Ended: at, Run: id + "/d1"}); err != nil {
+		t.Fatal(err)
+	}
+	p := store.Principal{User: "alice", Scopes: []string{"status:read", "sessions:read"}, MachineAccess: store.MachineAccess{Access: store.AccessEvery}}
+	holds := func(read func(context.Context, store.Principal, string, string) (AlertDetail, error)) bool {
+		t.Helper()
+		d, err := read(t.Context(), p, id, "")
+		if err != nil || len(d.Record) == 0 || len(d.Evidence.Done.Sessions) != 1 {
+			t.Fatalf("the alert: %+v %v", d, err)
+		}
+		b, _ := json.Marshal(d)
+		return strings.Contains(string(b), "?"+link.Param+"=")
+	}
+	if !holds(e.b.AlertDetail) {
+		t.Error("an alert read has no signed link: this test sees nothing")
+	}
+	if holds(e.b.AlertExport) {
+		t.Error("an alert's export holds a signed link")
 	}
 }

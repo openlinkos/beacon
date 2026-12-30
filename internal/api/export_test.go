@@ -586,8 +586,8 @@ func TestJobPages(t *testing.T) {
 }
 
 // TestRecordsOfNoMachine: someone who may read sessions but reaches no machine, cluster or database sees no
-// command, SQL statement or file transfer, in a list, a CSV file or the timeline; "no machine" is never taken
-// for "any machine".
+// command, SQL statement or file transfer, in a list or a CSV file; "no machine" is never taken for "any
+// machine".
 func TestRecordsOfNoMachine(t *testing.T) {
 	t.Parallel()
 	e, c, _ := bastionSetup(t)
@@ -614,19 +614,6 @@ func TestRecordsOfNoMachine(t *testing.T) {
 		resp, body := c.get(path+"?format=csv", none, "")
 		if rows := readCSV(t, resp, body); len(rows) != 1 || resp.Header.Get("X-Total-Count") != "0" {
 			t.Errorf("%s as CSV: %q", path, rows)
-		}
-	}
-	for _, kind := range []string{"command", "file"} {
-		count := func(token string) int {
-			code, out := c.do("GET", "/api/v1/timeline?kinds="+kind, token, "")
-			events, ok := out["events"].([]any)
-			if code != 200 || !ok {
-				t.Fatalf("the timeline: %d %v", code, out)
-			}
-			return len(events)
-		}
-		if a, b := count(op), count(none); a != 1 || b != 0 {
-			t.Errorf("%s events: the operator %d, someone who reaches nothing %d", kind, a, b)
 		}
 	}
 }

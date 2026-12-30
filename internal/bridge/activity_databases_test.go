@@ -1,8 +1,6 @@
 package bridge
 
 import (
-	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -10,12 +8,11 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// TestTimelineOfADatabase: a database Beacon keeps the login of narrows the timeline to its sessions,
-// its statements (each saying its account, its rows or its error, and where to replay it) and its
-// changes; its session's own audit entry is told by the session, not again.
-func TestTimelineOfADatabase(t *testing.T) {
+// TestActivityOnADatabase: a database Beacon keeps the login of is named by its session, its statements (each
+// saying its account, its rows or its error, and where to replay it) and its changes; its session's own audit
+// entry is told by the session, not again.
+func TestActivityOnADatabase(t *testing.T) {
 	e := newEnv(t)
-	ctx := context.Background()
 	at := func(d time.Duration) time.Time { return e.now.Add(d) }
 	id := at(-20*time.Minute).Format("20060102-150405") + "-000009-1"
 	if err := e.st.PutSession(store.SessionRecord{ID: id, Agent: "alice / claude", Principal: "agent:claude", Via: "ssh",
@@ -42,27 +39,24 @@ func TestTimelineOfADatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, err := e.b.TimelineTrusted(ctx, TimelineQuery{Database: "orders"})
-	if err != nil {
-		t.Fatal(err)
+	seen := map[string][]Event{}
+	for _, ev := range sinceAnHour(t, e, nil) {
+		seen[ev.Kind] = append(seen[ev.Kind], ev)
 	}
-	if got := strings.Join(kindsOf(page.Events), " "); got != "config session sql sql" {
-		t.Fatalf("kinds: %s", got)
+	if len(seen[KindSession]) != 1 || len(seen[KindSQL]) != 3 || len(seen[KindConfig]) != 1 || len(seen) != 3 {
+		t.Fatalf("told: %+v", seen)
 	}
-	sel, bad := page.Events[2], page.Events[3]
+	sel, bad := seen[KindSQL][0], seen[KindSQL][1]
 	if sel.Target != `database orders as ro (orders_ro@orders)` || sel.Result != "1 rows" || sel.Offset == nil || *sel.Offset != 1.5 || sel.Machine != "" {
 		t.Errorf("a statement: %+v", sel)
 	}
 	if !strings.HasPrefix(bad.Result, "42703") {
 		t.Errorf("a statement that failed: %+v", bad)
 	}
-	if s := page.Events[1]; s.Target != "database orders as ro" || s.Machine != "" {
+	if s := seen[KindSession][0]; s.Target != "database orders as ro" || s.Machine != "" {
 		t.Errorf("the session: %+v", s)
 	}
-	if page.Events[0].Target != "database orders" {
-		t.Errorf("the change: %+v", page.Events[0])
-	}
-	if _, err := e.b.TimelineTrusted(ctx, TimelineQuery{Database: "orders", Cluster: "prod"}); !errors.Is(err, ErrBadInput) {
-		t.Errorf("a cluster and a database: %v", err)
+	if c := seen[KindConfig][0]; c.Target != "database orders" || c.Type != "database_add" {
+		t.Errorf("the change: %+v", c)
 	}
 }

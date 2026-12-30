@@ -118,9 +118,6 @@ func TestWakeAgentRetries(t *testing.T) {
 		p.Hook != "claude-oncall" || !strings.Contains(p.Hint, "get_alert") || len(p.Untrusted.Fields) == 0 || p.Alert.StartsAt.IsZero() {
 		t.Fatalf("payload: %+v", p)
 	}
-	if strings.Contains(string(hs.bodies[0]), "timeline") {
-		t.Fatalf("it speaks of a timeline: %s", hs.bodies[0])
-	}
 	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "Alert delivered to callback claude-oncall at") {
 		t.Errorf("the card shows the hook delivery: %s", c)
 	}

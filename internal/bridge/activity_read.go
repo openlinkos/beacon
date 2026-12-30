@@ -14,26 +14,18 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/events"
-	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
 // What people and agents did, read in the order Beacon recorded it, for a reader that comes back for what it
-// has not seen: an agent's activity callback (activity.go), a supervisor that polls (timeline_after.go). A
-// window in time misses what is recorded after it was read: a command is written when it ends, under the time
-// it began. So each of the five logs (commands, file transfers, the operation log, sign-ins, sessions) is read
-// by its sequence, and what has none (alerts, changes, monitors), for a reader that wants it, by when Beacon
-// learned of it, a few seconds late, so that nothing is written behind the reader. Each answer has the place it
+// has not seen: an agent's activity callback (activity.go). A window in time misses what is recorded after it
+// was read: a command is written when it ends, under the time it began. So each of the five logs (commands,
+// file transfers, the operation log, sign-ins, sessions) is read by its sequence. Each answer has the place it
 // read to (Resume), which is the next after, whatever the reader narrows it to.
-//
-// The events and the sources they are read from are here as well; the timeline reads the same ones by a window.
 
-// settled is how old something without a sequence is before a reader is told of it.
-const settled = 3 * time.Second
-
-// MaxTimelineWindow is how long a timeline's window may be, and how far back a reader may begin.
-const MaxTimelineWindow = 7 * 24 * time.Hour
+// activityBack is how far back a reader may begin.
+const activityBack = 7 * 24 * time.Hour
 
 // activityBatch is what one look reads: the events, the place it read to, and whether there is more to read now.
 type activityBatch struct {
@@ -46,28 +38,13 @@ type activityBatch struct {
 // readActivity reads, as p may see it (nil: with nothing hidden), what of kinds (none: of every kind) was
 // recorded after the place after names, at most limit events.
 func (b *Bridge) readActivity(ctx context.Context, p *store.Principal, after string, kinds []string, limit int) (activityBatch, error) {
-	s := &scope{trusted: p == nil, limit: limit}
-	for _, k := range kinds {
-		if s.kinds == nil {
-			s.kinds = map[string]bool{}
-		}
-		s.kinds[k] = true
-	}
-	if err := b.readFrom(s, after); err != nil {
-		return activityBatch{}, err
-	}
-	b.readAs(s, p)
-	return b.readRecorded(ctx, s, nil), nil
-}
-
-// readFrom has s read what was recorded after the place after names.
-func (b *Bridge) readFrom(s *scope, after string) error {
 	f, err := b.following(after)
 	if err != nil {
-		return err
+		return activityBatch{}, err
 	}
-	s.follow, s.from, s.to = f, f.at.at, f.upto
-	return nil
+	s := &scope{trusted: p == nil, kinds: kinds, limit: limit, follow: f}
+	b.readAs(s, p)
+	return b.readRecorded(ctx, s), nil
 }
 
 // readAs sets what s may read: what p may, or everything when p is nil.
@@ -89,14 +66,11 @@ func (b *Bridge) readAs(s *scope, p *store.Principal) {
 	}
 }
 
-// readRecorded reads what was recorded since the place s.follow is at, in that order, at most s.limit events:
-// the five logs, and byTime, the events without a sequence that the reader has not seen, each with when Beacon
-// learned of it (noted).
-func (b *Bridge) readRecorded(ctx context.Context, s *scope, byTime []Event) activityBatch {
+// readRecorded reads what was recorded since the place s.follow is at, in that order, at most s.limit events.
+func (b *Bridge) readRecorded(ctx context.Context, s *scope) activityBatch {
 	f, n := s.follow, s.limit+1
-	all := byTime
-	for _, evs := range [][]Event{b.recordedSessions(ctx, s, n), b.commandEvents(s, cursor{}, n), b.fileEvents(s, cursor{}, n),
-		b.auditLogEvents(s, n), b.signInEvents(s, cursor{}, n)} {
+	var all []Event
+	for _, evs := range [][]Event{b.sessionEvents(ctx, s, n), b.commandEvents(s, n), b.fileEvents(s, n), b.auditEvents(s, n), b.signInEvents(s, n)} {
 		slices.SortFunc(evs, func(x, y Event) int { return cmp.Compare(x.seq, y.seq) })
 		var last time.Time
 		for _, e := range evs {
@@ -121,16 +95,15 @@ func (b *Bridge) readRecorded(ctx context.Context, s *scope, byTime []Event) act
 		}
 		return 0
 	})
-	read, at := f.looked, cursor{set: true, at: f.upto, rank: math.MaxInt32}
-	if !f.at.at.Before(f.upto) {
+	read, at, more := f.looked, cursor{set: true, at: f.now, rank: math.MaxInt32}, f.looked != f.to
+	if f.now.Before(f.at.at) { // the clock was set back
 		at = f.at
 	}
-	more := read != f.to
 	if len(all) > s.limit {
 		kept, left := all[:s.limit], all[s.limit:]
 		more, all = true, kept
 		for _, rank := range logs { // of a log that is not read out, as far as its last event kept
-			mine := func(e Event) bool { return e.rank == rank && e.seq > 0 }
+			mine := func(e Event) bool { return e.rank == rank }
 			if !slices.ContainsFunc(left, mine) {
 				continue
 			}
@@ -141,14 +114,6 @@ func (b *Bridge) readRecorded(ctx context.Context, s *scope, byTime []Event) act
 				}
 			}
 		}
-		if slices.ContainsFunc(left, func(e Event) bool { return e.seq == 0 }) {
-			at = f.at
-			for _, e := range kept {
-				if e.seq == 0 {
-					at = cursor{set: true, at: e.noted, rank: e.rank, key: e.key}
-				}
-			}
-		}
 	}
 	for i := range all {
 		all[i].Summary = summary(all[i])
@@ -156,20 +121,15 @@ func (b *Bridge) readRecorded(ctx context.Context, s *scope, byTime []Event) act
 	if all == nil {
 		all = []Event{}
 	}
-	return activityBatch{Events: all, Resume: f.resume(read, at), More: more, Untrusted: timelineUntrusted()}
-}
-
-// auditLogEvents is auditEvents for a reader that may read the operation log.
-func (b *Bridge) auditLogEvents(s *scope, n int) []Event {
-	if !s.status {
-		return nil
-	}
-	return b.auditEvents(s, cursor{}, n)
+	return activityBatch{Events: all, Resume: f.resume(read, at), More: more, Untrusted: untrusted("events[].by", "events[].type", "events[].text",
+		"events[].reason", "events[].target", "events[].summary", "events[].page")}
 }
 
 // ---- the place a reader is at
 
-// cursor is the place of the last event a page returned: its time, its source's rank and its key.
+// cursor is the rest of a place, beside the number a reader is at in each log: when it last looked, and a source
+// and a key at that moment, for sources without a sequence. All that are read now have one. The places that are
+// stored (store.AgentCallback.After) have it all the same, so it is read and written as before.
 type cursor struct {
 	set  bool
 	at   time.Time
@@ -188,33 +148,15 @@ func less(a, b Event) bool {
 	return a.key < b.key
 }
 
-// filter is where a source of the events logs continues from: the records after the cursor, among
-// those at the cursor's moment the ones its rank and key leave.
-func (c cursor) filter(rank int, f *events.Filter) {
-	if !c.set {
-		return
-	}
-	f.After, f.AfterTime = true, c.at
-	switch {
-	case rank < c.rank: // after the cursor's moment
-		f.AfterSeq = math.MaxInt64
-	case rank > c.rank: // from the cursor's moment
-		f.AfterTime, f.AfterSeq = c.at.Add(-time.Nanosecond), math.MaxInt64
-	default:
-		seq, _ := strconv.ParseUint(c.key, 10, 64)
-		f.AfterSeq = seq
-	}
-}
-
 // seqKey is the key of a record of an events log: its sequence, so that keys sort as they do.
 func seqKey(seq uint64) string { return fmt.Sprintf("%020d", seq) }
 
-// following is where a reader is: from is how far it had read each log and at how far what is kept by time,
-// to and upto how far there is to read now, and looked how far this answer has read.
+// following is where a reader is: from is how far it had read each log, and at when that was; to is how far there
+// is to read now; and looked is how far this answer has read.
 type following struct {
 	from, to, looked store.Place
 	at               cursor
-	upto             time.Time
+	now              time.Time
 }
 
 // place is Resume, before it is encoded.
@@ -233,7 +175,7 @@ type place struct {
 // the last answer.
 func (b *Bridge) following(after string) (*following, error) {
 	now := b.now().UTC()
-	f := &following{upto: now.Add(-settled)}
+	f := &following{now: now}
 	var err error
 	if f.to, err = b.d.Store.Recorded(); err != nil {
 		return nil, err
@@ -243,7 +185,7 @@ func (b *Bridge) following(after string) (*following, error) {
 		switch t = t.UTC(); {
 		case t.After(now):
 			t = now
-		case now.Sub(t) > MaxTimelineWindow:
+		case now.Sub(t) > activityBack:
 			return nil, fmt.Errorf("%w: after begins at most 7 days (168h) back", ErrBadInput)
 		}
 		if f.from, err = b.d.Store.RecordedBefore(t); err != nil {
@@ -272,7 +214,7 @@ func (f *following) resume(read store.Place, at cursor) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-// of is the place in the log of a source, by its rank; nil for one without.
+// of is the place in the log of a source, by its rank; nil for one that has none.
 func of(p *store.Place, rank int) *uint64 {
 	switch rank {
 	case rankCommand:
@@ -292,14 +234,8 @@ func of(p *store.Place, rank int) *uint64 {
 // logs are the sources read by sequence.
 var logs = []int{rankCommand, rankFile, rankAudit, rankSignIn, rankSession}
 
-// inLog is what of an events log a source reads, at most n records: the window's, after the cursor, or what
-// was recorded since (follow). False: nothing.
-func (s *scope) inLog(rank int, c cursor, n int) (events.Filter, bool) {
-	if s.follow == nil {
-		f := events.Filter{From: s.from, To: s.to, Ascending: true, Limit: n}
-		c.filter(rank, &f)
-		return f, true
-	}
+// inLog is what of an events log a source reads: at most n of the records written since. False: there are none.
+func (s *scope) inLog(rank, n int) (events.Filter, bool) {
 	from, to := *of(&s.follow.from, rank), *of(&s.follow.to, rank)
 	return events.Filter{Recorded: true, MinSeq: from + 1, MaxSeq: to, Limit: n, Uncounted: true}, from < to
 }
@@ -307,18 +243,14 @@ func (s *scope) inLog(rank int, c cursor, n int) (events.Filter, bool) {
 // lookedTo notes that a query of a log gave got records, asked for at most n: with as many, there may be
 // more after the last one.
 func (s *scope) lookedTo(rank, got, n int, last uint64) {
-	if s.follow != nil && got >= n {
+	if got >= n {
 		at := of(&s.follow.looked, rank)
 		*at = min(*at, last)
 	}
 }
 
 // unread notes that a log could not be read: the reader stays where it is in it.
-func (s *scope) unread(rank int) {
-	if s.follow != nil {
-		*of(&s.follow.looked, rank) = *of(&s.follow.from, rank)
-	}
-}
+func (s *scope) unread(rank int) { *of(&s.follow.looked, rank) = *of(&s.follow.from, rank) }
 
 // learned is when Beacon learned of e.
 func (e Event) learned() time.Time {
@@ -330,27 +262,21 @@ func (e Event) learned() time.Time {
 
 // ---- events
 
-// Event is one entry of a timeline. Kind is started, severity_raised (From the severity before, Result the one
-// it took), alert_added (another alert began to fire in the group: Text which), notified, buzzed, pushover, notification, acknowledged, note,
-// silenced, silence_ended, agent, agent_run, job (a saved job run for the alert), change, session, command (one run at a shell's prompt, or one
-// command record), heartbeat (its last success), probe_now, resolved, monitor (a monitor's change of state:
-// Result the state it took, Type the one it left, Text why and where, and the same in parts in TargetName,
-// FailureReason, Locations and LocationNames), screenshot (what a location's browser saw of a monitor's
-// page: Type failure or success, Text the location and why it failed, and the same in parts in Location,
-// LocationName, FailureReason and HTTPStatus, URL its image),
-// sql (a statement sent to a database), file (a file moved, made, renamed or removed), kube (a request to a
-// cluster), secret (a use of the vault), sign_in or config (any other change on the audit log); the other
-// fields say what each needs. URL is a change's link, or the signed link to a session's page, where people
-// replay it. Phase, on changes, sessions, commands, heartbeats, screenshots and its monitors' changes of
-// state in an alert's timeline, says whether the event came before the group started, while it fired or
-// after it resolved.
+// Event is one thing that happened: an entry of an alert's record (alert_record.go), or something people and
+// agents did, for an activity callback.
+//
+// In an alert's record Kind is started, severity_raised (From the severity before, Result the one it took),
+// alert_added (another alert began to fire in the group: Text which), notified, buzzed, pushover, notification,
+// acknowledged, note, silenced, silence_ended, agent, agent_run, job (a saved job run for the alert), probe_now
+// or resolved. Of what was done it is session, command, sql (a statement sent to a database), file (a file moved,
+// made, renamed or removed), kube (a request to a cluster), secret (a use of the vault), sign_in or config (any
+// other change on the audit log). The other fields say what each needs.
 //
 // Run and Reason are the agent run the actor said it acted for and why, as given. Target is what the event
-// touched when that is not a machine: a cluster, a monitor, an alert group, a vault item, a setting.
-// Summary says the event in one line. Alert, Session, Command, Transfer and Audit are the ids to read more:
-// the alert group, the session, the command record (its output: GET /api/v1/commands/{seq}/output), the
-// file transfer (its diff: GET /api/v1/file-transfers/{id}/diff) and the audit entry's sequence. Replay
-// is where a session, or a command in it, is replayed.
+// touched when that is not a machine: a cluster, a vault item, a setting. Summary says the event in one line.
+// Session, Command, Transfer and Audit are the ids to read more: the session, the command record (its output:
+// GET /api/v1/commands/{seq}/output), the file transfer (its diff: GET /api/v1/file-transfers/{id}/diff) and the
+// audit entry's sequence. Replay is where a session, or a command in it, is replayed.
 //
 // Cluster is the Kubernetes cluster a request, a session in a pod or a command there was on, and Page
 // the console's page of what it touched there: the object a request named (a pod's logs for its logs),
@@ -358,28 +284,25 @@ func (e Event) learned() time.Time {
 type Event struct {
 	At      time.Time                `json:"at"`
 	Kind    string                   `json:"kind"`
-	By      string                   `json:"by,omitempty"`   // a person, a token, a hook, a change's source
+	By      string                   `json:"by,omitempty"`   // a person, a token, a hook
 	Via     string                   `json:"via,omitempty"`  // how: feishu, pushover, api, mcp, ssh; the channel people were told on
-	Text    string                   `json:"text,omitempty"` // a note, a comment, a change's summary, a command, why a call failed, a heartbeat's description
-	Type    string                   `json:"type,omitempty"` // a change's kind, a session's kind, a hook's kind
+	Text    string                   `json:"text,omitempty"` // a note, a comment, a command, why a call failed
+	Type    string                   `json:"type,omitempty"` // a session's kind, a hook's kind, an audit entry's action
 	From    string                   `json:"from,omitempty"` // an acknowledgement that took the alert over: whose it replaced
-	Machine string                   `json:"machine,omitempty"`
 	Service string                   `json:"service,omitempty"`
-	ID      string                   `json:"id,omitempty"` // the session (of a command too), change, silence or hook delivery; the heartbeat's name
+	Machine string                   `json:"machine,omitempty"`
+	ID      string                   `json:"id,omitempty"` // the session (of a command too), silence or hook delivery
 	Until   *time.Time               `json:"until,omitempty"`
 	Event   string                   `json:"event,omitempty"`  // notification or agent call phase, or emergency cancellation
 	Result  string                   `json:"result,omitempty"` // provider result or reported execution phase
 	Exit    *int                     `json:"exit,omitempty"`   // a session, command or programme exit status
-	URL     string                   `json:"url,omitempty"`
-	Related string                   `json:"related,omitempty"` // why a change or session is listed: service, machine or agent
-	Phase   string                   `json:"phase,omitempty"`   // before, during or after
-	Probes  []store.ProbeObservation `json:"probes,omitempty"`  // on-demand observations, including missing results
+	URL     string                   `json:"url,omitempty"`    // a session's page, as Replay
+	Probes  []store.ProbeObservation `json:"probes,omitempty"` // on-demand observations, including missing results
 
 	Run      string   `json:"run,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
 	Target   string   `json:"target,omitempty"`
 	Summary  string   `json:"summary,omitempty"`
-	Alert    string   `json:"alert,omitempty"`
 	Session  string   `json:"session,omitempty"`
 	Command  uint64   `json:"command,omitempty"`
 	Transfer uint64   `json:"transfer,omitempty"`
@@ -390,33 +313,17 @@ type Event struct {
 	Cluster  string   `json:"cluster,omitempty"`
 	Page     string   `json:"page,omitempty"`
 
-	// A screenshot's check, in parts: the probe location (its id, and its public name), why the check
-	// failed (the probe's reason, such as body) and the page's HTTP status.
-	Location      string `json:"location,omitempty"`
-	LocationName  string `json:"location_name,omitempty"`
-	FailureReason string `json:"failure_reason,omitempty"`
-	HTTPStatus    int    `json:"http_status,omitempty"`
-
-	// A monitor's change of state, in parts: the monitor's name, why (FailureReason, the reason it was
-	// judged by, such as connect or no_push), and the locations failing by id and by public name (a
-	// group's: its monitors failing, by id and by name).
-	// It has with it what the check saw and expected, where the reason alone hides it (seen, expected).
-	monitor.Facts
+	// TargetName is what a target that is only an id is called, for whoever may know it: a vault item's name.
+	// Of a run of a saved job for the alert (kind job) it is the saved job's: By is whose rights it ran with,
+	// Rule the healing rule that ran it (none: by hand), Machines where, Result how it went (pending, running,
+	// ok, failed, skipped or refused), FailureReason the stable code of why not, as of a call to an agent, and
+	// Job the run in the execution history, once it started.
 	TargetName    string   `json:"target_name,omitempty"`
-	Locations     []string `json:"locations,omitempty"`
-	LocationNames []string `json:"location_names,omitempty"`
-	// A run of a saved job for the alert (kind job): By is whose rights it ran with, Rule the healing rule that
-	// ran it (none: by hand), TargetName the saved job, Machines where, Result how it went (pending, running,
-	// ok, failed, skipped or refused), FailureReason the stable code of why not, and Job the run in the
-	// execution history, once it started.
-	Rule     string   `json:"rule,omitempty"`
-	RuleName string   `json:"rule_name,omitempty"` // what the rule was called then, when that is not its ID
-	Job      string   `json:"job,omitempty"`
-	Machines []string `json:"machines,omitempty"`
-
-	// MemberOf, in a group monitor's alert, marks a change of one of its members (Target): the group the
-	// member is in, the alert's own or one in it.
-	MemberOf string `json:"member_of,omitempty"`
+	FailureReason string   `json:"failure_reason,omitempty"`
+	Rule          string   `json:"rule,omitempty"`
+	RuleName      string   `json:"rule_name,omitempty"` // what the rule was called then, when that is not its ID
+	Job           string   `json:"job,omitempty"`
+	Machines      []string `json:"machines,omitempty"`
 
 	rank int    // its source's place among events at the same moment
 	key  string // its place within its source
@@ -425,13 +332,8 @@ type Event struct {
 	noted time.Time // when Beacon learned of it, where that is not when it was (learned)
 }
 
-// The kinds a timeline can be narrowed to (TimelineQuery.Kinds). Each event's kind falls in one: the
-// alert's own events (started, notified, acknowledged, silenced, agent, job, resolved…) in alert, a heartbeat's
-// last success in monitor.
+// The kinds of what people and agents did, which a reader can ask for (readActivity).
 const (
-	KindAlert   = "alert"
-	KindMonitor = "monitor"
-	KindChange  = "change"
 	KindSession = "session"
 	KindCommand = "command"
 	KindFile    = "file"
@@ -440,23 +342,11 @@ const (
 	KindSecret  = "secret"
 	KindSignIn  = "sign_in"
 	KindConfig  = "config"
-	KindNote    = "note"
 )
 
-// classOf is the kind a timeline is narrowed by that an event of kind falls in.
-func classOf(kind string) string {
-	switch kind {
-	case "started", "severity_raised", "alert_added", "notified", "buzzed", "pushover", "notification", "acknowledged", "silenced", "silence_ended", "agent", "agent_run", "job",
-		"probe_now", "resolved":
-		return KindAlert
-	case "heartbeat", "screenshot":
-		return KindMonitor
-	}
-	return kind
-}
-
 // The order of an event's source among events at the same moment: an alert's own story first, as it was
-// always told, then the records.
+// always told, then the records. The places that are stored have these numbers (cursor): none is ever moved or
+// taken out, one that no source has any more included (rankChange, rankHeartbeat, rankMonitor).
 const (
 	rankStarted = iota
 	rankNotified
@@ -477,85 +367,36 @@ const (
 	rankSignIn
 )
 
-// timelineUntrusted are the fields of a timeline that hold text from outside Beacon.
-func timelineUntrusted(extra ...string) Untrusted {
-	return untrusted(append(extra, "events[].by", "events[].type", "events[].text", "events[].seen", "events[].service", "events[].url",
-		"events[].probes[].instance", "events[].probes[].module", "events[].probes[].reason", "events[].reason", "events[].target",
-		"events[].summary", "events[].page", "events[].failure_reason")...)
-}
-
 // ---- what a reader asks for and may see
 
-// scope is a query resolved: its window, the alert it is about, what narrows it and what its reader may
-// see.
+// scope is what a reader asks for, what it may see and where it is.
 type scope struct {
-	from, to time.Time
-	group    *store.Group
-	window   Window   // the alert's window
-	machines []string // the alert's machines
-	only     map[string]bool
-	cluster  string
-	database string
-	actor    string
-	run      string
-	kinds    map[string]bool
-
-	trusted    bool
-	p          store.Principal
-	status     bool                 // alerts, changes, monitors and the audit log
-	access     *store.SessionAccess // sessions; nil: trusted
-	records    *store.RecordScope   // which command records and file transfers; nil: any
-	recordsOK  bool
-	signIns    string // the person whose sign-ins it sees; "*" every one; "" none
-	limit      int
-	alertExact bool       // an alert's own timeline, as it always was: no new kinds
-	follow     *following // read by After; nil: a window
+	kinds     []string // none: every one
+	trusted   bool
+	p         store.Principal
+	status    bool                 // the audit log
+	access    *store.SessionAccess // sessions; nil: trusted
+	records   *store.RecordScope   // which command records and file transfers; nil: any
+	recordsOK bool
+	signIns   string // the person whose sign-ins it sees; "*" every one; "" none
+	limit     int
+	follow    *following
 }
 
-// machineFilter is the machines events must be on: those asked for, or the alert's; nil for any.
-func (s *scope) machineFilter() map[string]bool {
-	if s.only != nil {
-		return s.only
-	}
-	if s.group != nil {
-		m := map[string]bool{}
-		for _, name := range s.machines {
-			m[name] = true
-		}
-		return m
-	}
-	return nil
-}
-
-// narrowed reports whether events that are on no machine, cluster or database are left out: when
-// machines, a cluster or a database are asked for, or an alert's machines.
-func (s *scope) narrowed() bool {
-	return s.only != nil || s.cluster != "" || s.database != "" || s.group != nil
-}
-
-// target is the record's name of the cluster or the database asked for; none when neither is.
-func (s *scope) target() string {
-	switch {
-	case s.cluster != "":
-		return store.ClusterTarget(s.cluster)
-	case s.database != "":
-		return store.DatabaseTarget(s.database)
-	}
-	return ""
-}
-
-// wants reports whether the kind that events of kind fall in is asked for; none asked for: every one.
-func (s *scope) wants(kind string) bool { return s.kinds == nil || s.kinds[classOf(kind)] }
+// wants reports whether events of kind are asked for.
+func (s *scope) wants(kind string) bool { return len(s.kinds) == 0 || slices.Contains(s.kinds, kind) }
 
 // ---- sessions and the records of the SSH channel
 
-// recordedSessions are the sessions recorded since the place s.follow is at, as the reader may see them, but
-// for those the record of the one thing they did tells.
-func (b *Bridge) recordedSessions(ctx context.Context, s *scope, n int) []Event {
+// sessionEvents are the sessions recorded since, as the reader may see them, but for those the record of the one
+// thing they did tells.
+func (b *Bridge) sessionEvents(ctx context.Context, s *scope, n int) []Event {
 	if !s.wants(KindSession) {
 		return nil
 	}
-	rs, order, looked := b.d.Store.SessionsRecorded(s.follow.from.Sessions, s.follow.to.Sessions, n, s.sessionFilter())
+	rs, order, looked := b.d.Store.SessionsRecorded(s.follow.from.Sessions, s.follow.to.Sessions, n, func(r store.SessionRecord) bool {
+		return s.access == nil || s.access.Visible(r)
+	})
 	s.follow.looked.Sessions = looked
 	told, kept := b.toldElsewhere(ctx, s, rs), 0
 	for i, r := range rs {
@@ -568,33 +409,13 @@ func (b *Bridge) recordedSessions(ctx context.Context, s *scope, n int) []Event 
 	return b.eventsOfSessions(s, rs[:kept], order[:kept])
 }
 
-// sessionFilter tells the sessions the scope asks for and its reader may see.
-func (s *scope) sessionFilter() func(store.SessionRecord) bool {
-	filter := s.machineFilter()
-	return func(r store.SessionRecord) bool {
-		switch {
-		case s.access != nil && !s.access.Visible(r),
-			filter != nil && !filter[r.Machine],
-			s.cluster != "" && r.Cluster != s.cluster,
-			s.database != "" && r.Machine != store.DatabaseTarget(s.database),
-			s.actor != "" && !store.RanBy(r.Agent, s.actor),
-			s.run != "" && r.Run != s.run:
-			return false
-		}
-		return true
-	}
-}
-
-// eventsOfSessions are the sessions rs as events, each with the number it was recorded with when order has them.
+// eventsOfSessions are the sessions rs as events, each with the number it was recorded with, from order.
 func (b *Bridge) eventsOfSessions(s *scope, rs []store.SessionRecord, order []uint64) []Event {
 	details := s.access == nil || s.access.Details()
 	out := make([]Event, 0, len(rs))
 	for i, r := range rs {
 		e := Event{At: r.Started, Kind: "session", By: r.Agent, Via: r.Via, Type: r.Kind, Machine: r.Machine, ID: r.ID, Session: r.ID, Exit: r.Exit,
-			Run: r.Run, Reason: r.Reason, rank: rankSession, key: r.ID}
-		if order != nil {
-			e.seq = order[i]
-		}
+			Run: r.Run, Reason: r.Reason, rank: rankSession, key: r.ID, seq: order[i]}
 		if r.Cluster != "" {
 			e.Machine, e.Target = "", "cluster "+r.Cluster+" pod "+r.Namespace+"/"+r.Pod
 			e.Cluster, e.Page = r.Cluster, b.clusterPage(r.Cluster, &store.KubeRequest{Resource: "pods", Namespace: r.Namespace, Name: r.Pod})
@@ -703,58 +524,31 @@ func (b *Bridge) clusterPage(cluster string, k *store.KubeRequest) string {
 	return b.apiURL(path)
 }
 
-// recordFilter is what of the command records and file transfers the scope reads: none (ok false),
-// or those of its machines (nil: any; none, as of an alert on no machine: none) that its reader may
-// see.
-func (s *scope) recordFilter(rank int, c cursor, n int) (events.Filter, bool) {
+// recordFilter is what of the command records or the file transfers the reader is given: those written since
+// that it may see. False: none.
+func (s *scope) recordFilter(rank, n int) (events.Filter, bool) {
 	if !s.recordsOK {
 		return events.Filter{}, false
 	}
-	f, ok := s.inLog(rank, c, n)
-	if !ok {
-		return f, false
+	f, ok := s.inLog(rank, n)
+	if !ok || s.records == nil {
+		return f, ok
 	}
-	f.ContextContains, f.ActorOrPart = store.RunContext(s.run), s.actor
-	var machines []string
-	switch filter := s.machineFilter(); {
-	case s.target() != "":
-		machines = []string{s.target()}
-	case filter != nil:
-		machines = make([]string, 0, len(filter)) // not nil, however few
-		for m := range filter {
-			machines = append(machines, m)
-		}
-		slices.Sort(machines)
-	}
-	switch {
-	case s.records == nil:
-		f.Objects = machines
-	case machines == nil:
-		f.Objects = s.records.Machines
-	default:
-		f.Objects = slices.DeleteFunc(machines, func(m string) bool { return !slices.Contains(s.records.Machines, m) })
-	}
-	if s.records != nil {
-		f.Since = s.records.Since
-	}
-	if (s.records != nil || machines != nil) && len(f.Objects) == 0 {
-		return f, false
-	}
-	return f, true
+	f.Objects, f.Since = s.records.Machines, s.records.Since
+	return f, len(f.Objects) > 0
 }
 
-// commandEvents are the command records in the window: each command and SQL statement. An alert's own
-// timeline has its shells' commands from their transcripts instead, and its statements from here.
-func (b *Bridge) commandEvents(s *scope, c cursor, n int) []Event {
-	if s.alertExact || !s.wants(KindCommand) && !s.wants(KindSQL) {
+// commandEvents are the command records written since: each command and SQL statement.
+func (b *Bridge) commandEvents(s *scope, n int) []Event {
+	if !s.wants(KindCommand) && !s.wants(KindSQL) {
 		return nil
 	}
-	f, ok := s.recordFilter(rankCommand, c, n)
+	f, ok := s.recordFilter(rankCommand, n)
 	if !ok {
 		return nil
 	}
 	switch {
-	case s.group != nil || !s.wants(KindCommand):
+	case !s.wants(KindCommand):
 		f.Actions = []string{store.KindSQL}
 	case !s.wants(KindSQL):
 		f.NotActions = []string{store.KindSQL}
@@ -808,12 +602,12 @@ func sqlResult(r store.CommandRecord) string {
 	return ""
 }
 
-// fileEvents are the file transfers in the window: each file moved, made, renamed or removed.
-func (b *Bridge) fileEvents(s *scope, c cursor, n int) []Event {
-	if s.alertExact || !s.wants(KindFile) {
+// fileEvents are the file transfers written since: each file moved, made, renamed or removed.
+func (b *Bridge) fileEvents(s *scope, n int) []Event {
+	if !s.wants(KindFile) {
 		return nil
 	}
-	f, ok := s.recordFilter(rankFile, c, n)
+	f, ok := s.recordFilter(rankFile, n)
 	if !ok {
 		return nil
 	}
@@ -862,8 +656,8 @@ func attributesSet(t store.TransferRecord) string {
 
 // ---- the audit log and the sign-ins
 
-// The audit log's actions another source tells: a session's, which its session record holds, and those
-// an alert group keeps (while Beacon keeps the group).
+// The audit log's actions another source tells: a session's, which its session record holds, and those on an
+// alert's record.
 var (
 	sessionActions = []string{"ssh_exec", "ssh_shell", "ssh_file", "ssh_sftp", "ssh_subsystem", "ssh_forward", "telnet_shell", "telnet_exec",
 		"kube_exec", "kube_attach", "kube_port_forward", "database_session"}
@@ -879,52 +673,31 @@ func withRefused(actions []string) []string {
 	return out
 }
 
-// auditEvents are the audit log's entries in the window that no other source tells: requests to
-// clusters (kube), uses of the vault (secret), the alert groups' entries once Beacon no longer keeps the
-// group, and every other change (config); as the reader may see them (FilterSessionAudit).
-func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
-	if s.alertExact {
+// auditEvents are the audit log's entries written since that no other source tells: requests to clusters (kube),
+// uses of the vault (secret), and every other change (config), as the reader may see them (FilterSessionAudit).
+func (b *Bridge) auditEvents(s *scope, n int) []Event {
+	if !s.status {
 		return nil
 	}
-	base, ok := s.inLog(rankAudit, c, n)
+	base, ok := s.inLog(rankAudit, n)
 	if !ok {
 		return nil
 	}
-	base.ContextContains, base.ActorOrPart = store.RunContext(s.run), s.actor
-	filter := s.machineFilter()
-	var targets []string
-	switch {
-	case s.target() != "":
-		targets = []string{s.target()}
-	case filter != nil:
-		for m := range filter {
-			targets = append(targets, m)
-		}
-		slices.Sort(targets)
-	}
 	var queries []events.Filter
-	if s.wants(KindKube) && (s.cluster != "" || !s.narrowed()) {
+	if s.wants(KindKube) {
 		f := base
-		f.Actions, f.Objects = kubeActions, targets
+		f.Actions = kubeActions
 		queries = append(queries, f)
 	}
-	if s.wants(KindSecret) && (!s.narrowed() || s.target() == "" && len(targets) > 0) {
+	if s.wants(KindSecret) {
 		f := base
 		f.ActionPrefix = "vault."
-		for _, m := range targets { // the machines a secret was used on
-			f.ContextAny = append(f.ContextAny, store.MachineContext(m))
-		}
 		queries = append(queries, f)
 	}
-	if s.wants(KindConfig) && (!s.narrowed() || len(targets) > 0) {
+	if s.wants(KindConfig) {
 		f := base
 		f.NotActions = slices.Concat(withRefused(sessionActions), kubeActions, alertActions)
-		f.NotActionPrefix, f.Objects = "vault.", targets
-		queries = append(queries, f)
-	}
-	if (s.wants(KindAlert) || s.wants(KindNote)) && !s.narrowed() {
-		f := base
-		f.Actions = alertActions
+		f.NotActionPrefix = "vault."
 		queries = append(queries, f)
 	}
 	var entries []store.AuditEntry
@@ -972,41 +745,26 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 			if db, ok := store.TargetDatabase(a.Target); ok {
 				e.Target = "database " + db
 			}
-		case slices.Contains(alertActions, a.Action):
-			if _, kept := b.d.Store.Group(a.Target); kept {
-				continue // the group tells it
-			}
-			e.Kind, e.Alert = KindAlert, a.Target
-			if a.Action == "add_note" {
-				e.Kind = KindNote
-			}
 		default:
 			e.Kind = KindConfig
-			if store.MachineName.MatchString(a.Target) && filter != nil && filter[a.Target] {
-				e.Machine = a.Target
-			}
 		}
 		out = append(out, e)
 	}
 	return out
 }
 
-// signInEvents are the attempts to sign in in the window: every one for an administrator, a person's
-// own for a person, none for an agent or a token.
-func (b *Bridge) signInEvents(s *scope, c cursor, n int) []Event {
-	if s.signIns == "" || !s.wants(KindSignIn) || s.narrowed() || s.run != "" {
+// signInEvents are the attempts to sign in recorded since: every one for an administrator, a person's own for a
+// person, none for an agent or a token.
+func (b *Bridge) signInEvents(s *scope, n int) []Event {
+	if s.signIns == "" || !s.wants(KindSignIn) {
 		return nil
 	}
-	f, ok := s.inLog(rankSignIn, c, n)
+	f, ok := s.inLog(rankSignIn, n)
 	if !ok {
 		return nil
 	}
-	f.ActorOrPart = s.actor
 	if s.signIns != "*" {
-		if s.actor != "" && !store.RanBy(s.signIns, s.actor) {
-			return nil
-		}
-		f.Actor, f.ActorOrPart = s.signIns, ""
+		f.Actor = s.signIns
 	}
 	got, err := b.d.Store.SignInsWhere(f)
 	if err != nil {
@@ -1073,7 +831,7 @@ func summary(e Event) string {
 		if e.Text != "" {
 			s += ": " + e.Text
 		}
-	case KindNote:
+	case "note":
 		s = who + " left a note: " + e.Text
 	case "silenced":
 		s = who + " silenced the alert"
@@ -1105,23 +863,6 @@ func summary(e Event) string {
 		s = who + " had every location check again"
 	case "resolved":
 		s = "the alert resolved"
-	case "heartbeat":
-		s = "heartbeat " + e.ID + " last succeeded" + where
-	case "change":
-		s = "change from " + who + where + ": " + e.Text
-	case "monitor":
-		s = "monitor " + e.Target + " became " + e.Result
-		if e.MemberOf != "" {
-			s = "monitor " + e.Target + ", in group " + e.MemberOf + ", became " + e.Result
-		}
-		if e.Text != "" {
-			s += ": " + e.Text
-		}
-	case "screenshot":
-		s = "screenshot of " + e.Target + " passing, from " + e.Text
-		if e.Type == store.ScreenshotFailure {
-			s = "screenshot of " + e.Target + " failing, from " + e.Text
-		}
 	case "session":
 		s = who + " opened a session (" + e.Type + ")" + where
 		if e.Text != "" {
@@ -1141,7 +882,7 @@ func summary(e Event) string {
 		}
 	case KindKube:
 		s = who + ": " + e.Text
-	case KindSecret, KindConfig, KindAlert:
+	case KindSecret, KindConfig:
 		if fields, what, ok := strings.Cut(e.Text, " for "); ok && e.Type == "vault.item.use" && e.Machine != "" {
 			s = who + " used the " + fields + " of " + cmp.Or(e.TargetName, "vault item "+e.Target) + " for " + what
 			break

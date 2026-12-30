@@ -89,9 +89,6 @@ func TestAfterOnTheLogs(t *testing.T) {
 			t.Errorf("%s: a CSV after a place: %d %v", r.path, code, out)
 		}
 	}
-	if code, out := c.do("POST", "/api/v1/timeline/export", token, `{"after": "`+start+`"}`); code != 400 || out["code"] != "bad_input" {
-		t.Errorf("an export after a place: %d %v", code, out)
-	}
 }
 
 // TestAfterOnTheSessions: a session comes once after a place, as it was recorded when it started, so after goes

@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +21,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/api"
-	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
@@ -191,8 +189,8 @@ func nowhere(t *testing.T, where, text string) {
 	}
 }
 
-// TestSecretOfAPersonalItemIsNamedToItsOwner: the record of a command and the timeline say which of its owner's own
-// items it was given, to the owner and to nobody else.
+// TestSecretOfAPersonalItemIsNamedToItsOwner: the record of a command and the operation log say which of its owner's
+// own items it was given, to the owner and to nobody else.
 func TestSecretOfAPersonalItemIsNamedToItsOwner(t *testing.T) {
 	t.Parallel()
 	s := newLendingSetup(t)
@@ -208,13 +206,9 @@ func TestSecretOfAPersonalItemIsNamedToItsOwner(t *testing.T) {
 		t.Fatal(text)
 	}
 	for _, reader := range []struct {
-		p       store.Principal
-		name    string
-		summary string
-	}{
-		{s.alice, name, "alice / alices-agent used the password of Own database for a command on db-1 (why: nightly dump)"},
-		{s.bob, "", "alice / alices-agent: vault.item.use " + s.item},
-	} {
+		p           store.Principal
+		agent, name string
+	}{{s.alice, "alices-agent", name}, {s.bob, "bobs-agent", ""}} {
 		list, err := s.gate.Commands(reader.p, store.RecordFilter{Limit: 10})
 		if err != nil || len(list.Commands) != 1 || len(list.Commands[0].Secrets) != 1 {
 			t.Fatalf("%s reads the records: %+v %v", reader.p.User, list, err)
@@ -222,12 +216,15 @@ func TestSecretOfAPersonalItemIsNamedToItsOwner(t *testing.T) {
 		if c := list.Commands[0]; c.Secrets[0].Item != s.item || c.Secrets[0].Name != reader.name || c.Reason != "nightly dump" {
 			t.Errorf("%s reads that the command was given %+v (why: %s)", reader.p.User, c.Secrets, c.Reason)
 		}
-		page, err := s.e.Bridge.TimelineRecords(t.Context(), reader.p, bridge.TimelineQuery{Kinds: []string{bridge.KindSecret}})
-		if err != nil {
-			t.Fatal(err)
+		code, text := s.rest(t, "GET", "/api/v1/audit?action=vault.item.use", s.tokens[reader.agent], nil)
+		var log struct {
+			Entries []store.AuditEntry `json:"entries"`
 		}
-		if i := slices.IndexFunc(page.Events, func(e bridge.Event) bool { return e.Type == "vault.item.use" }); i < 0 || page.Events[i].TargetName != reader.name || page.Events[i].Summary != reader.summary {
-			t.Errorf("%s reads in the timeline: %+v", reader.p.User, page.Events)
+		if err := json.Unmarshal([]byte(text), &log); err != nil || code != 200 || len(log.Entries) != 1 {
+			t.Fatalf("%s reads the log: %d %s", reader.agent, code, text)
+		}
+		if a := log.Entries[0]; a.Target != s.item || a.TargetName != reader.name || (a.Reason == "nightly dump") != (reader.name != "") || strings.Contains(text, name) != (reader.name != "") {
+			t.Errorf("%s reads in the log: %s", reader.agent, text)
 		}
 	}
 }
@@ -326,7 +323,7 @@ func TestSecretsNeverPassThrough(t *testing.T) {
 	}
 
 	// What people and agents read afterwards.
-	for _, read := range []string{"/api/v1/sessions", "/api/v1/commands", "/api/v1/file-transfers", "/api/v1/timeline?run=alert-1/delivery-1", "/api/v1/vault/items/" + s.item + "/history", "/api/v1/vault/grants?agent=alices-agent"} {
+	for _, read := range []string{"/api/v1/sessions", "/api/v1/commands", "/api/v1/file-transfers", "/api/v1/audit?run=alert-1/delivery-1", "/api/v1/vault/items/" + s.item + "/history", "/api/v1/vault/grants?agent=alices-agent"} {
 		code, text := s.rest(t, "GET", read, token, nil)
 		if code != 200 {
 			t.Errorf("%s: %d %s", read, code, text)

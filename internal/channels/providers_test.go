@@ -929,7 +929,7 @@ func TestIncidentToolsCloseWhatTheyOpened(t *testing.T) {
 		}
 	}
 
-	// a test: PagerDuty and Opsgenie at their lowest, Splunk On-Call on the timeline only; the others open
+	// a test: PagerDuty and Opsgenie at their lowest, Splunk On-Call without an incident; the others open
 	// an incident of its own
 	for id := range keyField {
 		if res, err := s.Test(ctx, who, id); err != nil || !res.OK {

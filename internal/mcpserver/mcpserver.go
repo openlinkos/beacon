@@ -69,9 +69,11 @@ secrets on write_file puts it into the file. For a program in your own shell, su
 beacon vault run, after beacon login ADDRESS -agent NAME (whoami has yours). Output shows [secret:NAME] in its place. read_secret reads one, where the grant allows it;
 save_secret keeps one, delete_secret moves one to the trash.
 
-What happened: get_timeline, by machine, database, cluster, actor, agent run or alert; get_session reads a command's
-output or a file's diff. When an alert started you, pass run (ALERT/DELIVERY, from its call) and a one-line reason
-on the tools that act, or send the X-Beacon-Run and X-Beacon-Reason headers.
+What was done: list_sessions, by machine, agent run (run) or alert (the runs for it), and with commands the command
+records; get_session reads a command's output or a file's diff. call_api has the other lists, with the same filters:
+GET /api/v1/file-transfers, and GET /api/v1/audit, the operation log (changes, uses of the vault, requests to
+clusters). When an alert started you, pass run (ALERT/DELIVERY, from its call) and a one-line reason on the tools that
+act, or send the X-Beacon-Run and X-Beacon-Reason headers.
 
 Files (recordings, attachments, vault import and export) do not pass through here: call_api answers the address, and
 you send the request from your own shell, so that what they hold stays out of your context.

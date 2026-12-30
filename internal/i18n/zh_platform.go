@@ -949,7 +949,6 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Exposed passwords checked":                "已检查泄露的密码",
 
 	// Audit › Timeline: what happened, and the incident bundle
-	"%s exported the record of what happened (%s) via %s": "%[1]s 经%[3]s导出了发生经过的记录（%[2]s）",
 	"Export as a zip":               "导出为 zip",
 	"Buzzed":                        "飞书加急",
 	"Cluster":                       "集群",
@@ -965,7 +964,6 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Notification":                  "通知",
 	"Open the alert":                "打开告警",
 	"Read a session's transcript and recording state, one command's output in pages, or a file's diff.": "读取会话的转录与录像状态、分页读取某条命令的输出，或某个文件的差异。",
-	"Read what happened in a window, by machine, cluster, actor, agent run or alert.":                   "按机器、集群、操作者、Agent 运行或告警，读取一段时间内发生的事。",
 	"SHA-256 before": "修改前 SHA-256",
 	"SQL":            "SQL",
 	"Schedule a maintenance window, or end one early or call it off (end).": "安排计划维护，或提前结束、取消一次维护（end）。",
@@ -1123,7 +1121,6 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"{count} attempts":                             "尝试 {count} 次",
 	"{count} breaches found":                       "发现 {count} 次泄露",
 	"{count} did not answer":                       "{count} 个未响应",
-	"{count} events":                               "{count} 个事件",
 	"{count} failing ({reasons})":                  "{count} 个失败（{reasons}）",
 	"{count} grants":                               "{count} 项授权",
 	"{count} collections":                          "{count} 个集合",
@@ -1181,4 +1178,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Feishu app creation ended":                             "停止创建飞书应用",
 	"Feishu app {app} connected, with the recipient {name}": "已连接飞书应用 {app}，接收人为 {name}",
 	"Started by {who}":                                      "由 {who} 发起",
+
+	// an alert's export
+	"Alert exported":            "已导出告警",
+	"%s exported \"%s\" via %s": "%[1]s 经%[3]s导出了「%[2]s」",
 }
