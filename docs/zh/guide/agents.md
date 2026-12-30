@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2eeafe02
+sourceHash: sha256-ca57ef66
 ---
 
 # 授权 Agent
@@ -45,7 +45,7 @@ Claude Code、聊天机器人等 Agent 接入 Beacon 后，每个都有自己的
 
 ## 修改授权 {#change}
 
-在**用户管理 › Agent** 打开这个 Agent，**基本**里列出它的角色、机器、密码库授权、可见范围和失效时间，都可以直接修改。修改从 Agent 的下一次请求起生效，无需重新登录。Agent 需要更多权限时会提出[授权申请](access-requests.md)，你核对后点一下即可授权。
+在**用户管理 › Agent** 打开这个 Agent，**基本**里列出它的显示名、角色、机器、密码库授权、可见范围和失效时间，都可以直接修改。设置显示名后，告警、消息和记录里显示的就是你平时对它的称呼，登录名称不变。修改从 Agent 的下一次请求起生效，无需重新登录。Agent 需要更多权限时会提出[授权申请](access-requests.md)，你核对后点一下即可授权。
 
 ![Agent 页面，显示角色、机器和密码库授权](/media/guide/agent-page-zh.webp)
 
