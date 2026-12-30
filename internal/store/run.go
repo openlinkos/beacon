@@ -114,6 +114,23 @@ func causeContext(why []Cause) string {
 	return contextOf(AuditEntry{Run: c.Run, Reason: c.Reason})
 }
 
+// OfRun reports whether a record of run is one a filter asks for: of the run wanted, exactly, and of one for
+// alert, an alert group's id (ALERT/DELIVERY). Either may be empty: any.
+func OfRun(run, wanted, alert string) bool {
+	return (wanted == "" || run == wanted) && (alert == "" || strings.HasPrefix(run, alert+"/"))
+}
+
+// ofRun is OfRun for the records of the events logs: the fragments their context holds.
+func ofRun(run, alert string) (holds []string) {
+	if run != "" {
+		holds = append(holds, contextField("run", run))
+	}
+	if alert != "" {
+		holds = append(holds, strings.TrimSuffix(contextField("run", alert+"/"), `"`))
+	}
+	return holds
+}
+
 // RunContext is the JSON fragment a record's context holds for run, to find a run's records with
 // ContextContains; "" for none.
 func RunContext(run string) string {

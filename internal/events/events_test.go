@@ -845,6 +845,10 @@ func TestListed(t *testing.T) {
 		"failed":                 {Filter{ByTime: true, ContextFailed: true}, []uint64{3, 4}}, // not s5, whose reason only quotes the words
 		"failed, no job":         {Filter{ContextFailed: true, NotActions: []string{"job"}}, []uint64{4}},
 		"written up to a record": {Filter{ByTime: true, MaxSeq: 3}, []uint64{3, 1, 2}},
+		"before a field":         {Filter{ByTime: true, ContextHolds: []string{`"account":"root"`}, ContextEnd: `"exit":`}, []uint64{3, 1, 5}}, // s5 has none
+		"after its end":          {Filter{ContextHolds: []string{`"account":"root"`}, ContextEnd: `"session":`}, nil},
+		"one of several":         {Filter{ByTime: true, Any: []Filter{{Object: "db", Action: "job"}, {Object: "nas"}, {Object: "web", Action: "job"}}}, []uint64{3, 5}},
+		"one, and another way":   {Filter{Action: "exec", Any: []Filter{{Object: "db"}, {ContextHolds: []string{`"session":"s1"`}}}, MaxSeq: 4}, []uint64{4, 1}},
 	} {
 		got, _, err := listed.Query(c.f)
 		if err != nil {

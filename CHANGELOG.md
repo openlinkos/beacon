@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### New
+
+- To see what an agent did for an alert, filter sessions, command records, file transfers or the operation log by the alert, or by a single agent run.
+
 ## 0.3.0
 
 ### rc.75 (2026-12-30)

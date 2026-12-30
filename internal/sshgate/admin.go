@@ -521,22 +521,32 @@ func (g *Gate) commandsAfter(p store.Principal, f store.RecordFilter) (CommandLi
 	if err != nil {
 		return CommandList{}, err
 	}
-	if f.ResumeAfter > head {
-		return CommandList{}, fmt.Errorf("%w: after is beyond what is recorded; begin again with a time", ErrBadInput)
+	out := CommandList{Resume: &head}
+	out.Commands, out.Total, out.More, err = recordedAfter(f, &head, func(f store.RecordFilter) ([]store.CommandRecord, int, error) { return g.CommandRecords(p, f) },
+		func(c store.CommandRecord) uint64 { return c.Seq })
+	return out, err
+}
+
+// errBeyond is the answer for a place after everything recorded: a database put back from a backup.
+var errBeyond = fmt.Errorf("%w: after is beyond what is recorded; begin again with a time", ErrBadInput)
+
+// recordedAfter reads the records written after f.ResumeAfter in a log whose last one is resume, in that
+// order, how many there are and whether there are more than it gives: resume is then the last it gives.
+func recordedAfter[T any](f store.RecordFilter, resume *uint64, read func(store.RecordFilter) ([]T, int, error), seq func(T) uint64) (out []T, total int, more bool, err error) {
+	switch {
+	case f.ResumeAfter > *resume:
+		return nil, 0, false, errBeyond
+	case f.ResumeAfter == *resume: // MaxSeq 0 would bound nothing
+		return []T{}, 0, false, nil
 	}
-	f.MaxSeq, f.Offset = head, 0
-	out := CommandList{Commands: []store.CommandRecord{}, Resume: &head}
-	if f.ResumeAfter == head { // MaxSeq 0 would bound nothing
-		return out, nil
+	f.MaxSeq, f.Offset = *resume, 0
+	if out, total, err = read(f); err != nil {
+		return nil, 0, false, err
 	}
-	if out.Commands, out.Total, err = g.CommandRecords(p, f); err != nil {
-		return CommandList{}, err
+	if more = total > len(out) && len(out) > 0; more {
+		*resume = seq(out[len(out)-1])
 	}
-	if out.More = out.Total > len(out.Commands); out.More {
-		last := out.Commands[len(out.Commands)-1].Seq
-		out.Resume = &last
-	}
-	return out, nil
+	return out, total, more, nil
 }
 
 // ofSessions says of each record what is there of its session, from one read of the sessions they name.
@@ -602,6 +612,35 @@ func (g *Gate) TransferRecords(p store.Principal, f store.RecordFilter) ([]store
 		out[i].SessionState = g.sessionState(r, there)
 	}
 	return out, total, nil
+}
+
+// TransferList is a page of the file transfers, and how many match in all. Resume and More answer a filter
+// that resumes, as CommandList's do.
+type TransferList struct {
+	Transfers []store.TransferRecord `json:"transfers"`
+	Total     int                    `json:"total"`
+	Resume    *uint64                `json:"resume,omitempty"`
+	More      bool                   `json:"more,omitempty"`
+}
+
+// Transfers lists the file transfers p may see and f selects, newest first, or, when f resumes, those
+// written after f.ResumeAfter in that order.
+func (g *Gate) Transfers(p store.Principal, f store.RecordFilter) (out TransferList, err error) {
+	if g == nil {
+		return TransferList{}, ErrDisabled
+	}
+	if !f.Resume {
+		out.Transfers, out.Total, err = g.TransferRecords(p, f)
+		return out, err
+	}
+	head, err := g.d.Store.TransferHead() // first: what is written meanwhile is for the next time
+	if err != nil {
+		return TransferList{}, err
+	}
+	out.Resume = &head
+	out.Transfers, out.Total, out.More, err = recordedAfter(f, &head, func(f store.RecordFilter) ([]store.TransferRecord, int, error) { return g.TransferRecords(p, f) },
+		func(t store.TransferRecord) uint64 { return t.Seq })
+	return out, err
 }
 
 // TransferTallies counts the file transfers p may see from start to end, by slots of width, who made them

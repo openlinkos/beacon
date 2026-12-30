@@ -626,7 +626,8 @@ func (s *Server) endOtherSessions(w http.ResponseWriter, _ *http.Request, c Sess
 // ---- the sign-in log
 
 // signIns reads the sign-in log: username, kind (console, oauth, ssh), result, from and to (RFC 3339),
-// limit (1 to 1000, 100 by default) and offset. An administrator reads everyone's; a person their own.
+// limit (1 to 1000, 100 by default) and offset; or after, for what was recorded since. An administrator
+// reads everyone's; a person their own.
 func (s *Server) signIns(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	q := r.URL.Query()
 	f := store.SignInFilter{Username: strings.ToLower(strings.TrimSpace(q.Get("username"))), Kind: q.Get("kind"), Result: q.Get("result"), Limit: 100}
@@ -641,8 +642,16 @@ func (s *Server) signIns(w http.ResponseWriter, r *http.Request, who bridge.Acto
 		return
 	}
 	if asCSV {
-		s.exportSignIns(w, who, f)
+		if !noAfter(w, q) {
+			s.exportSignIns(w, who, f)
+		}
 		return
+	}
+	if q.Has("after") && s.Bridge.MayReadSignIns(who) == nil { // whoever may not is told so below, and nothing of the log
+		st := s.Auth.Store
+		if f.Resume = true; !afterParam(w, q, st.SignInHead, st.SignInBefore, &f.After, &f.MaxSeq) {
+			return
+		}
 	}
 	out, total, err := s.Bridge.SignIns(who, f)
 	switch {
@@ -652,7 +661,14 @@ func (s *Server) signIns(w http.ResponseWriter, r *http.Request, who bridge.Acto
 		s.Log.Error("sign-in log unreadable", "err", err)
 		writeError(w, http.StatusInternalServerError, "sign_ins.unavailable", "the sign-in log cannot be read")
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"sign_ins": out, "total": total})
+		answer := map[string]any{"sign_ins": out, "total": total}
+		if f.Resume {
+			answer["resume"] = f.MaxSeq
+			if total > len(out) && len(out) > 0 {
+				answer["resume"], answer["more"] = out[len(out)-1].Seq, true
+			}
+		}
+		writeJSON(w, http.StatusOK, answer)
 	}
 }
 

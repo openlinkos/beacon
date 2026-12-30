@@ -3899,6 +3899,16 @@ components:
       in: path
       required: true
       schema: {type: integer, minimum: 1}
+    Run:
+      name: run
+      in: query
+      description: "Only what one agent run did, exactly as the agent named it: ALERT/DELIVERY for a run an alert started, or an id of its own"
+      schema: {type: string}
+    RunsAlert:
+      name: alert
+      in: query
+      description: "Only what the agent runs for this alert group did, by its id: every run that begins with ALERT/"
+      schema: {type: string}
     Format:
       name: format
       in: query
@@ -6018,6 +6028,12 @@ paths:
           in: query
           description: Only entries touching exactly this object (an alert group's id, a token's name, cluster:NAME for a cluster, whose requests are the action kube_request).
           schema: {type: string}
+        - name: machine
+          in: query
+          description: "Only entries about this machine, by its name, or of what was done on it: it was added, changed, checked or removed, a login or a connection token of it, a session opened, refused, shared or ended there, a secret of the vault used there. cluster:NAME and database:NAME are a cluster's and a database's. An entry that names several machines (a job, an access rule, a group) is not among them; each machine's session of a job is."
+          schema: {type: string}
+        - {$ref: "#/components/parameters/Run"}
+        - {name: alert, in: query, schema: {type: string}, description: "Only entries of the agent runs for this alert group, by its id: of every run that begins with ALERT/. What was done about the alert itself has it as the target"}
         - name: from
           in: query
           description: Only entries at or after this RFC 3339 time.
@@ -6891,11 +6907,14 @@ paths:
         - {name: kind, in: query, schema: {type: string}}
         - {name: exclude, in: query, schema: {type: string}, example: exec, description: "Kinds to leave out, separated by commas (at most 100), before the limit; a kind there is none of leaves nothing out. exclude=exec leaves out the single commands, a statement on a database and a command in a pod without a terminal among them, which /commands lists (a copy with scp or rsync, /file-transfers)"}
         - {name: risk, in: query, schema: {type: string, enum: [high]}}
+        - {$ref: "#/components/parameters/Run"}
+        - {$ref: "#/components/parameters/RunsAlert"}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: before, in: query, schema: {type: string}, description: "A session ID: list those that started before it (next)"}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}, description: "How many to skip; the answer then has total. Without it, page with before"}
+        - {name: after, in: query, schema: {type: string}, description: "Instead of a window: the sessions recorded since a place, the oldest first. The resume of the last answer, or an RFC 3339 time to begin at. A session is recorded as it starts and comes once, so read it by its id for its end. Not with offset, before, state or format=csv"}
         - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
@@ -6910,8 +6929,10 @@ paths:
                 type: object
                 properties:
                   sessions: {type: array, items: {$ref: "#/components/schemas/Session"}}
-                  next: {type: string, description: "The before of the next page; empty on the last"}
+                  next: {type: string, description: "The before of the next page; empty on the last, and with after"}
                   total: {type: integer, description: "How many match in all, when offset is sent (0 too)"}
+                  resume: {type: integer, description: "With after: what after takes next time"}
+                  more: {type: boolean, description: "With after: more was recorded already; ask again at once"}
             text/csv:
               schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
@@ -7330,6 +7351,8 @@ paths:
         - {name: session, in: query, schema: {type: string}, description: One session's}
         - {name: result, in: query, schema: {type: string, enum: [failed]}, description: "failed: an exit status that is not 0, or an error"}
         - {name: risk, in: query, schema: {type: string, enum: [high, blocked]}}
+        - {$ref: "#/components/parameters/Run"}
+        - {$ref: "#/components/parameters/RunsAlert"}
         - {name: q, in: query, schema: {type: string}, description: A part of the command or statement}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
@@ -7368,11 +7391,14 @@ paths:
         - {name: machine, in: query, schema: {type: string}}
         - {name: operation, in: query, schema: {type: string, enum: [upload, download, remove, rename, mkdir, rmdir, chmod, attributes, symlink, hardlink, copy]}}
         - {name: result, in: query, schema: {type: string, enum: [ok, failed, denied]}}
+        - {$ref: "#/components/parameters/Run"}
+        - {$ref: "#/components/parameters/RunsAlert"}
         - {name: q, in: query, schema: {type: string}, description: A part of the path}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+        - {name: after, in: query, schema: {type: string}, description: "Instead of a window: the transfers recorded since a place, the oldest first. The resume of the last answer, or an RFC 3339 time to begin at. Not with offset or format=csv"}
         - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
@@ -7388,6 +7414,8 @@ paths:
                 properties:
                   transfers: {type: array, items: {$ref: "#/components/schemas/TransferRecord"}}
                   total: {type: integer}
+                  resume: {type: integer, description: "With after: what after takes next time"}
+                  more: {type: boolean, description: "With after: more was recorded already; ask again at once"}
             text/csv:
               schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
@@ -9705,6 +9733,7 @@ paths:
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+        - {name: after, in: query, schema: {type: string}, description: "Instead of a window: the attempts recorded since a place, the oldest first. The resume of the last answer, or an RFC 3339 time to begin at. Not with offset or format=csv"}
         - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
@@ -9720,6 +9749,8 @@ paths:
                 properties:
                   sign_ins: {type: array, items: {$ref: "#/components/schemas/SignInEntry"}}
                   total: {type: integer}
+                  resume: {type: integer, description: "With after: what after takes next time"}
+                  more: {type: boolean, description: "With after: more was recorded already; ask again at once"}
             text/csv:
               schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
