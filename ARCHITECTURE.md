@@ -79,8 +79,8 @@ The times are those of the default settings:
    - Groups survive restarts, and so does an alert that another sender posted once and nobody was told of yet.
    - The alert named `Watchdog`, always firing, proves the pipeline works and is never shown.
 4. **People are told.** A new group goes to its monitor's notification channels, or to the default ones, and becomes a card in the alert chat when the Feishu app is set up.
-   - A critical one nobody acknowledges is buzzed in the Feishu app after 10 minutes, and sent to Pushover's emergency priority after 15. An acknowledgement holds escalation for `ack_ttl` (4 hours), or until the severity rises or another alert joins the group.
-   - People are told again, and escalation starts over, when the severity rises, when another alert joins a group that somebody acknowledged and when a person's silence or acknowledgement ends while the alert still fires.
+   - A critical one nobody acknowledges is buzzed in the Feishu app after 10 minutes, and sent to Pushover's emergency priority after 15. An acknowledgement, a person's or an agent's, holds escalation for `ack_ttl` (4 hours), or until the severity rises or another alert joins the group.
+   - People are told again, and escalation starts over, when the severity rises, when another alert joins a group that somebody acknowledged and when a silence or an acknowledgement ends while the alert still fires.
    - Each notification channel, the Feishu app, the group bot, Pushover and Bark send on their own, each in the order of the alerts. One that does not answer holds up no other.
    - `info` alerts go to the chat's custom bot. Above 70% of the app's monthly budget, only critical alerts use the app.
    - While the Watchdog keeps arriving and alerts can be delivered, Beacon pings healthchecks.io every minute. When the centre or the pipeline stops, the pings stop, and healthchecks.io raises the alarm.
