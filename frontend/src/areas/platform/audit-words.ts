@@ -61,7 +61,7 @@ export const auditWords: Record<string, string> = {
   ack: msg('Acknowledged'), takeover: msg('Alert taken over'), note: msg('Acknowledged with a note'), silence: msg('Silenced'),
   expire_silence: msg('Silence ended'), add_note: msg('Note'), raise_alert: msg('Alert raised'), end_alert: msg('Raised alert ended'), probe_now: msg('Checked again'), wake_agent: msg('Healing rule called'), healing_not_run: msg('Healing rule not run'),
   report_agent_run: msg('Agent run reported'), notify_people: msg('People notified'), pushover_cancel: msg('Pushover emergency cancelled'),
-  maintenance: msg('Maintenance set'), maintenance_update: msg('Maintenance changed'), end_maintenance: msg('Maintenance ended'), timeline_export: msg('Records exported'),
+  maintenance: msg('Maintenance set'), maintenance_update: msg('Maintenance changed'), end_maintenance: msg('Maintenance ended'), timeline_export: msg('Records exported'), alert_export: msg('Alert exported'),
   create_page_link: msg('Share link made'), revoke_page_links: msg('Share links revoked'),
   channel_add: msg('Notification channel added'), channel_change: msg('Notification channel changed'),
   channel_remove: msg('Notification channel removed'), channel_test: msg('Notification channel tested'),

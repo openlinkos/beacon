@@ -163,7 +163,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"The recording cannot be opened from storage.": "无法从存储中打开录像。",
 
 	// the pages people open from the chat (internal/web), and the links to them on cards and in the chat
-	"Timeline":   "时间线",
 	"**Agents**": "**Agent**",
 	"%d sessions on %d machines, %d commands": "%d 次会话，%d 台机器，%d 条命令",
 	"Replay: %s":                           "回放：%s",

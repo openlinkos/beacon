@@ -588,7 +588,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"The log is empty.":              "日志是空的。",
 	"Terminal in pod {pod}":          "Pod {pod} 中的终端",
 	"exit {code}":                    "退出码 {code}",
-	"Open in the cluster":            "在集群中打开",
 
 	// A command record's and a file transfer's drawers
 	"Rows":       "行数",
