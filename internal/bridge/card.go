@@ -314,7 +314,7 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	// markdown holds no link, so that none can come from an alert's text.
 	var links []map[string]any
 	if timelineURL != "" {
-		links = append(links, feishu.LinkButton(b.t("View timeline"), timelineURL))
+		links = append(links, feishu.LinkButton(b.t("Open alert"), timelineURL))
 	}
 	for _, x := range b.subjectLinks(g) {
 		links = append(links, feishu.LinkButton(x.text, x.url))

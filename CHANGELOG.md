@@ -4,6 +4,7 @@
 
 #### Fixed
 
+- A Feishu alert card cannot be forwarded, and its button to the alert's page reads **Open alert**.
 - An alert's timeline, its page and its Feishu card now leave out deployments and sessions that have nothing to do with it, however long it has been firing. The page lists each change once, and a failed callback shows when it failed.
 
 ## 0.3.0
