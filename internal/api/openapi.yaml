@@ -1246,7 +1246,6 @@ components:
           properties:
             alert: {type: string}
             evidence: {type: string}
-            timeline: {type: string}
             mcp: {type: string}
             runbook: {type: string}
             dashboard: {type: string}

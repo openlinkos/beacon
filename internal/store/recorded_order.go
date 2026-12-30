@@ -8,10 +8,10 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
-// The order things were recorded in, for a reader that comes back for what it has not seen (the timeline's
-// after). A record of the events logs has its sequence number; what a record says began can lie long
-// before it was written, so a place in time is not enough. Sessions are rows, so the order they were
-// recorded in is kept beside them.
+// The order things were recorded in, for a reader that comes back for what it has not seen: an agent's
+// activity callback, or whoever reads a list with after. A record of the events logs has its sequence number;
+// what a record says began can lie long before it was written, so a place in time is not enough. Sessions are
+// rows, so the order they were recorded in is kept beside them.
 
 // bucketSessionOrder has the ids of the sessions under the number each was recorded with, the newest
 // maxSessionOrder of them.

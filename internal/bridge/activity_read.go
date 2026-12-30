@@ -637,7 +637,7 @@ func (b *Bridge) toldElsewhere(ctx context.Context, s *scope, rs []store.Session
 		}
 		counts, err := x.count(ctx, of, s.records)
 		if err != nil {
-			b.d.Log.Warn("timeline: the records of sessions could not be counted", "err", err)
+			b.d.Log.Warn("the records of sessions could not be counted", "err", err)
 			continue
 		}
 		for id, n := range counts {
@@ -761,7 +761,7 @@ func (b *Bridge) commandEvents(s *scope, c cursor, n int) []Event {
 	}
 	recs, err := b.d.Store.CommandRecordsWhere(f)
 	if err != nil {
-		b.d.Log.Warn("timeline: command records could not be read", "err", err)
+		b.d.Log.Warn("command records could not be read", "err", err)
 		s.unread(rankCommand)
 		return nil
 	}
@@ -819,7 +819,7 @@ func (b *Bridge) fileEvents(s *scope, c cursor, n int) []Event {
 	}
 	recs, err := b.d.Store.TransferRecordsWhere(f)
 	if err != nil {
-		b.d.Log.Warn("timeline: file transfers could not be read", "err", err)
+		b.d.Log.Warn("file transfers could not be read", "err", err)
 		s.unread(rankFile)
 		return nil
 	}
@@ -931,7 +931,7 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 	for _, f := range queries {
 		got, err := b.d.Store.AuditWhere(f)
 		if err != nil {
-			b.d.Log.Warn("timeline: the audit log could not be read", "err", err)
+			b.d.Log.Warn("the operation log could not be read", "err", err)
 			s.unread(rankAudit)
 			continue
 		}
@@ -1010,7 +1010,7 @@ func (b *Bridge) signInEvents(s *scope, c cursor, n int) []Event {
 	}
 	got, err := b.d.Store.SignInsWhere(f)
 	if err != nil {
-		b.d.Log.Warn("timeline: the sign-in log could not be read", "err", err)
+		b.d.Log.Warn("the sign-in log could not be read", "err", err)
 		s.unread(rankSignIn)
 		return nil
 	}

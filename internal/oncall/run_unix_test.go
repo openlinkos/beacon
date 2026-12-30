@@ -326,7 +326,7 @@ func TestActivityRunsItsProgram(t *testing.T) {
 	out := filepath.Join(dir, "out")
 	body, _ := json.Marshal(map[string]any{"delivery": "a1", "event": "activity", "at": time.Now().UTC(), "agent": "watcher",
 		"events": []map[string]any{{"kind": "command", "by": "bob", "text": "make"}},
-		"links":  map[string]string{"timeline": "https://beacon.example.com/api/v1/timeline?after=x", "mcp": "https://beacon.example.com/mcp"}})
+		"links":  map[string]string{"mcp": "https://beacon.example.com/mcp"}})
 	s, logs := newServer(t, Options{Run: "false", RunActivity: script(t, dir, `cat > "`+out+`.part"; echo "$BEACON_EVENT $BEACON_RUN $BEACON_ALERT_ID" >> "`+out+`.part"; mv "`+out+`.part" "`+out+`"`),
 		ReportURL: "https://beacon.example.com", ReportToken: "lbt_x"})
 	if rec := post(s, body, sign(testSecret, body), map[string]string{"X-Beacon-Event": "activity", "X-Beacon-Delivery": "a1"}); rec.Code != http.StatusAccepted {

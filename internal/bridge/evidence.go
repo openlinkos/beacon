@@ -111,13 +111,12 @@ type AlertBrief struct {
 	ResolvedAt  *time.Time        `json:"resolved_at,omitempty"`
 }
 
-// AlertLinks are where to read more: the REST routes (status:read), the MCP endpoint (get_evidence,
-// get_timeline and add_note take the group's id), the runbook, the dashboard, and the alert's page for
+// AlertLinks are where to read more: the REST route (status:read), the MCP endpoint (get_alert
+// and add_note take the group's id), the runbook, the dashboard, and the alert's page for
 // people (Page: a signed link that needs no token, to hand to a person).
 type AlertLinks struct {
 	Alert     string `json:"alert"`
 	Evidence  string `json:"evidence"`
-	Timeline  string `json:"timeline"`
 	MCP       string `json:"mcp"`
 	Runbook   string `json:"runbook,omitempty"`
 	Dashboard string `json:"dashboard,omitempty"`
@@ -296,8 +295,8 @@ func (b *Bridge) apiURL(path string) string {
 func (b *Bridge) links(g *store.Group) AlertLinks {
 	cfg := b.rt().Config
 	base := "/api/v1/alerts/" + g.ID
-	// Evidence and Timeline name the alert itself, which holds both, for harnesses that still read them.
-	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base), Timeline: b.apiURL(base),
+	// Evidence names the alert itself, which holds it, for harnesses that still read it.
+	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base),
 		MCP: b.apiURL("/mcp"), Runbook: cleanURL(b.link(cfg.Links.Runbook, g)), Dashboard: cleanURL(b.link(cfg.Links.GrafanaService, g)),
 		Page: b.incidentPage(g)}
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### Before you upgrade
+
+- The HTTP callback for an alert, the activity callback and the input of a self-healing job no longer have `links.timeline`, and `beacon-oncall` no longer sets `BEACON_TIMELINE_URL`. Have a program that uses them read the alert at `links.alert` (`BEACON_ALERT_URL`). To follow what people and agents do, use `after` on the sessions, the command records, the file transfers and the operation log, [as described here](https://beacon.openlinkos.com/reference/webhooks#after).
+
 ## 0.3.0
 
 ### rc.75 (2026-12-30)

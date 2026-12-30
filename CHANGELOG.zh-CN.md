@@ -2,6 +2,10 @@
 
 ## 未发布 {#unreleased}
 
+#### 升级前
+
+- 告警的 HTTP 回调、操作回调和自愈作业的输入里不再有 `links.timeline`，`beacon-oncall` 也不再设置 `BEACON_TIMELINE_URL`。用到它们的程序，请改为从 `links.alert`（`BEACON_ALERT_URL`）读取告警。要持续读取成员和 Agent 的操作，请在会话、命令记录、文件传输和操作日志里使用 `after`，见[说明](https://beacon.openlinkos.com/zh/reference/webhooks#after)。
+
 ## 0.3.0
 
 ### rc.75 (2026-12-30)

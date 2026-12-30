@@ -19,7 +19,7 @@ type Note struct {
 // AgentCall is one call of an agent hook for a group: to wake an agent when the group fired, or to tell
 // it that the group resolved. Delivery names the call and stays the same across its attempts. Due is
 // when a call that waits goes out: a resolved call waits the hook's resolved_after, so that what the
-// agent's earlier run writes after its fix is on the timeline when it is told.
+// agent's earlier run writes after its fix is on the alert when it is told.
 //
 // Hook is the rule's ID, and HookName what the rule was called then, when that is not its ID.
 type AgentCall struct {
