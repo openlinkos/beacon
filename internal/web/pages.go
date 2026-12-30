@@ -23,11 +23,10 @@ import (
 type labels struct {
 	Service, RaisedBy, Labels, Probes, Related, Sessions, Commands, Output, Record, ChangesBefore          string
 	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason string
-	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                           string
+	OK, Failing, Stale, Open, Runbook, Dashboard, RecordingError                                           string
 	Details, Kind, Ended, ID, Time, What                                                                   string
 	ProbeResults                                                                                           string
 	Response, NoResult, SignIn                                                                             string
-	AcknowledgementNote, FullAcknowledgementNote, LatestNote, FullNote                                     string
 	Transcript, NoEnd                                                                                      string
 }
 
@@ -38,14 +37,13 @@ func (s *Server) labels() labels {
 		Sessions: s.t("Sessions"), Commands: s.t("Commands"), Output: s.t("Output"), Recording: s.t("Recording"), Replay: s.t("Replay"),
 		Download: s.t("Download the recording"), Machine: s.t("Machine"), Via: s.t("Via"), Started: s.t("Started"),
 		Duration: s.t("Duration"), Exit: s.t("Exit status"), Location: s.t("Location"), Instance: s.t("Target"), Result: s.t("Result"), Reason: s.t("Reason"), OK: s.t("OK"), Failing: s.t("Failing"), Stale: s.t("Stale"), Open: s.t("Still open"),
-		None: s.t("None"), Runbook: s.t("Runbook"), Dashboard: s.t("Dashboard"), NoProbes: s.t("No probe results in the window"),
+		Runbook: s.t("Runbook"), Dashboard: s.t("Dashboard"),
 		RecordingError: s.t("The recording could not be loaded"),
 		Details:        s.t("Details"), Kind: s.t("Kind"), Ended: s.t("Ended"),
 		ID: s.t("Id"), Time: s.t("Time"), What: s.t("What happened"), Response: s.t("Alert response"), NoResult: s.t("No result"),
 		ProbeResults: s.t("On-demand check results"),
-		SignIn:       s.t("Sign in"), AcknowledgementNote: s.t("Acknowledgement note"), FullAcknowledgementNote: s.t("Show full note"),
-		LatestNote: s.t("Latest note"), FullNote: s.t("Full note"),
-		Transcript: s.t("Command transcript"), NoEnd: s.t("No end recorded"),
+		SignIn:       s.t("Sign in"),
+		Transcript:   s.t("Command transcript"), NoEnd: s.t("No end recorded"),
 	}
 }
 
@@ -237,9 +235,6 @@ type probeEvent struct {
 	Rows                  []probeRow
 }
 
-// noteRow is the latest note, shortened; Anchor is its entry in the record, when that says more.
-type noteRow struct{ By, At, ISO, Text, Anchor string }
-
 type commandRow struct {
 	Command, Exit, Took string
 	Failed              bool
@@ -251,31 +246,20 @@ type sessionRow struct {
 	Commands                                                          []commandRow
 }
 
-type handoverNote struct{ Preview, Full string }
-
-type alertAgentRun struct {
-	Title, Status, Tone, Exit, Anchor string
-}
-
 type alertPage struct {
 	shell                                                                    `json:"-"`
 	L                                                                        labels
 	Heading, Status, StatusClass, Severity, SeverityClass, When, Description string
 	Service                                                                  string
 	RaisedBy                                                                 string
-	Ownership, Escalation                                                    string
-	HookState, PeopleDelivery                                                string
-	HookFailed, PeopleDeliveryFailed                                         bool
+	Ownership, Escalation, Untold                                            string
 	PhoneCancellation, PhoneAcknowledgement                                  string
 	PhoneCancellationPending                                                 bool
-	AgentRun                                                                 *alertAgentRun
-	Handover                                                                 handoverNote
-	LatestNote                                                               *noteRow
 	Services                                                                 []string
 	Labels                                                                   []kv
 	Runbook, Dashboard, Window                                               string
 	Probes                                                                   []probeRow
-	ProbesNote, ProbesError                                                  string
+	ProbesError                                                              string
 	Related                                                                  []relatedRow
 	Record                                                                   []eventRow
 	RecordNote                                                               string
@@ -287,9 +271,10 @@ type alertPage struct {
 	SharedViewHint                                                           string
 }
 
-// alertPage is the page of the alert g: what is happening to it now, then its record, its evidence and the
-// sessions of the agents it called. record is the whole one, which the state at the top goes by; the page
-// lists the latest of it.
+// alertPage is the page of the alert g: how it stands now, then its record, its evidence and the sessions of the
+// agents it called. Each thing is on it once: what was written and done, the calls to agents and the notifications
+// are in the record, the top says only what holds now, and a part with nothing in it is not drawn. record is the
+// whole one, which the top goes by; the page lists the latest of it.
 func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.Event, g bridge.GroupView, a access) alertPage {
 	now := s.now()
 	al := ev.Alert
@@ -317,7 +302,11 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		p.Labels = append(p.Labels, kv{k, al.Labels[k]})
+		v := al.Labels[k]
+		if k == "severity" && v == al.Severity || (k == "service" || k == "monitor") && v == al.Service {
+			continue // at the top
+		}
+		p.Labels = append(p.Labels, kv{k, v})
 	}
 	if ack := g.Ack; ack != nil {
 		switch {
@@ -347,27 +336,13 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 		p.Escalation = s.t("Escalation paused")
 	}
 	p.PhoneCancellation, p.PhoneCancellationPending = s.pushoverCancellation(g, record)
-	if !deviceAcknowledged(g.Ack) {
-		for _, e := range slices.Backward(record) {
-			if e.Kind == "acknowledged" && e.Via == "pushover" {
-				p.PhoneAcknowledgement = s.t("Earlier Pushover device acknowledgement at %s", s.clock(e.At))
-				break
-			}
-		}
-	}
-	p.HookState, p.HookFailed = s.hookState(record, g.Status)
-	p.AgentRun = s.latestAgentRun(record, g.Status)
-	if g.Status == "firing" {
-		p.PeopleDelivery, p.PeopleDeliveryFailed = s.peopleDelivery(record)
-		if claimed(g.Ack) {
-			p.Handover = currentHandover(record, g.Ack)
-		}
+	if g.Status == "firing" && !s.told(g, record) {
+		p.Untold = s.t("No channel has accepted a notification")
 	}
 	p.Probes = s.probes(ev.Probes, ev.Window.From, p.L)
-	if len(p.Probes) == 0 {
-		p.ProbesNote = p.L.NoProbes
+	if len(p.Probes) > 0 || al.Labels["monitor"] != "" { // no location checks what no monitor is behind
+		p.ProbesError = ev.Probes.Error
 	}
-	p.ProbesError = ev.Probes.Error
 	for _, r := range ev.Related {
 		p.Related = append(p.Related, relatedRow{Title: r.Title, Severity: s.severity(r.Severity), SeverityClass: tone(r.Severity), Why: r.Why,
 			RaisedBy: r.RaisedBy,
@@ -377,17 +352,6 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	p.Record = s.record(latest, p.L, r.URL.Query().Get("probe"), g.Status == "firing", s.Bridge != nil && s.Bridge.MonitorUpsideDown(al.Labels["monitor"]))
 	if truncated {
 		p.RecordNote = s.t("Only the latest %d entries are shown.", len(latest))
-	}
-	for i, e := range slices.Backward(latest) {
-		if e.Kind == "note" {
-			text := strings.Join(strings.Fields(e.Text), " ")
-			p.LatestNote = &noteRow{By: e.By, At: s.clock(e.At), ISO: iso(e.At), Text: shorten(text, 120)}
-			if p.LatestNote.Text != text {
-				p.LatestNote.Anchor = "full-note"
-				p.Record[i].Anchor = p.LatestNote.Anchor
-			}
-			break
-		}
 	}
 	for _, c := range ev.ChangesBefore {
 		p.ChangesBefore = append(p.ChangesBefore, s.changeRow(c.Change))
@@ -407,9 +371,6 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 // deviceAcknowledged reports whether a phone's acknowledgement (Pushover's receipt) holds the group:
 // a device answered, not yet a person.
 func deviceAcknowledged(ack *store.Ack) bool { return ack != nil && ack.Via == "pushover" }
-
-// claimed reports whether a person or agent holds the group, beyond a device's acknowledgement.
-func claimed(ack *store.Ack) bool { return ack.StopsEscalation() && !deviceAcknowledged(ack) }
 
 // shorten cuts text to n runes, with an ellipsis.
 func shorten(text string, n int) string {
@@ -469,21 +430,6 @@ func (s *Server) changeRow(c store.Change) eventRow {
 		row.Href, row.HrefText = u, u
 	}
 	return row
-}
-
-// currentHandover uses the record's cleaned copy of the current acknowledgement note.
-func currentHandover(record []bridge.Event, ack *store.Ack) handoverNote {
-	for _, e := range slices.Backward(record) {
-		if e.Kind == "acknowledged" && e.At.Equal(ack.At) && e.By == ack.By && e.Via == ack.Via && e.Type == ack.Kind {
-			text := strings.Join(strings.Fields(e.Text), " ")
-			note := handoverNote{Preview: shorten(text, 120)}
-			if note.Preview != text {
-				note.Full = e.Text
-			}
-			return note
-		}
-	}
-	return handoverNote{}
 }
 
 // probes are the rows of what the probes saw over a window that began at from.
@@ -605,12 +551,7 @@ func (s *Server) record(events []bridge.Event, l labels, selectedProbe string, f
 		case "job":
 			row.Text, row.Detail = bridge.JobRunWords(s.Lang, e.RuleCalled(), e.By, e.TargetName, e.Result, e.Machines, e.FailureReason, e.Text)
 		case "agent_run":
-			run := s.agentRun(e)
-			row.Text, row.Detail = run.Title, run.Status
-			if run.Exit != "" {
-				row.Detail += " (" + run.Exit + ")"
-			}
-			row.Anchor = run.Anchor
+			row.Text, row.Detail = s.agentRun(e)
 		case "probe_now":
 			row.Text = s.t("%s ran an on-demand check via %s", e.By, s.via(e.Via))
 			row.Anchor = "probe-" + e.ID
@@ -625,132 +566,57 @@ func (s *Server) record(events []bridge.Event, l labels, selectedProbe string, f
 	return out
 }
 
-// hookState says how the callbacks for the alert's phase went: one that took it, one still to be made, or when
-// the last one failed.
-func (s *Server) hookState(record []bridge.Event, phase string) (string, bool) {
-	var pending bool
-	var failed time.Time
-	for _, e := range record {
-		if e.Kind != "agent" || e.Event != phase {
-			continue
-		}
-		switch e.Result {
-		case "ok":
-			if phase == "resolved" {
-				return s.t("A callback accepted the recovery notice."), false
-			}
-			return s.t("A callback accepted the alert."), false
-		case "failed":
-			failed = e.At
-		case store.CallRefused:
-		default:
-			pending = true
-		}
-	}
-	switch {
-	case pending:
-		return s.t("Callback delivery pending."), false
-	case !failed.IsZero():
-		return s.t("Callback delivery failed at %s.", s.clock(failed)), true
-	case phase == "firing":
-		return s.t("No callback was made."), false
-	default:
-		return "", false
-	}
-}
-
-// latestAgentRun prefers the alert's current phase. A prior report stays visible when recovery has
-// no execution report or accepted wake of its own.
-func (s *Server) latestAgentRun(record []bridge.Event, phase string) *alertAgentRun {
-	var prior *alertAgentRun
-	accepted := false
-	for _, e := range slices.Backward(record) {
-		switch {
-		case e.Kind == "agent_run" && e.Event == phase:
-			run := s.agentRun(e)
-			return &run
-		case e.Kind == "agent" && e.Event == phase && e.Result == "ok":
-			accepted = true
-		case e.Kind == "agent_run" && e.Event == "firing" && phase == "resolved" && prior == nil:
-			run := s.agentRun(e)
-			prior = &run
-		}
-	}
-	if accepted {
-		return &alertAgentRun{Title: s.t("No report from the agent program")}
-	}
-	return prior
-}
-
-func (s *Server) agentRun(e bridge.Event) alertAgentRun {
-	run := alertAgentRun{Exit: s.exit(e.Exit)}
+// agentRun says which program an agent's report is about, and how it stands or ended.
+func (s *Server) agentRun(e bridge.Event) (text, detail string) {
 	switch e.Event {
 	case "firing":
-		run.Title = s.t("Agent program for the alert trigger (%s)", e.By)
+		text = s.t("Agent program for the alert trigger (%s)", e.By)
 	case "resolved":
-		run.Title = s.t("Agent program for the recovery notice (%s)", e.By)
+		text = s.t("Agent program for the recovery notice (%s)", e.By)
 	default:
-		run.Title = s.t("Agent program (%s)", e.By)
+		text = s.t("Agent program (%s)", e.By)
 	}
 	switch e.Result {
 	case "running":
-		run.Status, run.Tone = s.t("Running"), "info"
+		detail = s.t("Running")
 	case "succeeded":
-		run.Status = s.t("Completed")
+		detail = s.t("Completed")
 	case "failed":
-		run.Status, run.Tone = s.t("Failed"), "danger"
+		detail = s.t("Failed")
 	case "timed_out":
-		run.Status, run.Tone = s.t("Timed out"), "danger"
+		detail = s.t("Timed out")
 	case "not_started":
-		run.Status, run.Tone = s.t("Did not start"), "danger"
+		detail = s.t("Did not start")
 	default:
-		run.Status = s.t("Status reported")
+		detail = s.t("Status reported")
 	}
-	if e.ID != "" {
-		run.Anchor = "agent-run-" + e.ID + "-" + e.Result
+	if exit := s.exit(e.Exit); exit != "" {
+		detail += " (" + exit + ")"
 	}
-	return run
+	return text, detail
 }
 
-func (s *Server) peopleDelivery(record []bridge.Event) (string, bool) {
-	seen := map[string]bool{}
-	var accepted string
-	for _, e := range slices.Backward(record) {
-		if e.Event == "cancel" || e.Event == "resolved" {
-			continue
-		}
-		var route string
-		switch e.Kind {
-		case "notified", "notification", "pushover":
-			route = e.Via
-		case "buzzed":
-			route = "feishu-buzz"
-		default:
-			continue
-		}
-		if seen[route] {
-			continue
-		}
-		seen[route] = true
-		if e.Result == "failed" {
-			return s.t("Notification submission to %s failed", s.channel(route)), true
-		}
-		if accepted == "" && e.Result == "ok" {
-			accepted = s.t("Notification accepted by %s", s.channel(route))
-		}
+// told reports whether anybody has been told of the alert g as it fires: a recipient, as its record has it, or a
+// notification channel, whose notifications are in the record of notifications alone. When that cannot be read, the
+// page does not say that nobody was.
+func (s *Server) told(g bridge.GroupView, record []bridge.Event) bool {
+	if slices.ContainsFunc(record, func(e bridge.Event) bool {
+		return (e.Kind == "notified" || e.Kind == "buzzed" || e.Kind == "pushover" || e.Kind == "notification" && e.Event == "") && e.Result == "ok"
+	}) {
+		return true
 	}
-	if accepted == "" {
-		return s.t("No channel has accepted a notification"), false
-	}
-	return accepted, false
+	told, err := s.Bridge.NotificationRecords(g.ID, g.Episode, "", 200)
+	return err != nil || slices.ContainsFunc(told.Notifications, func(n store.NotificationRecord) bool { return n.Result == store.NoticeDelivered })
 }
 
+// pushoverCancellation says whether an emergency page that nobody needs any more may still repeat on the phones, and
+// whether its cancellation is under way.
 func (s *Server) pushoverCancellation(g bridge.GroupView, record []bridge.Event) (string, bool) {
 	switch g.PushoverCancellation {
 	case "pending":
 		return s.t("Pushover cancellation pending. The earlier page may still repeat."), true
-	case "confirmed":
-		return s.t("Pushover confirmed cancellation of the page."), false
+	case "confirmed": // which the record says
+		return "", false
 	case "expired":
 		return s.t("The retry window for the Pushover page has ended."), false
 	case "unconfirmed":

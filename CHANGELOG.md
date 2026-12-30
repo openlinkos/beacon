@@ -9,6 +9,7 @@
 #### Fixed
 
 - An alert no longer lists deployments and sessions only because they happened while it was firing. It shows the changes from just before it started and the sessions of the agents it called.
+- An alert's page, in the console or behind a shared link, shows each thing once: notes and acknowledgements are in **Response record**, and a part with nothing in it is left out.
 
 #### Before you upgrade
 

@@ -358,10 +358,15 @@ func TestAlertPage(t *testing.T) {
 		"No answer from 2 locations", "edge-1", "claude-code", "restarting the relay &lt;script&gt;", // the note
 		"Response record", "Alert started", "left a note via MCP", "Sign in to act on this alert",
 		"This link is valid until 2026-11-02 11:00:00", `data-brand="beacon"`,
-		"No probe results in the window", `<dt>note</dt><dd class="ol-mono ol-break">&lt;script&gt;alert(1)&lt;/script&gt;</dd>`,
+		`<dt>note</dt><dd class="ol-mono ol-break">&lt;script&gt;alert(1)&lt;/script&gt;</dd>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
+		}
+	}
+	for _, no := range []string{`id="alert-evidence"`, `id="alert-sessions"`, "<dt>service</dt>", "<dt>severity</dt>", "imeline"} { // empty, or said at the top
+		if strings.Contains(body, no) {
+			t.Errorf("the page has %q", no)
 		}
 	}
 	if strings.Contains(body, "codex") || strings.Contains(body, "edge-2") {
@@ -426,8 +431,7 @@ func TestAlertPageListsTheChangesBefore(t *testing.T) {
 	}
 }
 
-// What was done about the alert is on its page once, in the record: its notes, the latest of which the top
-// repeats shortened with the way to its full text, and the calls to agents.
+// What was done about the alert is on its page once, in the record: its notes and the calls to agents.
 func TestAlertPageHasItsRecordOnce(t *testing.T) {
 	e := newEnv(t, i18n.EN)
 	g, _ := e.st.Group(e.id)
@@ -447,16 +451,68 @@ func TestAlertPageHasItsRecordOnce(t *testing.T) {
 	if n := strings.Count(body, "callback claude-oncall"); n != 1 || !strings.Contains(body, "Delivery to callback claude-oncall failed") {
 		t.Errorf("the call to the agent is on the page %d times", n)
 	}
-	if n := strings.Count(body, "restarting the relay"); n != 2 || strings.Contains(body, "Full note") { // the top and the record
-		t.Errorf("a short note is on the page %d times", n)
+	if n := strings.Count(body, "restarting the relay"); n != 1 {
+		t.Errorf("the note is on the page %d times", n)
 	}
 	long := strings.Repeat("the relay is slow to start, ", 12) + "and that is the end of it"
 	if _, err := e.b.AddNote(t.Context(), e.id, bridge.Actor{Name: "alice", Via: "console"}, long); err != nil {
 		t.Fatal(err)
 	}
-	body = page()
-	if !strings.Contains(body, `href="#full-note"`) || strings.Count(body, `id="full-note"`) != 1 || strings.Count(body, "and that is the end of it") != 1 {
-		t.Error("the latest note does not lead to its full text in the record")
+	if body = page(); strings.Count(body, long) != 1 {
+		t.Error("a long note is not on the page once, whole")
+	}
+}
+
+// The top says that nobody was told while the alert fires and nobody was: neither a recipient, whom the record
+// names, nor a notification channel, which only the record of notifications has.
+func TestAlertPageSaysThatNobodyWasTold(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	untold := func() bool {
+		t.Helper()
+		return strings.Contains(alertResponse(t, e.shared(link.AlertPath(e.id))), "No channel has accepted a notification")
+	}
+	if untold() {
+		t.Error("the group bot took the alert, and the page says that nobody was told")
+	}
+	g, _ := e.st.Group(e.id)
+	g.Channel, g.ChannelAt = "", time.Time{}
+	g.Notifications = []store.Notification{{At: e.now, Channel: "webhook", Result: "failed"}}
+	if err := e.st.PutGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.PruneNotifications(e.now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if !untold() {
+		t.Error("nobody was told, and the page does not say so")
+	}
+	if err := e.st.PutNotification(store.NotificationRecord{ID: store.NoticeID(e.now, "ops"), Alert: g.ID, Episode: g.Episode, Event: "firing",
+		To: store.NoticeToChannel, Channel: "ops", At: e.now, Result: store.NoticeDelivered, Attempts: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if untold() {
+		t.Error("a notification channel took the alert, and the page says that nobody was told")
+	}
+}
+
+// What each location sees is on the page of an alert that a monitor raised, with why it could not be read; of any
+// other the page has no such part.
+func TestAlertPageHasProbesOfAMonitorAlone(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	g, ev, record, err := e.b.IncidentPageFor(t.Context(), e.id, "", store.Principal{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev.Probes.Error = "VictoriaMetrics: timeout"
+	page := func() alertPage {
+		return e.srv.alertPage(httptest.NewRequest(http.MethodGet, "/", nil), ev, record, g, access{})
+	}
+	if p := page(); p.ProbesError != "" || len(p.Probes) != 0 {
+		t.Errorf("an alert of no monitor: %q", p.ProbesError)
+	}
+	ev.Alert.Labels["monitor"] = "git-example-com"
+	if p := page(); p.ProbesError != ev.Probes.Error {
+		t.Errorf("a monitor's alert: %q", p.ProbesError)
 	}
 }
 

@@ -7,53 +7,25 @@
       <h2 class="ol-heading-md" id="alert-response">{{.L.Response}}</h2>
       {{if .When}}<p class="ol-hint">{{.When}}</p>{{end}}
       {{if .Ownership}}<p>{{.Ownership}}</p>{{end}}
-      {{if .PhoneAcknowledgement}}<p><a class="ol-hint" href="#alert-record">{{.PhoneAcknowledgement}}</a></p>{{end}}
-      {{if .Escalation}}<p class="ol-hint" id="escalation-effect">{{.Escalation}}</p>{{end}}
-      {{if .PhoneCancellation}}<div class="ol-cluster"><p id="pushover-cancellation"><a class="{{if .PhoneCancellationPending}}ol-status ol-status-warning{{else}}ol-hint{{end}}" href="#alert-record">{{if .PhoneCancellationPending}}<span class="ol-dot" aria-hidden="true"></span>{{end}}{{.PhoneCancellation}}</a></p>
-      </div>{{end}}
+      {{if .PhoneAcknowledgement}}<p class="ol-hint">{{.PhoneAcknowledgement}}</p>{{end}}
+      {{if .Escalation}}<p class="ol-hint">{{.Escalation}}</p>{{end}}
+      {{if .PhoneCancellation}}<p class="{{if .PhoneCancellationPending}}ol-status ol-status-warning{{else}}ol-hint{{end}}">{{if .PhoneCancellationPending}}<span class="ol-dot" aria-hidden="true"></span>{{end}}{{.PhoneCancellation}}</p>{{end}}
+      {{if .Untold}}<p class="ol-hint">{{.Untold}}</p>{{end}}
+      {{if .AgentsPaused}}<p class="ol-status ol-status-danger"><span class="ol-dot" aria-hidden="true"></span>{{.AgentsPaused}}</p>{{end}}
       {{if .RaisedBy}}<p class="ol-hint">{{.L.RaisedBy}} <strong>{{.RaisedBy}}</strong></p>{{end}}
       {{if .Service}}<p class="ol-hint">{{.L.Service}} <strong>{{.Service}}</strong></p>
       {{else if .Services}}<p class="ol-cluster">{{range .Services}}<span class="ol-badge">{{.}}</span>{{end}}</p>{{end}}
     </div>
-    {{if or .LatestNote .Handover.Preview}}<div class="bc-alert-note-previews">
-      {{with .LatestNote}}<div class="bc-alert-note-preview" role="group" aria-labelledby="alert-latest-note">
-        <div class="ol-cluster">
-          <h3 class="ol-label" id="alert-latest-note">{{$.L.LatestNote}}</h3>
-          {{if .Anchor}}<a href="#{{.Anchor}}" class="ol-btn ol-btn-ghost ol-btn-xs">{{$.L.FullNote}}</a>{{end}}
-        </div>
-        <p class="ol-cluster ol-hint"><span class="ol-break">{{.By}}</span><time datetime="{{.ISO}}">{{.At}}</time></p>
-        <p class="ol-break">{{.Text}}</p>
-      </div>{{end}}
-      {{if .Handover.Preview}}<div class="bc-alert-note-preview bc-alert-handover">
-        <h3 class="ol-label">{{.L.AcknowledgementNote}}</h3>
-        <p class="ol-break">{{.Handover.Preview}}</p>
-        {{if .Handover.Full}}<details><summary>{{.L.FullAcknowledgementNote}}</summary>
-          <p class="ol-text-pre ol-break">{{.Handover.Full}}</p></details>{{end}}
-      </div>{{end}}
-    </div>{{end}}
-    {{if or .HookState .PeopleDelivery .AgentRun .AgentsPaused}}<div class="bc-alert-signals">
-      {{if or .HookState .PeopleDelivery}}<div class="ol-cluster">
-        {{if .HookState}}<a class="{{if .HookFailed}}ol-status ol-status-danger{{else}}ol-hint{{end}}" href="#alert-record">{{if .HookFailed}}<span class="ol-dot" aria-hidden="true"></span>{{end}}{{.HookState}}</a>{{end}}
-        {{if .PeopleDelivery}}<a class="{{if .PeopleDeliveryFailed}}ol-status ol-status-danger{{else}}ol-hint{{end}}" href="#alert-record">{{if .PeopleDeliveryFailed}}<span class="ol-dot" aria-hidden="true"></span>{{end}}{{.PeopleDelivery}}</a>{{end}}
-      </div>{{end}}
-      {{with .AgentRun}}
-        {{if .Status}}<a class="ol-cluster bc-alert-agent-run" href="#{{if .Anchor}}{{.Anchor}}{{else}}alert-record{{end}}">
-          <span class="ol-break">{{.Title}}</span>
-          <span class="ol-badge{{if .Tone}} ol-badge-{{.Tone}}{{end}}">{{.Status}}</span>
-          {{if .Exit}}<span class="ol-hint">{{.Exit}}</span>{{end}}
-        </a>{{else}}<p class="ol-hint bc-alert-agent-run">{{.Title}}</p>{{end}}
-      {{end}}
-      {{if .AgentsPaused}}<p class="ol-status ol-status-danger"><span class="ol-dot" aria-hidden="true"></span>{{.AgentsPaused}}</p>{{end}}
-    </div>{{end}}
   </div>
 </section>
 <div class="bc-incident-evidence">
-<nav class="bc-section-links" aria-label="{{.L.Details}}">
+{{$probes := or .Probes .ProbesError}}{{$sessions := and .Sessions (not .SharedViewHint)}}
+{{if or $probes .ChangesBefore $sessions}}<nav class="bc-section-links" aria-label="{{.L.Details}}">
   <a href="#alert-record">{{.L.Record}}</a>
-  <a href="#alert-evidence">{{.L.Probes}}</a>
+  {{if $probes}}<a href="#alert-evidence">{{.L.Probes}}</a>{{end}}
   {{if .ChangesBefore}}<a href="#alert-changes">{{.L.ChangesBefore}}</a>{{end}}
-  {{if not .SharedViewHint}}<a href="#alert-sessions">{{.L.Sessions}}</a>{{end}}
-</nav>
+  {{if $sessions}}<a href="#alert-sessions">{{.L.Sessions}}</a>{{end}}
+</nav>{{end}}
   {{if .Description}}<p class="ol-text-prose">{{.Description}}</p>{{end}}
 
   <section class="ol-panel bc-alert-events" id="alert-record" tabindex="-1" aria-labelledby="alert-record-heading">
@@ -62,7 +34,7 @@
     <div class="ol-table-wrap"><table class="ol-table ol-table-compact ol-table-stack">
       <thead><tr><th>{{.L.Time}}</th><th>{{.L.What}}</th></tr></thead>
       <tbody>
-      {{range .Record}}<tr class="kind-{{.Kind}}"{{if and .Anchor (not .Probe)}} id="{{.Anchor}}" tabindex="-1"{{end}}>
+      {{range .Record}}<tr class="kind-{{.Kind}}">
         <td><time datetime="{{.ISO}}">{{.At}}</time></td>
         <td class="ol-cell-wrap">{{.Text}}{{if .Detail}}<span class="ol-cell-sub ol-text-pre">{{.Detail}}</span>{{end}}
           {{if .Probe}}<details class="bc-alert-observations"{{if .Probe.Open}} open{{end}}><summary id="{{.Anchor}}"{{if .Probe.RecoveryHint}} aria-describedby="{{.Anchor}}-recovery"{{end}}><span class="ol-sr-only">{{$.L.ProbeResults}} </span>{{.Probe.Summary}}</summary>
@@ -83,7 +55,7 @@
     </table></div>
   </section>
 
-  <section class="ol-panel" id="alert-evidence" tabindex="-1">
+  {{if $probes}}<section class="ol-panel" id="alert-evidence" tabindex="-1">
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Probes}}</h2></div>
     {{if .Probes}}
     <div class="ol-table-wrap"><table class="ol-table ol-table-compact ol-table-stack">
@@ -99,11 +71,10 @@
     </table></div>
     {{end}}
     <div class="ol-panel-body">
-      {{if .ProbesNote}}<p class="ol-hint">{{.ProbesNote}}</p>{{end}}
       {{if .ProbesError}}<p class="ol-hint ol-mono">{{.ProbesError}}</p>{{end}}
       <p class="ol-hint">{{.Window}}</p>
     </div>
-  </section>
+  </section>{{end}}
 
   {{if .ChangesBefore}}<section class="ol-panel bc-alert-events" id="alert-changes" tabindex="-1" aria-labelledby="alert-changes-heading">
     <div class="ol-panel-header"><h2 class="ol-panel-title" id="alert-changes-heading">{{.L.ChangesBefore}}</h2></div>
@@ -118,10 +89,9 @@
     </table></div>
   </section>{{end}}
 
-  {{if not .SharedViewHint}}<section class="ol-panel" id="alert-sessions" tabindex="-1">
+  {{if $sessions}}<section class="ol-panel" id="alert-sessions" tabindex="-1">
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Sessions}}</h2>{{if .SessionsLine}}<span class="ol-badge">{{.SessionsLine}}</span>{{end}}</div>
     {{if .SessionsHint}}<div class="ol-panel-body"><p class="ol-hint">{{.SessionsHint}}</p></div>{{end}}
-    {{if .Sessions}}
     <ul class="ol-list">
     {{range .Sessions}}<li>
       <span class="ol-list-row"><span class="ol-list-title">{{.Agent}} <span class="ol-subtle">{{.Via}}</span> {{.Machine}}</span><a class="ol-btn ol-btn-secondary ol-btn-xs" href="{{.Href}}">{{$.L.Replay}}</a></span>
@@ -132,7 +102,6 @@
       </table></div>{{end}}
     </li>{{end}}
     </ul>
-    {{else}}<div class="ol-panel-body"><p class="ol-hint">{{.L.None}}</p></div>{{end}}
   </section>{{end}}
 
   {{if or .Runbook .Dashboard}}<section class="ol-panel">
@@ -153,9 +122,9 @@
     </li>{{end}}</ul>
   </section>{{end}}
 
-  <section class="ol-panel">
+  {{if .Labels}}<section class="ol-panel">
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Labels}}</h2></div>
     <div class="ol-panel-body"><dl class="ol-dl">{{range .Labels}}<dt>{{.K}}</dt><dd class="ol-mono ol-break">{{.V}}</dd>{{end}}</dl></div>
-  </section>
+  </section>{{end}}
 </div>
 </div>{{end}}

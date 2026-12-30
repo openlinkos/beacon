@@ -19,7 +19,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 
 	// Pushover incident response.
 	"Pushover cancellation pending. The earlier page may still repeat.": "正在取消 Pushover 紧急通知。此前发出的通知可能仍会重复响铃。",
-	"Pushover confirmed cancellation of the page.":                      "Pushover 已确认取消这条紧急通知。",
 	"The retry window for the Pushover page has ended.":                 "这条 Pushover 紧急通知的重试时限已结束。",
 	"Pushover cancellation could not be verified.":                      "无法确认 Pushover 紧急通知已取消。",
 	"No cancellation result is recorded for the Pushover page.":         "这条 Pushover 紧急通知没有取消结果。",
@@ -27,7 +26,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Pushover cancellation attempt failed":                              "Pushover 紧急通知取消失败",
 	"Pushover reported a device acknowledgement":                        "Pushover 已报告设备回应",
 	"Pushover reported a device acknowledgement at %s":                  "Pushover 已于 %s 报告设备回应",
-	"Earlier Pushover device acknowledgement at %s":                     "Pushover 曾于 %s 报告设备回应",
 	"Awaiting a person to take over":                                    "等待接手",
 
 	// Private alert and session share links.
@@ -129,8 +127,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Delivery to callback %s pending":                     "等待发送给 %s",
 	"Alert response":                                      "告警处置",
 	"Awaiting human acknowledgement":                      "等待认领",
-	"Acknowledgement note":                                "认领备注",
-	"Latest note":                                         "最新备注",
 	"Feishu group bot":                                    "飞书群机器人",
 	"Open alert":                                          "打开告警",
 	"Awaiting a person. %s":                               "等待认领。%s",
@@ -215,7 +211,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Stale":                                "无数据",
 	"Still open":                           "仍在进行",
 	"None":                                 "无",
-	"No probe results in the window":       "这段时间内没有检测结果",
 	"The recording could not be loaded":    "录像无法加载",
 	"This link is valid until %s":          "此链接有效期至 %s",
 	"Opened with API access":               "以 API 权限打开",
@@ -249,8 +244,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Recovery update accepted by %s":       "%s 已接收恢复通知",
 	"Recovery update submission to %s failed":    "向%s提交恢复通知失败",
 	"Notification attempt via %s recorded":       "已记录经%s发出的通知",
-	"A callback accepted the alert.":             "告警已送达回调地址。",
-	"A callback accepted the recovery notice.":   "恢复通知已送达回调地址。",
 	"Agent program for the alert trigger (%s)":   "告警的 Agent 程序（%s）",
 	"Agent program for the recovery notice (%s)": "恢复通知的 Agent 程序（%s）",
 	"Agent program (%s)":                         "Agent 程序（%s）",
@@ -789,7 +782,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Only sessions on machines you can reach":                                                             "仅显示你能访问的机器上的会话",
 	"Silenced by agent %s until %s (people still notified)":                                               "Agent %s 静默至 %s（仍会通知）",
 	"Escalation paused":                                                      "升级通知已暂停",
-	"Show full note":                                                         "展开完整备注",
 	"The alert is still firing":                                              "告警仍在触发",
 	"No channel has accepted a notification":                                 "还没有通知渠道接收通知",
 	"No report from the agent program":                                       "Agent 程序尚无报告",
