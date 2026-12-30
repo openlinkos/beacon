@@ -163,6 +163,8 @@ If **Send a test** says the bot has a webhook, delete it (`deleteWebhook`) or ma
 
 Alerts arrive as cards with buttons, in a group or in each recipient's own chat with the app. The same card changes when someone acts on it and when the alert ends.
 
+A card shows when the alert started, what it is about, a description, who is handling it and how self-healing jobs went. Notes and the rest of the record are on the alert's page: click **Open alert**.
+
 ### Create by scanning {#feishu-scan}
 
 An owner can have Feishu create the app and connect it, without copying anything.
@@ -211,7 +213,7 @@ Feishu's free plan gives all of an organisation's custom apps 10,000 API calls a
 
 ### Cards without a group {#feishu-direct}
 
-Each recipient has a card of their own, and when one of them acknowledges, silences or adds a note, everyone's card shows it. When a card does not reach someone, the others still get theirs. The alert's **Notification record** names that person and the reason, and after two failures in a row they are listed under **To handle** on the overview. Messages about sessions, changes and requests come only from the [group bot](#rule-channels), with or without an alert chat.
+Each recipient has a card of their own, and when one of them acknowledges or silences the alert, everyone's card shows it. When a card does not reach someone, the others still get theirs. The alert's **Notification record** names that person and the reason, and after two failures in a row they are listed under **To handle** on the overview. Messages about sessions, changes and requests come only from the [group bot](#rule-channels), with or without an alert chat.
 
 To receive the button clicks over HTTP instead, see `feishu.callback` in [System settings](config.md#feishu).
 
