@@ -1191,7 +1191,7 @@ components:
               why: {type: string, description: "machine=<name>, of those the reader reaches, failure_domain=<value>, or service"}
         changes_before:
           type: array
-          description: "Change events from before the group started, since the window opened, or within 10 minutes after, whatever they are about: at most 50, those about its services or machines first, then the newest. Later ones: GET /changes, by service or machine"
+          description: "Change events from before the group started, since the window opened, or within 10 minutes after: at most 50, those about its services or machines first, then the newest. ResourceExpiring, OwnerRoleGiven, SignInFailures, SecretReadsUnusual and SecretReflected have only those about their service or machines, other alerts whatever changed then. Later ones: GET /changes, by service or machine"
           items:
             allOf:
               - {$ref: "#/components/schemas/Change"}

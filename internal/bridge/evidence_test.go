@@ -13,9 +13,11 @@ import (
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/feishu"
+	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 	"github.com/openlinkos/beacon/internal/vm"
+	"github.com/openlinkos/beacon/internal/watch"
 )
 
 // rangeVM answers the evidence's three queries from canned data, by the start of the query, and keeps
@@ -293,6 +295,65 @@ func TestLongAlertHasOnlyTheChangesBeforeIt(t *testing.T) {
 	all, err := e.b.Changes(ChangeQuery{Service: "git-example-com", Since: start.Format(time.RFC3339)})
 	if err != nil || len(all) != 1 || all[0].Summary != "its service, days later" {
 		t.Errorf("the list of changes, by its service, since it started: %+v %v", all, err)
+	}
+}
+
+// What Beacon judges from a date or from its own records has only the changes that name its service or its machine,
+// and none when none does. An outage, a probe location gone silent among them, has whatever changed just before.
+func TestAlertWithoutAnOutageHasOnlyTheChangesThatNameIt(t *testing.T) {
+	expiring := map[string]string{"alertname": watch.AlertResource, "service": "edge-2", "resource": "edge-2", "kind": "vps", "failure_domain": "edge-2"}
+	own := func(name string) map[string]string { return map[string]string{"alertname": name, "service": "beacon"} }
+	const all = "its machine, its service, Beacon 1.1 started, another service"
+	for name, c := range map[string]struct {
+		labels []map[string]string // of each alert of the group
+		want   string
+	}{
+		"a resource that expires":      {[]map[string]string{expiring}, "its machine, its service"},
+		"one of no change":             {[]map[string]string{{"alertname": watch.AlertResource, "service": "example.com", "resource": "example.com", "kind": "domain"}}, ""},
+		"both severities of one":       {[]map[string]string{with(expiring, "severity", "warning"), with(expiring, "severity", "critical")}, "its machine, its service"},
+		"the owner role":               {[]map[string]string{own(watch.AlertOwner)}, ""},
+		"sign-ins":                     {[]map[string]string{own(watch.AlertSignIns)}, ""},
+		"secrets read":                 {[]map[string]string{own(watch.AlertSecrets)}, ""},
+		"a secret given back":          {[]map[string]string{own(watch.AlertReflected)}, ""},
+		"a silent location":            {[]map[string]string{{"alertname": watch.AlertLocation, "service": "probe-edge-2", "location": "edge-2"}}, all},
+		"a monitor":                    {[]map[string]string{{"alertname": "ServiceDown", "service": "edge-2", "host": "edge-2"}}, all},
+		"somebody's own of the name":   {[]map[string]string{with(expiring, router.SenderLabel, "ci")}, all},
+		"a group with an outage in it": {[]map[string]string{expiring, {"alertname": "ServiceDown", "service": "shop"}}, "its machine, its service, another service, Beacon 1.1 started"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			start := e.now.Add(-20 * time.Minute)
+			w := alertmanager.Webhook{Version: "4", GroupKey: "g", Status: "firing", GroupLabels: map[string]string{}, CommonLabels: map[string]string{}}
+			for i, l := range c.labels {
+				w.Alerts = append(w.Alerts, alertmanager.Alert{Status: "firing", Fingerprint: fmt.Sprint(i), Labels: l, StartsAt: start})
+			}
+			if len(c.labels) == 1 {
+				w.CommonLabels = c.labels[0]
+			}
+			e.fire(t, w)
+			for i, x := range []store.Change{
+				{Summary: "another service", Source: "ci", Service: "shop"},
+				{Summary: "Beacon 1.1 started", Source: OwnSource},
+				{Summary: "its service", Source: "ci", Service: "edge-2"},
+				{Summary: "its machine", Source: "ci", Machine: "edge-2"},
+			} {
+				x.Kind, x.Time = "deploy", start.Add(time.Duration(i-10)*time.Minute)
+				if _, err := e.b.RecordChange(t.Context(), x, "ci-token"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ev, err := e.b.Evidence(t.Context(), tr(e), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, x := range ev.ChangesBefore {
+				got = append(got, x.Summary)
+			}
+			if ev.ChangesBefore == nil || strings.Join(got, ", ") != c.want {
+				t.Errorf("changes: %q, want %q", strings.Join(got, ", "), c.want)
+			}
+		})
 	}
 }
 

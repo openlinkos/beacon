@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f1382268
+sourceHash: sha256-f4129466
 ---
 
 # Webhook
@@ -278,7 +278,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 
 ## 变更事件 {#changes}
 
-部署和配置修改不会通知任何人。在它之后 30 分钟内或之前 10 分钟内开始的告警，会在**告警前的变更**里显示它。
+部署和配置修改不会通知任何人。在它之后 30 分钟内或之前 10 分钟内开始的告警，会在**告警前的变更**里显示它。资源到期、登录失败、授予所有者角色和读取密码的告警，只显示注明了同一服务或机器的变更。
 
 ```bash
 docker compose exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d

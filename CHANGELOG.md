@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### Fixed
+
+- An alert about an expiring resource, sign-ins, the owner role or secrets no longer lists deployments that have nothing to do with it.
+
 ## 0.3.0
 
 ### rc.76 (2026-12-30)
