@@ -5,6 +5,8 @@
 #### Fixed
 
 - An alert about an expiring resource, sign-ins, the owner role or secrets no longer lists deployments that have nothing to do with it.
+- Once you remove an expired resource, its alert no longer says that it expires soon.
+- With vmalert, removing an expired resource no longer notifies people of its alert a second time.
 
 ## 0.3.0
 
