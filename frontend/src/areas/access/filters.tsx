@@ -1,11 +1,12 @@
-// Who and where a list of records is narrowed to, chosen from those there are: for the bastion's records and the logs.
+// Who and where a list of records is narrowed to, chosen from those there are, and the agent run or the alert it is
+// for: for the bastion's records and the logs.
 import { useMemo } from 'react'
 import { useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { bothNames } from '../../lib/people'
 import { useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { Choose, setFilter } from '../../ui'
+import { Choose, Only, setFilter } from '../../ui'
 import type { Choices } from '../../ui'
 import type { Agent } from '../platform/agents'
 import type { Cluster, Database, MachineList } from './types'
@@ -68,4 +69,20 @@ export function TargetFilter({ targets }: { targets: Choices }) {
   const { t } = useI18n()
   const machine = useQueryParam('machine')
   return <Choose label={t('Machine')} choices={targets} value={machine} onChange={v => setFilter({ machine: v, account: null })} />
+}
+
+// RunFilter is the agent run a list is narrowed to (?run=), or the alert whose agent runs it is (?alert=). There is no
+// list to choose one from: a press on a record's run, or a link, asks for it, and a press here stops.
+export function RunFilter() {
+  const { t } = useI18n()
+  const run = useQueryParam('run')
+  const alert = useQueryParam('alert')
+  const known = useResource<{ alert: { title: string } }>(useCan('status:read') && alert ? '/alerts/' + encodeURIComponent(alert) : null)
+  const said = (what: string, name: string) => what + ' · ' + (name.length > 40 ? name.slice(0, 40) + '…' : name)
+  return (
+    <>
+      {run && <Only on onChange={() => setFilter({ run: null })}>{said(t('Agent run'), run)}</Only>}
+      {alert && <Only on onChange={() => setFilter({ alert: null })}>{said(t('Alert'), known.data?.alert.title || alert)}</Only>}
+    </>
+  )
 }

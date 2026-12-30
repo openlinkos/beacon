@@ -20,7 +20,7 @@ import {
   copyText, setFilter, toast, useAsked, useConfirm, useFilters, usePaged, useTimeRange,
 } from '../../ui'
 import type { Column, Tab, TerminalEvent } from '../../ui'
-import { TargetFilter, useTargets, WhoFilter } from './filters'
+import { RunFilter, TargetFilter, useTargets, WhoFilter } from './filters'
 import { filmClock, momentOf } from './film'
 import type { FilmClock } from './film'
 import { Target, sessionIcon, targetHref, targetOf, useEngines } from './marks'
@@ -65,7 +65,7 @@ type State = 'live' | 'ended' | '' // '': both, on the page of a machine
 // useSessionQuery is what the list asks for. One command is a record of its own (Command records), so it is here only
 // when that kind is asked for, or while it runs. What is open now is open whenever it began.
 function useSessionQuery(state: State, machine?: string) {
-  const asked = useAsked('person', 'actor', 'machine', 'kind')
+  const asked = useAsked('person', 'actor', 'machine', 'kind', 'run', 'alert')
   const time = useTimeRange()
   return { state, ...asked, ...(machine && { machine }), ...(state !== 'live' && time), exclude: state === 'live' || asked.kind ? '' : 'exec' }
 }
@@ -113,7 +113,7 @@ export function SessionTable({ machine: of, from = '', state = '', changes = 0 }
   const rows = list.data?.sessions
   const engines = useEngines(rows)
   const { targets } = useTargets()
-  const { count, narrowed, clear } = useFilters(['person', 'actor', 'kind', ...(of ? [] : ['machine']), ...(state === 'live' ? [] : ['range', 'from', 'to'])])
+  const { count, narrowed, clear } = useFilters(['person', 'actor', 'kind', 'run', 'alert', ...(of ? [] : ['machine']), ...(state === 'live' ? [] : ['range', 'from', 'to'])])
   const columns: Column<Session>[] = [
     { key: 'agent', header: t('Done by'), primary: true, render: s => <Who name={s.agent} /> },
     ...(of ? [] : [{ key: 'machine', header: t('Machine'), keep: true, render: s => <Target machine={s.machine} engines={engines} /> } as Column<Session>]),
@@ -147,6 +147,7 @@ export function SessionTable({ machine: of, from = '', state = '', changes = 0 }
           <WhoFilter />
           {!of && <TargetFilter targets={targets} />}
           {!of?.startsWith('database:') && <Choose label={t('Kind')} value={query.kind} choices={[{ options: sessionKinds.map(k => [k, kindText(t, k)]) }]} onChange={v => setFilter({ kind: v })} />}
+          <RunFilter />
           <ClearFilters count={count} onClear={clear} />
         </>}
         onRowClick={s => navigate(sessionAt(from, s.id))}
@@ -346,7 +347,7 @@ export function SessionPage({ id, back, onEnded, onClose }: { id: string; back?:
   const s = session.data
   const sharer = useMayShare(s ?? undefined)
   useEffect(() => { if (s && watching === undefined) setWatching(hasScreen(s)) }, [s, watching])
-  // an address that names a moment of the film alone, as the chat and the timeline write it, is for the film
+  // an address that names a moment of the film alone, as the chat writes it, is for the film
   const [named] = useState(() => momentOf(location.hash) !== null && !new URLSearchParams(location.search).has('tab'))
   useEffect(() => { if (named) setQuery({ tab: 'replay' }) }, [named])
   if (session.error && !s) return <ObjectPage title={t('Session')} back={back} onClose={onClose}><EmptyState icon="search" title={t('No session {id}', { id })}>{session.error.status === 404 ? undefined : errorText(session.error)}</EmptyState></ObjectPage>

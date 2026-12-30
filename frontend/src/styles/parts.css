@@ -225,7 +225,7 @@
 .chart-tip-down { display: flex; align-items: center; gap: 7px; color: var(--danger); font-weight: 500; }
 .chart-tip-down::before { content: ''; width: 7px; height: 7px; margin: 0 2px 0 3px; border-radius: 50%; background: var(--ember); }
 
-/* ---- the timeline, here and on an alert's page: a row for each event, its parts in columns */
+/* ---- what happened to an alert or an incident: a row for each event, its parts in columns */
 .tl { container: tl / inline-size; display: flex; flex-direction: column; gap: 20px; align-items: flex-start; }
 .tl > section { width: 100%; }
 .tl-hour-title { margin-bottom: 6px; font-size: 12px; font-weight: 400; color: var(--muted-2); font-variant-numeric: tabular-nums; }

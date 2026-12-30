@@ -773,7 +773,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Turn on":                                                                           "开启",
 	"Use authenticator app":                                                             "改用身份验证器",
 
-	// What each entry of the audit log records, as the timeline calls it (its action stays in the API).
+	// What each entry of the audit log records, as the console calls it (its action stays in the API).
 	"Access rule changed":                   "授权规则已修改",
 	"Access rule made":                      "已创建授权规则",
 	"Access rule removed":                   "授权规则已删除",
@@ -904,7 +904,6 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Signed in to the console":              "登录了控制台",
 	"Signed out of the console":             "退出了控制台",
 	"Test email sent":                       "已发送测试邮件",
-	"Timeline exported":                     "时间线已导出",
 	"Token claimed":                         "令牌已认领",
 	"Token made":                            "已创建令牌",
 	"Token renewed":                         "令牌已续期",
@@ -948,7 +947,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Breaches checked":                         "已查询数据泄露",
 	"Exposed passwords checked":                "已检查泄露的密码",
 
-	// Audit › Timeline: what happened, and the incident bundle
+	// Records: what happened, a command's output, a file's diff, and the incident bundle
 	"%s exported the record of what happened (%s) via %s": "%[1]s 经%[3]s导出了发生经过的记录（%[2]s）",
 	"Export as a zip":               "导出为 zip",
 	"Buzzed":                        "飞书加急",
@@ -957,9 +956,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Diff":                          "差异",
 	"Everything this agent run did": "这次 Agent 运行做过的一切",
 	"It printed nothing.":           "没有任何输出。",
-	"Kinds":                         "类别",
 	"Kubernetes request":            "Kubernetes 请求",
-	"Kubernetes requests":           "Kubernetes 请求",
 	"Kubernetes":                    "Kubernetes",
 	"Nothing on record here":        "这里没有记录",
 	"Notification":                  "通知",
@@ -969,15 +966,14 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"SHA-256 before": "修改前 SHA-256",
 	"SQL":            "SQL",
 	"Schedule a maintenance window, or end one early or call it off (end).": "安排计划维护，或提前结束、取消一次维护（end）。",
-	"Show later events":                     "显示更晚的事件",
-	"Show more":                             "显示更多",
-	"Show stderr":                           "显示标准错误",
-	"Last hour by default, at most 7 days.": "默认最近一小时，最长 7 天。",
-	"after":                                 "修改后",
-	"run {run}":                             "运行 {run}",
-	"why: {reason}":                         "原因：{reason}",
+	"Show later events": "显示更晚的事件",
+	"Show more":         "显示更多",
+	"Show stderr":       "显示标准错误",
+	"after":             "修改后",
+	"run {run}":         "运行 {run}",
+	"why: {reason}":     "原因：{reason}",
 
-	// A screenshot on the timeline.
+	// A screenshot on an alert's page.
 	"Screenshot":          "截图",
 	"Open the screenshot": "打开截图",
 
@@ -1181,4 +1177,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Feishu app creation ended":                             "停止创建飞书应用",
 	"Feishu app {app} connected, with the recipient {name}": "已连接飞书应用 {app}，接收人为 {name}",
 	"Started by {who}":                                      "由 {who} 发起",
+
+	// The operation log's word for an export of the records (platform/audit-words.ts).
+	"Records exported": "已导出记录",
 }

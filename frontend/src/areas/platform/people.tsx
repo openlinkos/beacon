@@ -20,7 +20,6 @@ import type { Agent } from './agents'
 import { EmailState } from './email'
 import { SignInTable } from './logs'
 import { AuthorisedMachines, Avatar, Once, PersonName, RolePill, TwoFactorPill, useAccess } from './parts'
-import { timelineOf } from './timeline'
 
 type User = {
   username: string; display_name: string; role: string; created: string; created_by?: string; last_sign_in?: string
@@ -303,7 +302,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
         run: async () => { await api.del(path + '/two-factor'); toast(t('Two-factor sign-in reset')); onChanged(); await sessions.reload() },
       }),
     }] : []),
-    { label: t('Timeline'), icon: 'calendar-clock', onSelect: () => navigate(timelineOf({ actor: user.username })) },
+    { label: t('Sessions'), icon: 'history', onSelect: () => navigate(href('/sessions?' + new URLSearchParams({ state: 'ended', person: user.username }).toString())) },
     ...(!self ? [{
       label: user.disabled ? t('Enable') : t('Disable'), icon: user.disabled ? 'check' : 'lock', onSelect: () => user.disabled
         ? void act(() => api.patch(path, { disabled: false }), t('{name} enabled', { name: user.username }))

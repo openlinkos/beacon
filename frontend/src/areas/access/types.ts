@@ -349,6 +349,7 @@ export type TransferRecord = {
   diff?: boolean
   diff_omitted?: 'secret' | 'binary' | 'too_large' | 'unknown'
   session_state?: 'live' | 'ended' | 'gone'
+  run?: string // the agent run it was for, as its agent said
 }
 
 export type JobResult = {

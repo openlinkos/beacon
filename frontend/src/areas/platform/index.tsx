@@ -16,13 +16,9 @@ import { PeoplePage } from './people'
 import { SettingsPage, systemSettings } from './settings'
 import { functionSettings, settingsFor } from './settings-search'
 import { SignInPage } from './signin'
-import { TimelinePage } from './timeline'
 import { TokensPage } from './tokens'
 import { msg } from '../../lib/i18n'
 import type { Area } from '../../lib/router'
-
-// Whoever holds one of these reads the timeline, each what the records' own pages show them.
-const timelineScope = 'status:read|sessions:read|machines:ssh|kubernetes:access'
 
 export const platform: Area = {
   id: 'platform',
@@ -43,7 +39,6 @@ export const platform: Area = {
     { key: 'mcp', label: msg('MCP'), path: '/mcp', icon: 'plug' },
     { key: 'api', label: msg('API'), path: '/api', icon: 'braces' },
   ],
-  unlisted: [{ key: 'timeline', label: msg('Timeline'), path: '/timeline', icon: 'calendar-clock', scope: timelineScope }],
   routes: [
     { path: '/sign-in', public: true, render: ctx => <SignInPage next={ctx.query.get('next')} /> },
     { path: '/setup', public: true, render: ctx => <LinkPage route="setup" code={ctx.query.get('code') ?? ''} /> },
@@ -66,7 +61,6 @@ export const platform: Area = {
     { path: '/connect-extension/done', public: true, render: ctx => <ConnectedExtensionPage hash={ctx.hash} /> },
     { path: '/audit', scope: 'status:read', render: () => <AuditPage /> },
     { path: '/audit/:seq', scope: 'status:read', render: ({ params }) => <AuditPage selected={params.seq} /> },
-    { path: '/timeline', scope: timelineScope, render: () => <TimelinePage /> },
     { path: '/sign-ins', render: () => <SignInsPage /> },
     { path: '/sign-ins/:seq', render: ({ params }) => <SignInsPage selected={params.seq} /> },
     { path: '/changes', scope: 'status:read', render: () => <ChangesPage /> },

@@ -5,6 +5,7 @@
 #### New
 
 - To see what an agent did for an alert, filter sessions, command records, file transfers or the operation log by the alert, or by a single agent run.
+- The operation log can also be filtered by machine, cluster or database.
 
 #### Fixed
 
@@ -12,6 +13,7 @@
 
 #### Before you upgrade
 
+- The console no longer has a timeline page. A person's page now opens their sessions, an agent's page opens its command records, and pressing an agent run in the operation log filters the log by it.
 - Scripts and agents that read an alert need a change. In `GET /api/v1/alerts/{id}` and `get_alert`, `timeline` is now `record`, a list of the alert's own events, and `evidence.changes` is now `evidence.changes_before`. Changes made later are at `GET /api/v1/changes`, by service or machine.
 - The sessions listed with an alert (`evidence.done.sessions`) are now only those of the agent runs it started, each with its `run`. All sessions are at `GET /api/v1/sessions`.
 - The HTTP callback for an alert, the activity callback and the input of a self-healing job no longer have `links.timeline`, and `beacon-oncall` no longer sets `BEACON_TIMELINE_URL`. Have a program that uses them read the alert at `links.alert` (`BEACON_ALERT_URL`). To follow what people and agents do, use `after` on the sessions, the command records, the file transfers and the operation log, [as described here](https://beacon.openlinkos.com/reference/webhooks#after).

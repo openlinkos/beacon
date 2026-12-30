@@ -129,16 +129,6 @@ export function CopyLine({ text, secret }: { text: string; secret?: boolean }) {
   )
 }
 
-// BackTo is the way back from a page that another one leads to, above its title, as on an object's page.
-export function BackTo({ label, onClick }: { label: string; onClick: () => void }) {
-  const { t } = useI18n()
-  return (
-    <nav className="crumbs" aria-label={t('Back')}>
-      <button type="button" onClick={onClick}><Icon name="arrow-left" size="xs" /><span>{label}</span></button>
-    </nav>
-  )
-}
-
 // SettingsPage is a page of settings, and any other that is read group by group (MCP, the API, one's account): one
 // column of groups with a line between them, each with its name at the left and what it holds beside it.
 export function SettingsPage({ children }: { children: ReactNode }) {

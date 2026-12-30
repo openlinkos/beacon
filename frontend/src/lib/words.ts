@@ -49,7 +49,6 @@ const refusedPages: Record<string, string> = {
   'kubernetes:access': msg('You have no access to a cluster'),
   'machines:write|config:write': msg('Your role cannot see system credentials'),
   'config:write|accounts:write|machines:write': msg('Your role cannot change SSH access'),
-  'status:read|sessions:read|machines:ssh|kubernetes:access': msg('Your role cannot see the timeline'),
 }
 
 // refusedText says that a page is not for the reader's role, by the scopes it asks for.

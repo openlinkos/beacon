@@ -23,10 +23,10 @@ import { CallbackFact } from './activity-callback'
 import { ConnectAgent, ConnectClient, NewToken } from './agents-connect'
 import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneChosen, openPlace, useAgentRole, usePlaces, visibility, VisibilityField } from './agents-parts'
 import type { Agent, Person, Reach, SignIn } from './agents-parts'
+import { auditText } from './audit-words'
 import type { AuditEntry } from './entries'
 import { InputTable, useInputs } from './inputs'
 import { useEntryWords } from './entry-words'
-import { auditText, timelineOf } from './timeline'
 import { useSignInAgain } from './twofactor'
 import { AuthorisedMachines, MachinesCell, NamedMark, useAccess, SettingsGroup, SettingsPage } from './parts'
 
@@ -318,6 +318,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const others = useCan('machines:write') && me.kind === 'person' // who may ask what somebody else's access comes to
   const people = useCan('accounts:write') && me.kind !== 'agent'
   const calls = useCan('config:write') && me.kind !== 'agent' // who may have Beacon call an address
+  const records = useCan(readsCommands)
   const access = useAccess(others ? 'agent:' + agent.name : null)
   const vault = useResource<{ grants: Held[] }>(me.features.vault && me.kind === 'person' ? '/vault/grants' : null, { query: { agent: agent.name } })
   const runs = useRuns(agent.actor)
@@ -448,7 +449,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           <button type="button" className="button primary" aria-expanded={form === 'connect'} onClick={() => toggleForm('connect')}><Icon name="plug" size="xs" /><span>{t('Connect')}</span></button>
         </>}
         menu={[
-          { label: t('Timeline'), icon: 'calendar-clock', onSelect: () => navigate(timelineOf({ actor: agent.actor })) },
+          ...(records ? [{ label: t('Command records'), icon: 'scroll-text', onSelect: () => navigate(commandsOf({ actor: agent.actor })) }] : []),
           {
             label: t('Delete agent'), icon: 'trash', danger: true, onSelect: () => confirm({
               title: t('Delete {name}?', { name: agent.name }),
@@ -479,6 +480,10 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   )
 }
 
+// commandsOf is the list of command records narrowed to what q names, for whoever may read it.
+const commandsOf = (q: Record<string, string>) => href('/commands?' + new URLSearchParams(q).toString())
+const readsCommands = 'sessions:read|machines:ssh'
+
 type Run = { run: string; reason: string; first: string; last: string; entries: AuditEntry[] }
 
 // useRuns are an agent's recent runs, the newest first, from the entries of the operation log that say which run
@@ -500,8 +505,7 @@ function useRuns(actor: string): Run[] {
 function RunTable({ runs }: { runs: Run[] }) {
   const { t, format } = useI18n()
   const words = useEntryWords()
-  // the run's window, a second wider at each end
-  const span = (r: Run) => ({ from: new Date(Date.parse(r.first) - 1000).toISOString(), to: new Date(Date.parse(r.last) + 1000).toISOString() })
+  const records = useCan(readsCommands)
   return (
     <DataTable label={t('Agent runs')} rows={runs} search={false} pageSize={20} rowKey={r => r.run}
       columns={[
@@ -517,7 +521,7 @@ function RunTable({ runs }: { runs: Run[] }) {
               <tr key={e.seq}><td className="nowrap muted-text">{format.time(e.time)}</td><td>{auditText(t, e.action) || <code>{e.action}</code>}</td><td>{words(e).name}</td></tr>
             ))}
           </tbody></table>
-          <p><Link className="button btn-sm" href={timelineOf({ run: r.run, ...span(r) })}><Icon name="calendar-clock" size="xs" /><span>{t('Timeline')}</span></Link></p>
+          {records && <p><Link className="button btn-sm" href={commandsOf({ run: r.run, from: new Date(Date.parse(r.first) - 3600_000).toISOString() })}><Icon name="scroll-text" size="xs" /><span>{t('Command records')}</span></Link></p>}
         </>
       )}
     />
