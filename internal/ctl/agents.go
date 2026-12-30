@@ -20,7 +20,7 @@ type UntilRequest struct {
 	Until string `json:"until"`
 }
 
-// TokenLifetime is how long an agent's new token lasts (ParseTTL).
+// TokenLifetime is how long an agent's token lasts from now (ParseTTL).
 type TokenLifetime struct {
 	TTL string `json:"ttl"`
 }
@@ -33,8 +33,8 @@ func parseUntil(s string) (time.Time, error) {
 	return store.ParseEnd(s, time.Now())
 }
 
-// equipAgents serves `beacon agent role`, `until`, `token` and `ssh-key`: what an agent there is may do, until
-// when, and what it signs in with.
+// equipAgents serves `beacon agent role`, `until`, `token` and `ssh-key`, and `beacon token expires`: what an agent
+// there is may do, until when, and what it signs in with.
 func equipAgents(mux *http.ServeMux, p People, who func(*http.Request) bridge.Actor, decode func(http.ResponseWriter, *http.Request, any) bool,
 	peopleFail func(http.ResponseWriter, error)) {
 	change := func(w http.ResponseWriter, r *http.Request, up bridge.AgentUpdate) {
@@ -80,6 +80,23 @@ func equipAgents(mux *http.ServeMux, p People, who func(*http.Request) bridge.Ac
 		}
 		writeJSON(w, http.StatusCreated, out)
 	})
+	mux.HandleFunc("PUT /v1/tokens/{name}/lifetime", func(w http.ResponseWriter, r *http.Request) {
+		var in TokenLifetime
+		if !decode(w, r, &in) {
+			return
+		}
+		ttl, err := ParseTTL(in.TTL)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		out, err := p.SetTokenLifetime(r.Context(), who(r), r.PathValue("name"), ttl)
+		if err != nil {
+			peopleFail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
 	mux.HandleFunc("POST /v1/agents/{name}/ssh-keys", func(w http.ResponseWriter, r *http.Request) {
 		var in SSHKeyRequest
 		if !decode(w, r, &in) {
@@ -119,6 +136,13 @@ func (c *Client) SetAgentUntil(ctx context.Context, name, until string) (bridge.
 func (c *Client) NewAgentToken(ctx context.Context, name, ttl string) (bridge.AgentCreated, error) {
 	var out bridge.AgentCreated
 	err := c.do(ctx, http.MethodPost, c.agent(name, "/tokens"), TokenLifetime{TTL: ttl}, &out)
+	return out, err
+}
+
+// SetTokenLifetime gives an agent's token another lifetime from now; its secret stays.
+func (c *Client) SetTokenLifetime(ctx context.Context, name, ttl string) (bridge.TokenListView, error) {
+	var out bridge.TokenListView
+	err := c.do(ctx, http.MethodPut, "/v1/tokens/"+name+"/lifetime", TokenLifetime{TTL: ttl}, &out)
 	return out, err
 }
 

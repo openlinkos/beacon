@@ -55,7 +55,10 @@ func TestParseTTL(t *testing.T) {
 	if d, err := ParseTTL("90m"); err != nil || d != 90*time.Minute {
 		t.Errorf("90m: %v %v", d, err)
 	}
-	for _, bad := range []string{"d", "-1d", "x"} {
+	if d, err := ParseTTL("never"); err != nil || d != store.NoEnd {
+		t.Errorf("never: %v %v", d, err)
+	}
+	for _, bad := range []string{"d", "-1d", "x", "-1ns", "-1h"} { // -1ns is what NoEnd is
 		if _, err := ParseTTL(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

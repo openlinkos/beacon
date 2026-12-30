@@ -33,11 +33,21 @@ With **All machines, clusters and databases**, the agent reaches whatever you do
 
 A connected agent works when you ask it to. To have it start when an alert fires, add a [self-healing rule](agent-alerts.md#start).
 
+### Two ways to sign in {#sign-in}
+
+The agent and its role are the same either way.
+
+| | Browser sign-in | Token |
+| --- | --- | --- |
+| For | A client on a computer with a browser, or on a website | A bot, or a server without a browser |
+| What to do | Choose the agent and how long on the page that opens. Nothing to copy | Copy it once into the client's MCP settings, as the header `Authorization: Bearer …` |
+| Lasts | 1, 30 or 90 days, or **No end** | 1 to 365 days, or **No end** |
+
+An MCP client that has only the address opens the page by itself. While the token in its header works, no page opens. You end either under **Credentials** on the agent's page, where **Edit** changes how long a token lasts.
+
 ## Connect a hosted chat bot {#hosted}
 
-A chat bot that runs on its provider's servers reaches Beacon over the internet, so Beacon needs a [public HTTPS address](https.md) first.
-
-Choose **Another MCP client**. In the bot's settings, add an MCP server with the **MCP address** as its URL and the **Header** as its request header. Where the bot asks for a token alone, enter the **Token**.
+A bot on its provider's servers reaches Beacon over the internet, so give Beacon a [public HTTPS address](https.md) first. Then choose **Another MCP client**, and enter the **MCP address** and the header in the bot's settings, or the **Token** where it asks for that alone.
 
 ## Change what it may do {#change}
 
@@ -53,17 +63,17 @@ On the agent's page, click **Give access** beside **Vault** and choose a collect
 
 ## Fill in a value for an agent {#inputs}
 
-An agent that sets something up for you may need a password or a webhook address. It asks for it with an input request, and you enter the value on a page of Beacon instead of in the conversation.
+When an agent needs a password or a webhook address to set something up, it sends an input request, and you enter the value on a page of Beacon instead of in the conversation.
 
 1. Open the address the agent gives you. You also find the request under **To handle** on the overview and, when Beacon can send email, in your mailbox.
-2. Check what the request changes and which server the value is sent to. A warning tells you when the agent chose that server, when any agent changed it in the last 7 days, when the connection is not encrypted or not verified, or when the agent can read the value where it is kept.
+2. Check what the request changes and which server the value is sent to. A warning tells you when the agent chose that server, any agent changed it in the last 7 days, the connection is not encrypted or verified, or the agent can read the value where it is kept.
 3. Enter the value and click **Submit values**. To refuse, click **Decline request**. The agent reads your note.
 
-The request is then made with the agent's permissions, and the agent learns whether it worked, never the value. When the value is refused, correct it and submit again, up to five times in all. If the address or anything else shown has changed since you opened the page, nothing is sent and you check it again. A request is open for 7 days.
+The request is made with the agent's permissions, and the agent learns whether it worked, never the value. A refused value can be corrected, up to five times in all. If anything shown has changed since you opened the page, nothing is sent and you check it again. A request is open for 7 days.
 
 ## See what it did {#review}
 
-Open **Bastion › Command records** and choose the agent under **Done by**. Each command unfolds to its output, and **Replay** shows it as it ran. With the same filter, **File transfers** shows the files the agent changed, and **Audits › Audit log** what it did in Beacon, such as adding a monitor.
+Open **Bastion › Command records** and choose the agent under **Done by**. Each command unfolds to its output, and **Replay** shows it as it ran. With the same filter, **File transfers** shows the files the agent changed, and **Audits › Audit log** what it did in Beacon.
 
 To see how it handled one alert, open **Agent runs** on the agent's page. Each run has the reason the agent gave and what it did.
 

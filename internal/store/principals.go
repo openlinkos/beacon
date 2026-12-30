@@ -158,6 +158,10 @@ func earlier(a, b time.Time) time.Time {
 	return a
 }
 
+// EndOf is when a credential of the agent that expires at t stops working: with the agent, at the latest. The zero
+// time is no end, in both.
+func (a Agent) EndOf(t time.Time) time.Time { return earlier(t, a.Ends) }
+
 // Wanted are the scopes its preset asks for, before its owner's role limits them.
 func (a Agent) Wanted() []string {
 	if a.Preset == PresetCustom {
@@ -477,18 +481,16 @@ func (s *Store) updateAgent(name string, tokens bool, change func(*Agent) error,
 
 // moveTokens gives the live tokens of agent that end at from, the agent's end until now, its new end, and
 // returns them: a token given for as long as the agent lasts lasts as long as it does. One that ended stays
-// so, one issued through an OAuth sign-in ends with that at the latest, and none is left without an end.
+// so, one issued through an OAuth sign-in ends with that at the latest, and only one given without an end (NoEnd)
+// is left without one, or lasts longer than MaxTokenTTL.
 func moveTokens(tx kv.Tx, agent string, from, to, now time.Time) ([]Token, error) {
-	if from.IsZero() || to.IsZero() {
+	if from.IsZero() {
 		return nil, nil
-	}
-	if most := now.Add(MaxTokenTTL); to.After(most) {
-		to = most
 	}
 	var out []Token
 	tx.Range(bucketTokens, kv.Range{}, func(_, v []byte) bool {
 		var t Token
-		if json.Unmarshal(v, &t) == nil && t.Agent == agent && t.Expires.Equal(from) && now.Before(t.Expires) {
+		if json.Unmarshal(v, &t) == nil && t.Agent == agent && t.Expires.Equal(from) && !t.Expired(now) && (t.Lifetime == NoEnd || !to.IsZero()) {
 			out = append(out, t)
 		}
 		return true
@@ -496,6 +498,9 @@ func moveTokens(tx kv.Tx, agent string, from, to, now time.Time) ([]Token, error
 	for i := range out {
 		t := &out[i]
 		t.Expires = to
+		if t.Lifetime != NoEnd {
+			t.Expires = earlier(to, now.Add(MaxTokenTTL))
+		}
 		if err := t.withinSignIn(tx, now); err != nil {
 			return nil, err
 		}
@@ -506,9 +511,6 @@ func moveTokens(tx kv.Tx, agent string, from, to, now time.Time) ([]Token, error
 	}
 	return out, nil
 }
-
-// MaxTokenTTL is the longest an agent's token lasts.
-const MaxTokenTTL = 2 * 366 * 24 * time.Hour
 
 // DeleteAgent forgets an agent with every credential it has: its tokens,
 // its OAuth grants and their access tokens. What it did stays on record.
@@ -545,7 +547,7 @@ func (s *Store) RemoveAgent(name string) ([]string, error) {
 	return words, err
 }
 
-// CreateAgentToken gives the agent a new static token for ttl and returns its secret, which is not
+// CreateAgentToken gives the agent a new static token for ttl (NoEnd: without an end) and returns its secret, which is not
 // stored and cannot be shown again. The token is called after the agent (name, name-2, …); what it may
 // do is the agent's, and it never outlasts it.
 func (s *Store) CreateAgentToken(agent string, ttl time.Duration, by string) (string, Token, error) {
@@ -556,8 +558,8 @@ func (s *Store) createAgentToken(agent string, ttl time.Duration, by, cred strin
 	if _, ok := s.Agent(agent); !ok {
 		return "", Token{}, fmt.Errorf("%w: no agent %q", ErrNotFound, agent)
 	}
-	if ttl < time.Hour || ttl > MaxTokenTTL {
-		return "", Token{}, errors.New("a token must expire between 1 hour and 2 years from now")
+	if err := checkTTL(ttl); err != nil {
+		return "", Token{}, err
 	}
 	secret, err := newSecret(TokenPrefix)
 	if err != nil {
@@ -581,7 +583,8 @@ func (s *Store) createAgentToken(agent string, ttl time.Duration, by, cred strin
 		for i := 2; tx.Get(bucketTokens, []byte(name)) != nil; i++ {
 			name = fmt.Sprintf("%s-%d", agent, i)
 		}
-		t = Token{Name: name, Hash: hashToken(secret), Agent: agent, Created: now, CreatedBy: by, Expires: earlier(now.Add(ttl), a.Ends), Lifetime: ttl, Via: grantOf(tx, cred)}
+		t = Token{Name: name, Hash: hashToken(secret), Agent: agent, Created: now, CreatedBy: by, Lifetime: ttl, Via: grantOf(tx, cred)}
+		t.Expires = earlier(t.lasts(now), a.Ends)
 		if a.Ended(now) {
 			return fmt.Errorf("agent %s has ended; give it a later end first", agent)
 		}
@@ -664,7 +667,7 @@ func (s *Store) keyVia(key, fp string) string {
 func (s *Store) keyLive(k SSHKey, p Principal) bool {
 	if id, ok := strings.CutPrefix(k.Via, "grant:"); ok {
 		g, found := s.Grant(id)
-		return found && s.now().Before(g.Expires)
+		return found && !g.Expired(s.now())
 	}
 	return k.Via == "" || s.CredentialLive(k.Via, p)
 }
@@ -874,7 +877,7 @@ type Principal struct {
 	Scopes []string `json:"scopes"`
 	MachineAccess
 	Subject string    `json:"subject,omitempty"`
-	Expires time.Time `json:"expires,omitzero"`
+	Expires time.Time `json:"expires,omitzero"` // none for a person, and for a credential without an end
 	// Lang is the language of who reads the answer, where the request says it; empty: Beacon's own.
 	Lang i18n.Lang `json:"-"`
 
@@ -949,12 +952,12 @@ func (s *Store) CredentialLive(cred string, p Principal) bool {
 	case "token":
 		for _, t := range s.Tokens() {
 			if t.Name == name {
-				return now.Before(t.Expires) && t.Agent == p.Agent
+				return !t.Expired(now) && t.Agent == p.Agent
 			}
 		}
 	case "grant":
 		g, ok := s.Grant(name)
-		return ok && now.Before(g.Expires) && g.Agent == p.Agent
+		return ok && !g.Expired(now) && g.Agent == p.Agent
 	case "kube": // a person's credential for kubectl, by its ID (kube_record.go)
 		return p.Person() && s.kubeCredentialLive(p.User, name)
 	case "connect": // a person's connection token for their own SSH client, by its ID (connect_tokens.go)
@@ -1149,7 +1152,7 @@ func (s *Store) PrincipalWith(key, cred string) (Principal, bool) {
 	now := s.now()
 	_ = s.db.View(func(tx kv.Tx) error {
 		gs := grants(tx, func(g Grant) bool { return g.ID == id })
-		if len(gs) == 0 || !now.Before(gs[0].Expires) || "agent:"+gs[0].Agent != key {
+		if len(gs) == 0 || gs[0].Expired(now) || "agent:"+gs[0].Agent != key {
 			return nil
 		}
 		p, ok = grantPrincipal(tx, gs[0], now)
@@ -1205,20 +1208,25 @@ func (s *Store) TokenPrincipal(t Token) (Principal, bool) {
 }
 
 // AgentPrincipal resolves an agent by name, for its SSH keys and for later checks: it must have a
-// credential that has not expired, and Expires is when the last one does.
+// credential that has not expired, and Expires is when the last one does, none when one of them does not.
 func (s *Store) AgentPrincipal(name string) (Principal, bool) {
 	var p Principal
 	ok := false
 	now := s.now()
+	var last time.Time
+	signsIn, endless := false, false
+	works := func(until time.Time) { // a credential that has not expired, zero: without an end
+		signsIn, endless = true, endless || until.IsZero()
+		if until.After(last) {
+			last = until
+		}
+	}
 	_ = s.db.View(func(tx kv.Tx) error {
 		if p, ok = agentPrincipal(tx, name, now); !ok {
 			return nil
 		}
-		p.Expires = time.Time{}
-		for _, g := range grants(tx, func(g Grant) bool { return g.Agent == name }) {
-			if now.Before(g.Expires) && g.Expires.After(p.Expires) {
-				p.Expires = g.Expires
-			}
+		for _, g := range grants(tx, func(g Grant) bool { return g.Agent == name && !g.Expired(now) }) {
+			works(g.Expires)
 		}
 		return nil
 	})
@@ -1226,14 +1234,17 @@ func (s *Store) AgentPrincipal(name string) (Principal, bool) {
 		return Principal{}, false
 	}
 	for _, t := range s.AgentTokens(name) {
-		if now.Before(t.Expires) && t.Expires.After(p.Expires) {
-			p.Expires = t.Expires
+		if !t.Expired(now) {
+			works(t.Expires)
 		}
 	}
-	if p.Expires.IsZero() {
+	if !signsIn {
 		return Principal{}, false
 	}
-	p.Expires = earlier(p.Expires, p.ends)
+	if endless {
+		last = time.Time{}
+	}
+	p.Expires = earlier(last, p.ends)
 	return p, true
 }
 
@@ -1264,7 +1275,7 @@ func (s *Store) Principal(key string) (Principal, bool) {
 		return s.AgentPrincipal(name)
 	case "token":
 		for _, t := range s.Tokens() {
-			if t.Name == name && t.Agent == "" && s.now().Before(t.Expires) {
+			if t.Name == name && t.Agent == "" && !t.Expired(s.now()) {
 				return s.TokenPrincipal(t)
 			}
 		}

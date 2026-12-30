@@ -204,8 +204,8 @@ func (s *Server) agentConnected(p store.Principal) (bool, error) {
 	now := s.Auth.now()
 	for _, a := range agents {
 		signsIn := len(a.SSHKeys) > 0 ||
-			slices.ContainsFunc(a.Tokens, func(t bridge.AgentTokenView) bool { return t.Expires.After(now) }) ||
-			slices.ContainsFunc(a.Grants, func(g bridge.GrantView) bool { return g.Expires.After(now) })
+			slices.ContainsFunc(a.Tokens, func(t bridge.AgentTokenView) bool { return t.Expires.IsZero() || t.Expires.After(now) }) ||
+			slices.ContainsFunc(a.Grants, func(g bridge.GrantView) bool { return g.Expires.IsZero() || g.Expires.After(now) })
 		if !signsIn {
 			continue
 		}

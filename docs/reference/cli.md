@@ -158,7 +158,7 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon agent role claude-code owner` | Change an agent's [role](permissions.md#presets), up to its owner's. With `owner`, it administers Beacon for you. `-scopes a,b` in place of a role gives it these scopes only |
 | `beacon agent machines claude-code web-1,web-2@72h` | Set the machines an agent may use, each until an end if it has one |
 | `beacon agent until claude-code 90d` | Set when an agent ends, with everything it holds. `never` removes the end |
-| `beacon agent token claude-code -expires 90d` | Print another token for an agent. Its earlier ones keep working |
+| `beacon agent token claude-code -expires 90d` | Print another token for an agent. Its earlier ones keep working. `-expires never` makes one without an end |
 | `beacon agent ssh-key claude-code add @key.pub` | Let a key sign in to SSH as the agent. `remove FINGERPRINT` takes it away |
 | `beacon agent disable claude-code` | Refuse everything an agent holds until `beacon agent enable claude-code` |
 | `beacon agent directory claude-code on` | Let an agent see the [names of everything its owner sees](vault.md#agents), so that it can request it. `off` ends this |
@@ -171,8 +171,9 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 
 | Command | What it does |
 | --- | --- |
-| `beacon token create report -scopes status:read -expires 90d` | Make a token and print it |
+| `beacon token create report -scopes status:read -expires 90d` | Make a token and print it. `-expires never` makes one without an end |
 | `beacon token list` | List the tokens |
+| `beacon token expires claude-code 90d` | Change how long an agent's token lasts from now. `never` removes its end, and the token itself stays the same |
 | `beacon token revoke report` | Delete a token |
 | `beacon token machines report web-1` | Set the machines a token may use |
 | `beacon token ssh-key report add @key.pub` | Let a key sign in to SSH as the token. `remove FINGERPRINT` takes it away |

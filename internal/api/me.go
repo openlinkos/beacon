@@ -240,7 +240,10 @@ func (s *Server) summaryOf(p store.Principal, role string) string {
 	if s.SSH != nil && s.SSH.Paused() {
 		parts = append(parts, "access is paused for everyone")
 	}
-	if !p.Expires.IsZero() {
+	switch {
+	case p.Token != "" && p.Expires.IsZero():
+		parts = append(parts, "this token has no end")
+	case !p.Expires.IsZero():
 		with := "this token works"
 		if p.Grant != "" && p.Token == "" {
 			with = "this sign-in works"

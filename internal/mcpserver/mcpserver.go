@@ -141,12 +141,14 @@ func Handler(b *bridge.Bridge, g SSH, a *api.Auth, log *slog.Logger, opts ...Opt
 		return &auth.TokenInfo{Scopes: p.Scopes, Expiration: p.Expires, UserID: p.Key(), Extra: map[string]any{principalKey: p,
 			runKey: r.Header.Get(store.RunHeader), reasonKey: r.Header.Get(store.ReasonHeader), addressKey: clientOf(a, r), requestKey: r}}, nil
 	}
+	// Check has refused what expired. A token without an end says none, which the library refuses by default with the
+	// 401 that has a client sign in through the browser.
 	var hdl http.Handler
 	if o.metadata == nil {
-		hdl = auth.RequireBearerToken(verify, nil)(h)
+		hdl = auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(h)
 	} else {
 		hdl = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{ResourceMetadataURL: o.metadata(r)})(h).ServeHTTP(w, r)
+			auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{ResourceMetadataURL: o.metadata(r), AllowMissingExpiration: true})(h).ServeHTTP(w, r)
 		})
 	}
 	// The library answers a lockout with 401 and has no 429. The wrapper adds Retry-After to that 401,

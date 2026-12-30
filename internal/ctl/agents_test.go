@@ -151,6 +151,33 @@ func TestAgentCredentialsOverTheSocket(t *testing.T) {
 		t.Error("a token for no agent")
 	}
 
+	// without an end, and with one again: the token stays, and so does its secret
+	forever, err := c.NewAgentToken(ctx, "helper", "never")
+	if err != nil || !forever.Token.Expires.IsZero() || forever.Token.Lifetime != "never" || !recorded(e, "agent_token", forever.Token.Name, "helper without an end") {
+		t.Fatalf("a token without an end: %+v %v", forever.Token, err)
+	}
+	for _, step := range []struct {
+		ttl, detail string
+		endless     bool
+	}{{"90d", "without an end -> expires ", false}, {"never", " -> without an end", true}} {
+		tok, err := c.SetTokenLifetime(ctx, forever.Token.Name, step.ttl)
+		if err != nil || tok.Lifetime != step.ttl || tok.Expires.IsZero() != step.endless || tok.Expired || !recorded(e, "token_lifetime", forever.Token.Name, step.detail) {
+			t.Errorf("changed to %s: %+v %v", step.ttl, tok, err)
+		}
+		if p, ok := e.Store.Authenticate(forever.Secret); !ok || p.Token != forever.Token.Name || p.Expires.IsZero() != step.endless {
+			t.Errorf("the secret after %s: %+v %v", step.ttl, p, ok)
+		}
+	}
+	list, err := c.Tokens(ctx)
+	if i := slices.IndexFunc(list, func(x TokenInfo) bool { return x.Name == forever.Token.Name }); err != nil || i < 0 || !list[i].Expires.IsZero() || list[i].Lifetime != "never" {
+		t.Errorf("the list: %+v %v", list, err)
+	}
+	for name, ttl := range map[string]string{forever.Token.Name: "1m", "nobody": "never"} {
+		if _, err := c.SetTokenLifetime(ctx, name, ttl); err == nil {
+			t.Errorf("%s for %s", ttl, name)
+		}
+	}
+
 	k, err := c.AddAgentSSHKey(ctx, "helper", string(ssh.MarshalAuthorizedKey(testutil.Signer(t).PublicKey())))
 	if err != nil || !strings.HasPrefix(k.Fingerprint, "SHA256:") || !recorded(e, "ssh_key_add", "alice / helper", k.Fingerprint) {
 		t.Fatalf("a key: %+v %v", k, err)

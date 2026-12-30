@@ -9,9 +9,9 @@ import type { Collection, Grant, GrantMode } from '../vault/shared'
 import type { Callback } from './activity-callback'
 
 export type Key = { key: string; fingerprint: string; comment?: string; added?: string; via?: string }
-export type AgentToken = { name: string; created: string; expires: string; lifetime: string; renewed?: string }
+export type AgentToken = { name: string; created: string; expires?: string; lifetime: string; renewed?: string }
 // SignIn is a client signed in as the agent through the browser. One that is limited keeps to less than the agent.
-export type SignIn = { id: string; client: string; preset: string; limited?: boolean; machine_access: string; everything?: boolean; machines?: string[]; created: string; last_used?: string; expires: string }
+export type SignIn = { id: string; client: string; preset: string; limited?: boolean; machine_access: string; everything?: boolean; machines?: string[]; created: string; last_used?: string; expires?: string }
 export type Agent = {
   name: string; display_name?: string; owner: string; actor: string; preset: string; wanted: string[]; scopes: string[]
   machine_access: string; everything?: boolean; machines?: string[]; machine_summary: string
@@ -152,6 +152,9 @@ export function usePlaces(own: boolean, on = true): Place[] {
 export const openPlace = (agent: string, place: Place, mode: GrantMode, until: string) => api.post<Grant>('/vault/grants', { ...place.body, agent, mode, until })
 
 export const lasting = (days: number) => new Date(Date.now() + days * 86400_000).toISOString()
+
+// lifetime is how long a token lasts, as the API takes it, of what DaysSelect chose.
+export const lifetime = (days: number) => days ? `${days}d` : 'never'
 
 // DaysSelect is for how long: days, or 0 for no end where that is offered.
 export function DaysSelect({ id, value, endless, onChange }: { id: string; value: number; endless?: boolean; onChange: (days: number) => void }) {

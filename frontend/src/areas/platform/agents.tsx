@@ -13,14 +13,14 @@ import { href, Link, navigate, useFormLink } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { accessOf, machineAccessText, scopesText } from '../../lib/words'
 import { localInput } from '../../lib/zone'
-import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Modal, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
+import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, Modal, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
 import type { Column } from '../../ui'
 import { grantHelp, grantLabel, modes, usePassword } from '../vault/shared'
 import type { Grant, GrantMode } from '../vault/shared'
 import { AccessRequestTable, useAccessRequests } from './access-requests'
 import { KeyDialog } from './account'
 import { CallbackFact } from './activity-callback'
-import { ConnectAgent, ConnectClient, NewToken } from './agents-connect'
+import { ConnectAgent, ConnectClient, EditToken, NewToken } from './agents-connect'
 import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, noneChosen, openPlace, useAgentRole, usePlaces, visibility, VisibilityField } from './agents-parts'
 import type { Agent, Person, Reach, SignIn } from './agents-parts'
 import { auditText } from './audit-words'
@@ -320,7 +320,9 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const roleOf = useAgentRole()
   const [confirm, confirmDialog] = useConfirm()
   const [form, toggleForm, closeForm] = useOpen<Part | 'vault' | 'connect' | 'token' | 'key' | 'enable'>()
+  const [tokenOpen, toggleToken, closeToken] = useOpen<string>() // the name of the token whose expiry is edited
   const edited = parts.find(p => p === form)
+  const token = agent.tokens?.find(tk => tk.name === tokenOpen)
   const path = '/agents/' + encodeURIComponent(agent.name)
   const others = useCan('machines:write') && me.kind === 'person' // who may ask what somebody else's access comes to
   const people = useCan('accounts:write') && me.kind !== 'agent'
@@ -394,14 +396,19 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           columns={[
             { key: 'name', header: t('Token'), primary: true, render: tk => <Mono>{tk.name}</Mono> },
             { key: 'created', header: t('Created'), render: tk => format.date(tk.created), phone: false },
-            { key: 'expires', header: t('Expires'), render: tk => <time title={format.dateTime(tk.expires)}>{format.relative(tk.expires)}</time> },
+            { key: 'expires', header: t('Expires'), render: tk => tk.expires ? <time title={format.dateTime(tk.expires)}>{format.relative(tk.expires)}</time> : t('No end') },
             { key: 'renewed', header: t('Renewed'), render: tk => tk.renewed ? format.relative(tk.renewed) : '—', phone: false },
             {
-              key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '110px', render: tk => (
-                <button type="button" className="button btn-sm danger" onClick={() => confirm({
-                  title: t('Revoke {name}?', { name: tk.name }), consequence: t('Requests with it are refused from now on and what it has open on machines closes.'), confirmLabel: t('Revoke token'),
-                  run: () => run(() => api.del('/tokens/' + encodeURIComponent(tk.name)), t('{name} revoked', { name: tk.name })),
-                })}>{t('Revoke')}</button>
+              key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '56px', render: tk => (
+                <Menu label={t('Actions for {name}', { name: tk.name })} items={[
+                  ...(tk.expires && Date.parse(tk.expires) <= Date.now() ? [] : [{ label: t('Edit'), icon: 'edit', onSelect: () => toggleToken(tk.name) }]),
+                  {
+                    label: t('Revoke'), icon: 'trash', danger: true, onSelect: () => confirm({
+                      title: t('Revoke {name}?', { name: tk.name }), consequence: t('Requests with it are refused from now on and what it has open on machines closes.'), confirmLabel: t('Revoke token'),
+                      run: () => run(() => api.del('/tokens/' + encodeURIComponent(tk.name)), t('{name} revoked', { name: tk.name })),
+                    }),
+                  },
+                ]} />
               ),
             },
           ]}
@@ -414,7 +421,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
             { key: 'client', header: t('Client'), primary: true },
             ...(agent.grants?.some(g => g.limited) ? [{ key: 'limited', header: t('Allowed'), value: g => g.limited ? limits(g) : roleOf(agent.preset) } as Column<SignIn>] : []),
             { key: 'last_used', header: t('Last used'), render: g => g.last_used ? format.relative(g.last_used) : '—' },
-            { key: 'expires', header: t('Expires'), phone: false, render: g => <time title={format.dateTime(g.expires)}>{format.relative(g.expires)}</time> },
+            { key: 'expires', header: t('Expires'), phone: false, render: g => g.expires ? <time title={format.dateTime(g.expires)}>{format.relative(g.expires)}</time> : t('No end') },
             {
               key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '110px', render: g => (
                 <button type="button" className="button btn-sm danger" onClick={() => confirm({
@@ -484,6 +491,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
       {form === 'enable' && <EnableAgent agent={agent.name} onClose={closeForm} onEnabled={() => { closeForm(); onChanged() }} />}
       {form === 'connect' && <ConnectClient agent={agent.name} onClose={closeForm} onMade={onChanged} />}
       {form === 'token' && <NewToken agent={agent.name} onClose={closeForm} onMade={onChanged} />}
+      {token && <EditToken token={token} onClose={closeToken} onSaved={() => { closeToken(); onChanged() }} />}
       {form === 'key' && <KeyDialog path={path + '/ssh-keys'} onClose={closeForm} onAdded={() => { closeForm(); onChanged() }} />}
       {confirmDialog}
     </>

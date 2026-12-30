@@ -6,8 +6,8 @@
 //	beacon config recipients list|set|remove
 //	beacon setup | user list|invite|withdraw|disable|enable|role|reset|sign-out|remove|group
 //	beacon agent add|list|role|machines|until|token|ssh-key|disable|enable|remove
-//	beacon token create NAME -scopes a,b [-expires 365d] [-ssh-key KEY|@FILE] [-machines all|a,b]
-//	beacon token list | token revoke NAME
+//	beacon token create NAME -scopes a,b [-expires 365d|never] [-ssh-key KEY|@FILE] [-machines all|a,b]
+//	beacon token list | token expires NAME 365d|never | token revoke NAME
 //	beacon token ssh-key NAME add KEY|@FILE | remove FINGERPRINT; token machines NAME a,b|all
 //	beacon machine add NAME HOST[:PORT]|connector | machine connector NAME -key KEY | machine list | machine remove NAME | machine ca
 //	beacon ssh pause | ssh resume | ssh status
@@ -109,8 +109,8 @@ func usage(w io.Writer) {
   beacon user remove NAME                     delete someone for good, with their agents and their personal vault
   beacon user group list | add NAME [-description TEXT] | remove NAME | put NAME USER… | take NAME USER…
                                               the groups access rules and the vault's collections name
-  beacon agent add NAME -owner USER [-role oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
-         [-until END]
+  beacon agent add NAME -owner USER [-role oncall] [-machines all|a,b] [-expires 365d|never]
+         [-ssh-key KEY|@FILE] [-until END]
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
   beacon agent role NAME ROLE | agent role NAME -scopes a,b
@@ -119,7 +119,8 @@ func usage(w io.Writer) {
   beacon agent machines NAME all|a,b|none     the machines an agent reaches; all: every machine, cluster
                                               and database its owner does, later ones included
   beacon agent until NAME END|never           when an agent ends, with every credential it has (72h, 2026-12-31)
-  beacon agent token NAME [-expires 365d]     another token for it, when its own is lost or ends
+  beacon agent token NAME [-expires 365d|never]
+                                              another token for it, when its own is lost or ends
   beacon agent ssh-key NAME add KEY|@FILE | agent ssh-key NAME remove FINGERPRINT
   beacon agent disable NAME | agent enable NAME
                                               refuse every credential of an agent, and end what it has open
@@ -127,10 +128,11 @@ func usage(w io.Writer) {
   beacon agent callback NAME -url URL         tell an agent what people and agents do, as it is recorded
   beacon token claim NAME -owner USER [-agent NAME] [-role R]
                                               make a legacy token an agent of USER
-  beacon token create NAME -scopes status:read,alerts:write [-expires 365d]
+  beacon token create NAME -scopes status:read,alerts:write [-expires 365d|never]
          [-ssh-key KEY|@FILE] [-machines all|a,b]
                                               keys for the SSH channel; the machines it reaches (none by default)
   beacon token list
+  beacon token expires NAME 365d|never        how long an agent's token lasts from now; its secret stays
   beacon token revoke NAME
   beacon token ssh-key NAME add KEY|@FILE | token ssh-key NAME remove FINGERPRINT
   beacon token machines NAME all|a,b|none     all: every machine, cluster and database, later ones
@@ -457,7 +459,9 @@ func serve(args []string, stderr io.Writer) int {
 	m.Register("beacon_token_expiry_timestamp_seconds", "When an API or gateway token expires", "gauge", func() []metrics.Sample {
 		var out []metrics.Sample
 		for _, t := range st.Tokens() {
-			out = append(out, metrics.Sample{Labels: metrics.Labels("token", t.Name, "subject", t.Subject), Value: float64(t.Expires.Unix())})
+			if !t.Endless() { // which has no time to give
+				out = append(out, metrics.Sample{Labels: metrics.Labels("token", t.Name, "subject", t.Subject), Value: float64(t.Expires.Unix())})
+			}
 		}
 		return out
 	})
@@ -1357,13 +1361,13 @@ func token(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "create":
 		if len(args) < 2 || strings.HasPrefix(args[1], "-") {
-			fmt.Fprintln(stderr, "token create NAME -scopes a,b [-expires 365d]")
+			fmt.Fprintln(stderr, "token create NAME -scopes a,b [-expires 365d|never]")
 			return 2
 		}
 		fs := flag.NewFlagSet("token create", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		scopes := fs.String("scopes", "status:read", "comma-separated scopes: "+strings.Join(store.Scopes, ", "))
-		expires := fs.String("expires", "365d", "lifetime, such as 90d or 720h")
+		expires := fs.String("expires", "365d", "lifetime, such as 90d or 720h, or never")
 		sshKey := fs.String("ssh-key", "", "a public key for the SSH channel (an authorized_keys line), or @FILE")
 		machines := fs.String("machines", "", "the machines the token reaches: all (clusters and databases too), or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
 		if err := fs.Parse(args[2:]); err != nil {
@@ -1390,7 +1394,7 @@ func token(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		fmt.Fprintf(stderr, "token %s created with %s, expires %s. The secret is shown only now:\n", out.Token.Name, strings.Join(out.Token.Scopes, ","), out.Token.Expires.Format(time.DateOnly))
+		fmt.Fprintf(stderr, "token %s created with %s, %s. The secret is shown only now:\n", out.Token.Name, strings.Join(out.Token.Scopes, ","), expiresWords(out.Token.Expires))
 		fmt.Fprintln(stdout, out.Secret)
 		return 0
 	case "list":
@@ -1414,7 +1418,7 @@ func token(args []string, stdout, stderr io.Writer) int {
 			if t.Agent != "" {
 				scopes, machines = "agent "+t.Agent+"'s", "agent "+t.Agent+"'s"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.Name, scopes, machines, t.Expires.Format(time.DateOnly), t.Lifetime, renewed, t.CreatedBy)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.Name, scopes, machines, expiryColumn(t.Expires), t.Lifetime, renewed, t.CreatedBy)
 		}
 		_ = tw.Flush()
 		return 0
@@ -1422,6 +1426,8 @@ func token(args []string, stdout, stderr io.Writer) int {
 		return tokenSSH(args, stdout, stderr)
 	case "claim":
 		return tokenClaim(args[1:], stdout, stderr)
+	case "expires":
+		return tokenExpires(args[1:], stdout, stderr)
 	case "revoke":
 		if len(args) != 2 {
 			fmt.Fprintln(stderr, "token revoke NAME")

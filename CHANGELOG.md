@@ -2,18 +2,21 @@
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.78 (2026-12-31)
+
 #### New
 
 - A Feishu alert card is now a list of short lines: when the alert started, what it is about, who is handling it and how self-healing jobs went, and a description while the alert fires. Acknowledging and silencing are in one list, **Handle**, and cards sent before still work. Notes and deliveries to HTTP callbacks and GitHub workflows are on the alert's page.
+- Give an agent a display name in any script, when you connect it or later on its page. Alerts, cards, chat messages and records show it, and the agent signs in with the same name as before.
+- An agent's token or browser sign-in can be given without an end: choose **No end** under **Valid for** or on the page in the browser. **Edit** in a token's menu changes how long it lasts, and the token itself stays the same.
 
 #### Fixed
 
 - **Open alert** on the card of a resolved alert opens the alert without a sign-in, as it does while the alert fires. So does the link in the message a Feishu group bot sends when an alert resolves.
-- Give an agent a display name in any script, when you connect it or later on its page. Alerts, cards, chat messages and records show it, and the agent signs in with the same name as before.
 - Signing in from some websites, such as Cursor on the web, no longer stops on the page where you press **Allow**. The browser returns to the website.
 - That page is shorter. It says whether a website or a program on this computer signs in, lists each agent on one line, and shows what a role may do once you choose it.
-
-## 0.3.0
 
 ### rc.77 (2026-12-30)
 

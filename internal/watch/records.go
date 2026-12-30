@@ -418,8 +418,8 @@ const (
 )
 
 // allowedRe reads what the record of an OAuth sign-in ends with: the agent's role, what it reaches and until
-// when. The client's name before it is whatever the client says.
-var allowedRe = regexp.MustCompile(`^.* ([a-z]+) (?:every machine|everything|all|none|named .*) until [0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+// when, or that it has no end. The client's name before it is whatever the client says.
+var allowedRe = regexp.MustCompile(`^.* ([a-z]+) (?:every machine|everything|all|none|named .*) (?:until [0-9]{4}-[0-9]{2}-[0-9]{2}|without an end)$`)
 
 // roleChange reads one of roleChanges as the bridge writes them (people.go, account_security.go): whom it is about,
 // what it says of the owner role and, when it gives it, to whom and by whom. Agents are those there are, with whose
@@ -464,7 +464,7 @@ func roleChange(e store.AuditEntry, agents map[string]string) (k string, g given
 		whose, called, _ := strings.Cut(name, "\x00")
 		g.Name = whose + " / " + called
 		return "agent:" + called, g, of(role == store.PresetOwner, roleHeld)
-	case "oauth_allow": // CLIENT ROLE REACH until DATE
+	case "oauth_allow": // CLIENT ROLE REACH until DATE, or without an end
 		m := allowedRe.FindStringSubmatch(e.Detail)
 		if m == nil {
 			return agent, g, roleOther

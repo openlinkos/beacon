@@ -199,8 +199,11 @@ const wordings: [string, string[], Say][] = [
   // tokens and agents
   ['ctl: create_token', ['{scopes}; machines {access}'], (v, w) => wide(v.scopes.split(',').map(w.scope).join(', '), access(v.access, w))],
   ['ctl: token_machines', ['{a} -> {b}'], (v, w) => access(v.a, w) + ' → ' + access(v.b, w)],
-  ['bridge: token_renew', ['expires {time}; the old secret works until {until}'], (v, w) => wide(w.t('Until {when}', { when: v.time }), w.t('the old one until {when}', { when: v.until }))],
-  ['bridge: agent_token', ['{agent} expires {time}'], (v, w) => w.t('Until {when}', { when: v.time })],
+  ['bridge: token_renew', ['{held}; the old secret works until {until}'], (v, w) => wide(part('.expiry', v.held, w), w.t('the old one until {when}', { when: v.until }))],
+  ['bridge: token_lifetime', ['{a} -> {b}'], (v, w) => part('.expiry', v.a, w) + ' → ' + part('.expiry', v.b, w)],
+  ['bridge: agent_token', ['{agent} {held}'], (v, w) => part('.expiry', v.held, w)],
+  ['bridge: .expiry', ['expires {time}'], (v, w) => w.t('Until {when}', { when: v.time })],
+  ['bridge: .expiry', ['without an end'], msg('No end')],
   // of a request for a value: what it does by its call, which GET /audit names in the reader's language
   ['api: input_request', ['{text}: {what}', '?; asks {name}'], (v, w) => ({ name: v.text, detail: v.name ? w.t('{name} is asked', v) : '' })],
   ['api: input_request', ['{text}; asks {name}'], (v, w) => ({ name: v.text, detail: w.t('{name} is asked', v) })], // for a personal vault
@@ -221,6 +224,7 @@ const wordings: [string, string[], Say][] = [
   ['bridge: .agent', ['{preset} {scopes} {access}'], (v, w) => wide(w.role(v.preset), v.scopes.split(',').map(w.scope).join(', '), access(v.access, w))],
   ['bridge: .agent', ['{preset} {access}'], (v, w) => wide(w.role(v.preset), access(v.access, w))],
   ['bridge: oauth_allow', ['{app} {preset} {access} until {time}'], (v, w) => wide(v.app, w.role(v.preset), access(v.access, w), w.t('Until {when}', { when: v.time }))],
+  ['bridge: oauth_allow', ['{app} {preset} {access} without an end'], (v, w) => wide(v.app, w.role(v.preset), access(v.access, w), w.t('No end'))],
   ['store: machine_access_migrate', ['the sign-in of {app} follows its agent; it was allowed {preset} {access}'], (v, w) => wide(v.app, w.t('No longer kept to {what}', { what: wide(w.role(v.preset), access(v.access, w)) }))],
   ['bridge: oauth_replay', ['{app} {code}'], v => v.app],
   ['bridge: token_claim', ['{owner} / {agent} {preset}'], (v, w) => wide(v.owner + ' / ' + v.agent, w.role(v.preset))],
