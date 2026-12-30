@@ -503,12 +503,17 @@ export function afterDoubleClick(fn: () => void) {
   window.setTimeout(fn, 500)
 }
 
-// useCheckedToast says in a toast what a check on demand found.
-export function useCheckedToast() {
+// useChecked says what a check on demand found, with the tone it has; useCheckedToast says it in a toast.
+export function useChecked() {
   const { t } = useI18n()
   const { locations } = useLocations()
-  return (out: Checked, upsideDown?: boolean) => toast(...checked(t, out,
-    r => reasonText(t, r.reason, r.http_status && r.reason === 'http_status' ? { seen: String(r.http_status) } : r), l => locationName(locations, l), upsideDown))
+  return (out: Checked, upsideDown?: boolean) => checked(t, out,
+    r => reasonText(t, r.reason, r.http_status && r.reason === 'http_status' ? { seen: String(r.http_status) } : r), l => locationName(locations, l), upsideDown)
+}
+
+export function useCheckedToast() {
+  const said = useChecked()
+  return (out: Checked, upsideDown?: boolean) => toast(...said(out, upsideDown))
 }
 
 // providerWords name the kinds of notification channel, as the channels' page and a monitor's form say them.

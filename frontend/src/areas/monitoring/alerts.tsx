@@ -2,27 +2,32 @@
 // numbers over the list choose (?view=), acknowledged or silenced one by one or several at once; and each alert's own
 // page (/alerts/ID, or an earlier incident of it, /alerts/ID/episodes/EPISODE). The page is for whoever the alert
 // woke, on a phone as well: why it fires and since when, on which machine, who has it, what helped last time, what
-// can be done now with the related alerts, then its timeline, and the records last (what the browsers saw, the
-// healing rules' runs, who was notified). What each location sees is on its monitor's page. The silences that cover
-// no alert now are under the silenced ones (silences.tsx). REST: /alerts, /alerts/{id}, /alerts/bulk, /silences,
+// can be done now with the related alerts, then its response record, and what else is known of it last (the changes
+// before it, what the browsers saw, the healing rules' runs, their agents' sessions, who was notified). Each thing is
+// on the page once: what people wrote is in the record, and what has a list here is not in the record too
+// (ownLists). What each location sees is on its monitor's page. The silences that cover no alert now are under the
+// silenced ones (silences.tsx). REST: /alerts, /alerts/{id}, /alerts/{id}/export, /alerts/bulk, /silences,
 // /probe-now, /audit.
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, ApiError, errorText, refresh, useResource } from '../../lib/api'
+import { api, ApiError, apiURL, csrf, ensureOK, errorText, refresh, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { fullURL, href, Link, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { viaText } from '../../lib/words'
-import { Card, Counts, DataTable, Dialog, EmptyState, Field, Glide, Mark, Modal, ObjectPage, PageHeader, SkeletonRows, Who, WhoLink, copyText, shut, toast, useConfirm, useOpen } from '../../ui'
+import { Card, Counts, DataTable, Dialog, EmptyState, Field, Mark, Modal, Moment, ObjectPage, PageHeader, SkeletonRows, Who, WhoLink, copyText, saveFile, shut, toast, useConfirm, useOpen } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
-import { ExportBundle, TimelineView } from '../platform/timeline'
-import { HealingRuns, jobEventText, RunJob } from './alert-job'
+import { Target, useEngines } from '../access/marks'
+import { kindText } from '../access/sessions'
+import { changeSummary } from '../platform/changes'
+import type { Change } from '../platform/changes'
+import { HealingRuns, RunJob } from './alert-job'
 import type { HealingCall } from './alert-job'
 import type { Checked } from './checked'
 import { NotifyRecords } from './alert-notices'
 import { ExpiryModal } from './expiry'
-import { afterDoubleClick, locationName, reasonText, RowName, Screenshots, SeverityPill, severityWords, useCheckedToast, useLocations } from './shared'
+import { afterDoubleClick, locationName, reasonText, RowName, Screenshots, SeverityPill, severityWords, useChecked, useCheckedToast, useLocations } from './shared'
 import type { Facts, MonitorItem, MonitorList, Screenshot } from './shared'
 import { Silences, useStandingSilences } from './silences'
 import type { Silence } from './silences'
@@ -64,7 +69,7 @@ type Outcome = {
   passing_check?: Verification
   related_sessions?: string[]
   agent_deliveries?: {
-    hook: string; hook_name?: string; event: string; status: string; queued_at?: string; done_at?: string
+    id?: string; hook: string; hook_name?: string; event: string; status: string; queued_at?: string; done_at?: string
     saved_job?: string; job_name?: string; machines?: string[]; by?: string; job?: string; reason?: string
     run?: { status: string; exit_code?: number; at: string; by: string; via: string }
   }[]
@@ -89,10 +94,17 @@ type ProbeResult = {
   last_seen?: string
 }
 
-type TimelineEvent = {
-  at: string; kind: string; by?: string; via?: string; text?: string; result?: string; exit?: number
-  rule?: string; rule_name?: string; target_name?: string; machines?: string[]; failure_reason?: string; job?: string // a saved job's run
+// One entry of an alert's response record: what happened to the alert itself.
+type RecordEvent = {
+  at: string; kind: string; by?: string; via?: string; text?: string; reason?: string
+  type?: string // what kind of actor acknowledged it
+  from?: string; result?: string // the severity before and after; whose acknowledgement another took over
+  until?: string // when a silence ends
+  probes?: { location: string; status: string; reason?: string; http_status?: number }[] // what a check on demand found
 }
+
+// A session of an agent the alert called: its run is the alert's.
+type AgentSession = { id: string; agent: string; machine: string; kind: string; command?: string; started: string; exit?: number }
 
 // A note left in an earlier incident of the alert, whose page is there while Beacon keeps it (episode).
 type EarlierNote = { by: string; via: string; at: string; text: string; episode?: string }
@@ -111,7 +123,11 @@ type Detail = {
     probes: { results: ProbeResult[] }
     screenshots?: Screenshot[]
     related: Related[]
+    changes_before: Change[]
+    done: { sessions: AgentSession[] }
   }
+  record: RecordEvent[] // the oldest first
+  record_truncated?: boolean // with more before these
   silences: Silence[]
   outcomes: Outcome[]
   machines: string[]
@@ -131,13 +147,16 @@ export function isOwnAlert(a: { labels?: Record<string, string> }): boolean {
   return monitorAlerts.includes(a.labels?.alertname ?? '')
 }
 
-// What each kind of timeline event is called.
-const timelineKinds: Record<string, string> = {
+// What each kind of entry of the response record is called.
+const recordKinds: Record<string, string> = {
   started: msg('Started'), resolved: msg('Resolved'), acknowledged: msg('Acknowledged'), note: msg('Note'),
   silenced: msg('Silenced'), silence_ended: msg('Silence ended'), severity_raised: msg('Severity raised'), alert_added: msg('Alert added'), probe_now: msg('Checked again'),
-  session: msg('Session'), command: msg('Command'), change: msg('Deployed change'), heartbeat: msg('Heartbeat'),
-  agent: msg('Healing rule'), agent_run: msg('Agent run'), notified: msg('People notified'), job: msg('Run job'),
+  agent: msg('Healing rule'),
 }
+
+// ownLists are the kinds of entry that have a list of their own on the page, with more of each: Self-healing and the
+// notification record.
+const ownLists = ['agent', 'agent_run', 'job', 'notified', 'buzzed', 'pushover', 'notification']
 
 // episodeOf is the episode an outcome's ID names: its last part (group-episode).
 function episodeOf(o: Outcome): string {
@@ -152,12 +171,10 @@ function episodeEnd(a: Alert, o: Outcome, outcomes: Outcome[]): string | undefin
   return later.sort((x, y) => Date.parse(x) - Date.parse(y))[0]
 }
 
-// episodeTimeline puts together what Beacon kept of an earlier episode: its outcome (start, the agents
-// woken and what they reported, recovery) and the audit log's entries for the alert over its time
-// (acknowledgements, notes, silences, checks and notifications).
-function episodeTimeline(o: Outcome, entries: AuditEntry[]): TimelineEvent[] {
-  const events: TimelineEvent[] = [{ at: o.started_at, kind: 'started' }]
-  const deliveries = o.agent_deliveries ?? []
+// earlierRecord is the response record of an earlier episode, from what Beacon kept of it: when it started and
+// resolved, and the audit log's entries for the alert over its time (acknowledgements, notes, silences and checks).
+function earlierRecord(o: Outcome, entries: AuditEntry[]): RecordEvent[] {
+  const events: RecordEvent[] = [{ at: o.started_at, kind: 'started' }]
   for (const e of entries) {
     const base = { at: e.time, by: e.actor, via: e.via }
     switch (e.action) {
@@ -165,23 +182,16 @@ function episodeTimeline(o: Outcome, entries: AuditEntry[]): TimelineEvent[] {
       case 'add_note': events.push({ ...base, kind: 'note', text: e.detail }); break
       case 'silence': events.push({ ...base, kind: 'silenced', text: e.detail?.replace(/^[\dhms.]+: /, '') }); break // without how long it was made for
       case 'probe_now': events.push({ ...base, kind: 'probe_now' }); break
-      case 'notify_people': if (e.detail === 'ok') events.push({ at: e.time, kind: 'notified', via: e.via }); break
-      case 'wake_agent': if (deliveries.length === 0) events.push({ at: e.time, kind: 'agent', text: e.detail }); break // older outcomes keep no deliveries
+      case 'wake_agent': if (!o.agent_deliveries?.length) events.push({ at: e.time, kind: 'agent', text: e.detail }); break // older outcomes keep no calls (earlierCalls)
     }
-  }
-  for (const d of deliveries) {
-    if (d.saved_job || d.status === 'refused') {
-      events.push({
-        at: d.queued_at || d.done_at || o.started_at, kind: 'job', rule: d.hook_name || d.hook || undefined, by: d.by, target_name: d.job_name, result: d.status,
-        machines: d.machines, failure_reason: d.reason, job: d.job,
-      })
-      continue
-    }
-    events.push({ at: d.done_at || d.queued_at || o.started_at, kind: 'agent', by: d.hook_name || d.hook, result: d.status })
-    if (d.run) events.push({ at: d.run.at, kind: 'agent_run', by: d.hook_name || d.hook, via: d.run.via, result: d.run.status, exit: d.run.exit_code })
   }
   events.push({ at: o.resolved_at, kind: 'resolved' })
   return events.sort((x, y) => Date.parse(x.at) - Date.parse(y.at))
+}
+
+// earlierCalls are what self-healing did about an earlier episode, as its outcome kept it.
+function earlierCalls(o: Outcome): HealingCall[] {
+  return (o.agent_deliveries ?? []).map((d, i) => ({ ...d, kind: d.saved_job ? 'job' : 'webhook', delivery: d.id || String(i), at: d.queued_at || d.done_at || o.started_at }))
 }
 
 const views = ['firing', 'unacknowledged', 'silenced', 'resolved'] as const
@@ -477,7 +487,6 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   // A person takes over an alert someone else holds: an agent, a token, a phone or another person.
   const canTakeOver = canWrite && firing && me.kind === 'person' && a.ack !== undefined && !(personsAck(a.ack) && a.ack.by === me.name)
   const silence = activeSilence(a)
-  const silenceWhy = silence && d.data.silences.find(s => s.id === silence.id)?.comment
   // The other silences that cover the alert, such as one made by labels for several alerts.
   const otherSilences = d.data.silences.filter(s => s.id !== silence?.id && s.status.state !== 'expired')
 
@@ -562,6 +571,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const machines = d.data.machines ?? []
   const last = d.data.last_note
   const about = d.data.monitor_description
+  const { changes_before: changes, done: { sessions } } = evidence
 
   // On a wide window what happened is on the left and what the alert is on the right; on a phone the parts are in
   // one column, in the order they are needed (monitoring.css, .alert-part).
@@ -577,10 +587,15 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
           </div>
         )}
         <div className="alert-part" data-part="past">
-          <AlertTimeline alert={a} />
+          <Card title={t('Response record')} actions={<ExportAlert id={a.id} />}>
+            {d.data!.record_truncated && <p className="muted-text">{t('Older entries are not shown.')}</p>}
+            <ResponseRecord events={d.data!.record.filter(e => !ownLists.includes(e.kind))} upside={upside} />
+          </Card>
+          {changes.length > 0 && <ChangesBefore changes={changes} />}
           {failures.length > 0 && <Card title={t('What the browser saw')}><Screenshots shots={failures} locations={locations} /></Card>}
           {!mon.loading && !mon.data && evidence.probes.results.length > 0 && <ProbeResults results={evidence.probes.results} />}
           {!!a.agents?.length && <Card title={t('Self-healing')}><HealingRuns calls={a.agents} /></Card>}
+          {sessions.length > 0 && <AgentSessions alert={a} sessions={sessions} />}
           <NotifyRecords id={a.id} episode={a.episode} firing={firing} />
         </div>
       </div>
@@ -608,8 +623,6 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
                   <dt>{t('Acknowledged')}</dt>
                   <dd>
                     <span className="mon-who"><Who name={a.ack.by} kind={whoKind(a.ack.kind)} /><small title={viaText(t, a.ack.via)}>{format.dateTime(a.ack.at)}</small></span>
-                    {a.ack.from && <small className="muted-text">{t('took over from {who}', { who: a.ack.from })}</small>}
-                    {a.ack.note && <p className="mon-said pre-wrap">{a.ack.note}</p>}
                   </dd>
                 </div>
               )}
@@ -696,7 +709,6 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
                 ? t('Silenced by {who} until {when}', { who: silence.by, when: format.dateTime(silence.until) })
                 : t('Agent silence from {who} until {when}', { who: silence.by, when: format.dateTime(silence.until) })}
             </p>
-            {silenceWhy && <p className="pre-wrap">{silenceWhy}</p>}
             {!silence.person && <p>{t('People are still notified.')}</p>}
           </div>
           {canWrite && <button type="button" className="button btn-sm" disabled={busy} onClick={() => endSilence(silence.id, silence.person)}>{t('End silence')}</button>}
@@ -774,16 +786,7 @@ function ProbeResults({ results }: { results: ProbeResult[] }) {
   )
 }
 
-// around is the time of an incident with half an hour on either side, as the timeline of everything takes it: at
-// most a week.
-function around(from: string, to?: string): string {
-  const start = Date.parse(from) - 30 * 60_000
-  const end = Math.min(to ? Date.parse(to) + 30 * 60_000 : Date.now(), start + 7 * 24 * 3600_000)
-  const at = (n: number) => new Date(n).toISOString().replace(/\.\d{3}Z$/, 'Z')
-  return '/timeline?' + new URLSearchParams({ from: at(start), to: at(end) }).toString()
-}
-
-// NoteForm adds a note to the alert, which its timeline then shows. The text stays when it could not be added.
+// NoteForm adds a note to the alert, which its record then shows. The text stays when it could not be added.
 function NoteForm({ publishes, onAdd }: { publishes: boolean; onAdd: (text: string) => Promise<boolean> }) {
   const { t } = useI18n()
   const [note, setNote] = useState('')
@@ -807,25 +810,111 @@ function NoteForm({ publishes, onAdd }: { publishes: boolean; onAdd: (text: stri
   )
 }
 
-// AlertTimeline is what happened to the alert, its notes among it, or its notes alone; the full one is everything
-// on record at the time.
-function AlertTimeline({ alert: a }: { alert: Alert }) {
+// ExportAlert downloads the alert's incident bundle: its record and evidence, with what the agents it called did.
+function ExportAlert({ id }: { id: string }) {
   const { t } = useI18n()
-  const [only, setOnly] = useState(false)
-  const notes = a.notes?.length ?? 0
-  const live = !a.resolved_at || Date.now() - Date.parse(a.resolved_at) < 3600_000 // whoever repaired it may still be on the machine
+  const [busy, setBusy] = useState(false)
+  async function run() {
+    setBusy(true)
+    try {
+      const r = await fetch(apiURL('/alerts/' + encodeURIComponent(id) + '/export'), {
+        method: 'POST', credentials: 'same-origin', body: '{}',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/zip', 'X-CSRF-Token': csrf() },
+      })
+      await ensureOK(r)
+      saveFile(await r.blob(), 'beacon-alert.zip', r.headers.get('Content-Disposition'))
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
-    <Card title={t('Timeline')} actions={<>
-      {notes > 0 && (
-        <Glide className="choice-row" label={t('Show')}>
-          <button type="button" aria-pressed={!only} onClick={() => setOnly(false)}>{t('All')}</button>
-          <button type="button" aria-pressed={only} onClick={() => setOnly(true)}>{t('Notes')} {notes}</button>
-        </Glide>
-      )}
-      <Link className="button" href={href(around(a.starts_at, a.resolved_at))}>{t('Full timeline')}</Link>
-      <ExportBundle query={{ alert: a.id }} />
-    </>}>
-      <TimelineView key={[a.status, a.ack_version, a.silence?.id, notes].join()} every={live ? 15_000 : undefined} query={{ alert: a.id, kinds: only && notes ? 'note' : undefined }} onRun={run => navigate(href('/timeline?run=' + encodeURIComponent(run)))} />
+    <button type="button" className="button" onClick={() => void run()} disabled={busy} title={t('Export as a zip')}>
+      <Icon name="download" size="xs" /><span>{t('Export')}</span>
+    </button>
+  )
+}
+
+// ResponseRecord is what happened to an alert itself, the oldest first: each entry with who did it, and what they
+// wrote. upside is an upside-down monitor's, whose checks fail when they pass.
+function ResponseRecord({ events, upside }: { events: RecordEvent[]; upside?: boolean }) {
+  const { t, format } = useI18n()
+  const found = useChecked()
+  const about = (e: RecordEvent) => {
+    switch (e.kind) {
+      case 'severity_raised': return e.from && e.result && t('{from} to {to}', { from: t(severityWords[e.from] ?? e.from), to: t(severityWords[e.result] ?? e.result) })
+      case 'acknowledged': return e.from && t('took over from {who}', { who: e.from })
+      case 'silenced': return e.until && t('until {when}', { when: format.dateTime(e.until) })
+      case 'probe_now': return !!e.probes?.length && found({
+        results: e.probes.filter(p => p.status !== 'missing').map(p => ({ ...p, ok: p.status === 'ok' })), missing: e.probes.filter(p => p.status === 'missing').map(p => p.location),
+      }, upside)[0]
+    }
+  }
+  return (
+    <ol className="alert-record">
+      {events.map((e, i) => {
+        const more = about(e)
+        return (
+          <li key={i}>
+            <time dateTime={e.at}>{format.dateTime(e.at)}</time>
+            <div>
+              <p>
+                <span>{recordKinds[e.kind] ? t(recordKinds[e.kind]) : e.kind}</span>
+                {e.by && <Who name={e.by} kind={e.kind === 'acknowledged' ? whoKind(e.type) : undefined} />}
+                {e.via && <small className="muted-text">{viaText(t, e.via)}</small>}
+                {more && <span>{more}</span>}
+              </p>
+              {e.text && <p className="pre-wrap">{e.text}</p>}
+              {e.reason && <p className="muted-text">{t('why: {reason}', { reason: e.reason })}</p>}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+// ChangesBefore are the changes made just before the alert started, those about its monitor or its machine first; a
+// click opens one in the list of changes, among those of that time.
+function ChangesBefore({ changes }: { changes: Change[] }) {
+  const { t } = useI18n()
+  const near = (c: Change, ms: number) => new Date(Date.parse(c.time) + ms).toISOString()
+  const columns: Column<Change>[] = [
+    { key: 'summary', header: t('Summary'), primary: true, render: c => changeSummary(t, c) },
+    { key: 'source', header: t('Source'), render: c => (c.source === 'beacon' ? 'Beacon' : c.source) },
+    { key: 'target', header: t('Target'), render: c => c.service || c.machine },
+    { key: 'time', header: t('Time'), keep: true, render: c => <Moment at={c.time} /> },
+  ]
+  return (
+    <Card title={t('Changes before it started')}>
+      <DataTable label={t('Changes before it started')} rows={changes} columns={columns.map(c => ({ ...c, sortable: false }))} rowKey={c => c.id} search={false} pageSize={10}
+        onRowClick={c => navigate(href('/changes?' + new URLSearchParams({ change: c.id, from: near(c, -1800_000), to: near(c, 1800_000) }).toString()))} />
+    </Card>
+  )
+}
+
+const latestSessions = 10
+
+// AgentSessions are the latest sessions of the agents the alert called, each open to whoever may read records; the
+// list of sessions, narrowed to the alert, has the rest. That list leaves out the sessions of one command unless it is
+// asked for them, so it is when there is nothing else.
+function AgentSessions({ alert: a, sessions }: { alert: Alert; sessions: AgentSession[] }) {
+  const { t } = useI18n()
+  const records = useCan('sessions:read|machines:ssh')
+  const engines = useEngines(sessions)
+  const all = { alert: a.id, state: 'ended', from: a.starts_at, ...(sessions.every(s => s.kind === 'exec') && { kind: 'exec' }) }
+  const columns: Column<AgentSession>[] = [
+    { key: 'what', header: t('What'), primary: true, render: s => <span className="record-text">{s.command ? <code className="cell-clip" title={s.command}>{s.command}</code> : kindText(t, s.kind)}</span> },
+    { key: 'agent', header: t('Done by'), render: s => <Who name={s.agent} /> },
+    { key: 'machine', header: t('Machine'), render: s => <Target machine={s.machine} engines={engines} /> },
+    { key: 'exit', header: t('Exit'), align: 'end', render: s => s.exit !== undefined && <span className={'exit ' + (s.exit === 0 ? 'ok' : 'bad')}>{s.exit}</span> },
+    { key: 'started', header: t('Started'), keep: true, render: s => <Moment at={s.started} /> },
+  ]
+  const list = { label: t('Sessions'), rows: sessions.slice(-latestSessions).reverse(), columns: columns.map(c => ({ ...c, sortable: false })), rowKey: (s: AgentSession) => s.id, search: false, pageSize: 0 }
+  return (
+    <Card title={t('Sessions')} actions={<Link className="button" href={href('/sessions?' + new URLSearchParams(all).toString())}>{t('All sessions')}</Link>}>
+      {records ? <DataTable {...list} onRowClick={s => navigate(href('/sessions/' + encodeURIComponent(s.id)))} /> : <DataTable {...list} />}
     </Card>
   )
 }
@@ -852,7 +941,9 @@ function sessionStart(id: string) {
 function EarlierIncident({ alert: a, outcome: o, until, service, onClose }: { alert: Alert; outcome: Outcome; until?: string; service: ReactNode; onClose: () => void }) {
   const { t, format } = useI18n()
   const audit = useResource<{ entries: AuditEntry[] }>('/audit', { query: { target: a.id, from: o.started_at, to: until, limit: 1000 } })
-  const checks: [string, Verification | undefined][] = [[t('Latest check'), o.verification], [t('Last complete pass'), o.passing_check]]
+  const passed = o.passing_check?.id === o.verification?.id ? undefined : o.passing_check // the latest check says it already
+  const checks: [string, Verification | undefined][] = [[t('Latest check'), o.verification], [t('Last complete pass'), passed]]
+  const calls = earlierCalls(o)
   const sessions = o.related_sessions ?? []
   return (
     <ObjectPage title={o.title} onClose={onClose} mark={<AlertMark severity={o.severity} over size="lg" />}
@@ -860,10 +951,11 @@ function EarlierIncident({ alert: a, outcome: o, until, service, onClose }: { al
       actions={<Link className="button" href={href(alertPath(a.id))}>{a.status === 'firing' ? t('Open current incident') : t('Open latest incident')}</Link>}>
       <div className="mon-split" data-side="first">
         <div>
-          <Card title={t('Timeline')} actions={<Link className="button" href={href(around(o.started_at, o.resolved_at))}>{t('Full timeline')}</Link>}>
+          <Card title={t('Response record')}>
             {audit.error && <p className="operation-error" role="alert">{errorText(audit.error)}</p>}
-            {audit.loading ? <SkeletonRows rows={3} /> : <EpisodeTimeline events={episodeTimeline(o, audit.data?.entries ?? [])} />}
+            {audit.loading ? <SkeletonRows rows={3} /> : <ResponseRecord events={earlierRecord(o, audit.data?.entries ?? [])} />}
           </Card>
+          {calls.length > 0 && <Card title={t('Self-healing')}><HealingRuns calls={calls} /></Card>}
           <NotifyRecords id={a.id} episode={episodeOf(o)} />
         </div>
         <div>
@@ -901,32 +993,6 @@ function EarlierIncident({ alert: a, outcome: o, until, service, onClose }: { al
         </div>
       </div>
     </ObjectPage>
-  )
-}
-
-// EpisodeTimeline draws an earlier episode's events as the timeline draws its own.
-function EpisodeTimeline({ events }: { events: TimelineEvent[] }) {
-  const { t, format } = useI18n()
-  return (
-    <ol className="tl-events mon-episode">
-      {events.map((e, i) => {
-        const job = e.kind === 'job' ? jobEventText(t, e) : undefined
-        return (
-          <li key={i} className="tl-event" data-kind={e.kind}>
-            <time dateTime={e.at}>{format.dateTime(e.at)}</time>
-            <div className="tl-body">
-              <div className="tl-line">
-                <span className="tl-kind">{timelineKinds[e.kind] ? t(timelineKinds[e.kind]) : e.kind}</span>
-                {job && (e.job ? <Link href={href('/jobs/' + encodeURIComponent(e.job))}>{job.title}</Link> : <span>{job.title}</span>)}
-                {!job && e.by && <Who name={e.by} />}
-                {e.via && <small className="muted-text">{viaText(t, e.via)}</small>}
-              </div>
-              {(job?.detail || e.text) && <span className="tl-text">{job?.detail || e.text}</span>}
-            </div>
-          </li>
-        )
-      })}
-    </ol>
   )
 }
 

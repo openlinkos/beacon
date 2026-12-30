@@ -29,7 +29,7 @@ import { InSession, JoinedSession, LiveState, SessionScreen, ShareControls, Shar
 import { databaseText, enc, unrecordedText } from './types'
 import type { CommandRecord, Session, SessionCommand, Transcript, TransferRecord } from './types'
 
-function kindText(t: (s: string) => string, k: string): string {
+export function kindText(t: (s: string) => string, k: string): string {
   return ({
     shell: t('Terminal'), exec: t('One command'), sftp: t('SFTP'), forward: t('Port forward'), file: t('File tool'), subsystem: t('Subsystem'), database: t('Database'),
     kube_exec: t('Exec in a pod'), kube_attach: t('Attach to a pod'), kube_port_forward: t('Port forward from a pod'),

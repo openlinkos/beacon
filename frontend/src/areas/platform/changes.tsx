@@ -15,7 +15,7 @@ import {
 import type { Column } from '../../ui'
 import { WhoFilter } from '../access/filters'
 
-type Change = {
+export type Change = {
   id: string; time: string; source: string; kind: string; service?: string; machine?: string
   summary: string; url?: string; revision?: string; object?: string; posted_by: string
 }
@@ -59,6 +59,14 @@ function diff(a: string[], b: string[]): { op: string; text: string }[] {
   return out
 }
 
+// changeSummary is a change's summary: its sender's own, or Beacon's in the reader's words.
+export function changeSummary(t: (s: string, v?: Record<string, string | number>) => string, c: Change): string {
+  if (c.source !== 'beacon') return c.summary
+  const started = /^Beacon (\S+) started(?:, after (\S+?))?\.$/.exec(c.summary)
+  if (started) return started[2] ? t('Beacon {version} started, after {previous}', { version: started[1], previous: started[2] }) : t('Beacon {version} started', { version: started[1] })
+  return c.summary
+}
+
 function Deploys() {
   const { t } = useI18n()
   const { change: asked, range, from, kind: ofKind, source: ofSource } = useAsked('change', 'range', 'from', 'kind', 'source')
@@ -69,12 +77,7 @@ function Deploys() {
   const known = !!rows?.some(c => c.id === asked)
   // the one a link asks for may be older than the last week
   useEffect(() => { if (asked && all && !known && range !== '30d' && !from) setFilter({ range: '30d' }) }, [asked, all, known, range, from])
-  const summary = (c: Change) => {
-    if (c.source !== 'beacon') return c.summary
-    const started = /^Beacon (\S+) started(?:, after (\S+?))?\.$/.exec(c.summary)
-    if (started) return started[2] ? t('Beacon {version} started, after {previous}', { version: started[1], previous: started[2] }) : t('Beacon {version} started', { version: started[1] })
-    return c.summary
-  }
+  const summary = (c: Change) => changeSummary(t, c)
   const kind = (c: Change) => (kinds[c.kind] ? t(kinds[c.kind][0]) : c.kind)
   const source = (c: Change) => (c.source === 'beacon' ? 'Beacon' : c.source)
   const poster = (c: Change) => (c.posted_by.toLowerCase() === c.source.toLowerCase() ? '' : c.posted_by)

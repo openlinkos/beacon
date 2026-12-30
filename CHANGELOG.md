@@ -11,6 +11,7 @@
 
 - An alert no longer lists deployments and sessions only because they happened while it was firing. It shows the changes from just before it started and the sessions of the agents it called.
 - A Feishu alert card is shorter. It shows what is wrong, since when, who has it and the latest note, with the buttons to act. The other notes and how people were told are on the alert's page, where you also write a note.
+- An alert's page, in the console or behind a shared link, shows each thing once: notes and acknowledgements are in **Response record**, and a part with nothing in it is left out.
 
 #### Before you upgrade
 

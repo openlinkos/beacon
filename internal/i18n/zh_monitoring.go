@@ -199,8 +199,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"No access to the machine":      "无权访问该机器",
 	"The bastion is off":            "堡垒机未启用",
 	"The machine cannot be reached": "机器无法连接",
-	"Callback delivery pending.":    "回调等待发送。",
-	"No callback was made.":         "未发起回调。",
 	"Webhook":                       "Webhook",
 	"GitHub workflow":               "GitHub 工作流",
 	"Also on recovery":              "恢复时也调用",
@@ -1079,7 +1077,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Acknowledged by":        "认领人",
 	"Add maintenance":        "添加维护",
 	"Chat actions off":       "聊天操作未生效",
-	"Full timeline":          "完整时间线",
 	"No incidents":           "没有事件",
 	"Past":                   "已结束",
 	"No past maintenance":    "没有已结束的维护",
@@ -1249,7 +1246,9 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	// an alert's own record and the changes before it
 	"Response record":                       "处理记录",
 	"Changes before it started":             "告警前的变更",
-	"Full note":                             "完整备注",
-	"Callback delivery failed at %s.":       "%s 回调发送失败。",
 	"Only the latest %d entries are shown.": "仅显示最近 %d 条。",
+
+	// the alert's page
+	"Older entries are not shown.": "更早的记录未显示。",
+	"All sessions":                 "全部会话",
 }

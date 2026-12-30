@@ -18,7 +18,6 @@ import { enc } from '../access/types'
 import type { Job, JobSchedule } from '../access/types'
 import { RowName } from './shared'
 
-export { jobEventText } from '../../lib/healing'
 export type { HealingCall } from '../../lib/healing'
 
 // useOwnJobs are the reader's own saved jobs, by name: the ones they, and a rule they save, may run.

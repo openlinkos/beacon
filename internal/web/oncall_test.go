@@ -24,6 +24,18 @@ func alertResponse(t *testing.T, a answer) string {
 	return body
 }
 
+// alertRecord is the response record of an alert's page.
+func alertRecord(t *testing.T, a answer) string {
+	t.Helper()
+	_, body, found := strings.Cut(a.body, `id="alert-record"`)
+	if a.code != http.StatusOK || !found {
+		t.Fatalf("the response record was missing from the page with status %d", a.code)
+	}
+	body, _, _ = strings.Cut(body, "</section>")
+	return body
+}
+
+// The top says who has the alert and what is muted, the record what was sent, called and written, each once.
 func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	e := newEnv(t, i18n.EN)
 	e.owner()
@@ -35,22 +47,24 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	if err := e.st.PutGroup(g); err != nil {
 		t.Fatal(err)
 	}
-	response := alertResponse(t, e.shared(path))
-	for _, want := range []string{
-		"Awaiting human acknowledgement", "Notification accepted by the group bot",
-		`class="ol-status ol-status-danger" href="#alert-record"><span class="ol-dot" aria-hidden="true"></span>Callback delivery failed at 2026-11-02 09:59:00.`,
-	} {
-		if !strings.Contains(response, want) {
-			t.Errorf("the response lacks %q", want)
+	page := e.shared(path)
+	response := alertResponse(t, page)
+	if !strings.Contains(response, "Awaiting human acknowledgement") {
+		t.Error("the response does not say that nobody has the alert")
+	}
+	for _, want := range []string{"Notification accepted by the group bot", "Delivery to callback oncall failed", "HTTP 503"} {
+		if strings.Contains(response, want) || strings.Count(alertRecord(t, page), want) != 1 || strings.Count(page.body, want) != 1 {
+			t.Errorf("the page does not have %q once, in its record", want)
 		}
 	}
 	actor := bridge.ActorOf(store.Principal{User: "duty", Agent: "responder"}, "mcp")
 	if _, err := e.b.Ack(context.Background(), e.id, actor, "Agent acknowledgement note"); err != nil {
 		t.Fatal(err)
 	}
-	response = alertResponse(t, e.shared(path))
-	if !strings.Contains(response, "Awaiting a person. Agent acknowledgement") ||
-		strings.Contains(response, "Acknowledgement note") || strings.Contains(response, "Escalation paused") {
+	page = e.shared(path)
+	response = alertResponse(t, page)
+	if !strings.Contains(response, "Awaiting a person. Agent acknowledgement") || strings.Contains(response, "Escalation paused") ||
+		strings.Contains(response, "Agent acknowledgement note") || !strings.Contains(alertRecord(t, page), "Agent acknowledgement note") {
 		t.Fatal("an Agent acknowledgement implied a human handover or paused escalation")
 	}
 
@@ -58,10 +72,14 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	if _, err := e.b.Ack(context.Background(), e.id, bridge.ActorOf(store.Principal{User: "duty"}, "console"), note); err != nil {
 		t.Fatalf("could not acknowledge the alert: %v", err)
 	}
-	response = alertResponse(t, e.shared(path))
-	if !strings.Contains(response, "Show full note") || !strings.Contains(response, "&lt;script&gt;alert(1)&lt;/script&gt;") ||
-		strings.Contains(response, hostile) {
-		t.Fatal("the current handover does not expose its full text safely")
+	page = e.shared(path)
+	response = alertResponse(t, page)
+	if !strings.Contains(response, "Acknowledged by duty") || !strings.Contains(response, "Escalation paused") || strings.Contains(response, "Check the upstream.") {
+		t.Fatal("the response does not say who has the alert, or repeats their note")
+	}
+	if !strings.Contains(alertRecord(t, page), "Check the upstream. &lt;script&gt;alert(1)&lt;/script&gt;") || strings.Count(page.body, "Check the upstream.") != 15 ||
+		strings.Contains(page.body, hostile) {
+		t.Fatal("the record does not have the handover's full text once and safely")
 	}
 	if _, err := e.b.Silence(context.Background(), e.id, time.Hour, bridge.Actor{Name: "duty", Via: "console", Key: "user:duty"}, "known outage"); err != nil {
 		t.Fatal(err)
@@ -76,8 +94,8 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	response = alertResponse(t, e.shared(path))
-	if strings.Contains(response, "Acknowledgement note") || strings.Contains(response, "Callback delivery failed") {
-		t.Fatal("a resolved alert showed handover or wake delivery as current")
+	if !strings.Contains(response, "Resolved at") || strings.Contains(response, "Awaiting") {
+		t.Fatal("a resolved alert showed what it waited for as current")
 	}
 }
 
@@ -96,7 +114,7 @@ func TestPushoverResponseKeepsCancellationAndDeviceAcknowledgementSeparate(t *te
 		{name: "accepted still waiting", status: "firing"},
 		{name: "pending after claim", status: "firing", cancel: "pending", label: "Pushover cancellation pending. The earlier page may still repeat.", ack: person, pending: true},
 		{name: "pending after recovery", status: "resolved", cancel: "pending", label: "Pushover cancellation pending. The earlier page may still repeat.", pending: true},
-		{name: "provider confirmed", status: "resolved", cancel: "confirmed", label: "Pushover confirmed cancellation of the page."},
+		{name: "provider confirmed", status: "resolved", cancel: "confirmed"}, // which its record says
 		{name: "expired", status: "resolved", cancel: "expired", label: "The retry window for the Pushover page has ended."},
 		{name: "legacy destination unverified", status: "firing", cancel: "unconfirmed", label: "Pushover cancellation could not be verified.", ack: person},
 		{name: "legacy cancellation not observed", status: "firing", label: "No cancellation result is recorded for the Pushover page.", ack: person},
@@ -115,8 +133,12 @@ func TestPushoverResponseKeepsCancellationAndDeviceAcknowledgementSeparate(t *te
 	failed := bridge.Event{At: e.now, Kind: "notification", Via: "pushover", Event: "cancel", Result: "failed"}
 	completed := bridge.Event{At: e.now, Kind: "notification", Via: "pushover", Event: "cancel", Result: "ok"}
 	record := []bridge.Event{accepted, stamp, failed, completed}
-	if text, failed := e.srv.peopleDelivery(record); text != "Notification accepted by Pushover" || failed {
-		t.Fatalf("cancellation history changed provider acceptance: %q, %t", text, failed)
+	quiet := bridge.GroupView{ID: "0123456789ab"} // no other notification of it is kept
+	if err := e.st.PutGroup(store.Group{ID: quiet.ID, Status: "firing", StartsAt: phone}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.srv.told(quiet, record) || e.srv.told(quiet, []bridge.Event{stamp, failed, completed}) {
+		t.Fatal("cancellation history changed provider acceptance")
 	}
 	rows := e.srv.record(record, e.srv.labels(), "", true, false)
 	for i, want := range []string{"Pushover accepted the page", "Pushover reported a device acknowledgement",
@@ -154,12 +176,10 @@ func TestAlertRecordDistinguishesAgentExecutionFromHookAcceptance(t *testing.T) 
 			t.Errorf("row %d shows %q and %q", i, row.Text, row.Detail)
 		}
 	}
-	if rows[2].Anchor == "" || rows[3].Anchor == "" || rows[2].Anchor == rows[3].Anchor {
-		t.Error("reports for the same delivery need distinct destinations")
-	}
 }
 
-func TestAlertResponseShowsAgentProgramWithoutChangingIncidentStatus(t *testing.T) {
+// What an agent's program reported is in the record, for each call its own, and leaves the alert as it is.
+func TestAlertRecordShowsAgentProgramWithoutChangingIncidentStatus(t *testing.T) {
 	e := newEnv(t, i18n.EN)
 	g, ev, record, err := e.b.IncidentPageFor(context.Background(), e.id, "", store.Principal{})
 	if err != nil {
@@ -175,32 +195,28 @@ func TestAlertResponseShowsAgentProgramWithoutChangingIncidentStatus(t *testing.
 		return answer{code: w.Code, body: w.Body.String()}
 	}
 	a := render()
-	response := alertResponse(t, a)
-	for _, want := range []string{"Awaiting human acknowledgement", "A callback accepted the alert.", "Agent program for the alert trigger (oncall)",
-		"Completed", "exit 0", `href="#agent-run-d1-succeeded"`} {
-		if !strings.Contains(response, want) {
-			t.Errorf("the response lacks %q", want)
+	for _, want := range []string{"Alert delivered to callback oncall", "Agent program for the alert trigger (oncall)", "Completed (exit 0)"} {
+		if !strings.Contains(alertRecord(t, a), want) || strings.Count(a.body, want) != 1 {
+			t.Errorf("the page does not have %q once, in its record", want)
 		}
 	}
-	if !strings.Contains(a.body, `id="agent-run-d1-succeeded" tabindex="-1"`) ||
-		!strings.Contains(a.body, `<span class="ol-badge ol-badge-danger">Firing</span>`) ||
-		strings.Contains(response, "No report from the agent program") {
-		t.Fatal("a completed program did not link to its report or altered the firing alert")
+	if !strings.Contains(alertResponse(t, a), "Awaiting human acknowledgement") || !strings.Contains(a.body, `<span class="ol-badge ol-badge-danger">Firing</span>`) ||
+		strings.Contains(a.body, "No report from the agent program") {
+		t.Fatal("a completed program altered the firing alert")
 	}
 
 	// A recovery hook can be accepted while its execution has yet to report.
 	g.Status = "resolved"
 	ev.Alert.Status = "resolved"
 	record = append(record, bridge.Event{Kind: "agent", Event: "resolved", By: "oncall", Result: "ok", ID: "recovery", At: e.now})
-	response = alertResponse(t, render())
-	if !strings.Contains(response, "A callback accepted the recovery notice.") || !strings.Contains(response, "No report from the agent program") ||
-		strings.Contains(response, "Completed") {
+	_, recovery, _ := strings.Cut(alertRecord(t, render()), "Recovery notice delivered to callback oncall")
+	if !strings.Contains(recovery, "No report from the agent program") || strings.Contains(recovery, "Completed") {
 		t.Fatal("the earlier run appeared as the recovery program's result")
 	}
 	record = append(record, bridge.Event{Kind: "agent_run", Event: "resolved", By: "oncall", Result: "not_started", ID: "recovery", At: e.now})
-	response = alertResponse(t, render())
-	if !strings.Contains(response, "Agent program for the recovery notice (oncall)") || !strings.Contains(response, "Did not start") ||
-		strings.Contains(response, "No report from the agent program") || strings.Contains(response, "exit 0") {
+	_, recovery, _ = strings.Cut(alertRecord(t, render()), "Recovery notice delivered to callback oncall")
+	if !strings.Contains(recovery, "Agent program for the recovery notice (oncall)") || !strings.Contains(recovery, "Did not start") ||
+		strings.Contains(recovery, "No report from the agent program") || strings.Contains(recovery, "exit 0") {
 		t.Fatal("the recovery report was omitted or acquired an exit code from an earlier run")
 	}
 }
