@@ -2,6 +2,10 @@
 
 ## 未发布 {#unreleased}
 
+## 0.3.0
+
+### rc.76 (2026-12-30)
+
 #### 新增
 
 - 会话、命令记录、文件传输和操作日志可以按告警或按 Agent 的某一次运行筛选，方便查看 Agent 处理告警时做了哪些操作。
@@ -21,8 +25,6 @@
 - 告警的 HTTP 回调、操作回调和自愈作业的输入里不再有 `links.timeline`，`beacon-oncall` 也不再设置 `BEACON_TIMELINE_URL`。用到它们的程序，请改为从 `links.alert`（`BEACON_ALERT_URL`）读取告警。要持续读取成员和 Agent 的操作，请在会话、命令记录、文件传输和操作日志里使用 `after`，见[说明](https://beacon.openlinkos.com/zh/reference/webhooks#after)。
 - `GET /api/v1/timeline` 和 MCP 工具 `get_timeline` 已移除。请改为读取会话、命令记录、文件传输和操作日志，它们都可以按成员、机器、告警或 Agent 的某一次运行筛选。Agent 用 `list_sessions` 查询会话和命令，用 `call_api` 查询文件传输和操作日志。
 - `POST /api/v1/timeline/export` 改为 `POST /api/v1/alerts/{id}/export`，令牌需要 `status:read` 权限。导出的 zip 文件对应一条告警，包含处理记录、告警时的检测结果和变更、由它启动的 Agent 的会话、命令和文件传输，以及相关的操作日志和校验数据。
-
-## 0.3.0
 
 ### rc.75 (2026-12-30)
 
