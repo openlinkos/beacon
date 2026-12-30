@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +67,7 @@ func (br *browser) answer(t *testing.T, c *client, choices url.Values) (int, str
 		form[k] = v
 	}
 	code, body, hd := br.do(http.MethodPost, "/oauth/authorize", form)
-	return code, body, hd.Get("Location")
+	return code, body, sentTo(body, hd)
 }
 
 var host = bridge.Actor{Name: "cli:root", Via: "cli"}
@@ -365,6 +366,55 @@ func TestConsentChoosesTheAgentNamed(t *testing.T) {
 	}
 }
 
+// TestConsentListsAgentsInFewWords: an agent is a line of the page, with its role and its reach. Several machines are
+// counted, and named over the count. More than five agents scroll, so the chosen one comes first; and the page says
+// once who is signed in.
+func TestConsentListsAgentsInFewWords(t *testing.T) {
+	b := start(t)
+	var three []string
+	for _, name := range []string{"box", "db", "web"} {
+		if err := b.env.Store.PutMachine(store.Machine{Name: name, Address: name + ".example.com:22", User: "beacon"}); err != nil {
+			t.Fatal(err)
+		}
+		three = append(three, name)
+	}
+	for _, name := range []string{"a1", "a2", "a3", "a4"} {
+		b.agent(bridge.AgentInput{Name: name, Owner: "alice", Preset: "operator", Machines: store.NamedAccess(three...), Until: time.Now().Add(90 * 24 * time.Hour)})
+	}
+	b.agent(bridge.AgentInput{Name: "z5", Owner: "alice", Preset: "readonly", Machines: store.NamedAccess("box")})
+	c := newClient(t, b, "Client", "https://client.example.com/callback")
+	c.ask += "&login_hint=z5"
+	alice := b.browser()
+	alice.signIn("alice")
+	first := func(page string) string {
+		m := regexp.MustCompile(`name="as" value="([^"]*)"`).FindStringSubmatch(page)
+		return m[1]
+	}
+	page := alice.page(t, c)
+	until := time.Now().Add(90 * 24 * time.Hour).UTC().Format("2006-01-02")
+	if !strings.Contains(page, `<span class="ol-hint" title="box, db, web">Operator · 3 machines · until `+until+`</span>`) || !strings.Contains(page, `<span class="ol-hint">Read only · box</span>`) {
+		t.Errorf("the agents: %s", page)
+	}
+	if !strings.Contains(page, ">Signed in as Alice (alice)<") {
+		t.Errorf("who is signed in: %s", page)
+	}
+	c.signIn(alice, url.Values{"as": {"z5"}})
+	if page := alice.page(t, c); chosen(page) != "z5" || first(page) != "a1" {
+		t.Errorf("five agents: %q chosen, %q first", chosen(page), first(page))
+	}
+	b.agent(bridge.AgentInput{Name: "a6", Owner: "alice", Preset: "readonly"})
+	if page := alice.page(t, c); chosen(page) != "z5" || first(page) != "z5" {
+		t.Errorf("six agents: %q chosen, %q first", chosen(page), first(page))
+	}
+	same := "alice"
+	if _, err := b.env.Bridge.UpdateUser(context.Background(), host, "alice", bridge.UserChange{DisplayName: &same}); err != nil {
+		t.Fatal(err)
+	}
+	if page := alice.page(t, c); !strings.Contains(page, ">Signed in as alice<") {
+		t.Errorf("an account whose names are the same: %s", page)
+	}
+}
+
 // TestConsentIsForTheAgentAsShown: a person allows the agent they read about on the page. One that got another role,
 // other scopes, a wider reach or a later end while they read, was disabled and enabled, or was made again under its
 // name, is given no client: the page comes back with what the agent may do now, and nothing chosen.
@@ -408,8 +458,8 @@ func TestConsentIsForTheAgentAsShown(t *testing.T) {
 		form.Set("as", "helper")
 		c.change(b)
 		code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form)
-		if code != http.StatusConflict || hd.Get("Location") != "" || !strings.Contains(page, "Agent helper changed meanwhile.") || !strings.Contains(page, c.says) || chosen(page) != "" {
-			t.Errorf("%s: %d %q %s", what, code, hd.Get("Location"), page)
+		if code != http.StatusConflict || sentTo(page, hd) != "" || !strings.Contains(page, "Agent helper changed meanwhile.") || !strings.Contains(page, c.says) || chosen(page) != "" {
+			t.Errorf("%s: %d %s", what, code, page)
 		}
 		if a, _ := b.env.Store.Agent("helper"); len(b.env.Store.Grants("")) != 0 || a.Client != "" {
 			t.Errorf("%s: the client has a sign-in", what)
@@ -419,7 +469,7 @@ func TestConsentIsForTheAgentAsShown(t *testing.T) {
 			form.Set(m[1], html.UnescapeString(m[2]))
 		}
 		form.Set("as", "helper")
-		if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther || !strings.Contains(hd.Get("Location"), "code=") {
+		if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusOK || !strings.Contains(sentTo(page, hd), "code=") {
 			t.Errorf("%s, once it was read: %d %s", what, code, page)
 		}
 	}

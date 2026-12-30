@@ -90,7 +90,18 @@ type browser struct {
 
 var (
 	hiddenRe = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
+	// how the page that answers the consent form sends the browser on to the client
+	refreshRe = regexp.MustCompile(`<meta http-equiv="refresh" content="0; url=([^"]*)">`)
 )
+
+// sentTo is where an answer to the consent form sends the browser: on to the client, by the page, or to another page
+// of Beacon's, by a redirect; "" when it sends it nowhere.
+func sentTo(page string, hd http.Header) string {
+	if m := refreshRe.FindStringSubmatch(page); m != nil {
+		return html.UnescapeString(m[1])
+	}
+	return hd.Get("Location")
+}
 
 func (b *beacon) browser() *browser { return &browser{b: b, cookies: map[string]string{}} }
 
@@ -206,12 +217,9 @@ func (br *browser) consent(authURL string, choices url.Values) (*url.URL, string
 		form[k] = v
 	}
 	code, body, hd := br.do(http.MethodPost, "/oauth/authorize", form)
-	if code != http.StatusSeeOther {
-		br.b.t.Fatalf("consent: %d %s", code, body)
-	}
-	to, err := url.Parse(hd.Get("Location"))
-	if err != nil {
-		br.b.t.Fatal(err)
+	to, err := url.Parse(sentTo(body, hd))
+	if code != http.StatusOK || err != nil || to.Host == "" {
+		br.b.t.Fatalf("consent: %d %v %s", code, err, body)
 	}
 	return to, page
 }
@@ -593,7 +601,7 @@ func TestFlowChecks(t *testing.T) {
 		strings.Contains(page, `value="operator"`) || !strings.Contains(page, `value="oncall" checked`) || strings.Contains(page, "<client>") {
 		t.Errorf("consent page: %s", page)
 	}
-	if csp := hd.Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' http://127.0.0.1:41000") || strings.Contains(csp, "unsafe-inline") {
+	if csp := hd.Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self';") || strings.Contains(csp, "unsafe-inline") {
 		t.Errorf("consent CSP: %q", csp)
 	}
 	// a stronger preset than bob's role: refused
@@ -632,9 +640,9 @@ func TestFlowChecks(t *testing.T) {
 	// deny: back to the client
 	deny := cloneValues(form)
 	deny.Set("decision", "deny")
-	_, _, hd = br.do(http.MethodPost, "/oauth/authorize", deny)
-	if to, _ := url.Parse(hd.Get("Location")); to.Query().Get("error") != "access_denied" || to.Query().Get("state") != "st&ate" {
-		t.Errorf("deny: %q", hd.Get("Location"))
+	_, body, hd := br.do(http.MethodPost, "/oauth/authorize", deny)
+	if to, _ := url.Parse(sentTo(body, hd)); to.Query().Get("error") != "access_denied" || to.Query().Get("state") != "st&ate" {
+		t.Errorf("deny: %q", sentTo(body, hd))
 	}
 
 	// allowed as Chrome and Firefox send the form from the consent page itself, whose Referrer-Policy is
@@ -759,7 +767,7 @@ func TestFlowChecks(t *testing.T) {
 		t.Errorf("a new agent under the name of a read-only one: %d %s", code, body)
 	}
 	form.Set("as", "reader")
-	if code, body, _ := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther {
+	if code, body, hd := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusOK || sentTo(body, hd) == "" {
 		t.Errorf("signing in as the read-only agent: %d %s", code, body)
 	}
 	if a, _ := b.env.Store.Agent("reader"); a.Preset != "readonly" {

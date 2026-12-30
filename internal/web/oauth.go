@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,28 +39,28 @@ type consentLabels struct {
 
 type consentPage struct {
 	shell
-	L                  consentLabels
-	Heading, About     string
-	Choose             string // what is missing when no agent is chosen; Unchosen: they answered without
-	Unchosen           bool
-	Fields             []kv
-	Agents             []option // the person's, to act as; none: the client gets a new one
-	Shown              []kv     // the state each of them is shown in, by its field
-	New                bool     // a new agent is chosen
-	AgentName          string
-	Roles, Durations   []option
-	Machines           []option
-	AllMachines        bool
-	Error, Broken      string
-	BrokenWhy          string // what the checks found, in English as an API error: why a client is unknown
-	SignedInAs, Return string
-	CSRF               string // the session's, which the form carries
-	Confirm            *consentConfirm
+	L                consentLabels
+	Heading          string
+	Choose           string // what is missing when no agent is chosen; Unchosen: they answered without
+	Unchosen         bool
+	Fields           []kv
+	Agents           []option // the person's, to act as; none: the client gets a new one
+	Shown            []kv     // the state each of them is shown in, by its field
+	New              bool     // a new agent is chosen
+	AgentName        string
+	Roles, Durations []option
+	Machines         []option
+	AllMachines      bool
+	Error, Broken    string
+	BrokenWhy        string // what the checks found, in English as an API error: why a client is unknown
+	SignedInAs       string
+	CSRF             string // the session's, which the form carries
+	Confirm          *consentConfirm
 
-	// Provenance says where what the client says about itself comes from: who registered it and when,
-	// or the host of its metadata document. RedirectWarning says, prominently, that the answer goes to a
-	// website rather than to a program on this computer.
-	Provenance, RedirectWarning string
+	// Provenance is a line on where the answer goes, a website and which or this computer (at Address), and what
+	// Beacon knows of the client. Warning says, prominently, what allowing a website takes; Unknown says of a
+	// program on this computer that the person has not allowed before that its name is its own say.
+	Provenance, Address, Warning, Unknown string
 }
 
 // consentConfirm asks for the password again: Why, and Code when a code goes with it, CodeSent once one
@@ -72,20 +71,25 @@ type consentConfirm struct {
 	CodeSent string
 }
 
-var consentTmpl = parse("consent.html")
+var (
+	consentTmpl = parse("consent.html")
+	leaveTmpl   = parse("leave.html")
+)
 
-// hostRe is what the consent page's Content-Security-Policy takes from a redirect URI: an origin of
-// plain host characters, nothing that could end the directive.
-var hostRe = regexp.MustCompile(`^(https|http)://[A-Za-z0-9.\-]+(:[0-9]{1,5})?$|^http://\[::1\](:[0-9]{1,5})?$`)
+// leavePage sends the browser on to a client, at To, by itself and with a link.
+type leavePage struct {
+	shell
+	To, Continue string
+}
 
-// consentCSP lets the consent form lead to the client's redirect URI: browsers hold the redirect that
-// answers a form to the page's form-action.
-func consentCSP(w http.ResponseWriter, q oauth.Request) {
-	origin := q.FormAction()
-	if !hostRe.MatchString(origin) {
-		return
-	}
-	w.Header().Set("Content-Security-Policy", strings.Replace(CSP, "form-action 'self'", "form-action 'self' "+origin, 1))
+// leave answers the consent form by sending the browser on to the client: to is the client's registered redirect
+// URI, checked by Parse, with the code or the error. It is a page and not a redirect, for browsers (Chrome and
+// Safari) hold every redirect that follows a form to the form-action of the form's page, and a client's address may
+// redirect once more, to a host Beacon cannot know: the browser would stop there, the form still on the screen.
+// Going on from a page is no form's navigation. The URL holds the code, so nothing keeps the page (renderStatus),
+// and the browser's history has the client's in its place.
+func (s *Server) leave(w http.ResponseWriter, q oauth.Request, to string) {
+	s.renderStatus(w, http.StatusOK, leaveTmpl, leavePage{shell: s.bare(s.t("Returning to %s…", q.ClientName)), To: to, Continue: s.t("Continue")})
 }
 
 func (s *Server) oauthBroken(w http.ResponseWriter, r *http.Request, p *oauth.Problem) {
@@ -120,7 +124,12 @@ func (s *Server) consentLabels() consentLabels {
 // otherwise it shows the person a page and sends nothing anywhere.
 func (s *Server) oauthProblem(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, p *oauth.Problem) {
 	if p.Redirect != "" && s.allowedBefore(v, q.ClientID) {
-		http.Redirect(w, r, p.RedirectURL(s.OAuth.Issuer(r)), http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse, of a client the person allowed
+		to := p.RedirectURL(s.OAuth.Issuer(r))
+		if r.Method == http.MethodPost {
+			s.leave(w, q, to)
+			return
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse, of a client the person allowed
 		return
 	}
 	s.oauthBroken(w, r, p)
@@ -283,28 +292,56 @@ func (s *Server) newAgentName(base, username string) string {
 	return ""
 }
 
-// consentProvenance says where what the client says about itself comes from, and whether the answer
-// goes to a website: the client's name is its own say, so the page shows what Beacon knows besides.
-func (s *Server) consentProvenance(page *consentPage, q oauth.Request) {
-	switch {
-	case q.Document():
-		page.Provenance = s.t("This client is from %s. Allow only a sign-in you started yourself.", q.DocumentHost())
-	case !q.Registered.IsZero():
-		page.Provenance = s.t("This client registered at %s and chose its name itself. Allow only a sign-in you started yourself.", s.clock(q.Registered))
+// consentProvenance says where the answer goes and what Beacon knows of the client besides its name, which is its
+// own say: when it registered, or the host of its metadata document. A website is warned of each time. That the name
+// is the client's own is said until the person has allowed it once; a client that registers again is a new one.
+func (s *Server) consentProvenance(page *consentPage, v *viewer, q oauth.Request) {
+	local, known := q.RedirectLocal(), s.allowedBefore(v, q.ClientID)
+	page.Address = q.RedirectOrigin()
+	_, host, _ := strings.Cut(page.Address, "://")
+	facts := []string{s.t("Website %s", host)}
+	if local {
+		facts[0] = s.t("Program on this computer")
 	}
-	if !q.RedirectLocal() {
-		page.RedirectWarning = s.t("This signs in the website %s, not a program on this computer. Allow it only if you trust that site.", q.FormAction())
+	switch {
+	case q.Document() && (local || q.DocumentHost() != host):
+		facts = append(facts, s.t("published by %s", q.DocumentHost()))
+	case !local && !q.Registered.IsZero():
+		facts = append(facts, s.t("registered %s", s.day(q.Registered)))
+	}
+	page.Provenance = strings.Join(facts, " · ")
+	switch {
+	case !local && known:
+		page.Warning = s.t("Allow this website only if you trust it.")
+	case !local:
+		page.Warning = s.t("This website calls itself %s, so allow it only if you trust it and started this sign-in.", q.ClientName)
+	case !known:
+		page.Unknown = s.t("It calls itself %s, so allow only a sign-in you started yourself.", q.ClientName)
 	}
 }
+
+// day is when something was or will be, in few words: its day, or its time when that is today.
+func (s *Server) day(t time.Time) string {
+	const day = "2006-01-02"
+	t = t.In(s.loc())
+	if t.Format(day) == s.now().In(s.loc()).Format(day) {
+		return s.t("today %s", t.Format("15:04"))
+	}
+	return t.Format(day)
+}
+
+// manyAgents is how many of the person's agents the page lists in full; with more, the list scrolls (beacon.css).
+const manyAgents = 5
 
 func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, status int, c consentChoice) {
 	name := q.ClientName
 	page := consentPage{shell: s.bare(s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to sign in to Beacon", name),
-		About: s.t("It signs in as an agent, which has an identity of its own and acts for you within what you allow."),
-		New:   c.As == asNew, AgentName: c.Name, Roles: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), Error: c.Problem, Confirm: c.Confirm,
-		SignedInAs: s.t("Signed in as %s (%s).", v.Account.DisplayName, v.Account.Username),
-		Return:     s.t("You go back to %s afterwards.", q.FormAction())}
-	s.consentProvenance(&page, q)
+		New: c.As == asNew, AgentName: c.Name, Roles: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), Error: c.Problem, Confirm: c.Confirm,
+		SignedInAs: s.t("Signed in as %s", v.Account.Username)}
+	if name := v.Account.DisplayName; name != "" && name != v.Account.Username {
+		page.SignedInAs = s.t("Signed in as %s (%s)", name, v.Account.Username)
+	}
+	s.consentProvenance(&page, v, q)
 	page.CSRF = v.Session.CSRF
 	for k, vals := range q.Fields() {
 		page.Fields = append(page.Fields, kv{K: k, V: vals[0]})
@@ -312,9 +349,21 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 	slices.SortFunc(page.Fields, func(a, b kv) int { return strings.Compare(a.K, b.K) })
 	for _, a := range s.Store.Agents(v.Account.Username) {
 		if !a.Ended(s.now()) && !a.Disabled {
-			page.Agents = append(page.Agents, option{Value: a.Name, Label: a.Name, Also: a.DisplayName, Help: s.agentWords(a), Selected: a.Name == c.As})
+			may, machines := s.agentWords(a)
+			page.Agents = append(page.Agents, option{Value: a.Name, Label: a.Name, Also: a.DisplayName, Help: may, Title: machines, Selected: a.Name == c.As})
 			page.Shown = append(page.Shown, kv{K: shownField + a.Name, V: bridge.AgentShown(a)})
 		}
+	}
+	if len(page.Agents) > manyAgents { // the chosen one is in sight, wherever the list is scrolled to
+		slices.SortStableFunc(page.Agents, func(a, b option) int {
+			switch {
+			case a.Selected == b.Selected:
+				return 0
+			case a.Selected:
+				return -1
+			}
+			return 1
+		})
 	}
 	page.New = page.New || len(page.Agents) == 0
 	if !page.New && !slices.ContainsFunc(page.Agents, func(o option) bool { return o.Selected }) {
@@ -333,12 +382,12 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 		}
 		page.Durations = append(page.Durations, option{Value: strconv.Itoa(i), Label: label, Selected: i == c.Duration})
 	}
-	consentCSP(w, q)
 	s.renderStatus(w, status, consentTmpl, page)
 }
 
-// agentWords says what an agent may do now: its role, its machines and its end.
-func (s *Server) agentWords(a store.Agent) string {
+// agentWords says in few words what an agent may do now, its role, its reach and its end, and names the machines
+// it only counts.
+func (s *Server) agentWords(a store.Agent) (may, machines string) {
 	access := a.Live(s.now())
 	words := []string{s.presetName(a.Preset)}
 	switch {
@@ -348,13 +397,16 @@ func (s *Server) agentWords(a store.Agent) string {
 		words = append(words, s.t("All machines"))
 	case access.None():
 		words = append(words, s.t("No machines"))
+	case len(access.Machines) == 1:
+		words = append(words, access.Machines[0])
 	default:
-		words = append(words, strings.Join(access.Machines, ", "))
+		words = append(words, s.t("%d machines", len(access.Machines)))
+		machines = strings.Join(access.Machines, ", ")
 	}
 	if !a.Ends.IsZero() {
-		words = append(words, s.t("until %s", s.clock(a.Ends)))
+		words = append(words, s.t("until %s", s.day(a.Ends)))
 	}
-	return strings.Join(words, " · ")
+	return strings.Join(words, " · "), machines
 }
 
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
@@ -380,9 +432,8 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	}
 	f := r.PostForm
 	if f.Get("decision") != "allow" {
-		consentCSP(w, q)
 		_ = s.Store.Audit(store.AuditEntry{Time: s.now(), Actor: v.name(), Via: "console", Action: "oauth_deny", Detail: q.ClientName})
-		http.Redirect(w, r, s.OAuth.Denied(r, q), http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse
+		s.leave(w, q, s.OAuth.Denied(r, q))
 		return
 	}
 	c := consentChoice{As: f.Get("as"), Name: strings.TrimSpace(f.Get("agent")), Preset: f.Get("preset"), Machines: store.AllAccess()}
@@ -461,8 +512,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		again(http.StatusInternalServerError, s.t("That did not work: see the log."))
 		return
 	}
-	consentCSP(w, q)
-	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse
+	s.leave(w, q, to)
 }
 
 // confirmed takes the password, and the code, that the form asked for again, for this session as the console

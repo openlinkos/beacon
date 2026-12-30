@@ -78,7 +78,7 @@ func TestConsentOwnerPresetTakesARecentSignIn(t *testing.T) {
 	for password, says := range map[string]string{"": "Enter your password again.", "a wrong password": "The password is wrong."} {
 		form.Set("confirm_password", password)
 		code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form)
-		if code != http.StatusForbidden || hd.Get("Location") != "" || !strings.Contains(page, says) || !strings.Contains(page, `name="confirm_password"`) ||
+		if code != http.StatusForbidden || sentTo(page, hd) != "" || !strings.Contains(page, says) || !strings.Contains(page, `name="confirm_password"`) ||
 			!strings.Contains(page, `value="steward"`) || !strings.Contains(page, `value="owner" checked`) || strings.Contains(page, "a wrong password") {
 			t.Errorf("with the password %q: %d %s", password, code, page)
 		}
@@ -88,9 +88,9 @@ func TestConsentOwnerPresetTakesARecentSignIn(t *testing.T) {
 	}
 	form.Set("confirm_password", "correct horse battery")
 	code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form)
-	to, err := url.Parse(hd.Get("Location"))
-	if code != http.StatusSeeOther || err != nil || to.Query().Get("code") == "" || strings.Contains(hd.Get("Location"), "horse") {
-		t.Fatalf("with the password: %d %s %s", code, hd.Get("Location"), page)
+	to, err := url.Parse(sentTo(page, hd))
+	if code != http.StatusOK || err != nil || to.Query().Get("code") == "" || strings.Contains(page, "horse") {
+		t.Fatalf("with the password: %d %s", code, page)
 	}
 	if a, ok := b.env.Store.Agent("steward"); !ok || a.Preset != store.PresetOwner {
 		t.Errorf("the agent: %+v", a)
@@ -112,18 +112,18 @@ func TestConsentOwnerPresetTakesARecentSignIn(t *testing.T) {
 	}
 	form.Set("as", "")
 	form.Del("confirm_password")
-	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(page, "Choose which agent it signs in as.") {
+	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || sentTo(page, hd) != "" || !strings.Contains(page, "Choose which agent it signs in as.") {
 		t.Errorf("no agent chosen: %d %s", code, page)
 	} else if strings.Contains(page, " required") || !strings.Contains(page, " novalidate>") || !strings.Contains(page, `role="alert">Choose which`) {
 		t.Errorf("what is missing is said by the browser and not by the page: %s", page)
 	}
 	form.Set("as", "steward")
 	form.Set("preset", "readonly") // what is sent with an agent they have changes nothing
-	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusForbidden || hd.Get("Location") != "" || !strings.Contains(page, "Enter your password again.") || chosen(page) != "steward" {
+	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusForbidden || sentTo(page, hd) != "" || !strings.Contains(page, "Enter your password again.") || chosen(page) != "steward" {
 		t.Errorf("signing in as an agent with the owner role in an old session: %d %s", code, page)
 	}
 	form.Set("confirm_password", "correct horse battery")
-	if code, page, _ := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther {
+	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusOK || sentTo(page, hd) == "" {
 		t.Errorf("and with the password: %d %s", code, page)
 	}
 }
@@ -191,7 +191,7 @@ func TestConsentAsksForTheCode(t *testing.T) {
 	if status, page := post("mailed", "not it"); status != http.StatusForbidden || !strings.Contains(page, "Enter the latest code sent to your email.") {
 		t.Errorf("a wrong code from the email: %d %s", status, page)
 	}
-	if status, page := post("mailed", right); status != http.StatusSeeOther {
+	if status, page := post("mailed", right); status != http.StatusOK {
 		t.Errorf("the code from the email: %d %s", status, page)
 	}
 
@@ -214,7 +214,7 @@ func TestConsentAsksForTheCode(t *testing.T) {
 	if status, page := post("app", "000000"); status != http.StatusForbidden || !strings.Contains(page, "The code is wrong or was just used.") {
 		t.Errorf("a wrong code from the app: %d %s", status, page)
 	}
-	if status, page := post("app", totp.New(raw, "", "").At(step)); status != http.StatusSeeOther {
+	if status, page := post("app", totp.New(raw, "", "").At(step)); status != http.StatusOK {
 		t.Errorf("the code from the app: %d %s", status, page)
 	}
 }

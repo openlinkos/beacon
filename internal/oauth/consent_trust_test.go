@@ -55,9 +55,9 @@ func TestAuthorizeErrorsRedirectOnlyToAllowedClients(t *testing.T) {
 		form.Set(m[1], html.UnescapeString(m[2]))
 	}
 	form.Set("decision", "deny")
-	if code, _, hd := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), landing+"?") ||
-		!strings.Contains(hd.Get("Location"), "error=access_denied") {
-		t.Errorf("deny: %d %q", code, hd.Get("Location"))
+	if code, page, hd := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusOK || !strings.HasPrefix(sentTo(page, hd), landing+"?") ||
+		!strings.Contains(sentTo(page, hd), "error=access_denied") {
+		t.Errorf("deny: %d %q", code, sentTo(page, hd))
 	}
 	// a broken form posted by bob, signed in, for a client he never allowed: Beacon's page
 	broken := url.Values{}
@@ -66,8 +66,8 @@ func TestAuthorizeErrorsRedirectOnlyToAllowedClients(t *testing.T) {
 	}
 	broken.Del("response_type")
 	broken.Set("decision", "allow")
-	if code, _, hd := br.do(http.MethodPost, "/oauth/authorize", broken); code != http.StatusBadRequest || hd.Get("Location") != "" {
-		t.Errorf("a broken form for a client bob never allowed: %d %q", code, hd.Get("Location"))
+	if code, page, hd := br.do(http.MethodPost, "/oauth/authorize", broken); code != http.StatusBadRequest || sentTo(page, hd) != "" {
+		t.Errorf("a broken form for a client bob never allowed: %d %q", code, sentTo(page, hd))
 	}
 
 	// once bob has allowed it, its errors go back to it
@@ -80,6 +80,11 @@ func TestAuthorizeErrorsRedirectOnlyToAllowedClients(t *testing.T) {
 	code, _, hd = br.do(http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil)
 	if to, _ := url.Parse(hd.Get("Location")); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), landing) || to.Query().Get("error") != "unsupported_response_type" {
 		t.Errorf("a client bob allowed: %d %q", code, hd.Get("Location"))
+	}
+	broken.Set("csrf", form.Get("csrf"))
+	code, page, hd = br.do(http.MethodPost, "/oauth/authorize", broken)
+	if to, _ := url.Parse(sentTo(page, hd)); code != http.StatusOK || !strings.HasPrefix(sentTo(page, hd), landing) || to.Query().Get("error") != "unsupported_response_type" {
+		t.Errorf("a broken form for a client bob allowed: %d %q", code, sentTo(page, hd))
 	}
 	// alice has not
 	alice := b.browser()
@@ -146,17 +151,21 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	if !strings.Contains(page, `name="as" value="claude-code"`) {
 		t.Errorf("bob's agent is not among those to sign in as: %s", page)
 	}
-	if !strings.Contains(page, "This client registered at") || !strings.Contains(page, "and chose its name itself") {
-		t.Errorf("the page does not say the client registered itself: %s", page)
+	if !strings.Contains(page, ">Website client.example.com · registered today ") || !strings.Contains(page, `title="https://client.example.com"`) {
+		t.Errorf("the page does not say that a website asks, which, and since when Beacon knows it: %s", page)
 	}
-	if !strings.Contains(page, "This signs in the website https://client.example.com, not a program on this computer") {
-		t.Errorf("the page does not make plain the answer goes to a website: %s", page)
+	if !strings.Contains(page, `role="alert"><div class="ol-alert-body"><p>This website calls itself Claude Code, so allow it only if you trust it and started this sign-in.<`) {
+		t.Errorf("the page does not warn of a website that gives itself a name: %s", page)
 	}
 
 	// an agent made for this client is offered again for it
 	to, _ := br.consent("/oauth/authorize?"+q.Encode(), url.Values{"preset": {"readonly"}})
 	if to.Host != "client.example.com" {
 		t.Fatalf("allow: %s", to)
+	}
+	if code, tok := token(t, b, url.Values{"grant_type": {"authorization_code"}, "code": {to.Query().Get("code")}, "redirect_uri": {landing},
+		"client_id": {client}, "code_verifier": {strings.Repeat("v", 50)}}); code != http.StatusOK {
+		t.Fatalf("exchange: %d %v", code, tok)
 	}
 	made := ""
 	for _, a := range b.env.Store.Agents("bob") {
@@ -171,11 +180,15 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	if chosen(page) != made {
 		t.Errorf("the agent made for this client is not chosen again: %q, want %s", chosen(page), made)
 	}
+	if !strings.Contains(page, "<p>Allow this website only if you trust it.<") || strings.Contains(page, "calls itself") {
+		t.Errorf("the warning of a website bob allowed before: %s", page)
+	}
 
 	// a client on the loopback: no warning about a website
 	_, reg = register(t, b, `{"redirect_uris": ["http://127.0.0.1:41000/callback"], "client_name": "Local"}`)
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(reg["client_id"].(string), "http://127.0.0.1:41000/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
-	if strings.Contains(page, "not a program on this computer") || !strings.Contains(page, "You go back to http://127.0.0.1:41000 afterwards") {
+	if strings.Contains(page, "ebsite") || strings.Contains(page, "ol-alert") || !strings.Contains(page, `title="http://127.0.0.1:41000">Program on this computer<`) ||
+		!strings.Contains(page, ">It calls itself Local, so allow only a sign-in you started yourself.<") {
 		t.Errorf("a loopback client's page: %s", page)
 	}
 
@@ -190,7 +203,7 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	b.oauth.Fetch = doc.Client()
 	host := strings.TrimPrefix(doc.URL, "https://")
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(docURL, "http://localhost:5555/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
-	if !strings.Contains(page, "This client is from "+host) {
+	if !strings.Contains(page, ">Program on this computer · published by "+host+"<") {
 		t.Errorf("a document client's page does not name the document's host %s: %s", host, page)
 	}
 	// a program on this computer: the agent bob made for it, which nothing signs in as yet, not the website's
