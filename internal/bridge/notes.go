@@ -12,12 +12,11 @@ import (
 )
 
 // Notes are what people and agents leave on an alert group: what they found, what they did. The card
-// shows the latest ones, so everyone who handles it reads what an agent is up to.
+// shows the latest one, so everyone who handles it reads what an agent is up to; the alert's page has them all.
 
 const (
 	maxNote   = 2000 // characters in a note
 	keepNotes = 100  // notes kept on a group; the audit log has every one
-	cardNotes = 3    // notes the card shows
 )
 
 // PublicNote is what a note that begins with "public:" says on the public status pages; false for another.
@@ -80,20 +79,14 @@ func (b *Bridge) addNote(ctx context.Context, id string, who Actor, text string,
 	return b.view(who.Lang, &g), nil
 }
 
-// notesBlock is the card's notes: the latest few, after how many came before; nil without notes.
-func (b *Bridge) notesBlock(g *store.Group) map[string]any {
+// noteBlock is the latest note, in one line; nil without notes.
+func (b *Bridge) noteBlock(g *store.Group) map[string]any {
 	if len(g.Notes) == 0 {
 		return nil
 	}
-	lines := []string{b.t("**Notes**")}
-	first := max(0, len(g.Notes)-cardNotes)
-	if first > 0 {
-		lines = append(lines, "<font color='grey'>"+b.t("%d earlier notes", first)+"</font>")
-	}
-	for _, n := range g.Notes[first:] {
-		lines = append(lines, b.t("%s (%s, %s): %s", mdEscape(n.By), b.viaName(n.Via), b.clock(n.At), mdEscape(clean(n.Text, maxLine, false))))
-	}
-	return feishu.Markdown(strings.Join(lines, "\n"))
+	n := g.Notes[len(g.Notes)-1]
+	return feishu.Markdown(b.t("**Notes**") + "\n" +
+		b.t("%s (%s, %s): %s", mdEscape(n.By), b.viaName(n.Via), b.clock(n.At), mdEscape(clean(n.Text, maxLine, false))))
 }
 
 // agentLines say on the card whether the alert reached each hook, and when: an alert may fire for weeks after.
@@ -123,7 +116,10 @@ func (b *Bridge) agentLines(g *store.Group) []string {
 // noteDigest is what of the notes and agent calls the card shows, for cardHash.
 func noteDigest(g *store.Group) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "notes:%d", len(g.Notes))
+	if len(g.Notes) > 0 {
+		n := g.Notes[len(g.Notes)-1]
+		fmt.Fprintf(&sb, "note:%s:%s:%s", n.By, n.At, n.Text)
+	}
 	for _, c := range g.Agents {
 		sb.WriteString("|" + c.Hook + ":" + c.Event + ":" + c.Status)
 	}

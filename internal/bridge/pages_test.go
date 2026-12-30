@@ -36,7 +36,7 @@ func verifies(t *testing.T, s *link.Signer, u, path string) {
 	}
 }
 
-func TestPageLinksAndCardBlock(t *testing.T) {
+func TestPageLinks(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	if e.b.AlertPage("abc") != "" {
@@ -68,11 +68,6 @@ func TestPageLinksAndCardBlock(t *testing.T) {
 	}
 	g, _ := e.st.Group(id)
 	c := cardText(e.b.card(ctx, &g))
-	for _, want := range []string{"**Finished SSH sessions**", "2 sessions on 1 machine, 3 commands", "Latest session ended at 10-30 09:59"} {
-		if !strings.Contains(c, want) {
-			t.Errorf("the card lacks %q: %s", want, c)
-		}
-	}
 	incident := link.IncidentPath(id, g.Episode)
 	if !strings.Contains(c, `"default_url":"https://beacon.example.com`+incident+`?s=`) || !strings.Contains(c, `"content":"Open alert"`) {
 		t.Errorf("the card lacks the button to the alert's page: %s", c)
@@ -97,15 +92,5 @@ func TestPageLinksAndCardBlock(t *testing.T) {
 	}
 	if ev.Done.Sessions[0].Commands != 2 {
 		t.Errorf("the shell's commands are not counted: %+v", ev.Done.Sessions[0])
-	}
-	// without sessions or agents, the block is left out
-	for _, r := range e.st.SessionsStartedBefore(e.now.Add(time.Hour)) {
-		if err := e.st.DeleteSession(r.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	g, _ = e.st.Group(id)
-	if c := cardText(e.b.card(ctx, &g)); strings.Contains(c, "**Finished SSH sessions**") || strings.Contains(c, "**Agents**") {
-		t.Errorf("an empty activity block: %s", c)
 	}
 }

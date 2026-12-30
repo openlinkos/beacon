@@ -117,6 +117,7 @@ func feishuCardCallback(t *testing.T, b *Bridge, messageID string, value map[str
 	return r
 }
 
+// "note" is the button of the form that cards had up to rc.75: those that were delivered with it still answer.
 func TestEarlierFeishuCardCannotHandleNewEpisode(t *testing.T) {
 	for _, action := range []string{"ack", "note", "silence"} {
 		t.Run(action, func(t *testing.T) {
@@ -132,8 +133,12 @@ func TestEarlierFeishuCardCannotHandleNewEpisode(t *testing.T) {
 				t.Fatalf("one card per episode: %d", len(e.fs.sends))
 			}
 			id := GroupID(hook("firing", "critical").GroupKey)
-			previous := cardActionValue(t, e.fs.sends[0], action)
-			next := cardActionValue(t, e.fs.sends[1], action)
+			onCard := action
+			if action == "note" {
+				onCard = "ack"
+			}
+			previous, next := cardActionValue(t, e.fs.sends[0], onCard), cardActionValue(t, e.fs.sends[1], onCard)
+			previous["a"], next["a"] = action, action
 			g, _ := e.st.Group(id)
 			if previous["e"] == "" || previous["e"] == nil || previous["e"] == next["e"] || next["e"] != g.Episode {
 				t.Fatal("the card actions did not carry their own episode")

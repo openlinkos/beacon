@@ -18,7 +18,6 @@ func TestCardJSON(t *testing.T) {
 		Markdown("**Service** git"),
 		nil, // skipped
 		Row(Button("Ack", "primary_filled", map[string]any{"a": "ack", "g": "abc"}), LinkButton("Runbook", "https://example.com"), nil),
-		NoteForm("ack_note", "Note", "Ack with note", map[string]any{"a": "note", "g": "abc"}),
 	)
 	b, err := json.Marshal(c)
 	if err != nil {
@@ -28,14 +27,14 @@ func TestCardJSON(t *testing.T) {
 	for _, want := range []string{
 		`"schema":"2.0"`, `"update_multi":true`, `"template":"red"`, `"text_tag_list"`,
 		`"behaviors":[{"type":"callback","value":{"a":"ack","g":"abc"}}]`,
-		`"default_url":"https://example.com"`, `"form_action_type":"submit"`, `"name":"note"`,
+		`"default_url":"https://example.com"`,
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %s in %s", want, s)
 		}
 	}
 	els := c["body"].(map[string]any)["elements"].([]any)
-	if len(els) != 3 {
+	if len(els) != 2 {
 		t.Errorf("nil elements should be dropped: %d", len(els))
 	}
 	if Row(nil) != nil {

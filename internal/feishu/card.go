@@ -104,17 +104,3 @@ func Row(elements ...map[string]any) map[string]any {
 	}
 	return map[string]any{"tag": "column_set", "flex_mode": "flow", "horizontal_spacing": "8px", "columns": cols}
 }
-
-// NoteForm is a text input with a submit button; the input's value comes back as form value "note".
-func NoteForm(name, placeholder, label string, value map[string]any) map[string]any {
-	submit := Button(label, "default", value)
-	submit["form_action_type"] = "submit"
-	submit["name"] = name + "_submit"
-	return map[string]any{
-		"tag": "form", "name": name,
-		"elements": []any{
-			map[string]any{"tag": "input", "name": "note", "placeholder": Text(placeholder), "max_length": 200},
-			submit,
-		},
-	}
-}

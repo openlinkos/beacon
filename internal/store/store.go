@@ -106,10 +106,6 @@ type Group struct {
 	// MonitorMachines pin the designated enrolments at the start of this episode.
 	MonitorMachines []MonitorMachine `json:"monitor_machines,omitempty"`
 
-	// These track the session summary delivered on the current Feishu card and back off failed refreshes.
-	CardSessionHash      string    `json:"card_session_hash,omitempty"`
-	CardSessionAttemptAt time.Time `json:"card_session_attempt_at,omitzero"`
-
 	// Receipt routing lasts as long as this emergency; pending cancellations also survive refiring.
 	ReceiptRouteID        string                 `json:"receipt_route_id,omitempty"`
 	ReceiptExpiresAt      time.Time              `json:"receipt_expires_at,omitzero"`
@@ -130,16 +126,15 @@ type PushoverCancellation struct {
 
 // Card is a group's Feishu card in one recipient's own chat with the app.
 type Card struct {
-	To          string    `json:"to"`                   // the recipient's open_id
-	MessageID   string    `json:"message_id,omitempty"` // empty: none of this episode reached them
-	RouteID     string    `json:"route_id,omitempty"`   // the app that sent it
-	Told        time.Time `json:"told,omitzero"`        // the Group.NotifiedAt it told them of
-	At          time.Time `json:"at,omitzero"`          // it was drawn last
-	Hash        string    `json:"hash,omitempty"`
-	SessionHash string    `json:"session_hash,omitempty"`
-	Buzzed      time.Time `json:"buzzed,omitzero"`
-	Failed      int       `json:"failed,omitempty"` // tries at sending it, or at buzzing them, that failed in a row
-	RetryAt     time.Time `json:"retry_at,omitzero"`
+	To        string    `json:"to"`                   // the recipient's open_id
+	MessageID string    `json:"message_id,omitempty"` // empty: none of this episode reached them
+	RouteID   string    `json:"route_id,omitempty"`   // the app that sent it
+	Told      time.Time `json:"told,omitzero"`        // the Group.NotifiedAt it told them of
+	At        time.Time `json:"at,omitzero"`          // it was drawn last
+	Hash      string    `json:"hash,omitempty"`
+	Buzzed    time.Time `json:"buzzed,omitzero"`
+	Failed    int       `json:"failed,omitempty"` // tries at sending it, or at buzzing them, that failed in a row
+	RetryAt   time.Time `json:"retry_at,omitzero"`
 }
 
 // ChatRecovery holds the original Feishu destination and content for a resolved episode.

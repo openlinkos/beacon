@@ -343,10 +343,6 @@ func TestAlertHasTheSessionsOfItsRunsAlone(t *testing.T) {
 	if want := "its run elsewhere: edge-1 " + id + "/d-1; its other run, days later: edge-2 " + id + "/d-2"; strings.Join(got, "; ") != want {
 		t.Errorf("sessions: %s\nwant: %s", strings.Join(got, "; "), want)
 	}
-	g, _ := e.st.Group(id)
-	if c := cardText(e.b.card(ctx, &g)); !strings.Contains(c, "2 sessions on 2 machines, 2 commands") {
-		t.Errorf("the card counts other sessions: %s", c)
-	}
 
 	other := hook("firing", "critical", "f1") // nobody was called for it
 	other.GroupKey, other.CommonLabels["machine"] = "nobody-called", "pve-us1"
@@ -360,10 +356,6 @@ func TestAlertHasTheSessionsOfItsRunsAlone(t *testing.T) {
 	}
 	if ev, _ := e.b.Evidence(ctx, oid, ""); ev.Done.Sessions == nil || len(ev.Done.Sessions) != 0 {
 		t.Errorf("an alert without a run has sessions: %+v", ev.Done.Sessions)
-	}
-	g, _ = e.st.Group(oid)
-	if c := cardText(e.b.card(ctx, &g)); strings.Contains(c, "Finished SSH sessions") {
-		t.Errorf("its card has a block of them: %s", c)
 	}
 }
 
@@ -593,8 +585,8 @@ func TestNotes(t *testing.T) {
 		_, _ = e.b.AddNote(ctx, id, Actor{Name: "alice", Via: "api"}, n)
 	}
 	c = plainCard(e.fs.patches[len(e.fs.patches)-1])
-	if !strings.Contains(c, "1 earlier note") || strings.Contains(c, "relay is") || !strings.Contains(c, "alice (API, 10-30 10:00): four") {
-		t.Errorf("the latest three notes: %s", c)
+	if !strings.Contains(c, "alice (API, 10-30 10:00): four") || strings.Contains(c, "relay is") || strings.Contains(c, "): three") {
+		t.Errorf("the latest note alone: %s", c)
 	}
 	// notes on a resolved group are kept too
 	_ = e.b.HandleWebhook(ctx, hook("resolved", "critical", "f1"))

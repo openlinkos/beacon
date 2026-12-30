@@ -110,6 +110,11 @@ func TestNotesAndAgentsOnCardsEscape(t *testing.T) {
 		Agents: []store.AgentCall{{Hook: "hook" + mention, Event: "firing", Status: "failed"}},
 		Notes:  []store.Note{{By: "alice" + mention, Via: "api", At: e.now, Text: fakeLink}}}
 	all := strings.Join(markdownOf(t, e.b.card(context.Background(), g)), "\n")
+	for _, want := range []string{"hook", "alice", "Approve the fix"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the card lacks %q: %s", want, all)
+		}
+	}
 	for _, bad := range []string{"<at", "](", "[Approve"} {
 		if strings.Contains(all, bad) {
 			t.Errorf("the card's markdown holds %q: %s", bad, all)
