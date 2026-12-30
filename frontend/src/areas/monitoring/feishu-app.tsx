@@ -8,6 +8,7 @@ import { api, errorText, say, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { copyText, QRCode } from '../../ui'
+import { lastAnswer } from './feishu-answer'
 
 type AppStep = { id: string; state: 'done' | 'todo' | 'unknown' | 'optional'; title: string; url?: string; page?: string; error?: string }
 
@@ -15,6 +16,8 @@ type Creation = {
   state: 'none' | 'waiting' | 'connected' | 'denied' | 'expired' | 'failed'
   url?: string // only for whoever started it
   expires?: string
+  last_answer?: string // Feishu's, while it waits
+  last_answer_at?: string
   started_by?: string
   recipient?: string
   app_id?: string
@@ -72,20 +75,25 @@ export function useAppCreation(on: boolean, onConnected: () => unknown) {
   }
 }
 
-// AppPage is Feishu's page to confirm on, as a QR code and as a link.
-export function AppPage({ now }: { now: { url?: string; expires?: string } }) {
+// AppPage is Feishu's page to confirm on, as a QR code and as a link, and under it what Feishu last answered and when.
+// The time changes every few seconds, so it is outside of what a screen reader reads out: a new answer is, the time not.
+export function AppPage({ now }: { now: Creation }) {
   const { t, format } = useI18n()
   const url = now.url ?? ''
+  const answer = lastAnswer(t, now.last_answer)
   return (
-    <div className="qr-block app-page" role="status">
-      <QRCode text={url} label={t('QR code to create the app')} />
-      <div className="qr-secret">
-        <p>{t('Scan with Feishu and confirm there.')}</p>
-        <a className="button btn-sm" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external-link" size="xs" /><span>{t('Open in browser')}</span></a>
-        <button type="button" className="button btn-sm" onClick={() => void copyText(url, t('Copied'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>
-        {now.expires && <small>{t('Valid until {when}', { when: format.time(now.expires) })}</small>}
+    <>
+      <div className="qr-block app-page" role="status">
+        <QRCode text={url} label={t('QR code to create the app')} />
+        <div className="qr-secret">
+          <p>{t('Scan with Feishu and confirm there.')}</p>
+          <a className="button btn-sm" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external-link" size="xs" /><span>{t('Open in browser')}</span></a>
+          <button type="button" className="button btn-sm" onClick={() => void copyText(url, t('Copied'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>
+          {now.expires && <small>{t('Valid until {when}', { when: format.time(now.expires) })}</small>}
+        </div>
       </div>
-    </div>
+      {answer && <p className="app-answer muted-text"><span role="status">{answer}</span>{' · ' + format.moment(now.last_answer_at)}</p>}
+    </>
   )
 }
 

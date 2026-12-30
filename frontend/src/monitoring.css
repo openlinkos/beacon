@@ -321,6 +321,7 @@ button.mon-fold:hover { background: var(--surface-hover); color: var(--ink); }
 .mon-fieldset[hidden] { display: none; }
 .app-page .qr-code { width: 236px; height: 236px; } /* the address is long, so its squares are many */
 .app-page .qr-secret p { margin: 0; }
+.app-answer { margin: 0; font-variant-numeric: tabular-nums; } /* its time changes in place */
 .channel-app { display: flex; flex-wrap: wrap; gap: 8px; }
 .app-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .app-steps li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }

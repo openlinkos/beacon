@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### New
+
+- While you create the Feishu app, the dialog shows under the QR code what Feishu last answered and when, so you can tell whether it still waits for you to confirm or gives no answer. An agent reads the same in `last_answer`.
+
 ## 0.3.0
 
 ### rc.74 (2026-12-30)
