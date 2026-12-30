@@ -1,5 +1,5 @@
 // The words of the home page's pictures and controls. What the page says is in docs/index.md and docs/zh/index.md.
-// The timeline's words are the console's own (its translations are in internal/i18n).
+// The words of the event's steps are the console's own (its translations are in internal/i18n).
 import { useData } from 'vitepress';
 import { computed } from 'vue';
 import type { Recording } from './recording.data';
@@ -14,7 +14,7 @@ const en = {
   copy: 'Copy',
   copied: 'Copied',
   again: 'Replay',
-  timeline: 'Timeline',
+  steps: 'Steps',
   towers: { frankfurt: 'Frankfurt', singapore: 'Singapore', tokyo: 'Tokyo', 'sao-paulo': 'São Paulo', virginia: 'Virginia' } as Record<string, string>,
   failed: 'Failed',
   captions: (time: string) => [`${time} Up`, '1 location fails', '3 fail. Down.'],
@@ -65,7 +65,7 @@ const zh: typeof en = {
   copy: '复制',
   copied: '已复制',
   again: '重播',
-  timeline: '时间线',
+  steps: '处理过程',
   towers: { frankfurt: '法兰克福', singapore: '新加坡', tokyo: '东京', 'sao-paulo': '圣保罗', virginia: '弗吉尼亚' },
   failed: '连接失败',
   captions: (time) => [`${time} 正常`, '1 个节点失败', '3 个节点失败，判定故障'],

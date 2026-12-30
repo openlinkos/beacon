@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-338c456a
+sourceHash: sha256-72be864c
 ---
 
 # SSH
@@ -188,7 +188,7 @@ printf '%s\n' 'PASSWORD' | docker compose exec -T beacon beacon machine login co
 
 ## Agent 运行 {#run}
 
-Agent 用 `ssh` 时，可以附上告警的编号和原因，之后在时间线里就能按这个编号筛选：
+Agent 用 `ssh` 时，可以附上这次运行的标识和原因。之后在会话、命令记录、文件传输和操作日志里，可以按这次运行筛选，也可以按启动它的告警筛选：
 
 ```bash
 ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the stuck relay" \

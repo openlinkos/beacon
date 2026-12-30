@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9b1b5926
+sourceHash: sha256-32f4d47c
 ---
 
 # 让 Agent 处理告警
@@ -39,7 +39,7 @@ sourceHash: sha256-9b1b5926
 
 以后出现严重告警时，这条规则会启动 Claude Code。它先查看各拨测节点的检测结果，再登录授权给这个 Agent 的机器排查，最后把发现和结论写入告警的备注：
 
-![告警的时间线，有 Agent 写下的发现和结论](/media/guide/alert-agent-zh.webp)
+![告警的处理记录，有 Agent 写下的发现和结论](/media/guide/alert-agent-zh.webp)
 
 告警仍会照常通知接收人，是否认领由他们决定。Agent 执行的每条命令都可以[回放](sessions.md)，每次运行的输出保存在 `logs` 文件夹里。
 

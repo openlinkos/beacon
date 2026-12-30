@@ -439,7 +439,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="record">
-        <h3>{{ t.timeline }}<span>{{ whole.record.length }}</span></h3>
+        <h3>{{ t.steps }}<span>{{ whole.record.length }}</span></h3>
         <ol ref="list">
           <li v-for="(e, i) in whole.record" :key="i" :class="{ ahead: e.at > now + 0.05 }">
             <button type="button" :class="e.who" :disabled="!mounted" :aria-current="i === current ? 'step' : undefined" @click="seek(e.at)">

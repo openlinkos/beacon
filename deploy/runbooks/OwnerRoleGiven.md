@@ -7,7 +7,7 @@ A person or an agent was given the role Owner. An owner reads and changes everyt
 ## What to check
 
 1. Who gave it: the alert names them. Ask them, on another channel than the one the request came by.
-2. What was done with it since: the audit log, filtered by the new owner (`GET /api/v1/timeline?actor=NAME`).
+2. What was done with it since: in Beacon, the audit log, filtered by the new owner (`GET /api/v1/audit?person=NAME`, which has their agents' actions too; for an agent `actor=PERSON / AGENT`); on machines, the command records with the same filter (`GET /api/v1/commands`).
 
 ## How to fix
 

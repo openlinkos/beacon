@@ -12,7 +12,7 @@ beacon-probe agent ──push (text format, gzip)──▶ gateway ──▶ Vic
                                                                                           ▼
 people ◀── cards, channels, Pushover ◀── notification ◀── router (group, inhibit, silence) ◀── gateway ◀── CI, Flux (change events)
 machines, agents ◀── job, webhook, workflow dispatch ◀── notification (healing rules, on a new alert)
-people (console), agents (REST /api/v1, MCP /mcp) ──▶ Beacon (evidence, timeline, notes), store, SSH channel
+people (console), agents (REST /api/v1, MCP /mcp) ──▶ Beacon (evidence, response record, notes), store, SSH channel
 people, agents ──▶ ssh, scp, sftp, rsync (port 17002) ──▶ SSH channel ──▶ machines (5-minute certificates; every session recorded)
 people, agents ──▶ kubectl (/k8s/CLUSTER, port 17001) ──▶ Kubernetes proxy ──▶ clusters (credentials Beacon keeps)
 ```
@@ -92,11 +92,12 @@ The times are those of the default settings:
 
 People can authorise agents to take over their work. An agent never does more than its owner's role allows, read afresh on every request. It signs in with MCP's OAuth or with a token.
 
-- **REST and MCP**: `add_note`, `ack_alert` and `silence_alert` write, and every write is in the audit log and echoed to the alert chat. `get_alert` returns, from 30 minutes before the alert started:
+- **REST and MCP**: `add_note`, `ack_alert` and `silence_alert` write, and every write is in the audit log and echoed to the alert chat. `get_alert` returns:
   - each location's result and reason (from VictoriaMetrics);
   - the other alerts in the same failure domain;
-  - the change events just before;
-  - what people and agents have done.
+  - the change events from 30 minutes before the alert started to 10 minutes after;
+  - the alert's response record: who was notified, acknowledgements, silences, notes, jobs and agents;
+  - the sessions of the agents it called. Everything else is in its own list, filtered by machine, person, agent or run.
 - **Probing on demand**: `probe_now` puts a request on a board in memory. Every probe long-polls the board through the gateway, up to 55 seconds a poll, probes, pushes the samples and posts its answer. The call waits 45 seconds by default, at most 90.
 - **Machines** are reached through the SSH channel (next section).
 - **Credentials**: a token can be renewed before it expires (`POST /api/v1/tokens/{name}/renew`, at most once a day). An OAuth client refreshes its own access token.
@@ -145,7 +146,7 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 | `internal/probenow` | Probing on demand: the board of requests that the gateway's long-poll serves and `probe_now` waits on |
 | `internal/exercise` | Checks that a drill's failure came from Beacon's own drill endpoint |
 | `internal/router` | Alertmanager's job: grouping, `group_wait` and `group_interval`, `resolve_timeout`, inhibition, silences and the Watchdog; groups survive restarts |
-| `internal/bridge` | Alert groups to people (cards, acknowledgements, silences, escalation, the Feishu budget, readiness, the healthchecks.io ping), the healing rules (jobs, webhooks, GitHub workflows), and what agents read and write (evidence, timeline, notes, change events, untrusted text cleaned) |
+| `internal/bridge` | Alert groups to people (cards, acknowledgements, silences, escalation, the Feishu budget, readiness, the healthchecks.io ping), the healing rules (jobs, webhooks, GitHub workflows), and what agents read and write (an alert's evidence and response record, notes, change events, untrusted text cleaned) |
 | `internal/feishu`, `internal/notify`, `internal/telegram`, `internal/slack` | The Feishu app (cards, the long connection, buzz); Pushover, Bark and the group's custom bot; what acting on alerts in Telegram and Slack needs of their APIs |
 | `internal/monitor`, `internal/monitors` | Monitors: their types, compiled to probe targets, and Beacon's judgement of the results; what REST and MCP do with them |
 | `internal/watch` | What Beacon judges besides the monitors: a probe location that has stopped reporting (`ProbeLocationDown`) and a resource about to expire (`ResourceExpiring`). No rule in `deploy/rules` judges them. Where vmalert still runs the rules for them from rc.66 or earlier, each is one alert |

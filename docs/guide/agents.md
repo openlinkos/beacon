@@ -63,7 +63,9 @@ The request is then made with the agent's permissions, and the agent learns whet
 
 ## See what it did {#review}
 
-On the agent's page, choose **Timeline** from the **⋯** menu. It lists the commands the agent ran, the files it changed and the sessions it opened, which you can replay.
+Open **Bastion › Command records** and choose the agent under **Done by**. Each command unfolds to its output, and **Replay** shows it as it ran. With the same filter, **File transfers** shows the files the agent changed, and **Audits › Audit log** what it did in Beacon, such as adding a monitor.
+
+To see how it handled one alert, open **Agent runs** on the agent's page. Each run has the reason the agent gave and what it did.
 
 ## Withdraw its access {#stop}
 

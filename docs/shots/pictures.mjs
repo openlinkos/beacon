@@ -284,7 +284,7 @@ clusters:
     await open('/alerts/' + (await p.api('/alerts?state=resolved')).alerts.find(a => a.service === 'api').id)
     await p.click(object + ' .choice-row button', { zh: '备注', en: 'Notes' })
     await sleep(500)
-  }, cut: [[object + ' .card, ' + object + ' section', { zh: '完整时间线', en: 'Full timeline' }]], pad: 14 },
+  }, cut: [[object + ' .card, ' + object + ' section', { zh: '处理记录', en: 'Response record' }]], pad: 14 },
   { name: 'invite', path: '/people', cut: dialog, async steps(p) {
     await p.click('button', { zh: '邀请成员', en: 'Invite someone' })
     await p.click(dialog + ' label', { zh: '普通用户', en: 'User' })

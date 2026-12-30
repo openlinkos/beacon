@@ -35,7 +35,7 @@ What starts an agent when an alert fires is a self-healing rule: the rule sends 
 
 From now on, the rule starts Claude Code when a critical alert fires. It reads what each probe location saw, checks the machines this agent was granted, and writes its findings and conclusion as notes on the alert:
 
-![An alert's timeline with an agent's finding and conclusion](/media/guide/alert-agent-en.webp)
+![An alert's response record with an agent's finding and conclusion](/media/guide/alert-agent-en.webp)
 
 The recipients are notified as usual, and acknowledging remains their decision. Every command the agent runs can be [replayed](sessions.md), and each run's output is in the `logs` folder.
 

@@ -36,11 +36,12 @@ To say what counts as wrong in your team, add it to `contrib/oncall/supervise.md
 An agent that Beacon cannot call can ask for what is new. Give it this task, for example every hour:
 
 ```
-Read get_timeline in Beacon with after set to the value in resume.txt, or to an hour ago when there is none.
-Keep the answer's resume in resume.txt. Raise an alert if something is wrong.
+With Beacon's call_api, read what is new in /api/v1/commands, /api/v1/file-transfers, /api/v1/audit and /api/v1/sign-ins.
+Set after to that list's value in resume.txt, or to an hour ago when there is none. Read on while more is true.
+Keep each list's resume in resume.txt. Raise an alert if something is wrong.
 ```
 
-With `resume`, each run continues where the last one ended and misses nothing.
+With `resume`, each run [continues where the last one ended](../reference/webhooks.md#after) and misses nothing.
 
 ## Disable an agent {#disable}
 
