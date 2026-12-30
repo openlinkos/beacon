@@ -115,6 +115,9 @@ func TestCardIsShort(t *testing.T) {
 			firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00")},
 		{"an agent has it, with a note", func(g *store.Group) { g.Ack = ackOf(agentAck) },
 			firing("yellow", silences, "**Handling**: Acknowledged by alice / claude at 10:00: restarting it")},
+		{"the note is long", func(g *store.Group) {
+			g.Ack = &store.Ack{By: "Alice", At: at, Kind: "person", Note: "first line\nand " + strings.Repeat("é", 200)}
+		}, firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00: first line and "+strings.Repeat("é", 104)+"…")},
 		{"since yesterday", func(g *store.Group) { g.Ack = &store.Ack{By: "Alice", At: at.Add(-12 * time.Hour), Kind: "person"} },
 			firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10-29 22:00")},
 		{"the note mentions and links", func(g *store.Group) {

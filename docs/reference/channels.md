@@ -163,7 +163,7 @@ If **Send a test** says the bot has a webhook, delete it (`deleteWebhook`) or ma
 
 Alerts arrive as cards you can act on, in a group or in each recipient's own chat with the app. The same card changes when someone acts on it and when the alert ends.
 
-A card shows when the alert started, what it is about, a description, who is handling it and how self-healing jobs went. Notes and the rest of the record are on the alert's page: click **Open alert**.
+A card shows when the alert started, what it is about, a description, who is handling it and how self-healing jobs went. Notes and the rest of the record are on the alert's page: click **Open alert**. The page opens without a sign-in while the alert fires, and for 7 days after it resolves unless it fires again. The link also ends after the time set under **Shared links last**, 30 days by default. From then on, only people who are signed in can open the page.
 
 To act on an alert, open **Handle** on its card and choose **Acknowledge** or a silence of 1, 4 or 24 hours. The choice takes effect at once, and the list keeps only what is still to be done.
 

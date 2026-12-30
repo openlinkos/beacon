@@ -6,6 +6,10 @@
 
 - A Feishu alert card is now a list of short lines: when the alert started, what it is about, a description, who is handling it and how self-healing jobs went. Acknowledging and silencing are in one list, **Handle**, and cards sent before still work. Notes and deliveries to HTTP callbacks and GitHub workflows are on the alert's page.
 
+#### Fixed
+
+- **Open alert** on the card of a resolved alert opens the alert without a sign-in, as it does while the alert fires. So does the link in the message a Feishu group bot sends when an alert resolves.
+
 ## 0.3.0
 
 ### rc.77 (2026-12-30)

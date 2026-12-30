@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
@@ -236,6 +237,44 @@ func TestPageLinks(t *testing.T) {
 	}
 	if a := e.owner().get(expired); a.code != http.StatusFound || a.header.Get("Location") != "/workspace/alerts/"+e.id {
 		t.Errorf("signed in, an expired link: %d %q", a.code, a.header.Get("Location"))
+	}
+}
+
+// TestResolvedAlertLink: the link of an alert that ended opens it without an account until it fires again or is kept
+// in the history alone, which ask for a sign-in; and never after its time.
+func TestResolvedAlertLink(t *testing.T) {
+	for _, again := range []bool{true, false} {
+		e := newEnv(t, i18n.EN)
+		send := func(status string) {
+			t.Helper()
+			if err := e.b.HandleWebhook(t.Context(), alertmanager.Webhook{Version: "4", GroupKey: groupKey, Status: status,
+				CommonLabels: map[string]string{"alertname": "ServiceDown", "service": "git-example-com", "severity": "critical"},
+				Alerts:       []alertmanager.Alert{{Status: status, Fingerprint: "f1", StartsAt: e.now}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.now = e.now.Add(time.Minute)
+		send("resolved")
+		g, _ := e.st.Group(e.id)
+		path := link.IncidentPath(e.id, g.Episode)
+		opened := path + "?" + link.Param + "=" + e.signer.SignUntil(http.MethodGet, path, e.now.Add(30*24*time.Hour))
+		if a := e.browser().get(opened); a.code != http.StatusOK || !strings.Contains(a.body, "Resolved") {
+			t.Fatalf("the link of an alert that ended: %d %s", a.code, a.body)
+		}
+		if again {
+			e.now = e.now.Add(time.Hour)
+			send("firing")
+		} else {
+			e.now = e.now.Add(8 * 24 * time.Hour)
+			e.b.Tick(t.Context())
+		}
+		if a := e.browser().get(opened); a.code != http.StatusSeeOther || a.header.Get("Location") != link.SignInPath(path) {
+			t.Errorf("fired again %v, the earlier link: %d %q", again, a.code, a.header.Get("Location"))
+		}
+		e.now = e.now.Add(30 * 24 * time.Hour)
+		if a := e.browser().get(opened); a.code != http.StatusNotFound {
+			t.Errorf("fired again %v, the link after its time: %d", again, a.code)
+		}
 	}
 }
 

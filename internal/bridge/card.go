@@ -251,10 +251,10 @@ func (b *Bridge) withLocations(ctx context.Context, id string) context.Context {
 // a line with its label, and what to do about it. How people and agents were told of it, its notes and the sessions
 // of its agent runs are on the alert's page, one press away.
 func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
-	// A resolved card points to the retained incident without minting another share link.
-	pageURL := b.notificationPage(g)
-	if g.Firing() {
-		pageURL = b.incidentPage(g)
+	// The link is signed whenever a card is drawn, and cardHash leaves it out: a card is never drawn for its link.
+	pageURL := b.incidentPage(g)
+	if !g.Firing() {
+		pageURL = b.resolvedPage(g)
 	}
 	now, firing := b.now(), g.Firing()
 	colour := feishu.Orange
@@ -394,9 +394,9 @@ func (b *Bridge) joined(before, s string) string {
 }
 
 // handling says how a group stands with people now, as cards and the chats' messages show it: who acknowledged it,
-// with their note, and until when it is silenced; or that nobody has it, with why people were told again and what a
-// token recorded, which pauses nothing (store.PausesPeople). quote makes names and notes safe for where they are
-// shown.
+// with their note, cut at maxShort since the whole of it is on the alert's page, and until when it is silenced; or
+// that nobody has it, with why people were told again and what a token recorded, which pauses nothing
+// (store.PausesPeople). quote makes names and notes safe for where they are shown.
 func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) string) []string {
 	var state []string
 	a, s := g.Ack, g.Silence
@@ -411,7 +411,7 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 		if a.Note == "" {
 			state = append(state, b.t("Acknowledged by %s at %s", by, at))
 		} else {
-			state = append(state, b.t("Acknowledged by %s at %s: %s", by, at, quote(clean(a.Note, maxLine, false))))
+			state = append(state, b.t("Acknowledged by %s at %s: %s", by, at, quote(clean(a.Note, maxShort, false))))
 		}
 	}
 	if s.Pauses(now) {
@@ -483,10 +483,16 @@ func (b *Bridge) plainResolved(g *store.Group) string {
 	if by := raisedBy(g); by != "" {
 		text += "\n" + b.t("Raised by %s", chatSafe(by))
 	}
-	if u := b.notificationPage(g); u != "" {
+	if u := b.resolvedPage(g); u != "" {
 		text += "\n" + u
 	}
 	return text
+}
+
+// resolvedPage is where the chat's message of g's end leads: the page a signed link opens, as a firing card's does,
+// or the console's, after sign-in, where no link can be signed.
+func (b *Bridge) resolvedPage(g *store.Group) string {
+	return cmp.Or(b.incidentPage(g), b.notificationPage(g))
 }
 
 // notificationPage takes the recipient back to the alert after sign-in, without handing out read-only access.
