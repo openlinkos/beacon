@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -362,6 +363,55 @@ func TestConsentChoosesTheAgentNamed(t *testing.T) {
 	}
 	if got := chosen(alice.page(t, asks("https://chat.example.com/callback", "claude"))); got != "+" {
 		t.Errorf("a website gets %q", got)
+	}
+}
+
+// TestConsentListsAgentsInFewWords: an agent is a line of the page, with its role and its reach. Several machines are
+// counted, and named over the count. More than five agents scroll, so the chosen one comes first; and the page says
+// once who is signed in.
+func TestConsentListsAgentsInFewWords(t *testing.T) {
+	b := start(t)
+	var three []string
+	for _, name := range []string{"box", "db", "web"} {
+		if err := b.env.Store.PutMachine(store.Machine{Name: name, Address: name + ".example.com:22", User: "beacon"}); err != nil {
+			t.Fatal(err)
+		}
+		three = append(three, name)
+	}
+	for _, name := range []string{"a1", "a2", "a3", "a4"} {
+		b.agent(bridge.AgentInput{Name: name, Owner: "alice", Preset: "operator", Machines: store.NamedAccess(three...), Until: time.Now().Add(90 * 24 * time.Hour)})
+	}
+	b.agent(bridge.AgentInput{Name: "z5", Owner: "alice", Preset: "readonly", Machines: store.NamedAccess("box")})
+	c := newClient(t, b, "Client", "https://client.example.com/callback")
+	c.ask += "&login_hint=z5"
+	alice := b.browser()
+	alice.signIn("alice")
+	first := func(page string) string {
+		m := regexp.MustCompile(`name="as" value="([^"]*)"`).FindStringSubmatch(page)
+		return m[1]
+	}
+	page := alice.page(t, c)
+	until := time.Now().Add(90 * 24 * time.Hour).UTC().Format("2006-01-02")
+	if !strings.Contains(page, `<span class="ol-hint" title="box, db, web">Operator · 3 machines · until `+until+`</span>`) || !strings.Contains(page, `<span class="ol-hint">Read only · box</span>`) {
+		t.Errorf("the agents: %s", page)
+	}
+	if !strings.Contains(page, ">Signed in as Alice (alice)<") {
+		t.Errorf("who is signed in: %s", page)
+	}
+	c.signIn(alice, url.Values{"as": {"z5"}})
+	if page := alice.page(t, c); chosen(page) != "z5" || first(page) != "a1" {
+		t.Errorf("five agents: %q chosen, %q first", chosen(page), first(page))
+	}
+	b.agent(bridge.AgentInput{Name: "a6", Owner: "alice", Preset: "readonly"})
+	if page := alice.page(t, c); chosen(page) != "z5" || first(page) != "z5" {
+		t.Errorf("six agents: %q chosen, %q first", chosen(page), first(page))
+	}
+	same := "alice"
+	if _, err := b.env.Bridge.UpdateUser(context.Background(), host, "alice", bridge.UserChange{DisplayName: &same}); err != nil {
+		t.Fatal(err)
+	}
+	if page := alice.page(t, c); !strings.Contains(page, ">Signed in as alice<") {
+		t.Errorf("an account whose names are the same: %s", page)
 	}
 }
 

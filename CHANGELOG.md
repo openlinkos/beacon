@@ -5,6 +5,7 @@
 #### Fixed
 
 - Signing in from some websites, such as Cursor on the web, no longer stops on the page where you press **Allow**. The browser returns to the website.
+- That page is shorter. It says whether a website or a program on this computer signs in, lists each agent on one line, and shows what a role may do once you choose it.
 
 ## 0.3.0
 

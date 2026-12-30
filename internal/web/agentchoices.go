@@ -79,5 +79,6 @@ func (s *Server) presetName(preset string) string {
 
 type option struct {
 	Value, Label, Help string
+	Title              string // what Help leaves out, shown over it
 	Selected           bool
 }
