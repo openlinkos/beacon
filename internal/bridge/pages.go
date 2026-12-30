@@ -9,8 +9,8 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The pages people open from the chat (internal/web): an alert's page, with its timeline and the
-// sessions that belong to it, and each session's replay. They are reached by signed links that the bridge
+// The pages people open from the chat (internal/web): an alert's page, with its record and the sessions of
+// the agent runs it started, and each session's replay. They are reached by signed links that the bridge
 // builds from public_url, so that a card, a chat message or an API answer can carry one. Without a
 // public URL or a signer there are no links, and everything that would carry one leaves it out.
 
@@ -27,11 +27,11 @@ type cardSessions struct {
 	latest                    time.Time
 }
 
-// sessionSummary uses the same association and evidence window as the incident timeline.
+// sessionSummary counts the finished sessions of the agent runs g started, those of its evidence.
 func (b *Bridge) sessionSummary(g *store.Group) cardSessions {
 	var summary cardSessions
 	seen := map[string]bool{}
-	for _, s := range b.relatedSessionRecords(g, b.window(g, defaultBefore), b.machines(g), nil) {
+	for _, s := range b.runSessions(g, b.window(g, defaultBefore).From, nil) {
 		if s.Ended.IsZero() {
 			continue
 		}

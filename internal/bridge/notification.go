@@ -48,7 +48,7 @@ func (b *Bridge) recordDelivery(d *delivery, g *store.Group, route string, err e
 	return now
 }
 
-// noteTry is the group's own note of a try, which its escalation and its timeline go by.
+// noteTry is the group's own note of a try, which its escalation and its record go by.
 func (b *Bridge) noteTry(g *store.Group, channel, route string, err error) time.Time {
 	now := b.now()
 	result := "ok"

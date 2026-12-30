@@ -57,20 +57,16 @@ func TestDeliveriesKeepTheirDestinationsIdentity(t *testing.T) {
 		t.Fatalf("the latest delivery is not the failure of the present destination: %+v", got)
 	}
 
-	timeline, err := newBridge.Timeline(context.Background(), g.ID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	public, err := json.Marshal(timeline.Events)
+	public, err := json.Marshal(recordOf(t, newBridge, g.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(public), g.Notifications[0].RouteID) || strings.Contains(string(public), newConfig.Secrets.FeishuWebhookURL) {
-		t.Fatal("the timeline exposed private notification routing metadata")
+		t.Fatal("the record exposed private notification routing metadata")
 	}
 }
 
-func TestRecordedChatAcceptanceReplacesLegacyTimelineEvent(t *testing.T) {
+func TestRecordedChatAcceptanceReplacesLegacyEvent(t *testing.T) {
 	now := time.Now()
 	g := store.Group{Channel: "app", ChannelAt: now.Add(-time.Second), Notifications: []store.Notification{
 		{Channel: "app", At: now, Result: "ok", RouteID: "fixture route identity"},

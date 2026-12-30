@@ -133,7 +133,7 @@ func TestAlertCarriesItsRecord(t *testing.T) {
 
 func mustDetail(t *testing.T, e *env, id string) AlertDetail {
 	t.Helper()
-	d, err := e.b.AlertDetail(context.Background(), store.Principal{User: "alice", Scopes: []string{"status:read"}}, id, "", "")
+	d, err := e.b.AlertDetail(context.Background(), store.Principal{User: "alice", Scopes: []string{"status:read"}}, id, "")
 	if err != nil {
 		t.Fatal(err)
 	}

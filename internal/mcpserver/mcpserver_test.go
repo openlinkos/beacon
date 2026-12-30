@@ -131,7 +131,7 @@ func TestMCP(t *testing.T) {
 		t.Errorf("list_alerts unacknowledged: %s", text)
 	}
 	if res, text := call(t, read, "get_alert", map[string]any{"id": testutil.GroupID()}); res.IsError || !strings.Contains(text, `"outcomes":[]`) ||
-		!strings.Contains(text, `"evidence":{`) || !strings.Contains(text, `"timeline":{`) {
+		!strings.Contains(text, `"evidence":{`) || !strings.Contains(text, `"record":[`) {
 		t.Errorf("get_alert: %s", text)
 	}
 	if res, text := call(t, read, "get_alert", map[string]any{"id": "nope"}); !res.IsError {

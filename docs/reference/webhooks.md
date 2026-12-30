@@ -93,7 +93,7 @@ A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` i
     "runbook": "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ServiceDown.md",
     "page": "https://beacon.example.com/link/…"
   },
-  "hint": "This alert group fired. Get its evidence and timeline in one call: …",
+  "hint": "This alert group fired. Get its evidence and its record in one call: …",
   "untrusted": {"fields": ["alert.title", "alert.labels"], "note": "…"}
 }
 ```
@@ -104,7 +104,7 @@ A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` i
 | `at` | When it happened. Refuse one that is old |
 | `hook` | The rule's `id` |
 | `alert` | `id`, `status`, `severity`, `title`, `description`, `service` (`services` when there are several), the common `labels`, how many `alerts` fire, `raised_by`, `starts_at` and `resolved_at` |
-| `links.alert` | The alert with its evidence and timeline, for a token with `status:read`. `evidence` and `timeline` are the same address |
+| `links.alert` | The alert with its evidence and response record, for a token with `status:read`. `evidence` and `timeline` are the same address |
 | `links.mcp` | Beacon's MCP endpoint |
 | `links.runbook`, `links.dashboard` | From the settings or the rule engine's alert |
 | `links.page` | A signed link to the alert's page that needs no sign-in |
@@ -116,7 +116,7 @@ The payload holds no credential. A job that a healing rule runs gets the same pa
 
 ### Retries {#delivery-and-retries}
 
-An attempt has 10 seconds, and any `2xx` is a success. Without an answer, and after `408`, `429` and `5xx`, Beacon tries again after 5 seconds, 20 seconds, a minute and 3 minutes. Any other answer is final. The result is on the alert's timeline.
+An attempt has 10 seconds, and any `2xx` is a success. Without an answer, and after `408`, `429` and `5xx`, Beacon tries again after 5 seconds, 20 seconds, a minute and 3 minutes. Any other answer is final. The result is in the alert's response record.
 
 ## Activity callback {#activity}
 
@@ -247,7 +247,7 @@ The scripts `claude-code.sh` and `codex.sh` let the agent use Beacon's tools and
 
 ## Report how the run went {#report-execution}
 
-Once reported, the alert's timeline shows whether the program started and how it ended.
+Once reported, the alert's response record shows whether the program started and how it ended.
 
 1. Make a token for it: `docker compose exec beacon beacon token create run-reporter -scopes alerts:report -expires 90d`.
 2. In the rule, set **Reporter** to `token:run-reporter`.
@@ -257,7 +257,7 @@ If you write your own receiver, it sends `PUT /api/v1/alerts/{id}/agent-runs/{de
 
 ## Change events {#changes}
 
-A deployment or a change of configuration notifies nobody. It appears on the timeline of alerts that are firing about its `service` or `machine`, and of any alert that started up to 10 minutes before it or starts in the 30 minutes after.
+A deployment or a change of configuration notifies nobody. An alert shows the changes from 30 minutes before it started to 10 minutes after, those to its own `service` or `machine` first.
 
 ```bash
 docker compose exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d

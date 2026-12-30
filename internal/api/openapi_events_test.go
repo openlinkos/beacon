@@ -12,17 +12,12 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// TestOpenAPIDescribesJobsOfAnAlert: a saved job's run for an alert is an event of the alert's timeline
-// (GET /alerts/{id}/timeline), and openapi.yaml has its kind, its fields and every way it may go.
+// TestOpenAPIDescribesJobsOfAnAlert: a saved job's run for an alert is an event of the alert's record
+// (GET /alerts/{id}), and openapi.yaml has its kind, its fields and every way it may go.
 func TestOpenAPIDescribesJobsOfAnAlert(t *testing.T) {
 	t.Parallel()
 	type property struct {
-		Enum  []string `yaml:"enum"`
-		Items struct {
-			Properties map[string]struct {
-				Enum []string `yaml:"enum"`
-			} `yaml:"properties"`
-		} `yaml:"items"`
+		Enum []string `yaml:"enum"`
 	}
 	var spec struct {
 		Components struct {
@@ -43,10 +38,10 @@ func TestOpenAPIDescribesJobsOfAnAlert(t *testing.T) {
 	if err := json.Unmarshal(b, &event); err != nil {
 		t.Fatal(err)
 	}
-	described := spec.Components.Schemas["Timeline"].Properties["events"].Items.Properties
+	described := spec.Components.Schemas["AlertEvent"].Properties
 	for name := range event {
 		if _, ok := described[name]; !ok {
-			t.Errorf("an event of an alert's timeline has %s, which openapi.yaml does not", name)
+			t.Errorf("an event of an alert's record has %s, which openapi.yaml does not", name)
 		}
 	}
 	if !slices.Contains(described["kind"].Enum, "job") {

@@ -30,7 +30,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	e.invite("duty", "oncall")
 	path := link.AlertPath(e.id)
 	g, _ := e.st.Group(e.id)
-	g.Agents[0].Status = "failed"
+	g.Agents[0].Status, g.Agents[0].Done = "failed", e.now.Add(-time.Minute)
 	g.Agents[0].Error = "HTTP 503"
 	if err := e.st.PutGroup(g); err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	response := alertResponse(t, e.shared(path))
 	for _, want := range []string{
 		"Awaiting human acknowledgement", "Notification accepted by the group bot",
-		`class="ol-status ol-status-danger" href="#timeline"><span class="ol-dot" aria-hidden="true"></span>Callback delivery failed.`,
+		`class="ol-status ol-status-danger" href="#alert-record"><span class="ol-dot" aria-hidden="true"></span>Callback delivery failed at 2026-11-02 09:59:00.`,
 	} {
 		if !strings.Contains(response, want) {
 			t.Errorf("the response lacks %q", want)
@@ -76,7 +76,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	response = alertResponse(t, e.shared(path))
-	if strings.Contains(response, "Acknowledgement note") || strings.Contains(response, "Callback delivery failed.") {
+	if strings.Contains(response, "Acknowledgement note") || strings.Contains(response, "Callback delivery failed") {
 		t.Fatal("a resolved alert showed handover or wake delivery as current")
 	}
 }
@@ -106,7 +106,7 @@ func TestPushoverResponseKeepsCancellationAndDeviceAcknowledgementSeparate(t *te
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := bridge.GroupView{Status: tc.status, Pushed: &phone, Ack: tc.ack, PushoverCancellation: tc.cancel}
-			if text, pending := e.srv.pushoverCancellation(g, bridge.Timeline{Events: tc.prior}); text != tc.label || pending != tc.pending {
+			if text, pending := e.srv.pushoverCancellation(g, tc.prior); text != tc.label || pending != tc.pending {
 				t.Fatalf("cancellation %q (%t), want %q (%t)", text, pending, tc.label, tc.pending)
 			}
 		})
@@ -114,11 +114,11 @@ func TestPushoverResponseKeepsCancellationAndDeviceAcknowledgementSeparate(t *te
 	accepted := bridge.Event{At: phone, Kind: "pushover", Via: "pushover", Result: "ok"}
 	failed := bridge.Event{At: e.now, Kind: "notification", Via: "pushover", Event: "cancel", Result: "failed"}
 	completed := bridge.Event{At: e.now, Kind: "notification", Via: "pushover", Event: "cancel", Result: "ok"}
-	tl := bridge.Timeline{Events: []bridge.Event{accepted, stamp, failed, completed}}
-	if text, failed := e.srv.peopleDelivery(tl); text != "Notification accepted by Pushover" || failed {
+	record := []bridge.Event{accepted, stamp, failed, completed}
+	if text, failed := e.srv.peopleDelivery(record); text != "Notification accepted by Pushover" || failed {
 		t.Fatalf("cancellation history changed provider acceptance: %q, %t", text, failed)
 	}
-	rows := e.srv.events(tl, access{}, e.srv.labels(), "", true)
+	rows := e.srv.record(record, e.srv.labels(), "", true, false)
 	for i, want := range []string{"Pushover accepted the page", "Pushover reported a device acknowledgement",
 		"Pushover cancellation attempt failed", "Pushover confirmed page cancellation"} {
 		if rows[i].Text != want || strings.Contains(rows[i].Detail, device.By) {
@@ -127,10 +127,10 @@ func TestPushoverResponseKeepsCancellationAndDeviceAcknowledgementSeparate(t *te
 	}
 }
 
-func TestAlertTimelineDistinguishesAgentExecutionFromHookAcceptance(t *testing.T) {
+func TestAlertRecordDistinguishesAgentExecutionFromHookAcceptance(t *testing.T) {
 	e := newEnv(t, i18n.EN)
 	zero, one := 0, 1
-	tl := bridge.Timeline{Events: []bridge.Event{
+	record := []bridge.Event{
 		{Kind: "agent", Event: "firing", By: "legacy-hook", Result: "ok", ID: "unreported", At: e.now},
 		{Kind: "agent", Event: "firing", By: "responder", Result: "ok", ID: "firing-call", At: e.now},
 		{Kind: "agent_run", Event: "firing", By: "responder", Result: "running", ID: "firing-call", At: e.now},
@@ -138,8 +138,8 @@ func TestAlertTimelineDistinguishesAgentExecutionFromHookAcceptance(t *testing.T
 		{Kind: "agent_run", Event: "firing", By: "other", Result: "timed_out", ID: "other-call", At: e.now},
 		{Kind: "agent_run", Event: "firing", By: "secondary", Result: "not_started", ID: "secondary-call", At: e.now},
 		{Kind: "agent_run", Event: "resolved", By: "responder", Result: "succeeded", ID: "recovery-call", Exit: &zero, At: e.now},
-	}}
-	rows := e.srv.events(tl, access{}, e.srv.labels(), "", true)
+	}
+	rows := e.srv.record(record, e.srv.labels(), "", true, false)
 	want := []struct{ title, detail string }{
 		{"Alert delivered to callback legacy-hook", "No report from the agent program"},
 		{"Alert delivered to callback responder", ""},
@@ -151,7 +151,7 @@ func TestAlertTimelineDistinguishesAgentExecutionFromHookAcceptance(t *testing.T
 	}
 	for i, row := range rows {
 		if row.Text != want[i].title || row.Detail != want[i].detail {
-			t.Errorf("timeline row %d shows %q and %q", i, row.Text, row.Detail)
+			t.Errorf("row %d shows %q and %q", i, row.Text, row.Detail)
 		}
 	}
 	if rows[2].Anchor == "" || rows[3].Anchor == "" || rows[2].Anchor == rows[3].Anchor {
@@ -161,25 +161,17 @@ func TestAlertTimelineDistinguishesAgentExecutionFromHookAcceptance(t *testing.T
 
 func TestAlertResponseShowsAgentProgramWithoutChangingIncidentStatus(t *testing.T) {
 	e := newEnv(t, i18n.EN)
-	g, err := e.b.Group(e.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ev, err := e.b.Evidence(context.Background(), e.id, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tl, err := e.b.Timeline(context.Background(), e.id, "")
+	g, ev, record, err := e.b.IncidentPageFor(context.Background(), e.id, "", store.Principal{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	zero := 0
-	tl.Events = append(tl.Events, bridge.Event{Kind: "agent_run", Event: "firing", By: "oncall", Result: "succeeded", ID: "d1", Exit: &zero, At: e.now})
+	record = append(record, bridge.Event{Kind: "agent_run", Event: "firing", By: "oncall", Result: "succeeded", ID: "d1", Exit: &zero, At: e.now})
 	req := httptest.NewRequest(http.MethodGet, link.AlertPath(e.id), nil)
 	render := func() answer {
 		t.Helper()
 		w := httptest.NewRecorder()
-		e.srv.render(w, alertTmpl, e.srv.alertPage(req, ev, tl, g, access{}))
+		e.srv.render(w, alertTmpl, e.srv.alertPage(req, ev, record, g, access{}))
 		return answer{code: w.Code, body: w.Body.String()}
 	}
 	a := render()
@@ -199,13 +191,13 @@ func TestAlertResponseShowsAgentProgramWithoutChangingIncidentStatus(t *testing.
 	// A recovery hook can be accepted while its execution has yet to report.
 	g.Status = "resolved"
 	ev.Alert.Status = "resolved"
-	tl.Events = append(tl.Events, bridge.Event{Kind: "agent", Event: "resolved", By: "oncall", Result: "ok", ID: "recovery", At: e.now})
+	record = append(record, bridge.Event{Kind: "agent", Event: "resolved", By: "oncall", Result: "ok", ID: "recovery", At: e.now})
 	response = alertResponse(t, render())
 	if !strings.Contains(response, "A callback accepted the recovery notice.") || !strings.Contains(response, "No report from the agent program") ||
 		strings.Contains(response, "Completed") {
 		t.Fatal("the earlier run appeared as the recovery program's result")
 	}
-	tl.Events = append(tl.Events, bridge.Event{Kind: "agent_run", Event: "resolved", By: "oncall", Result: "not_started", ID: "recovery", At: e.now})
+	record = append(record, bridge.Event{Kind: "agent_run", Event: "resolved", By: "oncall", Result: "not_started", ID: "recovery", At: e.now})
 	response = alertResponse(t, render())
 	if !strings.Contains(response, "Agent program for the recovery notice (oncall)") || !strings.Contains(response, "Did not start") ||
 		strings.Contains(response, "No report from the agent program") || strings.Contains(response, "exit 0") {

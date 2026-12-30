@@ -108,7 +108,7 @@ const (
 	publicURL = "https://beacon.example.com"
 )
 
-// env is a bridge with one firing alert on the machine edge-1, a recorded shell session there, and the
+// env is a bridge with one firing alert on the machine edge-1, a recorded shell session of its agent, and the
 // pages' server over both; now is fixed.
 type env struct {
 	t      *testing.T
@@ -179,7 +179,7 @@ func newEnvWithDeps(t *testing.T, lang i18n.Lang, with func(*bridge.Deps)) *env 
 		t.Fatal(err)
 	}
 	zero, one := 0, 1
-	rec := store.SessionRecord{ID: sessionID, Agent: "claude-code", Via: "ssh", Machine: "edge-1", Kind: "shell",
+	rec := store.SessionRecord{ID: sessionID, Agent: "claude-code", Via: "ssh", Machine: "edge-1", Kind: "shell", Run: e.id + "/d1",
 		Started: now.Add(-5 * time.Minute), Ended: now.Add(-3 * time.Minute), Exit: &zero, Commands: 2, Recording: "2026/11/02/" + sessionID}
 	if err := st.PutSession(rec); err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func newEnvWithDeps(t *testing.T, lang i18n.Lang, with func(*bridge.Deps)) *env 
 	if err := os.WriteFile(filepath.Join(day, sessionID+".json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// a second session elsewhere, by someone else: not the alert's business
+	// a second session, of no run of the alert's
 	other := store.SessionRecord{ID: "20261102-095600-abcdef-1", Agent: "codex", Via: "mcp", Machine: "edge-2", Kind: "exec", Command: "uptime",
 		Started: now.Add(-4 * time.Minute), Ended: now.Add(-4 * time.Minute), Exit: &zero}
 	_ = st.PutSession(other)
@@ -356,8 +356,8 @@ func TestAlertPage(t *testing.T) {
 	for _, want := range []string{
 		`<html lang="en">`, "git.example.com is down &lt;script&gt;", "Firing", "Critical", "Since 2026-11-02 09:50:00 (10 min)",
 		"No answer from 2 locations", "edge-1", "claude-code", "restarting the relay &lt;script&gt;", // the note
-		"Timeline", "Alert started", "left a note via MCP", "Sign in to act on this alert",
-		"Agents reach machines", "This link is valid until 2026-11-02 11:00:00", `data-brand="beacon"`,
+		"Response record", "Alert started", "left a note via MCP", "Sign in to act on this alert",
+		"This link is valid until 2026-11-02 11:00:00", `data-brand="beacon"`,
 		"No probe results in the window", `<dt>note</dt><dd class="ol-mono ol-break">&lt;script&gt;alert(1)&lt;/script&gt;</dd>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -379,29 +379,103 @@ func TestAlertPage(t *testing.T) {
 	}
 }
 
-// The page has a change once, in the timeline, with what it was about; and says when a callback failed.
-func TestAlertPageListsAChangeOnce(t *testing.T) {
+// The page has the changes from before the alert started in a list of their own, each once with what it was
+// about, and none made since; and no such list when there were none.
+func TestAlertPageListsTheChangesBefore(t *testing.T) {
 	e := newEnv(t, i18n.EN)
 	if _, err := e.b.RecordChange(t.Context(), store.Change{Source: "ci", Kind: "deploy", Service: "git-example-com", Machine: "edge-1",
-		Summary: "relay 1.4.2", Time: e.now.Add(-15 * time.Minute)}, "ci-token"); err != nil {
+		Summary: "relay 1.4.2", URL: "https://ci.example.com/run/1", Time: e.now.Add(-15 * time.Minute)}, "ci-token"); err != nil {
 		t.Fatal(err)
 	}
+	page := func() string {
+		t.Helper()
+		code, body, _ := e.get(e.link(link.AlertPath(e.id)), "")
+		if code != 200 {
+			t.Fatalf("alert page: %d", code)
+		}
+		return body
+	}
+	body := page()
+	_, list, _ := strings.Cut(body, `id="alert-changes"`)
+	list, _, _ = strings.Cut(list, "</section>")
+	for _, want := range []string{"Changes before it started", "Change by ci (Deploy) · git-example-com · edge-1", "relay 1.4.2",
+		`<a href="https://ci.example.com/run/1" rel="noopener noreferrer">`} {
+		if !strings.Contains(list, want) {
+			t.Errorf("the changes before it lack %q", want)
+		}
+	}
+	if n := strings.Count(body, "relay 1.4.2"); n != 1 || !strings.Contains(body, `href="#alert-changes"`) {
+		t.Errorf("the change is on the page %d times", n)
+	}
+
+	e.now = e.now.Add(3 * time.Hour)
+	if _, err := e.b.RecordChange(t.Context(), store.Change{Source: "ci", Kind: "deploy", Service: "git-example-com", Summary: "relay 1.4.3",
+		Time: e.now.Add(-time.Hour)}, "ci-token"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(page(), "relay 1.4.3") {
+		t.Error("the page has a change made hours into the alert")
+	}
+	g, _ := e.st.Group(e.id)
+	g.StartsAt = e.now
+	if err := e.st.PutGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	if body = page(); strings.Contains(body, "alert-changes") || strings.Contains(body, "Changes before it started") {
+		t.Error("the page has an empty list of changes")
+	}
+}
+
+// What was done about the alert is on its page once, in the record: its notes, the latest of which the top
+// repeats shortened with the way to its full text, and the calls to agents.
+func TestAlertPageHasItsRecordOnce(t *testing.T) {
+	e := newEnv(t, i18n.EN)
 	g, _ := e.st.Group(e.id)
 	g.Agents = []store.AgentCall{{Hook: "claude-oncall", Kind: "webhook", Event: "firing", Delivery: "d-1", Status: "failed", At: e.now, Done: e.now}}
 	if err := e.st.PutGroup(g); err != nil {
 		t.Fatal(err)
 	}
-	code, body, _ := e.get(e.link(link.AlertPath(e.id)), "")
-	if code != 200 {
-		t.Fatalf("alert page: %d", code)
-	}
-	if n := strings.Count(body, "relay 1.4.2"); n != 1 {
-		t.Errorf("the change is on the page %d times", n)
-	}
-	for _, want := range []string{"Change by ci (Deploy) · git-example-com · edge-1", "Delivery to callback claude-oncall failed at 2026-11-02 10:00:00"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the page lacks %q", want)
+	page := func() string {
+		t.Helper()
+		code, body, _ := e.get(e.link(link.AlertPath(e.id)), "")
+		if code != 200 {
+			t.Fatalf("alert page: %d", code)
 		}
+		return body
+	}
+	body := page()
+	if n := strings.Count(body, "callback claude-oncall"); n != 1 || !strings.Contains(body, "Delivery to callback claude-oncall failed") {
+		t.Errorf("the call to the agent is on the page %d times", n)
+	}
+	if n := strings.Count(body, "restarting the relay"); n != 2 || strings.Contains(body, "Full note") { // the top and the record
+		t.Errorf("a short note is on the page %d times", n)
+	}
+	long := strings.Repeat("the relay is slow to start, ", 12) + "and that is the end of it"
+	if _, err := e.b.AddNote(t.Context(), e.id, bridge.Actor{Name: "alice", Via: "console"}, long); err != nil {
+		t.Fatal(err)
+	}
+	body = page()
+	if !strings.Contains(body, `href="#full-note"`) || strings.Count(body, `id="full-note"`) != 1 || strings.Count(body, "and that is the end of it") != 1 {
+		t.Error("the latest note does not lead to its full text in the record")
+	}
+}
+
+// The page lists the latest of a long record, and says so.
+func TestAlertPageCutsALongRecord(t *testing.T) {
+	e := newEnv(t, i18n.EN)
+	g, ev, record, err := e.b.IncidentPageFor(t.Context(), e.id, "", store.Principal{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := e.srv.alertPage(httptest.NewRequest(http.MethodGet, "/", nil), ev, record, g, access{}); p.RecordNote != "" || len(p.Record) != len(record) {
+		t.Errorf("a short record: %d of %d, %q", len(p.Record), len(record), p.RecordNote)
+	}
+	for range 300 {
+		record = append(record, bridge.Event{Kind: "note", By: "alice", Via: "console", At: e.now, Text: "again"})
+	}
+	p := e.srv.alertPage(httptest.NewRequest(http.MethodGet, "/", nil), ev, record, g, access{})
+	if p.RecordNote != "Only the latest 300 entries are shown." || len(p.Record) != 300 || p.Record[0].Kind != "note" {
+		t.Errorf("a long record: %d rows, %q, %+v", len(p.Record), p.RecordNote, p.Record[0])
 	}
 }
 
@@ -593,7 +667,7 @@ func TestStatic(t *testing.T) {
 func TestChinesePage(t *testing.T) {
 	e := newEnv(t, i18n.ZH)
 	code, body, _ := e.get(e.link(link.AlertPath(e.id)), "")
-	if code != 200 || !strings.Contains(body, `<html lang="zh-CN">`) || !strings.Contains(body, i18n.T(i18n.ZH, "Timeline")) ||
+	if code != 200 || !strings.Contains(body, `<html lang="zh-CN">`) || !strings.Contains(body, i18n.T(i18n.ZH, "Response record")) ||
 		!strings.Contains(body, i18n.T(i18n.ZH, "Firing")) || !strings.Contains(body, i18n.T(i18n.ZH, "Sign in to act on this alert")) {
 		t.Errorf("Chinese page: %d", code)
 	}

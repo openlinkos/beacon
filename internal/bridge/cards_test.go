@@ -630,7 +630,7 @@ func TestSessionsOnEveryCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.took()
-	done := sessionCardRecord(e, "-a", "edge-1")
+	done := sessionCardRecord(e, "-a", GroupID(w.GroupKey))
 	done.Ended = e.now
 	putCardSession(t, e, done)
 	e.after(patchEvery)

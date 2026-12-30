@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+#### Fixed
+
+- An alert no longer lists deployments and sessions only because they happened while it was firing. It shows the changes from just before it started and the sessions of the agents it called.
+
+#### Before you upgrade
+
+- Scripts and agents that read an alert need a change. In `GET /api/v1/alerts/{id}` and `get_alert`, `timeline` is now `record`, a list of the alert's own events, and `evidence.changes` is now `evidence.changes_before`. Changes made later are at `GET /api/v1/changes`, by service or machine.
+- The sessions listed with an alert (`evidence.done.sessions`) are now only those of the agent runs it started, each with its `run`. All sessions are at `GET /api/v1/sessions`.
+
 ## 0.3.0
 
 ### rc.75 (2026-12-30)

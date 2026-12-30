@@ -2,6 +2,15 @@
 
 ## 未发布 {#unreleased}
 
+#### 修复
+
+- 部署和会话不再因为发生在告警期间就列入告警。告警只显示开始前不久的变更，以及处理它的 Agent 的会话。
+
+#### 升级前
+
+- 读取告警的脚本和 Agent 需要调整。在 `GET /api/v1/alerts/{id}` 和 `get_alert` 的返回结果里，`timeline` 改为 `record`，列出告警自身的事件，`evidence.changes` 改为 `evidence.changes_before`。告警开始之后的变更，用 `GET /api/v1/changes` 按服务或机器查询。
+- 告警里的会话（`evidence.done.sessions`）只包含由它启动的 Agent 运行，每个会话都带有 `run`。全部会话用 `GET /api/v1/sessions` 查询。
+
 ## 0.3.0
 
 ### rc.75 (2026-12-30)

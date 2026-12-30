@@ -41,7 +41,7 @@ func TestAlertStatesAndHistory(t *testing.T) {
 	}
 	code, out = c.do(http.MethodGet, "/api/v1/alerts/"+group, read, "")
 	if code != http.StatusOK || out["alert"].(map[string]any)["id"] != group || len(out["outcomes"].([]any)) != 1 ||
-		out["evidence"] == nil || out["timeline"] == nil || out["silences"] == nil {
+		out["evidence"] == nil || out["record"] == nil || out["silences"] == nil {
 		t.Fatalf("detail: %d %+v", code, out)
 	}
 }

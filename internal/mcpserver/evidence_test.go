@@ -60,8 +60,9 @@ func TestEvidenceTools(t *testing.T) {
 	if !strings.Contains(e.Bot.Texts[len(e.Bot.Texts)-1], "claude-code left a note on") {
 		t.Errorf("echo: %v", e.Bot.Texts)
 	}
-	if res, text := call(t, read, "get_alert", map[string]any{"id": id}); res.IsError || !strings.Contains(text, `"kind":"note"`) || !strings.Contains(text, `"kind":"change"`) {
-		t.Errorf("get_timeline: %s", text)
+	if res, text := call(t, read, "get_alert", map[string]any{"id": id}); res.IsError || !strings.Contains(text, `"kind":"note"`) || strings.Contains(text, `"kind":"change"`) ||
+		!strings.Contains(text, `"changes_before":[{`) {
+		t.Errorf("the record, and the changes before it: %s", text)
 	}
 	if res, text := call(t, read, "get_alert", map[string]any{"id": id, "before": "3d"}); !res.IsError || !strings.Contains(text, "at most 24h") {
 		t.Errorf("a bad before: %s", text)

@@ -12,7 +12,7 @@ import (
 )
 
 // What REST and MCP read of alerts, in one place: the alert groups in a state, and one group with its
-// evidence, timeline, silences and the outcomes of its resolved episodes.
+// evidence, its record, silences and the outcomes of its resolved episodes.
 
 // The states a list of alerts may ask for.
 const (
@@ -124,14 +124,17 @@ func alertStates(g GroupView, now time.Time) []string {
 }
 
 // AlertDetail is one alert group with everything about it: the group, its evidence (each location's
-// result and reason, related alerts, changes, what was done), its timeline, the silences that cover it
-// and the outcomes of its resolved episodes.
+// result and reason, related alerts, the changes made before it started, what was done), its own record
+// (alert_record.go), the silences that cover it and the outcomes of its resolved episodes.
 type AlertDetail struct {
-	Alert    GroupView               `json:"alert"`
-	Evidence Evidence                `json:"evidence"`
-	Timeline Timeline                `json:"timeline"`
-	Silences []alertmanager.Silence  `json:"silences"`
-	Outcomes []store.IncidentOutcome `json:"outcomes"`
+	Alert    GroupView `json:"alert"`
+	Evidence Evidence  `json:"evidence"`
+	// Record is what happened to the alert itself, the oldest event first; RecordTruncated says that it has
+	// more, of which these are the latest (LatestOfRecord).
+	Record          []Event                 `json:"record"`
+	RecordTruncated bool                    `json:"record_truncated,omitempty"`
+	Silences        []alertmanager.Silence  `json:"silences"`
+	Outcomes        []store.IncidentOutcome `json:"outcomes"`
 	// Machines are the enrolled machines its alerts are about, those the reader reaches: where a healing rule
 	// for the alert's machine runs, and where one runs a job from the alert.
 	Machines []string `json:"machines"`
@@ -139,17 +142,16 @@ type AlertDetail struct {
 	// the alert before this incident: what helped then.
 	MonitorDescription string       `json:"monitor_description,omitempty"`
 	LastNote           *EarlierNote `json:"last_note,omitempty"`
-	Untrusted          Untrusted    `json:"untrusted"` // of the fields here; the evidence and the timeline list their own
+	Untrusted          Untrusted    `json:"untrusted"` // of the fields here; the evidence lists its own
 	// Notifications are the latest rows of the record of notifications of the current episode, the newest
 	// first, and NotificationsBefore the cursor to the rest (NotificationRecords).
 	Notifications       []store.NotificationRecord `json:"notifications"`
 	NotificationsBefore string                     `json:"notifications_before,omitempty"`
 }
 
-// AlertDetail reads one alert group with its evidence and timeline over a window opening before (such
-// as 30m, the default) its start, for whoever p is. The timeline is a page: cursor continues from the
-// page before (its next).
-func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before, cursor string) (AlertDetail, error) {
+// AlertDetail reads one alert group with its record, and its evidence over a window opening before (such as
+// 30m, the default) its start, for whoever p is.
+func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before string) (AlertDetail, error) {
 	group, ok := b.d.Store.Group(id)
 	if !ok {
 		return AlertDetail{}, ErrNotFound
@@ -161,9 +163,7 @@ func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before,
 	if out.Evidence, err = b.EvidenceFor(ctx, p, id, before); err != nil {
 		return AlertDetail{}, err
 	}
-	if out.Timeline, err = b.AlertTimelineFor(ctx, p, id, before, cursor, alertTimelinePage); err != nil {
-		return AlertDetail{}, err
-	}
+	out.Record, out.RecordTruncated = LatestOfRecord(b.record(&group))
 	if ss, err := b.Silences(ctx); err == nil {
 		for _, s := range ss {
 			if silenceCovers(s, g.Labels) {
@@ -179,7 +179,9 @@ func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before,
 	}
 	out.LastNote = b.lastNote(g, out.Outcomes)
 	out.Untrusted = untrusted("alert.title", "alert.description", "alert.annotations", "alert.labels", "alert.ack.note", "alert.notes[].text", "monitor_description",
-		"last_note.by", "last_note.text", "silences[].comment", "outcomes[].title", "notifications[].error")
+		"last_note.by", "last_note.text", "silences[].comment", "outcomes[].title", "notifications[].error",
+		"record[].by", "record[].text", "record[].reason", "record[].service", "record[].summary",
+		"record[].probes[].instance", "record[].probes[].module", "record[].probes[].reason")
 	told, err := b.NotificationRecords(id, g.Episode, "", 0)
 	if err != nil {
 		return AlertDetail{}, err

@@ -12,7 +12,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// What the browsers saw of an alert's page is in its evidence and its timeline, with where to read each
+// What the browsers saw of an alert's page is in its evidence and the timeline narrowed to it, with where to read each
 // image, and in the timeline of the window; what was seen before the window, or of another page, is not.
 func TestScreenshotEvidence(t *testing.T) {
 	e := newEnv(t)
@@ -53,7 +53,7 @@ func TestScreenshotEvidence(t *testing.T) {
 		t.Error("a screenshot's reason is not marked as from outside")
 	}
 
-	tl, err := e.b.Timeline(ctx, id, "")
+	tl, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,9 +161,8 @@ func TestMonitorChangesInCausalOrder(t *testing.T) {
 	}
 }
 
-// An alert's own timeline has its monitor's changes of state, each in the phase of its story it falls in,
-// and no other monitor's; the alert's page reads the same through the timeline narrowed to the alert. A
-// timeline narrowed to a machine, or of an alert no monitor raised, has none.
+// The timeline narrowed to an alert has its monitor's changes of state, each in the phase of its story it
+// falls in, and no other monitor's. Narrowed to a machine too, or to an alert no monitor raised, it has none.
 func TestAlertTimelineHasItsMonitorsChanges(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -192,12 +191,12 @@ func TestAlertTimelineHasItsMonitorsChanges(t *testing.T) {
 		return out
 	}
 	want := "git-example-com:pending:before git-example-com:down:during"
-	tl, err := e.b.Timeline(ctx, id, "")
+	tl, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := mine(tl.Events); strings.Join(got, " ") != want {
-		t.Errorf("the alert's own timeline: %v, want %s", got, want)
+		t.Errorf("the timeline narrowed to the alert: %v, want %s", got, want)
 	}
 	for _, ev := range tl.Events {
 		if ev.Kind == KindMonitor && ev.Result == "down" && (ev.TargetName != "Git" || ev.FailureReason != "connect" ||
@@ -206,14 +205,7 @@ func TestAlertTimelineHasItsMonitorsChanges(t *testing.T) {
 			t.Errorf("the change in parts: %+v", ev)
 		}
 	}
-	page, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := mine(page.Events); strings.Join(got, " ") != want {
-		t.Errorf("the timeline narrowed to the alert: %v, want %s", got, want)
-	}
-	if page, err = e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id, Machines: []string{"pve-us1"}}); err != nil || len(mine(page.Events)) != 0 {
+	if page, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id, Machines: []string{"pve-us1"}}); err != nil || len(mine(page.Events)) != 0 {
 		t.Errorf("narrowed to a machine: %v %v", err, mine(page.Events))
 	}
 
@@ -222,7 +214,7 @@ func TestAlertTimelineHasItsMonitorsChanges(t *testing.T) {
 	if err := e.b.HandleWebhook(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	if tl, err := e.b.Timeline(ctx, GroupID("rule"), ""); err != nil || len(mine(tl.Events)) != 0 {
+	if tl, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: GroupID("rule")}); err != nil || len(mine(tl.Events)) != 0 {
 		t.Errorf("an alert no monitor raised: %v %v", err, mine(tl.Events))
 	}
 }
@@ -250,7 +242,7 @@ func TestGroupAlertTimelineHasItsMembersChanges(t *testing.T) {
 				Locations: []string{"edge-1"}, Names: []string{"Germany - Frankfurt"}, Groups: []string{"shop"}},
 		}
 	}
-	tl, err := e.b.Timeline(ctx, id, "")
+	tl, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id})
 	if err != nil {
 		t.Fatal(err)
 	}

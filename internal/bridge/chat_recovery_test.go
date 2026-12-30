@@ -94,18 +94,14 @@ func TestFeishuAppRecoveryRetriesAcrossRestart(t *testing.T) {
 			t.Errorf("the recovered card lacks %q: %s", want, text)
 		}
 	}
-	timeline, err := restarted.Timeline(ctx, id, "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var results []string
-	for _, event := range timeline.Events {
+	for _, event := range recordOf(t, restarted, id) {
 		if event.Kind == "notification" && event.Event == "resolved" && event.Via == "app" {
 			results = append(results, event.Result)
 		}
 	}
 	if !slices.Equal(results, []string{"failed", "ok"}) {
-		t.Fatalf("recovery outcomes in the incident timeline: %v", results)
+		t.Fatalf("recovery outcomes in the alert's record: %v", results)
 	}
 	e.now = e.now.Add(notificationRetry)
 	restarted.Tick(ctx)

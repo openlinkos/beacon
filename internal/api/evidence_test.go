@@ -69,8 +69,8 @@ func TestEvidenceRoutes(t *testing.T) {
 	if probes := out["probes"].(map[string]any); probes["error"] != "VictoriaMetrics is not configured" {
 		t.Errorf("without VictoriaMetrics, the rest still answers: %v", probes)
 	}
-	if changes, _ := out["changes"].([]any); len(changes) != 1 || changes[0].(map[string]any)["related"] != "service" {
-		t.Errorf("changes: %v", out["changes"])
+	if changes, _ := out["changes_before"].([]any); len(changes) != 1 || changes[0].(map[string]any)["related"] != "service" {
+		t.Errorf("changes: %v", out["changes_before"])
 	}
 	if code, out := c.do("GET", "/api/v1/alerts/"+id+"?before=forever", read, ""); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("bad before: %d %v", code, out)
@@ -94,14 +94,13 @@ func TestEvidenceRoutes(t *testing.T) {
 	}
 
 	code, full = c.do("GET", "/api/v1/alerts/"+id, read, "")
-	out, _ = full["timeline"].(map[string]any)
-	events, _ := out["events"].([]any)
+	events, _ := full["record"].([]any)
 	var kinds []string
 	for _, ev := range events {
 		kinds = append(kinds, ev.(map[string]any)["kind"].(string))
 	}
-	if code != 200 || strings.Join(kinds, " ") != "started notified change note" {
-		t.Errorf("timeline: %d %v", code, kinds)
+	if code != 200 || strings.Join(kinds, " ") != "started notified note" || full["timeline"] != nil {
+		t.Errorf("record: %d %v", code, kinds)
 	}
 
 	code, out = c.do("GET", "/api/v1/changes?service=hub-example-com&since=1h", read, "")

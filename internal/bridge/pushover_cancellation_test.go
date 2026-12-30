@@ -159,24 +159,21 @@ func TestPushoverCancellationSurvivesFailureAndReload(t *testing.T) {
 				!slices.Equal(fixture.calls(), []string{"Receipt001", "Receipt001"}) {
 				t.Fatalf("the retry was not accepted exactly once: status=%s calls=%v err=%v", view.PushoverCancellation, fixture.calls(), err)
 			}
-			timeline, err := b.Timeline(ctx, id, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			record := recordOf(t, b, id)
 			var results []string
-			for _, event := range timeline.Events {
+			for _, event := range record {
 				if event.Kind == "notification" && event.Event == "cancel" && event.Via == "pushover" {
 					results = append(results, event.Result)
 				}
 			}
 			if !slices.Equal(results, []string{"failed", "ok"}) {
-				t.Fatalf("incident timeline omitted the cancellation outcome: %v", results)
+				t.Fatalf("the alert's record omitted the cancellation outcome: %v", results)
 			}
 			output, err := json.Marshal(struct {
-				Group    GroupView
-				Timeline Timeline
-				Audit    any
-			}{view, timeline, e.st.AuditLog(10)})
+				Group  GroupView
+				Record []Event
+				Audit  any
+			}{view, record, e.st.AuditLog(10)})
 			if err != nil || strings.Contains(string(output), cancellationTestToken) || strings.Contains(string(output), "Receipt001") {
 				t.Fatal("the cancellation exposed provider identifiers")
 			}

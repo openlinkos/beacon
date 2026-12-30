@@ -2,7 +2,7 @@
 // REST API with its session, workspacefiles.go), and the pages that must work without it. Those are the
 // public ones at the site's root (the status pages and their badges, or a page that names the
 // deployment), the pages people open from the chat without an account (an alert's page with its
-// timeline and the sessions on its machines, a session's page with its replay; view-only, with a signed
+// record and the sessions of the agents it called, a session's page with its replay; view-only, with a signed
 // link from package link or a bearer credential carrying the scope the matching API route needs), and
 // the page where a person allows an MCP client (oauth.go). They are HTML from embedded templates on the
 // design system @openlinkos/ui (vendored under static/ol), in the configured language, readable on a
@@ -331,7 +331,7 @@ func (s *Server) alert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Principal.Lang = s.Lang // the page's
-	g, ev, tl, err := s.Bridge.IncidentPageFor(r.Context(), id, episode, a.Principal)
+	g, ev, record, err := s.Bridge.IncidentPageFor(r.Context(), id, episode, a.Principal)
 	if err != nil {
 		// An incident kept only in history is the console's, for whoever signs in.
 		if errors.Is(err, bridge.ErrNotFound) && episode != "" && s.Console() {
@@ -344,7 +344,7 @@ func (s *Server) alert(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	s.render(w, alertTmpl, s.alertPage(r, ev, tl, g, a))
+	s.render(w, alertTmpl, s.alertPage(r, ev, record, g, a))
 }
 
 // session is the session's page, with its replay.

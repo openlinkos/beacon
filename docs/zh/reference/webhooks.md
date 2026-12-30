@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-47919e34
+sourceHash: sha256-40295476
 ---
 
 # Webhook
@@ -97,7 +97,7 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
     "runbook": "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ServiceDown.md",
     "page": "https://beacon.example.com/link/…"
   },
-  "hint": "This alert group fired. Get its evidence and timeline in one call: …",
+  "hint": "This alert group fired. Get its evidence and its record in one call: …",
   "untrusted": {"fields": ["alert.title", "alert.labels"], "note": "…"}
 }
 ```
@@ -108,7 +108,7 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `at` | 发生的时间，可以用来拒绝过旧的调用 |
 | `hook` | 规则的 `id` |
 | `alert` | `id`、`status`、`severity`、`title`、`description`、`service`（多个时是 `services`）、共同的 `labels`、触发中的告警数 `alerts`、`raised_by`、`starts_at` 和 `resolved_at` |
-| `links.alert` | 告警的详情和时间线，需要 `status:read` 令牌。`evidence` 和 `timeline` 是同一个地址 |
+| `links.alert` | 告警的详情和处理记录，需要 `status:read` 令牌。`evidence` 和 `timeline` 是同一个地址 |
 | `links.mcp` | Beacon 的 MCP 地址 |
 | `links.runbook`、`links.dashboard` | 来自设置，或规则引擎发来的告警 |
 | `links.page` | 告警页面的签名链接，不用登录 |
@@ -120,7 +120,7 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 
 ### 重试 {#delivery-and-retries}
 
-每次调用 Beacon 最多等 10 秒，返回任意 `2xx` 就算成功。没有应答，或返回 `408`、`429`、`5xx` 时，在 5 秒、20 秒、1 分钟和 3 分钟后重试。其他状态码不重试。结果显示在告警的时间线里。
+每次调用 Beacon 最多等 10 秒，返回任意 `2xx` 就算成功。没有应答，或返回 `408`、`429`、`5xx` 时，在 5 秒、20 秒、1 分钟和 3 分钟后重试。其他状态码不重试。结果显示在告警的处理记录里。
 
 ## 操作回调 {#activity}
 
@@ -251,7 +251,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 
 ## 上报执行结果 {#report-execution}
 
-上报后，告警的时间线会显示程序是否启动、怎样结束。
+上报后，告警的处理记录会显示程序是否启动、怎样结束。
 
 1. 创建令牌：`docker compose exec beacon beacon token create run-reporter -scopes alerts:report -expires 90d`。
 2. 在规则的**上报方**里填写 `token:run-reporter`。
@@ -261,7 +261,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 
 ## 变更事件 {#changes}
 
-部署和配置修改不会通知任何人，会显示在相关告警的时间线里：同一 `service` 或 `machine` 正在触发的告警，以及在它之前 10 分钟内、之后 30 分钟内开始的告警。
+部署和配置修改不会通知任何人。告警会列出开始前 30 分钟到开始后 10 分钟之间的变更，同一 `service` 或 `machine` 的排在前面。
 
 ```bash
 docker compose exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d

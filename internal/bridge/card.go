@@ -230,9 +230,9 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 
 func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions cardSessions) feishu.Card {
 	// A resolved card points to the retained incident without minting another share link.
-	timelineURL := b.notificationPage(g)
+	pageURL := b.notificationPage(g)
 	if g.Firing() {
-		timelineURL = b.incidentPage(g)
+		pageURL = b.incidentPage(g)
 	}
 	now := b.now()
 	firing := g.Firing()
@@ -313,8 +313,8 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	// What opens a page looks like a link, not like the buttons that act. They are buttons all the same: the card's
 	// markdown holds no link, so that none can come from an alert's text.
 	var links []map[string]any
-	if timelineURL != "" {
-		links = append(links, feishu.LinkButton(b.t("Open alert"), timelineURL))
+	if pageURL != "" {
+		links = append(links, feishu.LinkButton(b.t("Open alert"), pageURL))
 	}
 	for _, x := range b.subjectLinks(g) {
 		links = append(links, feishu.LinkButton(x.text, x.url))

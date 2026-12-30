@@ -58,7 +58,7 @@ func TestAlertJoinsAnAcknowledgedGroup(t *testing.T) {
 		t.Errorf("escalation: %d buzzes", len(e.fs.buzzes))
 	}
 	if k := e.kinds(); count(k, "alert_added") != 1 || count(k, "acknowledged") != 1 {
-		t.Errorf("timeline: %v", k)
+		t.Errorf("record: %v", k)
 	}
 
 	// an alert that ended and fires again is news again; one that only ends, or only changes its severity, is none

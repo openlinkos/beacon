@@ -345,19 +345,15 @@ func TestCriticalEscalationWithoutHumanAcknowledgement(t *testing.T) {
 			e.now = e.now.Add(15 * time.Minute)
 			e.push.fail = true
 			e.b.Tick(ctx)
-			timeline, err := e.b.Timeline(ctx, id, "")
-			if err != nil {
-				t.Fatal(err)
-			}
 			var failed bool
-			for _, event := range timeline.Events {
+			for _, event := range recordOf(t, e.b, id) {
 				if event.Kind == "pushover" {
 					t.Fatal("failed request recorded as an accepted Pushover message")
 				}
 				failed = failed || (event.Kind == "notification" && event.Via == "pushover" && event.Result == "failed")
 			}
 			if !failed {
-				t.Fatal("missed the Pushover failure in the timeline")
+				t.Fatal("missed the Pushover failure in the record")
 			}
 			e.push.fail = false
 			e.b.Tick(ctx)
@@ -370,16 +366,12 @@ func TestCriticalEscalationWithoutHumanAcknowledgement(t *testing.T) {
 			if len(e.push.sent) != 2 || g.Receipt == "" || g.Ack.StopsEscalation() || len(e.push.cancelled) != 0 {
 				t.Fatalf("unclaimed alert did not retry, or acceptance became acknowledgement: %+v", g)
 			}
-			timeline, err = e.b.Timeline(ctx, id, "")
-			if err != nil {
-				t.Fatal(err)
-			}
 			var accepted bool
-			for _, event := range timeline.Events {
+			for _, event := range recordOf(t, e.b, id) {
 				accepted = accepted || (event.Kind == "pushover" && event.Result == "ok")
 			}
 			if !accepted {
-				t.Fatal("missed the Pushover API acceptance in the timeline")
+				t.Fatal("missed the Pushover API acceptance in the record")
 			}
 			e.push.acked = true
 			e.now = e.now.Add(receiptEvery)

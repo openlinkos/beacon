@@ -196,7 +196,7 @@ func (b *Bridge) archiveOutcome(g store.Group, now, auditUntil time.Time) *store
 		return nil
 	}
 	const keepRelatedSessions = 8
-	sessions := b.sessions(&g, b.window(&g, defaultBefore), b.machines(&g), nil)
+	sessions := b.runSessions(&g, b.window(&g, defaultBefore).From, nil)
 	for i := len(sessions) - 1; i >= max(0, len(sessions)-keepRelatedSessions); i-- {
 		o.Sessions = append(o.Sessions, sessions[i].ID)
 	}

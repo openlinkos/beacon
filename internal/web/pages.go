@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
@@ -23,20 +21,20 @@ import (
 
 // labels are the texts of the alert's and the session's pages that take no arguments.
 type labels struct {
-	Service, RaisedBy, Labels, Probes, Related, Agents, Notes, Sessions, Commands, Output, Timeline        string
+	Service, RaisedBy, Labels, Probes, Related, Sessions, Commands, Output, Record, ChangesBefore          string
 	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason string
 	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                           string
 	Details, Kind, Ended, ID, Time, What                                                                   string
 	ProbeResults                                                                                           string
 	Response, NoResult, SignIn                                                                             string
-	AcknowledgementNote, FullAcknowledgementNote, LatestNote, AllNotes                                     string
+	AcknowledgementNote, FullAcknowledgementNote, LatestNote, FullNote                                     string
 	Transcript, NoEnd                                                                                      string
 }
 
 func (s *Server) labels() labels {
 	return labels{
 		Service: s.t("Service"), RaisedBy: s.t("Raised by"), Labels: s.t("Labels"),
-		Probes: s.t("Probes"), Related: s.t("Related alerts"), Agents: s.t("Agents"), Notes: s.t("Notes"), Timeline: s.t("Timeline"),
+		Probes: s.t("Probes"), Related: s.t("Related alerts"), Record: s.t("Response record"), ChangesBefore: s.t("Changes before it started"),
 		Sessions: s.t("Sessions"), Commands: s.t("Commands"), Output: s.t("Output"), Recording: s.t("Recording"), Replay: s.t("Replay"),
 		Download: s.t("Download the recording"), Machine: s.t("Machine"), Via: s.t("Via"), Started: s.t("Started"),
 		Duration: s.t("Duration"), Exit: s.t("Exit status"), Location: s.t("Location"), Instance: s.t("Target"), Result: s.t("Result"), Reason: s.t("Reason"), OK: s.t("OK"), Failing: s.t("Failing"), Stale: s.t("Stale"), Open: s.t("Still open"),
@@ -46,7 +44,7 @@ func (s *Server) labels() labels {
 		ID: s.t("Id"), Time: s.t("Time"), What: s.t("What happened"), Response: s.t("Alert response"), NoResult: s.t("No result"),
 		ProbeResults: s.t("On-demand check results"),
 		SignIn:       s.t("Sign in"), AcknowledgementNote: s.t("Acknowledgement note"), FullAcknowledgementNote: s.t("Show full note"),
-		LatestNote: s.t("Latest note"), AllNotes: s.t("All notes"),
+		LatestNote: s.t("Latest note"), FullNote: s.t("Full note"),
 		Transcript: s.t("Command transcript"), NoEnd: s.t("No end recorded"),
 	}
 }
@@ -228,10 +226,10 @@ type relatedRow struct {
 }
 
 type eventRow struct {
-	At, ISO, Kind, Text, Detail, Href, HrefText string
-	Anchor                                      string
-	External                                    bool
-	Probe                                       *probeEvent
+	At, ISO, Kind, Text, Detail string
+	Href, HrefText              string // a change's own page, outside Beacon
+	Anchor                      string
+	Probe                       *probeEvent
 }
 type probeEvent struct {
 	Summary, RecoveryHint string
@@ -239,7 +237,8 @@ type probeEvent struct {
 	Rows                  []probeRow
 }
 
-type noteRow struct{ By, Via, At, ISO, Text string }
+// noteRow is the latest note, shortened; Anchor is its entry in the record, when that says more.
+type noteRow struct{ By, At, ISO, Text, Anchor string }
 
 type commandRow struct {
 	Command, Exit, Took string
@@ -278,18 +277,20 @@ type alertPage struct {
 	Probes                                                                   []probeRow
 	ProbesNote, ProbesError                                                  string
 	Related                                                                  []relatedRow
-	Events                                                                   []eventRow
-	Agents                                                                   []string
-	Notes                                                                    []noteRow
+	Record                                                                   []eventRow
+	RecordNote                                                               string
+	ChangesBefore                                                            []eventRow
 	SessionsLine                                                             string
 	SessionsHint                                                             string
 	Sessions                                                                 []sessionRow
-	Channel                                                                  string
-	Paused                                                                   bool
+	AgentsPaused                                                             string
 	SharedViewHint                                                           string
 }
 
-func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeline, g bridge.GroupView, a access) alertPage {
+// alertPage is the page of the alert g: what is happening to it now, then its record, its evidence and the
+// sessions of the agents it called. record is the whole one, which the state at the top goes by; the page
+// lists the latest of it.
+func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.Event, g bridge.GroupView, a access) alertPage {
 	now := s.now()
 	al := ev.Alert
 	p := alertPage{shell: s.viewOnly(r, s.t("Alert"), al.Title, a),
@@ -345,21 +346,21 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	case g.Status == "firing" && (deviceAcknowledged(g.Ack) || g.Ack.StopsEscalation()):
 		p.Escalation = s.t("Escalation paused")
 	}
-	p.PhoneCancellation, p.PhoneCancellationPending = s.pushoverCancellation(g, tl)
+	p.PhoneCancellation, p.PhoneCancellationPending = s.pushoverCancellation(g, record)
 	if !deviceAcknowledged(g.Ack) {
-		for _, e := range slices.Backward(tl.Events) {
+		for _, e := range slices.Backward(record) {
 			if e.Kind == "acknowledged" && e.Via == "pushover" {
 				p.PhoneAcknowledgement = s.t("Earlier Pushover device acknowledgement at %s", s.clock(e.At))
 				break
 			}
 		}
 	}
-	p.HookState, p.HookFailed = s.hookState(tl, g.Status)
-	p.AgentRun = s.latestAgentRun(tl, g.Status)
+	p.HookState, p.HookFailed = s.hookState(record, g.Status)
+	p.AgentRun = s.latestAgentRun(record, g.Status)
 	if g.Status == "firing" {
-		p.PeopleDelivery, p.PeopleDeliveryFailed = s.peopleDelivery(tl)
+		p.PeopleDelivery, p.PeopleDeliveryFailed = s.peopleDelivery(record)
 		if claimed(g.Ack) {
-			p.Handover = currentHandover(tl, g.Ack)
+			p.Handover = currentHandover(record, g.Ack)
 		}
 	}
 	p.Probes = s.probes(ev.Probes, ev.Window.From, p.L)
@@ -372,33 +373,24 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 			RaisedBy: r.RaisedBy,
 			Href:     s.relatedLink(link.AlertPath(r.ID))})
 	}
-	p.Events = s.events(tl, a, p.L, r.URL.Query().Get("probe"), g.Status == "firing")
-	for _, c := range ev.Done.Agents {
-		if c.Kind == store.KindJob || c.Status == store.CallRefused {
-			title, detail := bridge.JobRunWords(s.Lang, c.Called(), c.By, c.JobName, c.Status, c.Machines, c.Reason, c.Error)
-			p.Agents = append(p.Agents, title+" · "+detail)
-			continue
-		}
-		if c.Event != "firing" {
-			continue
-		}
-		switch c.Status {
-		case "ok":
-			p.Agents = append(p.Agents, s.t("Alert delivered to callback %s at %s", c.Called(), s.clock(c.Done)))
-		case "failed":
-			p.Agents = append(p.Agents, s.t("Delivery to callback %s failed at %s", c.Called(), s.clock(c.Done)))
-		default:
-			p.Agents = append(p.Agents, s.t("Delivery to callback %s pending", c.Called()))
+	latest, truncated := bridge.LatestOfRecord(record)
+	p.Record = s.record(latest, p.L, r.URL.Query().Get("probe"), g.Status == "firing", s.Bridge != nil && s.Bridge.MonitorUpsideDown(al.Labels["monitor"]))
+	if truncated {
+		p.RecordNote = s.t("Only the latest %d entries are shown.", len(latest))
+	}
+	for i, e := range slices.Backward(latest) {
+		if e.Kind == "note" {
+			text := strings.Join(strings.Fields(e.Text), " ")
+			p.LatestNote = &noteRow{By: e.By, At: s.clock(e.At), ISO: iso(e.At), Text: shorten(text, 120)}
+			if p.LatestNote.Text != text {
+				p.LatestNote.Anchor = "full-note"
+				p.Record[i].Anchor = p.LatestNote.Anchor
+			}
+			break
 		}
 	}
-	for _, n := range ev.Done.Notes {
-		p.Notes = append(p.Notes, noteRow{By: n.By, Via: s.via(n.Via), At: s.clock(n.At), ISO: iso(n.At), Text: n.Text})
-	}
-	slices.Reverse(p.Notes) // the latest first
-	if len(p.Notes) > 0 {
-		latest := p.Notes[0]
-		latest.Text = shorten(strings.Join(strings.Fields(latest.Text), " "), 120)
-		p.LatestNote = &latest
+	for _, c := range ev.ChangesBefore {
+		p.ChangesBefore = append(p.ChangesBefore, s.changeRow(c.Change))
 	}
 	p.Sessions, p.SessionsLine = s.incidentSessions(ev, a)
 	if a.Principal.MachinesLimited() {
@@ -406,9 +398,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	}
 	if s.SSH != nil {
 		if t := s.SSH.PausedSince(); !t.IsZero() {
-			p.Channel, p.Paused = s.t("Agents paused since %s", s.short(t)), true
-		} else {
-			p.Channel = s.t("Agents reach machines")
+			p.AgentsPaused = s.t("Agents paused since %s", s.short(t))
 		}
 	}
 	return p
@@ -464,9 +454,26 @@ func (s *Server) changeSummaryText(c store.Change) string {
 	return c.Summary
 }
 
-// currentHandover uses the timeline's cleaned copy of the current acknowledgement note.
-func currentHandover(tl bridge.Timeline, ack *store.Ack) handoverNote {
-	for _, e := range slices.Backward(tl.Events) {
+// changeRow is a change made before the alert started: by whom, what kind, about what, and its summary.
+func (s *Server) changeRow(c store.Change) eventRow {
+	row := eventRow{At: s.short(c.Time), ISO: iso(c.Time), Kind: "change", Text: s.t("Change by %s", c.Source), Detail: s.changeSummaryText(c)}
+	if c.Kind != "" {
+		row.Text = s.t("Change by %s (%s)", c.Source, s.changeKindText(c.Kind))
+	}
+	for _, about := range []string{c.Service, c.Machine} {
+		if about != "" {
+			row.Text += " · " + about
+		}
+	}
+	if u := external(c.URL); u != "" {
+		row.Href, row.HrefText = u, u
+	}
+	return row
+}
+
+// currentHandover uses the record's cleaned copy of the current acknowledgement note.
+func currentHandover(record []bridge.Event, ack *store.Ack) handoverNote {
+	for _, e := range slices.Backward(record) {
 		if e.Kind == "acknowledged" && e.At.Equal(ack.At) && e.By == ack.By && e.Via == ack.Via && e.Type == ack.Kind {
 			text := strings.Join(strings.Fields(e.Text), " ")
 			note := handoverNote{Preview: shorten(text, 120)}
@@ -523,17 +530,17 @@ func (s *Server) probes(pe bridge.ProbeEvidence, from time.Time, l labels) []pro
 	return out
 }
 
-// events renders the timeline.
-func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe string, firing bool) []eventRow {
-	out := make([]eventRow, 0, len(tl.Events))
-	upside := s.Bridge != nil && s.Bridge.MonitorUpsideDown(tl.Alert.Labels["monitor"])
+// record renders the alert's record, each event in its place. selectedProbe is the on-demand check the page was
+// opened for, upside says that the alert's monitor is upside down.
+func (s *Server) record(events []bridge.Event, l labels, selectedProbe string, firing, upside bool) []eventRow {
+	out := make([]eventRow, 0, len(events))
 	reports := make(map[string]bool)
-	for _, e := range tl.Events {
+	for _, e := range events {
 		if e.Kind == "agent_run" && e.ID != "" {
 			reports[e.ID] = true
 		}
 	}
-	for _, e := range tl.Events {
+	for _, e := range events {
 		row := eventRow{At: s.short(e.At), ISO: iso(e.At), Kind: e.Kind}
 		switch e.Kind {
 		case "started":
@@ -608,46 +615,6 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 			row.Text = s.t("%s ran an on-demand check via %s", e.By, s.via(e.Via))
 			row.Anchor = "probe-" + e.ID
 			row.Probe = s.probeEvent(e, l, e.ID == selectedProbe, firing, upside)
-		case "change":
-			row.Text, row.Detail = s.t("Change by %s", e.By), s.changeSummaryText(store.Change{Source: e.By, Kind: e.Type, Summary: e.Text})
-			if e.Type != "" {
-				row.Text = s.t("Change by %s (%s)", e.By, s.changeKindText(e.Type))
-			}
-			for _, about := range []string{e.Service, e.Machine} {
-				if about != "" {
-					row.Text += " · " + about
-				}
-			}
-			if u := external(e.URL); u != "" {
-				row.Href, row.HrefText, row.External = u, u, true
-			}
-		case "session":
-			row.Text = s.t("%s on %s", e.By, e.Machine)
-			row.Detail = s.kind(e.Type)
-			if a.SessionDetail && e.Text != "" {
-				row.Detail = s.t("%s: %s", row.Detail, e.Text)
-			}
-			if x := s.exit(e.Exit); x != "" {
-				row.Detail += " (" + x + ")"
-			}
-			if e.ID != "" {
-				row.Href, row.HrefText = s.relatedLink(link.SessionPath(e.ID)), l.Replay
-			}
-		case "command": // one run at a shell's prompt, within its session
-			row.Text = s.t("%s ran a command on %s", e.By, e.Machine)
-			if a.SessionDetail {
-				row.Detail = e.Text
-			}
-			if x := s.exit(e.Exit); x != "" {
-				row.Detail = strings.TrimSpace(row.Detail + " (" + x + ")")
-			}
-			if e.ID != "" {
-				row.Href, row.HrefText = s.relatedLink(link.SessionPath(e.ID)), l.Replay
-			}
-		case "heartbeat": // its last success, when the story began
-			row.Text, row.Detail = s.t("Heartbeat %s last succeeded", e.ID), e.Text
-		case "monitor": // a monitor's change of state; in a group's alert, its members' too
-			row.Text, row.Detail = s.monitorChange(e)
 		case "resolved":
 			row.Text = s.t("Alert resolved")
 		default:
@@ -658,34 +625,12 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 	return out
 }
 
-// monitorChange says a monitor's change of state in words: the monitor, a group's member with the group
-// it is in, and the state it took; then why and where it fails (a group's: its monitors failing).
-func (s *Server) monitorChange(e bridge.Event) (text, detail string) {
-	name, state := cmp.Or(e.TargetName, e.Target), s.monitorStateText(s.Lang, e.Result)
-	text = s.t("Monitor %s: %s", name, state)
-	if e.MemberOf != "" {
-		text = s.t("%s, member of %s: %s", name, e.MemberOf, state)
-	}
-	var why []string
-	if e.FailureReason != "" {
-		why = append(why, monitor.Why(s.Lang, e.FailureReason, e.Facts))
-	}
-	where := make([]string, len(e.Locations))
-	for i, l := range e.Locations {
-		where[i] = l
-		if i < len(e.LocationNames) && e.LocationNames[i] != "" {
-			where[i] = e.LocationNames[i]
-		}
-	}
-	if len(where) > 0 {
-		why = append(why, s.t("from %s", strings.Join(where, ", ")))
-	}
-	return text, strings.Join(why, " · ")
-}
-
-func (s *Server) hookState(tl bridge.Timeline, phase string) (string, bool) {
-	var pending, failed bool
-	for _, e := range tl.Events {
+// hookState says how the callbacks for the alert's phase went: one that took it, one still to be made, or when
+// the last one failed.
+func (s *Server) hookState(record []bridge.Event, phase string) (string, bool) {
+	var pending bool
+	var failed time.Time
+	for _, e := range record {
 		if e.Kind != "agent" || e.Event != phase {
 			continue
 		}
@@ -696,7 +641,7 @@ func (s *Server) hookState(tl bridge.Timeline, phase string) (string, bool) {
 			}
 			return s.t("A callback accepted the alert."), false
 		case "failed":
-			failed = true
+			failed = e.At
 		case store.CallRefused:
 		default:
 			pending = true
@@ -705,8 +650,8 @@ func (s *Server) hookState(tl bridge.Timeline, phase string) (string, bool) {
 	switch {
 	case pending:
 		return s.t("Callback delivery pending."), false
-	case failed:
-		return s.t("Callback delivery failed."), true
+	case !failed.IsZero():
+		return s.t("Callback delivery failed at %s.", s.clock(failed)), true
 	case phase == "firing":
 		return s.t("No callback was made."), false
 	default:
@@ -716,10 +661,10 @@ func (s *Server) hookState(tl bridge.Timeline, phase string) (string, bool) {
 
 // latestAgentRun prefers the alert's current phase. A prior report stays visible when recovery has
 // no execution report or accepted wake of its own.
-func (s *Server) latestAgentRun(tl bridge.Timeline, phase string) *alertAgentRun {
+func (s *Server) latestAgentRun(record []bridge.Event, phase string) *alertAgentRun {
 	var prior *alertAgentRun
 	accepted := false
-	for _, e := range slices.Backward(tl.Events) {
+	for _, e := range slices.Backward(record) {
 		switch {
 		case e.Kind == "agent_run" && e.Event == phase:
 			run := s.agentRun(e)
@@ -767,10 +712,10 @@ func (s *Server) agentRun(e bridge.Event) alertAgentRun {
 	return run
 }
 
-func (s *Server) peopleDelivery(tl bridge.Timeline) (string, bool) {
+func (s *Server) peopleDelivery(record []bridge.Event) (string, bool) {
 	seen := map[string]bool{}
 	var accepted string
-	for _, e := range slices.Backward(tl.Events) {
+	for _, e := range slices.Backward(record) {
 		if e.Event == "cancel" || e.Event == "resolved" {
 			continue
 		}
@@ -800,7 +745,7 @@ func (s *Server) peopleDelivery(tl bridge.Timeline) (string, bool) {
 	return accepted, false
 }
 
-func (s *Server) pushoverCancellation(g bridge.GroupView, tl bridge.Timeline) (string, bool) {
+func (s *Server) pushoverCancellation(g bridge.GroupView, record []bridge.Event) (string, bool) {
 	switch g.PushoverCancellation {
 	case "pending":
 		return s.t("Pushover cancellation pending. The earlier page may still repeat."), true
@@ -814,8 +759,8 @@ func (s *Server) pushoverCancellation(g bridge.GroupView, tl bridge.Timeline) (s
 	if g.Pushed == nil || (g.Status != "resolved" && !g.Ack.StopsEscalation()) || (g.Ack != nil && g.Ack.Via == "pushover") {
 		return "", false
 	}
-	// A device response for this page can remain in the timeline after a person takes over.
-	for _, e := range tl.Events {
+	// A device response for this page can remain in the record after a person takes over.
+	for _, e := range record {
 		if e.Kind == "acknowledged" && e.Via == "pushover" && !e.At.Before(*g.Pushed) {
 			return "", false
 		}
@@ -879,7 +824,7 @@ func (s *Server) probeEvent(e bridge.Event, l labels, open, firing, upside bool)
 	return p
 }
 
-// sessions renders the sessions on the alert's machines, each with the commands of its transcript.
+// sessions renders the sessions of the alert's agent runs, each with the commands of its transcript.
 func (s *Server) sessions(views []bridge.SessionView, a access) []sessionRow {
 	out := make([]sessionRow, 0, len(views))
 	for _, v := range views {

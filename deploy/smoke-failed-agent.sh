@@ -120,9 +120,9 @@ smoke_shift_claim() {
 smoke_failed_run_shown() {
   local delivery
   delivery=$(jq -er '.delivery' "$work/hook.json") || return 1
-  jq -e --arg delivery "$delivery" '.timeline |
-      any(.events[]; .kind == "agent" and .by == "smoke-oncall" and .event == "firing" and .id == $delivery and .result == "ok") and
-      any(.events[]; .kind == "agent_run" and .event == "firing" and .id == $delivery and
+  jq -e --arg delivery "$delivery" '.record |
+      any(.[]; .kind == "agent" and .by == "smoke-oncall" and .event == "firing" and .id == $delivery and .result == "ok") and
+      any(.[]; .kind == "agent_run" and .event == "firing" and .id == $delivery and
         .by == "smoke-oncall" and .via == "api" and .result == "failed" and .exit == 79)' >/dev/null
 }
 
@@ -133,7 +133,7 @@ smoke_failed_wake() {
   grep -Fq "delivery=$delivery event=firing alert=$alert exit=79" "$work/oncall.log" || return 1
   curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
     jq -er --arg delivery "$delivery" '
-      [.timeline.events[] | select(.kind == "agent" and .event == "firing" and .id == $delivery and .result == "ok") | .at][0] // empty' \
+      [.record[] | select(.kind == "agent" and .event == "firing" and .id == $delivery and .result == "ok") | .at][0] // empty' \
       > "$work/wake-accepted-at"
 }
 
@@ -144,7 +144,7 @@ smoke_failed_run_report() {
 smoke_phone_acceptance() {
   [[ -s "$work/phone-$alert.json" ]] &&
     curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
-    jq -er '[.timeline.events[] | select(.kind == "notification" and .via == "bark" and .result == "ok") | .at][0] // empty' \
+    jq -er '[.record[] | select(.kind == "notification" and .via == "bark" and .result == "ok") | .at][0] // empty' \
       > "$work/phone-accepted-at"
 }
 
@@ -197,7 +197,7 @@ smoke_failed_agent_drill() {
   wait_for 'The harness accepted the signed wake and its program exited 79' 30 smoke_failed_wake
   wait_for 'Beacon recorded the accepted wake and actual exit 79 for the same delivery' 30 smoke_failed_run_report
   curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" |
-    jq -e 'all(.timeline.events[]; .kind != "note" and .kind != "acknowledged")' >/dev/null
+    jq -e 'all(.record[]; .kind != "note" and .kind != "acknowledged")' >/dev/null
   wait_for 'The alert evidence shows HTTP 503 at both locations' 30 smoke_failed_evidence
   wait_for 'The local receiver and Beacon recorded scheduled Bark acceptance' 60 smoke_phone_acceptance
   curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" | jq '.alert' > "$work/second-episode.json"
@@ -305,7 +305,7 @@ PY
   wait_for 'Both probes measured HTTP recovery after the takeover' 120 probes 1
   wait_for 'The handed-off alert resolved' 150 resolved
   smoke_shift_api "$second" GET "/alerts/$alert" > "$work/latest-incident-check.json"
-  jq -e --arg id "$check" --arg second "$second" '[.timeline.events[] | select(.kind == "probe_now")] | last |
+  jq -e --arg id "$check" --arg second "$second" '[.record[] | select(.kind == "probe_now")] | last |
     .id == $id and .by == $second and .via == "console" and
     (.probes | length == 2 and all(.[]; .status == "ok"))' "$work/latest-incident-check.json" >/dev/null
   printf 'The incident response panel showed the latest on-demand check and its requesting operator.\n'
@@ -314,14 +314,14 @@ PY
   delivery=$(jq -er '.delivery' "$work/hook.json")
   smoke_failed_run_shown < "$work/latest-incident-check.json"
   printf 'The recovered incident shows exit 79 in the original delivery row.\n'
-  # The alert's one answer: its timeline, and the outcomes of its resolved episodes.
+  # The alert's one answer: its record, and the outcomes of its resolved episodes.
   curl -fsS "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $token" > "$work/handover-history.json"
-  jq -e --arg first "$first" --arg second "$second" --arg a "$first_note" --arg b "$second_note" '.timeline |
-      [.events[] | select(.kind == "acknowledged" and .type == "person" and .via == "console") | [.by, .text]] ==
+  jq -e --arg first "$first" --arg second "$second" --arg a "$first_note" --arg b "$second_note" '.record |
+      [.[] | select(.kind == "acknowledged" and .type == "person" and .via == "console") | [.by, .text]] ==
         [[$first, $a], [$second, $b]] and
-      any(.events[]; .kind == "probe_now" and .by == $second and
+      any(.[]; .kind == "probe_now" and .by == $second and
         (.probes | length == 2 and all(.[]; .status == "ok") and (map(.location) | unique | sort == ["edge-1", "edge-2"]))) and
-      any(.events[]; .kind == "resolved")' "$work/handover-history.json" >/dev/null
+      any(.[]; .kind == "resolved")' "$work/handover-history.json" >/dev/null
   jq -e --arg episode "$episode" --arg second "$second" '
       any(.outcomes[]; .started_at == $episode and
         any(.participation[]; .kind == "person" and .by == $second and .via == "console") and

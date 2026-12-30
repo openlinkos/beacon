@@ -131,7 +131,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Awaiting human acknowledgement":                      "等待认领",
 	"Acknowledgement note":                                "认领备注",
 	"Latest note":                                         "最新备注",
-	"All notes":                                           "全部备注",
 	"Feishu group bot":                                    "飞书群机器人",
 	"Open alert":                                          "打开告警",
 	"Awaiting a person. %s":                               "等待认领。%s",
@@ -273,8 +272,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Change by %s (%s)":                          "来自 %s 的变更（%s）",
 	"%s on %s":                                   "%s 在 %s 上",
 	"Alert resolved":                             "告警恢复",
-	"%s ran a command on %s":                     "%s 在 %s 上执行了一条命令",
-	"Heartbeat %s last succeeded":                "心跳 %s 最近一次成功",
 	// the console (internal/web): sign-in, the shell, its pages and forms
 	"the console":                      "控制台",
 	"%s revoked token %s via %s":       "%[1]s 经%[3]s吊销了令牌 %[2]s",
@@ -312,7 +309,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Machines":                             "机器",
 	"Audit log":                            "操作日志",
 	"The SSH channel is off":               "SSH 未开启",
-	"Agents reach machines":                "Agent 可访问机器",
 	"Agents paused since %s":               "Agent 自 %s 起已暂停",
 	"Move":                                 "移动", // the vault's items and the bastion's files
 	"Running":                              "运行中",

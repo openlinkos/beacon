@@ -22,11 +22,12 @@ import (
 )
 
 // The evidence for an alert group, in one answer for an agent: what the probes see at each location and
-// why they fail, the alert groups firing in the same failure domain, the changes that may explain it, and
-// what people and agents have done about it. The window runs from a while before the group started (30
+// why they fail, the alert groups firing in the same failure domain, the changes made just before it started,
+// and what people and agents have done about it. The window runs from a while before the group started (30
 // minutes unless asked otherwise) to now, or to 30 minutes after the group resolved. An alert may fire for
-// weeks, so being in the window makes nothing a part of it: changesAround and relatedSessionRecords say
-// which changes and sessions belong to it. All of a period is in the timeline of a window.
+// weeks, so being in the window makes nothing a part of it: its changes are those from before it started
+// (changesBefore), its sessions those of the agent runs it started (runSessions). Every other change and
+// session is in its own list.
 
 // RangeQuerier is what the evidence needs of VictoriaMetrics besides the card's instant queries;
 // *vm.Client has it.
@@ -40,7 +41,6 @@ const (
 	maxBefore        = 24 * time.Hour
 	maxRelated       = 20
 	maxListed        = 50 // changes and sessions
-	maxListedBefore  = 20 // of those sessions, the ones on the alert's machines before it started, kept first
 	maxShells        = 10 // shell sessions whose commands are read from their transcripts
 	maxShellCommands = 20 // commands of each, the last ones
 	maxResults       = 100
@@ -48,12 +48,9 @@ const (
 	staleAfter       = 3 * time.Minute // a probe silent this long is stale
 	evidenceTimeout  = 5 * time.Second
 
-	// changeLag is how long after an alert started a change about something else may still be what caused it:
-	// a deployment is told of when it ends, minutes after it began to break things.
+	// changeLag is how long after an alert started a change may still be what caused it: a deployment is told of
+	// when it ends, minutes after it began to break things.
 	changeLag = 10 * time.Minute
-	// actSpan is how far from an acknowledgement or a note the sessions of whoever left it are taken for work
-	// on the alert: an acknowledgement says that it begins, a note what it found.
-	actSpan = 10 * time.Minute
 )
 
 // The phases of an alert group's story that a change, a session or a command falls in: before the group
@@ -92,8 +89,8 @@ type Window struct {
 	To   time.Time `json:"to"`
 }
 
-// AlertBrief is an alert group as the evidence, the timeline and the hooks show it. Its text is made
-// from labels, so it is cleaned.
+// AlertBrief is an alert group as the evidence and the hooks show it. Its text is made from labels, so it is
+// cleaned.
 type AlertBrief struct {
 	ID          string            `json:"id"`
 	Episode     string            `json:"episode,omitempty"`
@@ -137,11 +134,11 @@ type Evidence struct {
 	Screenshots        []ScreenshotView    `json:"screenshots,omitempty"`
 	DesignatedMachines []DesignatedMachine `json:"designated_machines,omitempty"`
 	Related            []RelatedAlert      `json:"related"`
-	Changes            []ChangeView        `json:"changes"` // related ones first, then the newest
+	ChangesBefore      []ChangeView        `json:"changes_before"` // related ones first, then the newest
 	Done               Done                `json:"done"`
 	Links              AlertLinks          `json:"links"`
 	// LinkedMachines are named by an explicit machine label or a catalogue heartbeat. The console
-	// uses these for navigation, independently of the broader correlations in Done.
+	// uses these for navigation, independently of the wider list in Done.
 	LinkedMachines  []string               `json:"-"`
 	MonitorMachines []store.MonitorMachine `json:"-"`
 }
@@ -206,9 +203,9 @@ type RelatedAlert struct {
 	Why       string `json:"why"` // machine=<name>, failure_domain=<value>, or service
 }
 
-// ChangeView is a change event that belongs to the group (changesAround); Related says whether it is about
-// the group's service or one of its machines (empty: it is there for its time), Phase whether it came before
-// the group started, while it fired or after.
+// ChangeView is a change event made just before the group started (changesBefore); Related says whether it is
+// about the group's service or one of its machines (empty: it is there for its time), Phase whether it came
+// before the group started or, told of a little late, while it fired or after it resolved.
 type ChangeView struct {
 	store.Change
 	Related string `json:"related,omitempty"` // service or machine
@@ -224,10 +221,10 @@ type SilenceView struct {
 	EndsAt   time.Time `json:"ends_at"`
 }
 
-// SessionView is a session on one of the group's machines, or elsewhere in the course of work on the group
-// (relatedSessionRecords). Page opens its replay in the console. Phase says whether it began before the
-// group started (a possible cause), while it fired or after it resolved. A shell's ShellCommands are the last
-// commands run at its prompt, with their exit statuses, from its transcript (Commands counts them all;
+// SessionView is a session of an agent run the group started (runSessions), on whichever machine: Run is the run
+// it named, ALERT/DELIVERY. Page opens its replay in the console. Phase says whether it began before the group
+// started (a run of an earlier episode), while it fired or after it resolved. A shell's ShellCommands are the
+// last commands run at its prompt, with their exit statuses, from its transcript (Commands counts them all;
 // get_session has the rest and their output).
 type SessionView struct {
 	ID            string         `json:"id"`
@@ -240,8 +237,8 @@ type SessionView struct {
 	Ended         *time.Time     `json:"ended,omitempty"`
 	Exit          *int           `json:"exit,omitempty"`
 	Commands      int            `json:"commands,omitempty"` // commands run at an interactive shell's prompt
-	Related       string         `json:"related"`            // machine, or agent for one on another machine
-	Phase         string         `json:"phase"`              // before, during or after
+	Run           string         `json:"run"`
+	Phase         string         `json:"phase"` // before, during or after
 	ShellCommands []ShellCommand `json:"shell_commands,omitempty"`
 	Page          string         `json:"page,omitempty"`
 }
@@ -254,9 +251,8 @@ type ShellCommand struct {
 	Offset  float64   `json:"offset,omitempty"` // where it starts in the session's recording, in seconds
 }
 
-// Done is what was done about the group. Machines are those its labels name and those the catalogue
-// names for its heartbeats, whose sessions in the window (from before the group started) are listed with
-// those of the work on it elsewhere (relatedSessionRecords).
+// Done is what was done about the group. Machines are those its labels name and those the catalogue names
+// for its heartbeats; Sessions are those of the agent runs it started, wherever they went (runSessions).
 type Done struct {
 	Ack      *store.Ack        `json:"ack,omitempty"`
 	Silences []SilenceView     `json:"silences"`
@@ -393,7 +389,7 @@ func (b *Bridge) readEvidence(ctx context.Context, l i18n.Lang, id, before strin
 // evidence reads the group's evidence. reaches are the machines whose alerts the reader may know to be related.
 func (b *Bridge) evidence(ctx context.Context, l i18n.Lang, g *store.Group, w Window, access *store.SessionAccess, reaches func(machine string) bool) Evidence {
 	machines := b.machines(g)
-	done := b.done(g, w, machines, access)
+	done := b.done(g, w, access)
 	named := b.namedMachines(g)
 	done.Machines = slices.DeleteFunc(slices.Clone(machines), func(m string) bool { // a monitor's machine is told to whoever reaches it
 		return !slices.Contains(named, m) && (reaches == nil || !reaches(m))
@@ -413,13 +409,14 @@ func (b *Bridge) evidence(ctx context.Context, l i18n.Lang, g *store.Group, w Wi
 			"probes.results[].module", "probes.results[].reason", "probes.results[].reasons", "probes.error",
 			"heartbeats[].description", "heartbeats[].error",
 			"designated_machines[].service",
-			"related[].title", "related[].service", "related[].why", "related[].acknowledged_by", "changes[].source", "changes[].kind", "changes[].summary", "changes[].service", "changes[].object", "changes[].url",
-			"changes[].revision", "changes[].severity", "changes[].machine", "done.ack.note", "done.silences[].comment", "done.notes[].text",
+			"related[].title", "related[].service", "related[].why", "related[].acknowledged_by", "changes_before[].source", "changes_before[].kind", "changes_before[].summary",
+			"changes_before[].service", "changes_before[].object", "changes_before[].url", "changes_before[].revision", "changes_before[].severity",
+			"changes_before[].machine", "done.ack.note", "done.silences[].comment", "done.notes[].text",
 			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command", "screenshots[].reason",
 			"links.runbook", "links.dashboard"),
 		Probes: b.probeEvidence(ctx, g, w), Heartbeats: b.heartbeats(ctx, g, w), Related: b.related(l, g, reaches),
-		Screenshots: b.screenshotsIn(b.groupServices(g), w),
-		Changes:     b.changesAround(g, w, machines), Done: done, Links: b.links(g),
+		Screenshots:   b.screenshotsIn(b.groupServices(g), w),
+		ChangesBefore: b.changesBefore(g, w, machines), Done: done, Links: b.links(g),
 		LinkedMachines: explicit, MonitorMachines: designated,
 	}
 }
@@ -736,7 +733,7 @@ func (b *Bridge) related(l i18n.Lang, g *store.Group, reaches func(machine strin
 	return out[:min(len(out), maxRelated)]
 }
 
-// machines are where the work on g was done: the machines its alerts name, and those its monitors are on.
+// machines are the machines g is about: those its alerts name, and those its monitors are on.
 func (b *Bridge) machines(g *store.Group) []string {
 	out := b.namedMachines(g)
 	for _, a := range g.Alerts { // those that ended too: what was done about them stays theirs
@@ -772,8 +769,8 @@ func (b *Bridge) namedMachines(g *store.Group) []string {
 	return out
 }
 
-// linkedMachines excludes probe hosts, locations, failure domains and session correlations. None
-// of those on its own identifies where the affected service or job runs.
+// linkedMachines excludes probe hosts, locations and failure domains. None of those on its own identifies
+// where the affected service or job runs.
 func (b *Bridge) linkedMachines(g *store.Group) []string {
 	names := append(labelValues(g, "machine"), b.heartbeatMachines(g)...)
 	names = slices.DeleteFunc(names, func(name string) bool { return !store.MachineName.MatchString(name) })
@@ -781,137 +778,68 @@ func (b *Bridge) linkedMachines(g *store.Group) []string {
 	return slices.Compact(names)
 }
 
-// changesAround lists the change events that concern g or may explain it, those about its services or machines
-// first, then the newest. One about its services or machines belongs to it whenever it was made in the window;
-// any other only from before g started, which is what the window opens early for, until changeLag after.
-func (b *Bridge) changesAround(g *store.Group, w Window, machines []string) []ChangeView {
+// changesBefore lists the changes that may have caused g: those made in the window before g started, or told of
+// within changeLag after, whatever they are about; those about its services or machines first, then the newest.
+// One made later caused nothing here, and is in the list of changes.
+func (b *Bridge) changesBefore(g *store.Group, w Window, machines []string) []ChangeView {
 	svcs, until := b.groupServices(g), g.StartsAt.Add(changeLag)
-	related := func(c store.Change) string {
-		switch {
-		case c.Service != "" && slices.Contains(svcs, c.Service):
-			return "service"
-		case c.Machine != "" && slices.Contains(machines, c.Machine):
-			return "machine"
-		}
-		return ""
+	if w.To.Before(until) {
+		until = w.To
 	}
 	out := []ChangeView{}
-	for _, c := range b.d.Store.Changes(store.ChangeFilter{From: w.From, To: w.To, Limit: 500, Keep: func(c store.Change) bool {
-		return !c.Time.After(until) || related(c) != ""
-	}}) {
-		out = append(out, ChangeView{Change: c, Related: related(c), Phase: phase(g, c.Time)})
+	for _, c := range b.d.Store.Changes(store.ChangeFilter{From: w.From, To: until, Limit: 500}) {
+		v := ChangeView{Change: c, Phase: phase(g, c.Time)}
+		switch {
+		case c.Service != "" && slices.Contains(svcs, c.Service):
+			v.Related = "service"
+		case c.Machine != "" && slices.Contains(machines, c.Machine):
+			v.Related = "machine"
+		}
+		out = append(out, v)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Related != "" && out[j].Related == "" })
 	return out[:min(len(out), maxListed)]
 }
 
-// act is an acknowledgement of an alert group or a note on it: who left it, and when.
-type act struct {
-	by string
-	at time.Time
-}
-
-// acts are the acknowledgement of g with a token, and the notes on it.
-func acts(g *store.Group) []act {
-	var out []act
-	if g.Ack != nil && (g.Ack.Via == "api" || g.Ack.Via == "mcp") {
-		out = append(out, act{g.Ack.By, g.Ack.At})
-	}
-	for _, n := range g.Notes {
-		out = append(out, act{n.By, n.At})
-	}
-	return out
-}
-
-// sessions lists the latest sessions that belong to g in the window, which opens before g started: those on
-// its machines, and those of the work on it elsewhere (relatedSessionRecords); the oldest first.
-func (b *Bridge) sessions(g *store.Group, w Window, machines []string, access *store.SessionAccess) []SessionView {
-	rs := b.relatedSessionRecords(g, w, machines, access)
+// sessions are g's sessions from from on (runSessions) as its evidence shows them, the oldest first.
+func (b *Bridge) sessions(g *store.Group, from time.Time, access *store.SessionAccess) []SessionView {
+	rs := b.runSessions(g, from, access)
 	out := make([]SessionView, 0, len(rs))
 	for _, r := range rs {
 		v := SessionView{ID: r.ID, Agent: r.Agent, Via: r.Via, Machine: r.Machine, Kind: r.Kind,
-			Started: r.Started, Ended: tp(r.Ended), Exit: r.Exit, Commands: r.Commands, Related: "agent", Phase: phase(g, r.Started)}
+			Started: r.Started, Ended: tp(r.Ended), Exit: r.Exit, Commands: r.Commands, Run: r.Run, Phase: phase(g, r.Started)}
 		switch {
 		case access == nil:
 			v.Command, v.Page = cleanLine(r.Command), b.SessionPage(r.ID)
 		case access.Details():
 			v.Command, v.Page = cleanLine(r.Command), b.apiURL(link.SignInPath(link.SessionPath(r.ID)))
 		}
-		if slices.Contains(machines, r.Machine) {
-			v.Related = "machine"
-		}
 		out = append(out, v)
 	}
 	return out
 }
 
-// relatedSessionRecords are the sessions in the window that belong to g, as access lets its reader see them:
-// those on g's machines, whoever opened them; those of an agent run that g started (ALERT/DELIVERY), wherever
-// they went; and those opened within actSpan of an acknowledgement or a note by whoever left it. The last are
-// for an agent that acknowledges over the API and then works over plain SSH, which names no run. What the same
-// agent does hours later, or in a run that another alert started, is other work.
-func (b *Bridge) relatedSessionRecords(g *store.Group, w Window, machines []string, access *store.SessionAccess) []store.SessionRecord {
-	by := acts(g)
-	if len(machines) == 0 && len(by) == 0 && len(g.Agents) == 0 { // no agent was called, so no run is g's
-		return nil
+// runSessions are the sessions of the agent runs g started, from from on: those that named one of them
+// (ALERT/DELIVERY), wherever they went, as access lets their reader see them; the latest maxListed, the oldest
+// first. A session on one of g's machines, or of somebody who left a note on g, may be any other work, so it is
+// in the list of sessions alone.
+func (b *Bridge) runSessions(g *store.Group, from time.Time, access *store.SessionAccess) []store.SessionRecord {
+	rs := b.d.Store.SessionsOfAlert(g.ID, from)
+	if access != nil {
+		rs = slices.DeleteFunc(rs, func(r store.SessionRecord) bool { return !access.Visible(r) })
 	}
-	belongs := func(r store.SessionRecord) bool {
-		if slices.Contains(machines, r.Machine) {
-			return true
-		}
-		if alert, _, ok := strings.Cut(r.Run, "/"); ok {
-			return alert == g.ID
-		}
-		return slices.ContainsFunc(by, func(a act) bool { return a.by == r.Agent && r.Started.Sub(a.at).Abs() <= actSpan })
-	}
-	rs := b.d.Store.SessionsBetween(w.From, w.To, 1000, func(r store.SessionRecord) bool {
-		return belongs(r) && (access == nil || access.Visible(r))
-	})
-	return keepSessions(rs, g.StartsAt, machines)
-}
-
-// keepSessions keeps at most maxListed of rs (the oldest first), the latest ones; but the sessions on the
-// alert's machines that began before it started, which may be what caused it, are kept first, up to
-// maxListedBefore of them, so that the work done during the alert does not push them out.
-func keepSessions(rs []store.SessionRecord, start time.Time, machines []string) []store.SessionRecord {
-	if len(rs) <= maxListed {
-		return rs
-	}
-	var before, rest []store.SessionRecord
-	for _, r := range rs {
-		if r.Started.Before(start) && slices.Contains(machines, r.Machine) {
-			before = append(before, r)
-		} else {
-			rest = append(rest, r)
-		}
-	}
-	before = before[max(0, len(before)-maxListedBefore):]
-	rest = rest[max(0, len(rest)-(maxListed-len(before))):]
-	out := slices.Concat(before, rest)
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Started.Before(out[j].Started) })
-	return out
+	return rs[max(0, len(rs)-maxListed):]
 }
 
 // withCommands adds to the shell sessions listed the commands run at the prompt, with their exit statuses,
 // from their transcripts, or as recorded so far in one still open: the last maxShellCommands of each, for
-// at most maxShells sessions, those before the alert first, then the latest.
+// at most maxShells sessions, the latest.
 func (b *Bridge) withCommands(ss []SessionView) {
 	if b.d.ShellCommands == nil {
 		return
 	}
-	order := make([]int, 0, len(ss))
-	for i := range ss {
-		if ss[i].Phase == phaseBefore {
-			order = append(order, i)
-		}
-	}
-	for i := len(ss) - 1; i >= 0; i-- {
-		if ss[i].Phase != phaseBefore {
-			order = append(order, i)
-		}
-	}
 	n := 0
-	for _, i := range order {
+	for i := range slices.Backward(ss) {
 		s := &ss[i]
 		if s.Kind != "shell" || s.Commands == 0 && s.Ended != nil {
 			continue
@@ -967,9 +895,9 @@ func (b *Bridge) silences(g *store.Group, w Window) []SilenceView {
 	return out
 }
 
-func (b *Bridge) done(g *store.Group, w Window, machines []string, access *store.SessionAccess) Done {
+func (b *Bridge) done(g *store.Group, w Window, access *store.SessionAccess) Done {
 	d := Done{Silences: b.silences(g, w), Notes: []store.Note{}, Agents: []store.AgentCall{}, Buzzed: tp(g.Buzzed), Pushed: acceptedPushoverAt(g),
-		Machines: machines, Sessions: b.sessions(g, w, machines, access)}
+		Sessions: b.sessions(g, w.From, access)}
 	if g.Ack != nil {
 		a := *g.Ack
 		a.Note = clean(a.Note, maxLong, true)

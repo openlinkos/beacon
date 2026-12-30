@@ -26,39 +26,20 @@ import (
 // to read more: the session (its replay), the command record (its output), the file transfer (its diff)
 // and the audit entry.
 //
-// An alert's own timeline (get_alert, the alert's page) is a view of it: the alert's window, the kinds it
-// always showed, and of the changes and sessions in that window only those that belong to the alert
-// (changesAround and relatedSessionRecords), so that one that fires for weeks does not gather everything done
-// meanwhile. Whoever wants all of a period asks for its window. A reader sees of it what the records' own
-// routes show them: session_audit.go and the session and record filters.
-
-// Timeline is an alert group's story in time order: when it started and how people were told, what
-// people and agents did, which agents were woken, its monitors' changes of state, and the changes and
-// sessions that belong to it, from before it started. Heartbeats are there when its labels name
-// a heartbeat, as in the evidence. Next is the cursor of the events after these, when there are more.
-type Timeline struct {
-	Alert      AlertBrief      `json:"alert"`
-	Window     Window          `json:"window"`
-	Untrusted  Untrusted       `json:"untrusted"`
-	Heartbeats []HeartbeatView `json:"heartbeats,omitempty"`
-	Events     []Event         `json:"events"`
-	Next       string          `json:"next,omitempty"`
-}
+// Narrowed to an alert it has the alert's window and, of the changes and sessions, only those of its evidence
+// (changesBefore and runSessions), so that one that fires for weeks does not gather everything done meanwhile.
+// Whoever wants all of a period asks for its window. A reader sees of it what the records' own routes show
+// them: session_audit.go and the session and record filters.
 
 // TimelineKinds are the kinds a timeline can be narrowed to.
 var TimelineKinds = []string{KindAlert, KindMonitor, KindChange, KindSession, KindCommand, KindFile, KindSQL, KindKube, KindSecret,
 	KindSignIn, KindConfig, KindNote}
-
-// alertKinds are what an alert's own timeline shows.
-var alertKinds = []string{KindAlert, KindNote, KindChange, KindSession, KindCommand, KindMonitor}
 
 // Limits of a timeline.
 const (
 	DefaultTimelineWindow = time.Hour
 	DefaultTimelineLimit  = 100
 	MaxTimelineLimit      = 1000
-	alertTimelinePage     = 300 // the events of an alert's timeline get_alert returns at once
-	allEvents             = math.MaxInt32
 )
 
 // TimelineQuery chooses a timeline: a window (From and To; the last hour by default, at most seven
@@ -192,11 +173,6 @@ func (s *scope) kindList() []string {
 
 // scope resolves q for p (nil: nothing hidden).
 func (b *Bridge) scope(p *store.Principal, q TimelineQuery) (*scope, error) {
-	return b.scopeOf(p, q, nil)
-}
-
-// scopeOf is scope for the alert group g as read already (nil: read q.Alert).
-func (b *Bridge) scopeOf(p *store.Principal, q TimelineQuery, read *store.Group) (*scope, error) {
 	s := &scope{trusted: p == nil, actor: strings.TrimSpace(q.Actor), cluster: strings.TrimSpace(q.Cluster), database: strings.TrimSpace(q.Database),
 		kinds: map[string]bool{}, limit: q.Limit}
 	if s.cluster != "" && s.database != "" {
@@ -205,7 +181,7 @@ func (b *Bridge) scopeOf(p *store.Principal, q TimelineQuery, read *store.Group)
 	switch {
 	case s.limit == 0:
 		s.limit = DefaultTimelineLimit
-	case s.limit < 0 || s.limit > MaxTimelineLimit && s.limit != allEvents:
+	case s.limit < 0 || s.limit > MaxTimelineLimit:
 		return nil, fmt.Errorf("%w: limit is 1 to %d", ErrBadInput, MaxTimelineLimit)
 	}
 	for _, k := range q.Kinds {
@@ -250,12 +226,7 @@ func (b *Bridge) scopeOf(p *store.Principal, q TimelineQuery, read *store.Group)
 		if err != nil {
 			return nil, err
 		}
-		g, ok := store.Group{}, read != nil
-		if read != nil {
-			g = *read
-		} else {
-			g, ok = b.d.Store.Group(q.Alert)
-		}
+		g, ok := b.d.Store.Group(q.Alert)
 		if !ok {
 			return nil, ErrNotFound
 		}
@@ -295,10 +266,7 @@ func (b *Bridge) scopeOf(p *store.Principal, q TimelineQuery, read *store.Group)
 // collect gathers the events after c from every source, in order, and cuts them to the scope's limit;
 // next continues after the last one kept, when there are more.
 func (b *Bridge) collect(ctx context.Context, s *scope, c cursor) ([]Event, string) {
-	n := s.limit
-	if n < allEvents {
-		n++ // one more, to tell that there are more
-	}
+	n := s.limit + 1 // one more, to tell that there are more
 	var all []Event
 	add := func(evs []Event) {
 		for _, e := range evs {
@@ -321,7 +289,7 @@ func (b *Bridge) collect(ctx context.Context, s *scope, c cursor) ([]Event, stri
 	add(b.signInEvents(s, c, n))
 	sort.SliceStable(all, func(i, j int) bool { return less(all[i], all[j]) })
 	next := ""
-	if s.limit < allEvents && len(all) > s.limit {
+	if len(all) > s.limit {
 		all = all[:s.limit]
 		next = all[len(all)-1].cursor()
 	}
@@ -370,9 +338,8 @@ func (b *Bridge) groupEvents(ctx context.Context, s *scope) []Event {
 	return out
 }
 
-// alertEvents is an alert's own timeline: its events, the changes that concern it or may explain it, the
-// sessions on its machines and of the work on it elsewhere, with their commands, and its heartbeats, as the
-// alert's timeline always told them; and, unless it is that view alone, the other records on its machines.
+// alertEvents is an alert's own timeline: its events, the changes made before it started, the sessions of the
+// agent runs it started, with their commands, and its heartbeats; and the other records on its machines.
 func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 	g, w := s.group, s.window
 	var out []Event
@@ -382,14 +349,14 @@ func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 		}
 	}
 	machines := s.machines
-	for i, c := range b.changesAround(g, w, machines) {
+	for i, c := range b.changesBefore(g, w, machines) {
 		e := Event{At: c.Time, Kind: "change", By: c.Source, Type: c.Kind, Text: c.Summary, Service: c.Service, Machine: c.Machine, ID: c.ID,
 			URL: c.URL, Related: c.Related, Phase: c.Phase, rank: rankChange, key: fmt.Sprintf("%06d", i)}
 		if s.keep(e) && (s.only == nil || s.only[c.Machine]) {
 			out = append(out, e)
 		}
 	}
-	ss := b.sessions(g, w, machines, s.access)
+	ss := b.sessions(g, w.From, s.access)
 	if s.access == nil || s.access.Details() {
 		b.withCommands(ss)
 	}
@@ -402,7 +369,7 @@ func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 			continue // the run says it, and leads to it
 		}
 		e := Event{At: v.Started, Kind: "session", By: v.Agent, Via: v.Via, Type: v.Kind, Machine: v.Machine, Text: v.Command, ID: v.ID,
-			Exit: v.Exit, URL: v.Page, Related: v.Related, Phase: v.Phase, Session: v.ID, Replay: v.Page, Run: r.Run, Reason: r.Reason,
+			Exit: v.Exit, URL: v.Page, Phase: v.Phase, Session: v.ID, Replay: v.Page, Run: r.Run, Reason: r.Reason,
 			rank: rankSession, key: fmt.Sprintf("%06d", i)}
 		e.Command, _ = b.commandOf(r)
 		if s.keep(e) {
@@ -411,7 +378,7 @@ func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 		seqs := b.commandSeqs(r, v.ShellCommands)
 		for j, c := range v.ShellCommands {
 			ce := Event{At: c.Started, Kind: "command", By: v.Agent, Via: v.Via, Type: v.Kind, Machine: v.Machine, Text: c.Command, ID: v.ID,
-				Exit: c.Exit, URL: v.Page, Related: v.Related, Phase: phase(g, c.Started), Session: v.ID, Command: seqs[j], Run: r.Run, Reason: r.Reason,
+				Exit: c.Exit, URL: v.Page, Phase: phase(g, c.Started), Session: v.ID, Command: seqs[j], Run: r.Run, Reason: r.Reason,
 				rank: rankSession, key: fmt.Sprintf("%06d/%06d", i, j)}
 			if v.Page != "" {
 				off := c.Offset
@@ -639,52 +606,4 @@ func (b *Bridge) sessionsApart(ctx context.Context, s *scope, from time.Time, n 
 		}
 		from = rs[limit-1].Started
 	}
-}
-
-// ---- an alert's own timeline
-
-// TimelineFor applies the authenticated principal's machine and session scopes to related sessions.
-func (b *Bridge) TimelineFor(ctx context.Context, p store.Principal, id, before string) (Timeline, error) {
-	return b.AlertTimelineFor(ctx, p, id, before, "", allEvents)
-}
-
-// Timeline returns the alert group id's timeline, over the window of its evidence.
-func (b *Bridge) Timeline(ctx context.Context, id, before string) (Timeline, error) {
-	return b.alertTimeline(ctx, nil, id, before, "", allEvents)
-}
-
-// AlertTimelineFor is a page of the alert group id's own timeline for p: limit events after cursor.
-func (b *Bridge) AlertTimelineFor(ctx context.Context, p store.Principal, id, before, cursor string, limit int) (Timeline, error) {
-	return b.alertTimeline(ctx, &p, id, before, cursor, limit)
-}
-
-func (b *Bridge) alertTimeline(ctx context.Context, p *store.Principal, id, before, from string, limit int) (Timeline, error) {
-	if _, err := parseBefore(before); err != nil {
-		return Timeline{}, err
-	}
-	g, ok := b.d.Store.Group(id)
-	if !ok {
-		return Timeline{}, ErrNotFound
-	}
-	return b.alertTimelineOf(ctx, p, &g, before, from, limit)
-}
-
-// alertTimelineOf is a page of g's own timeline, as read already.
-func (b *Bridge) alertTimelineOf(ctx context.Context, p *store.Principal, g *store.Group, before, from string, limit int) (Timeline, error) {
-	s, err := b.scopeOf(p, TimelineQuery{Alert: g.ID, Before: before, Kinds: alertKinds, Limit: limit}, g)
-	if err != nil {
-		return Timeline{}, err
-	}
-	s.alertExact = true
-	if p != nil {
-		s.status = true // the alert's own: the caller checked its scope
-	}
-	c, err := parseCursor(from)
-	if err != nil {
-		return Timeline{}, err
-	}
-	evs, next := b.collect(ctx, s, c)
-	return Timeline{Alert: b.brief(s.p.Lang, g), Window: s.window, Heartbeats: b.heartbeats(ctx, g, s.window), Events: evs, Next: next,
-		Untrusted: timelineUntrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels",
-			"heartbeats[].description", "heartbeats[].error")}, nil
 }

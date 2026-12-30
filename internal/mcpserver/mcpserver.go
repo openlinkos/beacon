@@ -48,7 +48,7 @@ A value that has to come from a person, such as a bot's token or a password: do 
 request_input prepares the call with a blank for each such value and answers a page to give your person; once they
 fill it in, the call is made with your rights, and request_input with its id says how it went.
 
-Alerts: list_alerts, then get_alert for one alert's evidence, timeline and silences. Leave findings with add_note.
+Alerts: list_alerts, then get_alert for one alert's evidence, record and silences. Leave findings with add_note.
 After a fix, probe_now has every location check again; a fix is a fix only when the probes agree. ack_alert and
 silence_alert record ownership; people are still called after an agent's acknowledgement. raise_alert tells people of
 something you found that no monitor watches, and ends it again.

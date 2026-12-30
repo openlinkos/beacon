@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -10,7 +11,36 @@ import (
 // started, its severity rose, other alerts joined it and it resolved; who was told of it, how and with what
 // result; who acknowledged and silenced it, and the notes left on it; which agents were called for it and how
 // each call and its run went; the saved jobs run for it, and the checks asked for again. All of it is kept with
-// the alert group, but for the silences, which are those of the window asked for that cover it.
+// the alert group, but for the silences, which are those of the window asked for that cover it. What else was
+// done meanwhile, changes, sessions, commands, monitors' changes of state, is each in its own list.
+
+// recordLimit is how many events an alert's record is answered with, the latest.
+const recordLimit = 300
+
+// record is g's whole record, the oldest event first, each with its summary.
+func (b *Bridge) record(g *store.Group) []Event {
+	evs := b.ownEvents(g, b.life(g))
+	sort.SliceStable(evs, func(i, j int) bool { return less(evs[i], evs[j]) })
+	for i := range evs {
+		evs[i].Summary = summary(evs[i])
+	}
+	return evs
+}
+
+// life is the time g fires or fired, for which a silence that covers it is its own.
+func (b *Bridge) life(g *store.Group) Window {
+	w := Window{From: g.StartsAt, To: b.now()}
+	if !g.Firing() && !g.ResolvedAt.IsZero() {
+		w.To = g.ResolvedAt
+	}
+	return w
+}
+
+// LatestOfRecord cuts a record to its latest recordLimit events, and says whether older ones were left out.
+func LatestOfRecord(evs []Event) (latest []Event, truncated bool) {
+	from := max(0, len(evs)-recordLimit)
+	return append([]Event{}, evs[from:]...), from > 0
+}
 
 // ownEvents are g's own events, each with its rank and, as its key, its place in the order they were
 // always told in.

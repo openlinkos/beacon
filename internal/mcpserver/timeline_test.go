@@ -134,12 +134,12 @@ func TestReconstructThroughMCP(t *testing.T) {
 	}
 	_, text = call(t, reader, "get_alert", map[string]any{"id": group})
 	if !strings.Contains(text, `"run":"`+group+`/d2"`) {
-		t.Errorf("get_alert's timeline lacks the run: %s", text)
+		t.Errorf("get_alert's record lacks the run: %s", text)
 	}
 }
 
 // An alert on no machine brings no machine's records through MCP: get_timeline narrowed to it, and
-// get_alert's own timeline, hold none of the file transfers and statements in its window.
+// get_alert, hold none of the file transfers and statements in its window.
 func TestAlertTimelineWithoutMachinesThroughMCP(t *testing.T) {
 	t.Parallel()
 	e := testutil.New(t)

@@ -86,18 +86,14 @@ func TestTakeOver(t *testing.T) {
 	if echoed != 2 {
 		t.Fatalf("takeovers echoed %d times: %q", echoed, e.bot.texts)
 	}
-	timeline, err := e.b.Timeline(ctx, id, "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var from []string
-	for _, ev := range timeline.Events {
+	for _, ev := range recordOf(t, e.b, id) {
 		if ev.Kind == "acknowledged" && ev.From != "" {
 			from = append(from, ev.By+"<"+ev.From)
 		}
 	}
 	if strings.Join(from, ",") != "alice<alex / oncall,bob<alice" {
-		t.Fatalf("timeline takeovers: %q", from)
+		t.Fatalf("takeovers in the record: %q", from)
 	}
 
 	// Resolved, nothing can be taken over.

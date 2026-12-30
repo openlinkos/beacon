@@ -87,13 +87,13 @@ type FiringCall struct {
 const recentFiring = 10 * time.Minute
 
 const (
-	hintFiring = "This alert group fired. Get its evidence and timeline in one call: the MCP tool get_alert with " +
+	hintFiring = "This alert group fired. Get its evidence and its record in one call: the MCP tool get_alert with " +
 		"alert.id, or GET links.alert with a token that has status:read. add_note leaves what you find or do on the alert, " +
 		"for people to see; probe_now checks again from every location after a fix. Beacon does not decide what to do: you do."
-	hintResolved = "This alert group has resolved. get_alert shows what happened, in its timeline; add_note leaves a closing note for people to see."
+	hintResolved = "This alert group has resolved. get_alert shows what happened, in its record; add_note leaves a closing note for people to see."
 	// hintResolvedSoon is the hint when the firing call is recent: the agent's earlier run may still be at work.
 	hintResolvedSoon = "This alert group has resolved soon after the call that told you of it (firing_call), so the run that call started " +
-		"may still be finishing its notes. Read get_alert first, its notes and timeline included, and leave a closing note with add_note only " +
+		"may still be finishing its notes. Read get_alert first, its record with the notes included, and leave a closing note with add_note only " +
 		"if what it says is not there yet."
 )
 
@@ -136,7 +136,7 @@ func (b *Bridge) takes(h config.Agent, g *store.Group, event string) bool {
 // wake calls the hooks that take g for event (firing or resolved), recording each call on g as pending.
 // It is called with b.mu held, before g is saved; the calls run on their own. A resolved call waits the
 // hook's resolved_after (Due), so that a closing note the agent's earlier run writes right after its fix
-// is on the timeline when the agent is told. Not are the calls it did not make, for the record: an alert that
+// is in the record when the agent is told. Not are the calls it did not make, for the record: an alert that
 // somebody raised or sent calls only the rules that take those (config.Agent.External).
 func (b *Bridge) wake(g *store.Group, event string) (not []store.AgentCall) {
 	for _, h := range b.d.Config.Agents {

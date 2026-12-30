@@ -11,10 +11,11 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-func sessionCardRecord(e *env, suffix, machine string) store.SessionRecord {
+// sessionCardRecord is a session of an agent run the alert group alert started.
+func sessionCardRecord(e *env, suffix, alert string) store.SessionRecord {
 	return store.SessionRecord{
-		ID: e.now.UTC().Format("20060102-150405") + suffix, Agent: "operator", Via: "ssh", Machine: machine,
-		Kind: "shell", Started: e.now,
+		ID: e.now.UTC().Format("20060102-150405") + suffix, Agent: "operator", Via: "ssh", Machine: "edge-1",
+		Kind: "shell", Started: e.now, Run: alert + "/d-1",
 	}
 }
 
@@ -33,14 +34,14 @@ func TestFinishedSessionsRefreshOnlyTheRelatedCard(t *testing.T) {
 	w.GroupLabels["machine"] = "edge-1"
 	other := hook("firing", "warning", "f2")
 	other.GroupKey = "another-group"
-	other.GroupLabels["machine"] = "edge-2"
+	id, otherID := GroupID(w.GroupKey), GroupID(other.GroupKey)
 	if err := e.b.HandleWebhook(ctx, w); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.b.HandleWebhook(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	session := sessionCardRecord(e, "-a", "edge-1")
+	session := sessionCardRecord(e, "-a", id)
 	putCardSession(t, e, session)
 	e.now = e.now.Add(patchEvery)
 	e.b.Tick(ctx)
@@ -50,11 +51,11 @@ func TestFinishedSessionsRefreshOnlyTheRelatedCard(t *testing.T) {
 
 	session.Ended, session.Commands = e.now, 3
 	putCardSession(t, e, session)
-	next := sessionCardRecord(e, "-b", "edge-1")
+	next := sessionCardRecord(e, "-b", id)
 	next.Kind, next.Ended, next.Command = "exec", e.now, "private command marker"
 	putCardSession(t, e, next)
-	unrelated := sessionCardRecord(e, "-c", "unrelated")
-	unrelated.Ended = e.now
+	unrelated := sessionCardRecord(e, "-c", id) // on the alert's machine, for something else
+	unrelated.Run, unrelated.Ended = "", e.now
 	putCardSession(t, e, unrelated)
 
 	// A new bridge on the same database first sees both closed sessions together.
@@ -65,7 +66,7 @@ func TestFinishedSessionsRefreshOnlyTheRelatedCard(t *testing.T) {
 	}
 	card := cardText(e.fs.patches[0])
 	for _, want := range []string{"**Finished SSH sessions**", "2 sessions on 1 machine, 4 commands",
-		"Latest session ended at " + e.b.clock(e.now), "/console/alerts/" + GroupID(w.GroupKey)} {
+		"Latest session ended at " + e.b.clock(e.now), "/console/alerts/" + id} {
 		if !strings.Contains(card, want) {
 			t.Errorf("patched card lacks %q", want)
 		}
@@ -80,8 +81,8 @@ func TestFinishedSessionsRefreshOnlyTheRelatedCard(t *testing.T) {
 		t.Fatal("the stored summary did not prevent an extra Feishu call after restart")
 	}
 
-	for _, machine := range []string{"edge-1", "edge-2"} {
-		closed := sessionCardRecord(e, "-"+machine, machine)
+	for _, alert := range []string{id, otherID} {
+		closed := sessionCardRecord(e, "-"+alert, alert)
 		closed.Ended = e.now
 		putCardSession(t, e, closed)
 	}
@@ -115,7 +116,7 @@ func TestResolvedSessionCardHonoursBudgetAndRetries(t *testing.T) {
 	if err := e.b.HandleWebhook(ctx, w); err != nil {
 		t.Fatal(err)
 	}
-	r := sessionCardRecord(e, "-a", "edge-1")
+	r := sessionCardRecord(e, "-a", GroupID(w.GroupKey))
 	putCardSession(t, e, r)
 	w.Status = "resolved"
 	if err := e.b.HandleWebhook(ctx, w); err != nil {
@@ -177,10 +178,10 @@ func TestSessionClosingDuringPatchStaysPending(t *testing.T) {
 	if err := e.b.HandleWebhook(ctx, w); err != nil {
 		t.Fatal(err)
 	}
-	first := sessionCardRecord(e, "-a", "edge-1")
+	first := sessionCardRecord(e, "-a", GroupID(w.GroupKey))
 	first.Ended = e.now
 	putCardSession(t, e, first)
-	second := sessionCardRecord(e, "-b", "edge-1")
+	second := sessionCardRecord(e, "-b", GroupID(w.GroupKey))
 	putCardSession(t, e, second)
 	e.b.d.Feishu = &interceptedSessionPatch{fakeFeishu: e.fs, beforeReply: func() error {
 		second.Ended = e.now
