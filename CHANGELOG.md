@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### New
+
+- To see what an agent did for an alert, filter sessions, command records, file transfers or the operation log by the alert, or by a single agent run.
+
 #### Fixed
 
 - An alert no longer lists deployments and sessions only because they happened while it was firing. It shows the changes from just before it started and the sessions of the agents it called.

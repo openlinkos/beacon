@@ -1476,7 +1476,10 @@ type AuditFilter struct {
 	Exclude               []string // actions to leave out
 	From, To              time.Time
 	Limit, Offset         int
-	Run                   string // the entries of one agent run (run.go)
+	Run, Alert            string // the entries of one agent run, and of every run for an alert group (run.go)
+	// Machine is a machine's name, or ClusterTarget or DatabaseTarget: the entries about it and those of what
+	// was done on it, as onMachine tells them.
+	Machine string
 	// Person is a person, with their agents. Text is a part of the target or of the detail, where Hides
 	// does not hide the detail; entries whose target is one of Targets match it too.
 	Person, Text string
@@ -1493,13 +1496,37 @@ type AuditFilter struct {
 func (f AuditFilter) events() events.Filter {
 	out := events.Filter{
 		Actor: f.Actor, Action: f.Action, Object: f.Target, From: f.From, To: f.To,
-		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), NotActions: f.Exclude,
+		Limit: f.Limit, Offset: f.Offset, NotActions: f.Exclude,
 		Person: f.Person, Text: f.Text, TextObjects: f.Targets, TextHides: f.Hides, TextSeqs: f.Seqs, MaxSeq: f.MaxSeq,
+	}
+	if out.ContextHolds = ofRun(f.Run, f.Alert); len(out.ContextHolds) > 0 {
+		out.ContextEnd = kubeBody
+	}
+	if f.Machine != "" {
+		out.Any = onMachine(f.Machine)
 	}
 	if f.Resume {
 		out.Recorded, out.MinSeq = true, f.After+1
 	}
 	return out
+}
+
+// kubeBody begins the body of a request to a cluster in its entry's context. It is what someone sent, an
+// object with a field or a label called run perhaps, which is not the entry's, and not for every reader.
+const kubeBody = `"body":`
+
+// onMachine selects the entries about a machine and those of what was done on it: with an action of the
+// bastion's whose target is a machine, since an agent, a person or a token may have the same name, and the
+// uses of a secret of the vault there. A cluster's and a database's target is nobody else's name.
+func onMachine(name string) []events.Filter {
+	there := []events.Filter{{ActionPrefix: "vault.", ContextHolds: []string{contextField("machine", name)}}}
+	if strings.Contains(name, ":") {
+		return append(there, events.Filter{Object: name})
+	}
+	for _, prefix := range []string{"machine_", "ssh_", "telnet_", "connection_token_"} {
+		there = append(there, events.Filter{Object: name, ActionPrefix: prefix, NotActions: []string{"ssh_key_add", "ssh_key_remove"}})
+	}
+	return there
 }
 
 // AuditTargets returns the targets of the entries f selects with one of actions, each once with each

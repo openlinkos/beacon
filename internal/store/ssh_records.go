@@ -186,8 +186,8 @@ func (s *Store) commandEvent(r CommandRecord) events.Event {
 // Actor who acted exactly (person, person / agent, token); By either (RanBy); Exclude leaves kinds out; Search a part of the
 // command or the path; Account and Session the machine's account and the session, exactly; Failed those
 // that ended with an exit status that is not 0 or with an error; Run the records of one agent run
-// (run.go). Ascending and After read them oldest first, after a place (events.Filter), as a timeline
-// pages; MaxSeq leaves out those written after it.
+// and Alert those of every run for an alert group (run.go). Ascending and After read them oldest first,
+// after a place (events.Filter), as a timeline pages; MaxSeq leaves out those written after it.
 type RecordFilter struct {
 	Person, Actor, Machine, Kind, Risk, Search string
 	By                                         string
@@ -196,7 +196,7 @@ type RecordFilter struct {
 	Failed                                     bool
 	From, To                                   time.Time
 	Limit, Offset                              int
-	Run                                        string
+	Run, Alert                                 string
 	Ascending, After                           bool
 	AfterTime                                  time.Time
 	AfterSeq                                   uint64
@@ -210,7 +210,7 @@ type RecordFilter struct {
 }
 
 func (f RecordFilter) events() events.Filter {
-	var holds []string
+	holds := ofRun(f.Run, f.Alert)
 	if f.Session != "" {
 		holds = append(holds, contextField("session", f.Session))
 		// a session's id begins with the second its connection opened: nothing of it is older
@@ -222,7 +222,7 @@ func (f RecordFilter) events() events.Filter {
 		holds = append(holds, contextField("account", f.Account))
 	}
 	out := events.Filter{Actor: f.Actor, ActorOrPart: f.By, OnBehalf: f.Person, Action: f.Kind, NotActions: f.Exclude, Object: f.Machine, Reason: f.Risk,
-		DetailContains: f.Search, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run),
+		DetailContains: f.Search, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset,
 		ContextHolds: holds, ContextFailed: f.Failed, Ascending: f.Ascending, After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq,
 		Seq: f.Seq, MaxSeq: f.MaxSeq}
 	if f.Resume {
@@ -247,7 +247,7 @@ func (f RecordFilter) Running(c CommandRecord) bool {
 		(f.Machine == "" || c.Machine == f.Machine) &&
 		(f.Kind == "" || c.Kind == f.Kind) && !slices.Contains(f.Exclude, c.Kind) && f.Risk == "" && !f.Failed && f.Seq == 0 &&
 		(f.Search == "" || strings.Contains(strings.ToLower(c.Command), strings.ToLower(f.Search))) &&
-		(f.Account == "" || c.Account == f.Account) && (f.Session == "" || c.Session == f.Session) && (f.Run == "" || c.Run == f.Run) &&
+		(f.Account == "" || c.Account == f.Account) && (f.Session == "" || c.Session == f.Session) && OfRun(c.Run, f.Run, f.Alert) &&
 		(f.From.IsZero() || !c.Time.Before(f.From)) && (f.To.IsZero() || !c.Time.After(f.To))
 }
 

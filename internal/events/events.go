@@ -143,6 +143,9 @@ type Filter struct {
 	// failed: an exit status that is not 0 ("exit"), or an error ("error").
 	ContextHolds  []string
 	ContextFailed bool
+	// ContextEnd is where ContextHolds stops looking: at the first of it in the context, after which come
+	// words that are not the record's own.
+	ContextEnd string
 	// ContextAny are substrings of which the context holds one at least: `"machine":"web-1"`.
 	ContextAny []string
 	// Seq is the one record with this sequence number; MinSeq and MaxSeq bound the sequence (0: open).
@@ -177,6 +180,9 @@ type Filter struct {
 	TextSeqs    []uint64
 	// Uncounted leaves out how many records match in all, which takes reading every one of them.
 	Uncounted bool
+	// Any keeps the records that one of these filters selects at least. Of each only its conditions count,
+	// but for Since.
+	Any []Filter
 }
 
 // Hidden names records whose detail someone may not read: those with one of Actions, or with an action
@@ -270,11 +276,14 @@ func (l *Log) olderOnly(ctx context.Context, f *Filter) error {
 
 // holds is the condition that the context has a substring in it, in the case it is written in (SQLite's
 // LIKE takes one for the other).
-func (d Dialect) holds(what string) string {
+func (d Dialect) holds(what string) string { return d.position(what) + " > 0" }
+
+// position is where in the context a substring begins, from 1; 0 when it is not in it.
+func (d Dialect) position(what string) string {
 	if d == PostgreSQL {
-		return "strpos(context, " + what + ") > 0"
+		return "strpos(context, " + what + ")"
 	}
-	return "instr(context, " + what + ") > 0"
+	return "instr(context, " + what + ")"
 }
 
 // failed is the condition of Filter.ContextFailed. It is written out, without arguments, so that the
@@ -839,6 +848,10 @@ func (f Filter) where(d Dialect) (cond string, args []any) {
 	}
 	for _, part := range f.ContextHolds {
 		where, args = append(where, d.holds("?")), append(args, part)
+		if f.ContextEnd != "" {
+			where = append(where, "("+d.position("?")+" = 0 OR "+d.position("?")+" < "+d.position("?")+")")
+			args = append(args, f.ContextEnd, part, f.ContextEnd)
+		}
 	}
 	if len(f.ContextAny) > 0 {
 		var any []string
@@ -916,6 +929,14 @@ func (f Filter) where(d Dialect) (cond string, args []any) {
 	}
 	if !f.To.IsZero() {
 		where, args = append(where, "time <= ?"), append(args, f.To.UnixNano())
+	}
+	if len(f.Any) > 0 {
+		var any []string
+		for _, one := range f.Any {
+			c, a := one.where(d)
+			any, args = append(any, "("+c+")"), append(args, a...)
+		}
+		where = append(where, "("+strings.Join(any, " OR ")+")")
 	}
 	for i, w := range where {
 		if i > 0 {

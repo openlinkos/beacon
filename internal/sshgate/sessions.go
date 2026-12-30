@@ -119,6 +119,12 @@ type SessionFilter struct {
 	Exclude           []string
 	From, To          time.Time
 	Before            string
+	// Run is an agent run, exactly; Alert an alert group's id: the sessions of every run for it (store.OfRun).
+	Run, Alert string
+	// Resume reads the sessions recorded after the one with the number ResumeAfter (store.SessionsRecorded), in
+	// the order they were recorded, when they started. Offset, Count and Before do not go with it.
+	Resume      bool
+	ResumeAfter uint64
 }
 
 // ofPerson reports whether actor is person, or an agent of theirs.
@@ -145,10 +151,13 @@ func (g *Gate) SessionsFor(p store.Principal, f SessionFilter) ([]SessionView, e
 	return views, nil
 }
 
-// SessionPage is a page of the sessions, and how many match when the filter asks for it.
+// SessionPage is a page of the sessions, and how many match when the filter asks for it. Resume and More
+// answer a filter that resumes, as CommandList's do.
 type SessionPage struct {
 	Sessions []SessionView `json:"sessions"`
 	Total    *int          `json:"total,omitempty"`
+	Resume   *uint64       `json:"resume,omitempty"`
+	More     bool          `json:"more,omitempty"`
 }
 
 // SessionPage lists sessions as SessionsFor does. For who may read sessions in detail, each also says how
@@ -159,11 +168,19 @@ func (g *Gate) SessionPage(ctx context.Context, p store.Principal, f SessionFilt
 		return SessionPage{}, ErrDisabled
 	}
 	access := g.d.Store.SessionAccess(p)
-	views, total := g.sessionViews(f, &access)
-	out := SessionPage{Sessions: views}
-	if f.Count {
-		out.Total = &total
+	var out SessionPage
+	if f.Resume {
+		var err error
+		if out, err = g.sessionsAfter(f, &access); err != nil {
+			return SessionPage{}, err
+		}
+	} else {
+		views, total := g.sessionViews(f, &access)
+		if out.Sessions = views; f.Count {
+			out.Total = &total
+		}
 	}
+	views := out.Sessions
 	scope, ok := g.d.Store.RecordScope(p)
 	if !ok || !access.Details() {
 		return out, nil
@@ -245,28 +262,54 @@ func oneCommand(r store.SessionRecord) bool {
 // there were more.
 const MaxSessionsListed = 10001
 
-func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) (views []SessionView, total int) {
+// limit is how many sessions a page has at most.
+func (f SessionFilter) limit() int {
 	if f.Limit <= 0 {
-		f.Limit = 50
+		return 50
 	}
-	f.Limit = min(f.Limit, MaxSessionsListed)
+	return min(f.Limit, MaxSessionsListed)
+}
+
+// selects reports whether f selects r, a session access may see (nil: any).
+func (g *Gate) selects(f SessionFilter, access *store.SessionAccess, r store.SessionRecord) bool {
+	live := g.Live(r.ID)
+	return (f.Machine == "" || r.Machine == f.Machine) && (f.Agent == "" || store.RanBy(r.Agent, f.Agent)) &&
+		(f.Person == "" || ofPerson(r.Agent, f.Person)) && store.OfRun(r.Run, f.Run, f.Alert) &&
+		(f.Kind == "" || r.Kind == f.Kind) && !slices.Contains(f.Exclude, r.Kind) && (!oneCommand(r) || !slices.Contains(f.Exclude, "exec")) && (f.Risk == "" || r.Risk == f.Risk) &&
+		(f.State == "" || f.State == "live" && live || f.State == "ended" && !live) &&
+		(f.From.IsZero() || !r.Started.Before(f.From)) && (f.To.IsZero() || r.Started.Before(f.To)) &&
+		(f.Before == "" || r.ID < f.Before) &&
+		(access == nil || access.Visible(r))
+}
+
+// sessionsAfter lists the sessions recorded after f.ResumeAfter, in that order.
+func (g *Gate) sessionsAfter(f SessionFilter, access *store.SessionAccess) (SessionPage, error) {
+	head, err := g.d.Store.SessionHead() // first: what is recorded meanwhile is for the next time
+	if err != nil {
+		return SessionPage{}, err
+	}
+	if f.ResumeAfter > head {
+		return SessionPage{}, errBeyond
+	}
+	limit := f.limit()
+	rs, order, looked := g.d.Store.SessionsRecorded(f.ResumeAfter, head, limit+1, func(r store.SessionRecord) bool { return g.selects(f, access, r) })
+	out := SessionPage{Resume: &looked}
+	if len(rs) > limit { // one more, to tell that there are more
+		rs, looked, out.More = rs[:limit], order[limit-1], true
+	}
+	out.Sessions = g.viewsOf(rs, access)
+	return out, nil
+}
+
+func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) (views []SessionView, total int) {
+	f.Limit = f.limit()
 	var rs []store.SessionRecord
-	matches := func(r store.SessionRecord) bool {
-		live := g.Live(r.ID)
-		return (f.Machine == "" || r.Machine == f.Machine) && (f.Agent == "" || store.RanBy(r.Agent, f.Agent)) &&
-			(f.Person == "" || ofPerson(r.Agent, f.Person)) &&
-			(f.Kind == "" || r.Kind == f.Kind) && !slices.Contains(f.Exclude, r.Kind) && (!oneCommand(r) || !slices.Contains(f.Exclude, "exec")) && (f.Risk == "" || r.Risk == f.Risk) &&
-			(f.State == "" || f.State == "live" && live || f.State == "ended" && !live) &&
-			(f.From.IsZero() || !r.Started.Before(f.From)) && (f.To.IsZero() || r.Started.Before(f.To)) &&
-			(f.Before == "" || r.ID < f.Before) &&
-			(access == nil || access.Visible(r))
-	}
 	enough := f.Offset + f.Limit
 	if f.Count { // to the end, for the total
 		enough = math.MaxInt
 	}
 	g.d.Store.Sessions(enough, func(r store.SessionRecord) bool {
-		if !matches(r) {
+		if !g.selects(f, access, r) {
 			return false
 		}
 		if total++; total > f.Offset && len(rs) < f.Limit {
@@ -274,6 +317,11 @@ func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) (views
 		}
 		return !f.Count
 	})
+	return g.viewsOf(rs, access), total
+}
+
+// viewsOf are the sessions as access lists them (nil: a trusted caller).
+func (g *Gate) viewsOf(rs []store.SessionRecord, access *store.SessionAccess) []SessionView {
 	out := make([]SessionView, 0, len(rs))
 	for _, r := range rs {
 		view := SessionView{SessionRecord: r, Live: g.Live(r.ID)}
@@ -287,7 +335,7 @@ func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) (views
 		}
 		out = append(out, view)
 	}
-	return out, total
+	return out
 }
 
 // Session returns a session's transcript for a trusted caller; an open session has only its record.

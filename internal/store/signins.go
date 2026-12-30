@@ -57,6 +57,10 @@ type SignInFilter struct {
 	Username, Kind, Result string
 	From, To               time.Time
 	Limit, Offset          int
+	// Resume reads the attempts recorded after the one with the sequence After, up to MaxSeq (the log's last,
+	// as it was read), in the order they were recorded: what a reader that comes back has not seen.
+	Resume        bool
+	After, MaxSeq uint64
 }
 
 // clip keeps a field to max characters on one line.
@@ -90,8 +94,14 @@ func (s *Store) RecordSignIn(e SignIn) error {
 
 // SignIns returns the attempts matching f, newest first, and how many match in all.
 func (s *Store) SignIns(f SignInFilter) ([]SignIn, int, error) {
-	got, total, err := s.signIns.Query(events.Filter{Actor: f.Username, Action: f.Result, Object: f.Kind, From: f.From, To: f.To,
-		Limit: f.Limit, Offset: f.Offset})
+	ef := events.Filter{Actor: f.Username, Action: f.Result, Object: f.Kind, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset}
+	if f.Resume {
+		if f.After >= f.MaxSeq { // nothing since
+			return nil, 0, nil
+		}
+		ef.Recorded, ef.MinSeq, ef.MaxSeq = true, f.After+1, f.MaxSeq
+	}
+	got, total, err := s.signIns.Query(ef)
 	if err != nil {
 		return nil, 0, err
 	}
