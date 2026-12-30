@@ -50,7 +50,7 @@ func TestAgentPausesPeople(t *testing.T) {
 				if silence {
 					state += " · Silenced until 14:15 by " + who.Name
 				}
-				if !strings.Contains(card, state) || strings.Contains(card, `"a":"ack"`) || silence && strings.Contains(card, `"a":"silence"`) {
+				if !strings.Contains(card, state) || strings.Contains(card, `"value":"ack"`) || strings.Contains(card, `"value":"1h"`) == silence {
 					t.Errorf("the card: %s", card)
 				}
 				if said := e.bot.texts[len(e.bot.texts)-1]; strings.Contains(said, "still notified") {

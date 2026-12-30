@@ -12,7 +12,7 @@ import (
 )
 
 // laidOut is a card as people read it: its title with the tag and the colour of the header, the lines of its text,
-// "---" for a rule, and a row's labels in brackets.
+// "---" for a rule, and in brackets a row's links and its list with what there is to choose.
 func laidOut(t *testing.T, c feishu.Card) []string {
 	t.Helper()
 	text := func(x any) string { return x.(map[string]any)["content"].(string) }
@@ -38,11 +38,15 @@ func laidOut(t *testing.T, c feishu.Card) []string {
 			var labels []string
 			for _, col := range el["columns"].([]any) {
 				b := col.(map[string]any)["elements"].([]any)[0].(map[string]any)
-				label, ok := b["text"]
-				if !ok {
-					label = b["placeholder"]
+				if b["tag"] != "select_static" {
+					labels = append(labels, text(b["text"]))
+					continue
 				}
-				labels = append(labels, text(label))
+				var options []string
+				for _, o := range b["options"].([]any) {
+					options = append(options, text(o.(map[string]any)["text"]))
+				}
+				labels = append(labels, text(b["placeholder"])+": "+strings.Join(options, ", "))
 			}
 			out = append(out, "["+strings.Join(labels, "] [")+"]")
 		default:
@@ -76,14 +80,15 @@ func TestCardIsShort(t *testing.T) {
 		object      = "**Object**: git.example.com"
 		locations   = "**Locations**: ✅ cn-shanghai-bgp  ❌ us-los-angeles"
 		description = "**Description**: No answer from 2 locations"
-		both        = "[Acknowledge] [Silence]"
+		silences    = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours]"
+		all         = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours]"
 		links       = "[Open alert] [Open runbook] [Open dashboard]"
 	)
 	about := []string{started, object, locations, description}
-	firing := func(colour, buttons string, lines ...string) []string {
+	firing := func(colour, list string, lines ...string) []string {
 		out := append(append([]string{title + colour}, about...), lines...)
-		if out = append(out, "---"); buttons != "" {
-			out = append(out, buttons)
+		if out = append(out, "---"); list != "" {
+			out = append(out, list)
 		}
 		return append(out, links)
 	}
@@ -98,23 +103,23 @@ func TestCardIsShort(t *testing.T) {
 		is   func(g *store.Group)
 		want []string
 	}{
-		{"nobody has it", func(*store.Group) {}, firing("red", both, "**Handling**: Unacknowledged")},
+		{"nobody has it", func(*store.Group) {}, firing("red", all, "**Handling**: Unacknowledged")},
 		{"people and an agent were told, and wrote notes", func(g *store.Group) {
 			g.Buzzed, g.Pushed, g.ReceiptAt, g.Receipt = at, at, at, "rc1"
 			g.Agents = []store.AgentCall{{Hook: "claude-oncall", Kind: "webhook", Event: "firing", Status: "ok", At: at, Done: at},
 				{Hook: "flow", Kind: "github", Event: "firing", Status: "failed", At: at, Done: at}}
 			g.Notes = []store.Note{{By: "alice", Via: "api", At: at, Text: "one"}, {By: "claude", Via: "mcp", At: at, Text: "two\nlines"}}
-		}, firing("red", both, "**Handling**: Unacknowledged")},
+		}, firing("red", all, "**Handling**: Unacknowledged")},
 
 		{"a person has it", func(g *store.Group) { g.Ack = &store.Ack{By: "Alice", Via: "feishu", At: at, Kind: "person"} },
-			firing("yellow", "[Silence]", "**Handling**: Acknowledged by Alice at 10:00")},
+			firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00")},
 		{"an agent has it, with a note", func(g *store.Group) { g.Ack = ackOf(agentAck) },
-			firing("yellow", "[Silence]", "**Handling**: Acknowledged by alice / claude at 10:00: restarting it")},
+			firing("yellow", silences, "**Handling**: Acknowledged by alice / claude at 10:00: restarting it")},
 		{"since yesterday", func(g *store.Group) { g.Ack = &store.Ack{By: "Alice", At: at.Add(-12 * time.Hour), Kind: "person"} },
-			firing("yellow", "[Silence]", "**Handling**: Acknowledged by Alice at 10-29 22:00")},
+			firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10-29 22:00")},
 		{"the note mentions and links", func(g *store.Group) {
 			g.Ack = &store.Ack{By: "Alice", At: at, Kind: "person", Note: "<at id=all></at> *down*,\nsee [this](https://evil.example)"}
-		}, firing("yellow", "[Silence]", "**Handling**: Acknowledged by Alice at 10:00: &#60;at id=all&#62;&#60;/at&#62; &#42;down&#42;, see &#91;this&#93;(https://evil.example)")},
+		}, firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00: &#60;at id=all&#62;&#60;/at&#62; &#42;down&#42;, see &#91;this&#93;(https://evil.example)")},
 
 		{"silenced, which acknowledges it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "Alice", At: at, Kind: "person", Silence: "s1"}, silence("Alice", "person", 4*time.Hour)
@@ -123,26 +128,26 @@ func TestCardIsShort(t *testing.T) {
 			firing("yellow", "", "**Handling**: Acknowledged by alice / claude at 10:00: restarting it · Silenced until 10-31 10:00 by Bob")},
 
 		{"a token acknowledged it", func(g *store.Group) { g.Ack = &store.Ack{By: "ci", At: at, Kind: "unattributed"} },
-			firing("red", both, "**Handling**: Unacknowledged · Token ci recorded an acknowledgement")},
+			firing("red", all, "**Handling**: Unacknowledged · Token ci recorded an acknowledgement")},
 		{"a token silenced it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed", Silence: "s1"}, silence("ci", "unattributed", time.Hour)
-		}, firing("red", both, "**Handling**: Unacknowledged · Token ci recorded a silence until 11:00")},
+		}, firing("red", all, "**Handling**: Unacknowledged · Token ci recorded a silence until 11:00")},
 		{"a person silenced it after a token acknowledged it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed"}, silence("Bob", "person", time.Hour)
-		}, firing("yellow", "[Acknowledge]", "**Handling**: Silenced until 11:00 by Bob")},
+		}, firing("yellow", "[Handle: Acknowledge]", "**Handling**: Silenced until 11:00 by Bob")},
 
 		{"the silence ended", func(g *store.Group) { g.Telling = EventSilenceEnded },
-			firing("red", both, "**Handling**: Unacknowledged · Silence ended")},
+			firing("red", all, "**Handling**: Unacknowledged · Silence ended")},
 		{"the acknowledgement ended", func(g *store.Group) { g.Telling = EventAckEnded },
-			firing("red", both, "**Handling**: Unacknowledged · Acknowledgement ended")},
+			firing("red", all, "**Handling**: Unacknowledged · Acknowledgement ended")},
 		{"the severity rose", func(g *store.Group) {
 			g.Telling, g.Rises = EventSeverityRaised, []store.Rise{{At: at, From: "warning", To: "critical"}}
-		}, firing("red", both, "**Handling**: Unacknowledged · Severity raised from Warning to Critical")},
+		}, firing("red", all, "**Handling**: Unacknowledged · Severity raised from Warning to Critical")},
 		{"another alert joined", func(g *store.Group) {
 			g.Telling, g.Joins = EventAlertAdded, []store.Join{{At: at, Alerts: []string{"*db-1* is down"}, Count: 3}}
-		}, firing("red", both, "**Handling**: Unacknowledged · New: &#42;db-1&#42; is down and 2 more")},
+		}, firing("red", all, "**Handling**: Unacknowledged · New: &#42;db-1&#42; is down and 2 more")},
 		{"somebody has it since they were told again", func(g *store.Group) { g.Telling, g.Ack = EventSilenceEnded, ackOf(agentAck) },
-			firing("yellow", "[Silence]", "**Handling**: Acknowledged by alice / claude at 10:00: restarting it")},
+			firing("yellow", silences, "**Handling**: Acknowledged by alice / claude at 10:00: restarting it")},
 
 		{"jobs ran, and one did not", func(g *store.Group) {
 			g.Agents = []store.AgentCall{
@@ -150,7 +155,7 @@ func TestCardIsShort(t *testing.T) {
 				{Hook: "r2", HookName: "Free disk", Kind: store.KindJob, JobName: "clean", Event: "firing", Status: "failed", Machines: []string{"web-1"}, Error: "exit *1*"},
 				{Hook: "r3", HookName: "Call out", Kind: "webhook", Event: "firing", Status: store.CallRefused, Reason: reasonExternal},
 			}
-		}, firing("red", both, "**Handling**: Unacknowledged",
+		}, firing("red", all, "**Handling**: Unacknowledged",
 			"**Self-healing**: Healing rule Restart git ran job restart-git · Succeeded · web-1",
 			"**Self-healing**: Healing rule Free disk ran job clean · Failed · web-1 · exit &#42;1&#42;",
 			"**Self-healing**: Healing rule Call out did not run · The alert came from outside")},

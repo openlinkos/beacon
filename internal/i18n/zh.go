@@ -95,6 +95,10 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Silenced until %s by %s":               "%[2]s 已静默到 %[1]s",
 	"Dashboard":                             "面板",
 	"Acknowledge":                           "认领",
+	"Handle":                                "处理",
+	"Silence 1 hour":                        "静默 1 小时",
+	"Silence 4 hours":                       "静默 4 小时",
+	"Silence 24 hours":                      "静默 24 小时",
 	"Silence 1h":                            "静默 1 小时",
 	"Silence 4h":                            "静默 4 小时",
 	"Silence 24h":                           "静默 24 小时",
@@ -335,7 +339,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"What happened": "经过",
 	"Silence":       "静默",
 	"24 hours":      "24 小时",
-	"4 hours":       "4 小时",
 	"Note":          "备注",
 	// machines and the pause switch
 	"Address":              "地址",

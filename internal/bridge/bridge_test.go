@@ -216,7 +216,7 @@ func TestFiringAckResolve(t *testing.T) {
 	if r.ToastKind != "success" || r.Card == nil {
 		t.Fatalf("ack: %+v", r)
 	}
-	if c := cardText(r.Card); !strings.Contains(c, "Acknowledged by Alice") || !strings.Contains(c, "restarting gitea") || strings.Contains(c, `"a":"ack"`) || !strings.Contains(c, `"template":"yellow"`) {
+	if c := cardText(r.Card); !strings.Contains(c, "Acknowledged by Alice") || !strings.Contains(c, "restarting gitea") || strings.Contains(c, `"value":"ack"`) || !strings.Contains(c, `"template":"yellow"`) {
 		t.Errorf("acknowledged card: %s", c)
 	}
 	// acknowledged: no escalation even after the delays
@@ -230,7 +230,7 @@ func TestFiringAckResolve(t *testing.T) {
 	e.now = e.now.Add(time.Minute)
 	_ = e.b.HandleWebhook(ctx, hook("resolved", "critical", "f1", "f2"))
 	last := cardText(e.fs.patches[len(e.fs.patches)-1])
-	if !strings.Contains(last, `"template":"green"`) || !strings.Contains(last, "**Resolved**") || strings.Contains(last, `"a":"silence"`) {
+	if !strings.Contains(last, `"template":"green"`) || !strings.Contains(last, "**Resolved**") || strings.Contains(last, `"a":"handle"`) {
 		t.Errorf("resolved card: %s", last)
 	}
 	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_2", Value: map[string]any{"a": "ack", "g": id}}); r.Toast != "This alert has already resolved" {
@@ -485,7 +485,7 @@ func TestSilenceFromCard(t *testing.T) {
 		t.Errorf("silencing should stop Pushover's retries: %v", e.push.cancelled)
 	}
 	c := cardText(r.Card)
-	if !strings.Contains(c, "Silenced until") || strings.Contains(c, `"a":"silence"`) {
+	if !strings.Contains(c, "Silenced until") || strings.Contains(c, `"a":"handle"`) {
 		t.Errorf("silenced card: %s", c)
 	}
 	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_1", Value: map[string]any{"a": "silence", "g": id, "d": "48h"}}); r.ToastKind != "error" {

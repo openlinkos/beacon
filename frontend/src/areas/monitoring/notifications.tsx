@@ -590,7 +590,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
 
   const replaceApp = () => confirm({
     title: t('Replace the Feishu app?'),
-    consequence: [t('Cards already sent stop changing, and their buttons stop working.'), t('Other recipients need new open IDs.')].join(language === 'zh' ? '' : ' '),
+    consequence: [t('Cards already sent stop changing, and nobody can act on them.'), t('Other recipients need new open IDs.')].join(language === 'zh' ? '' : ' '),
     confirmLabel: t('Replace app'),
     run: () => { setChecked(undefined); setTest(null); setProblem(''); setReplacing(true); return Promise.resolve() },
   })
@@ -762,7 +762,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
           )}
           {firstRecipient && !creating && (
             <>
-              <Field label={t('Recipient')} htmlFor="channel-recipient" error={errors.recipient || undefined} help={t('Only recipients can use the buttons on its cards.')}>
+              <Field label={t('Recipient')} htmlFor="channel-recipient" error={errors.recipient || undefined} help={t('Only recipients can act on its cards.')}>
                 <input id="channel-recipient" value={recipient.name} onChange={e => { setErrors({}); setRecipient({ ...recipient, name: e.target.value }) }} />
               </Field>
               <Field label={t('Feishu open ID')} htmlFor="channel-open_id" error={errors.open_id || undefined}>

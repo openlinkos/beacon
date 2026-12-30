@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,15 +80,17 @@ func cardActionValue(t *testing.T, card feishu.Card, name string) map[string]any
 	return value
 }
 
-func feishuCardCallback(t *testing.T, b *Bridge, messageID string, value map[string]any) feishu.Response {
+// feishuCardCallback posts what Feishu does when Alice presses a button with value on a card, or chooses option from
+// a list with it.
+func feishuCardCallback(t *testing.T, b *Bridge, messageID string, value map[string]any, option string) feishu.Response {
 	t.Helper()
 	const token = "fixture-token"
 	event := map[string]any{
 		"operator": map[string]any{"open_id": "ou_a"},
 		"action":   map[string]any{"value": value, "form_value": map[string]string{"note": "Following up on the earlier alert."}},
 	}
-	if value["a"] == "silence" && value["d"] == nil { // chosen in the card's list, as Feishu sends it
-		event["action"].(map[string]any)["option"] = "1h"
+	if option != "" {
+		event["action"].(map[string]any)["option"] = option
 	}
 	if messageID != "" {
 		event["context"] = map[string]any{"open_message_id": messageID}
@@ -117,10 +120,24 @@ func feishuCardCallback(t *testing.T, b *Bridge, messageID string, value map[str
 	return r
 }
 
-// "note" is the button of the form that cards had up to rc.75: those that were delivered with it still answer.
+// onCards are the ways to act that cards have, or had when they were delivered and still answer to: the button of the
+// form up to rc.75, the three buttons that silenced, and the button beside a list up to rc.77.
+var onCards = []struct {
+	name, action, option string
+	d                    any
+	silences             bool
+}{
+	{name: "acknowledge in the list", action: "handle", option: "ack"},
+	{name: "silence in the list", action: "handle", option: "1h", silences: true},
+	{name: "earlier: acknowledge", action: "ack"},
+	{name: "earlier: a note", action: "note"},
+	{name: "earlier: silence in a list", action: "silence", option: "1h", silences: true},
+	{name: "earlier: a button that silences", action: "silence", d: "1h", silences: true},
+}
+
 func TestEarlierFeishuCardCannotHandleNewEpisode(t *testing.T) {
-	for _, action := range []string{"ack", "note", "silence"} {
-		t.Run(action, func(t *testing.T) {
+	for _, c := range onCards {
+		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
 			ctx := context.Background()
 			for _, status := range []string{"firing", "resolved", "firing"} {
@@ -133,12 +150,12 @@ func TestEarlierFeishuCardCannotHandleNewEpisode(t *testing.T) {
 				t.Fatalf("one card per episode: %d", len(e.fs.sends))
 			}
 			id := GroupID(hook("firing", "critical").GroupKey)
-			onCard := action
-			if action == "note" {
-				onCard = "ack"
+			previous, next := cardActionValue(t, e.fs.sends[0], "handle"), cardActionValue(t, e.fs.sends[1], "handle")
+			for _, value := range []map[string]any{previous, next} {
+				if value["a"] = c.action; c.d != nil {
+					value["d"] = c.d
+				}
 			}
-			previous, next := cardActionValue(t, e.fs.sends[0], onCard), cardActionValue(t, e.fs.sends[1], onCard)
-			previous["a"], next["a"] = action, action
 			g, _ := e.st.Group(id)
 			if previous["e"] == "" || previous["e"] == nil || previous["e"] == next["e"] || next["e"] != g.Episode {
 				t.Fatal("the card actions did not carry their own episode")
@@ -149,15 +166,17 @@ func TestEarlierFeishuCardCannotHandleNewEpisode(t *testing.T) {
 				t.Fatal("the latest alert did not page through the fixture")
 			}
 			audits := len(e.st.AuditLog(20))
-			response := feishuCardCallback(t, e.b, "om_1", previous)
+			response := feishuCardCallback(t, e.b, "om_1", previous, c.option)
 			g, _ = e.st.Group(id)
 			if response.ToastKind != "warning" || response.Card != nil || g.Ack != nil || g.Silence != nil ||
 				len(e.am.created) != 0 || len(e.push.cancelled) != 0 || len(e.st.AuditLog(20)) != audits {
 				t.Fatalf("earlier card affected the latest alert: toast=%s, acknowledged=%t, silenced=%t, paging cancellations=%d",
 					response.ToastKind, g.Ack != nil, g.Silence != nil, len(e.push.cancelled))
 			}
-			response = feishuCardCallback(t, e.b, "om_2", next)
-			if response.ToastKind != "success" || response.Card == nil || len(e.push.cancelled) != 1 {
+			response = feishuCardCallback(t, e.b, "om_2", next, c.option)
+			g, _ = e.st.Group(id)
+			if response.ToastKind != "success" || response.Card == nil || len(e.push.cancelled) != 1 || !g.Ack.StopsEscalation() || g.Ack.By != "Alice" ||
+				g.Silence.Pauses(e.now) != c.silences || c.silences && !g.Silence.Until.Equal(e.now.Add(time.Hour)) {
 				t.Fatalf("current card did not handle the alert: toast=%s, paging cancellations=%d", response.ToastKind, len(e.push.cancelled))
 			}
 		})
@@ -165,40 +184,88 @@ func TestEarlierFeishuCardCannotHandleNewEpisode(t *testing.T) {
 }
 
 func TestFeishuCardCallbackIdentity(t *testing.T) {
-	for _, c := range []struct {
-		name, messageID, episode string
-		legacy, allowed          bool
-	}{
-		{name: "current episode only", episode: "current", allowed: true},
-		{name: "current episode and different message", messageID: "om_old", episode: "current"},
-		{name: "earlier episode with no message context", episode: "earlier"},
-		{name: "empty episode with current message", messageID: "om_1"},
-		{name: "legacy current message", messageID: "om_1", legacy: true, allowed: true},
-		{name: "legacy different message", messageID: "om_old", legacy: true},
-		{name: "legacy without message context", legacy: true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			e := newEnv(t)
-			if err := e.b.HandleWebhook(context.Background(), hook("firing", "critical", "f1")); err != nil {
-				t.Fatal(err)
-			}
-			id := GroupID(hook("firing", "critical").GroupKey)
-			value := maps.Clone(cardActionValue(t, e.fs.sends[0], "ack"))
-			switch {
-			case c.legacy:
-				delete(value, "e")
-			case c.episode != "current":
-				value["e"] = c.episode
-			}
-			response := feishuCardCallback(t, e.b, c.messageID, value)
-			g, _ := e.st.Group(id)
-			want := "warning"
-			if c.allowed {
-				want = "success"
-			}
-			if response.ToastKind != want || (g.Ack != nil) != c.allowed || (response.Card != nil) != c.allowed {
-				t.Errorf("callback status %q, acknowledged %t, returned a card %t", response.ToastKind, g.Ack != nil, response.Card != nil)
-			}
-		})
+	for _, on := range onCards {
+		for _, c := range []struct {
+			name, messageID, episode string
+			legacy, allowed          bool
+		}{
+			{name: "current episode only", episode: "current", allowed: true},
+			{name: "current episode and different message", messageID: "om_old", episode: "current"},
+			{name: "earlier episode with no message context", episode: "earlier"},
+			{name: "empty episode with current message", messageID: "om_1"},
+			{name: "legacy current message", messageID: "om_1", legacy: true, allowed: true},
+			{name: "legacy different message", messageID: "om_old", legacy: true},
+			{name: "legacy without message context", legacy: true},
+		} {
+			t.Run(on.name+"/"+c.name, func(t *testing.T) {
+				e := newEnv(t)
+				if err := e.b.HandleWebhook(context.Background(), hook("firing", "critical", "f1")); err != nil {
+					t.Fatal(err)
+				}
+				id := GroupID(hook("firing", "critical").GroupKey)
+				value := maps.Clone(cardActionValue(t, e.fs.sends[0], "handle"))
+				if value["a"] = on.action; on.d != nil {
+					value["d"] = on.d
+				}
+				switch {
+				case c.legacy:
+					delete(value, "e")
+				case c.episode != "current":
+					value["e"] = c.episode
+				}
+				response := feishuCardCallback(t, e.b, c.messageID, value, on.option)
+				g, _ := e.st.Group(id)
+				want := "warning"
+				if c.allowed {
+					want = "success"
+				}
+				if response.ToastKind != want || (g.Ack != nil) != c.allowed || (response.Card != nil) != c.allowed {
+					t.Errorf("callback status %q, acknowledged %t, returned a card %t", response.ToastKind, g.Ack != nil, response.Card != nil)
+				}
+			})
+		}
+	}
+}
+
+// TestHandleList: what is chosen from a card's list is done at once, and recorded, as the buttons of before did; what
+// the list does not offer, and whoever is no recipient, does nothing.
+func TestHandleList(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.b.HandleWebhook(ctx, hook("firing", "critical", "f1")); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(hook("firing", "critical").GroupKey)
+	value := cardActionValue(t, e.fs.sends[0], "handle")
+	audits := len(e.st.AuditLog(20))
+	for _, option := range []string{"", "note", "48h", "-1h", "0s", "handle"} {
+		if r := feishuCardCallback(t, e.b, "om_1", value, option); r.ToastKind != "error" || r.Toast != "Unknown action" {
+			t.Errorf("%q: %+v", option, r)
+		}
+	}
+	stranger := maps.Clone(value)
+	stranger["d"] = "ack"
+	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_x", MessageID: "om_1", Value: stranger}); r.ToastKind != "error" || r.Card != nil {
+		t.Errorf("a stranger: %+v", r)
+	}
+	if g, _ := e.st.Group(id); g.Ack != nil || g.Silence != nil || len(e.st.AuditLog(20)) != audits {
+		t.Fatalf("something was done: %+v %+v", g.Ack, g.Silence)
+	}
+
+	r := feishuCardCallback(t, e.b, "om_1", value, "ack")
+	g, _ := e.st.Group(id)
+	if r.ToastKind != "success" || r.Toast != "Acknowledged" || !g.Ack.StopsEscalation() || g.Ack.Via != "feishu" || g.Silence != nil || e.st.AuditLog(1)[0].Action != "ack" {
+		t.Fatalf("acknowledged: %+v %+v %+v", r, g.Ack, e.st.AuditLog(1))
+	}
+	if c := cardText(r.Card); strings.Contains(c, `"value":"ack"`) || !strings.Contains(c, `"value":"4h"`) {
+		t.Errorf("the list then: %s", c)
+	}
+	r = feishuCardCallback(t, e.b, "om_1", cardActionValue(t, r.Card, "handle"), "4h")
+	g, _ = e.st.Group(id)
+	if r.ToastKind != "success" || r.Toast != "Silenced for 4 h" || !g.Silence.Pauses(e.now) || !g.Silence.Until.Equal(e.now.Add(4*time.Hour)) || e.st.AuditLog(1)[0].Action != "silence" {
+		t.Fatalf("silenced: %+v %+v %+v", r, g.Silence, e.st.AuditLog(1))
+	}
+	if c := cardText(r.Card); strings.Contains(c, "select_static") {
+		t.Errorf("nothing is left to choose: %s", c)
 	}
 }

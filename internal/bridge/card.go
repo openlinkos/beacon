@@ -274,7 +274,7 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	}
 
 	els := []map[string]any{feishu.Markdown(strings.Join(b.cardLines(ctx, g, now), "\n"))}
-	// What opens a page looks like a link, not like the buttons that act. They are buttons all the same: the card's
+	// What opens a page looks like a link, not like the list that acts. They are buttons all the same: the card's
 	// markdown holds no link, so that none can come from an alert's text.
 	var links []map[string]any
 	if pageURL != "" {
@@ -289,27 +289,33 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	if u := b.link(b.d.Config.Links.GrafanaService, g); u != "" {
 		links = append(links, feishu.LinkButton(b.t("Open dashboard"), u))
 	}
-	var acts []map[string]any
-	if firing {
-		val := func(a string) map[string]any {
-			v := map[string]any{"a": a, "g": g.ID}
-			if g.Episode != "" {
-				v["e"] = g.Episode
-			}
-			return v
-		}
-		if !g.Ack.StopsEscalation() {
-			acts = append(acts, feishu.Button(b.t("Acknowledge"), "primary_filled", val("ack")))
-		}
-		if !g.Silence.Pauses(now) {
-			acts = append(acts, feishu.Select(b.t("Silence"), [][2]string{
-				{b.t("1 hour"), "1h"}, {b.t("4 hours"), "4h"}, {b.t("24 hours"), "24h"}}, val("silence")))
-		}
-	}
-	if len(acts)+len(links) > 0 {
-		els = append(els, feishu.Hr(), feishu.Row(acts...), feishu.Row(links...))
+	if list := b.handleList(g, now); list != nil || len(links) > 0 {
+		els = append(els, feishu.Hr(), feishu.Row(list), feishu.Row(links...))
 	}
 	return feishu.NewCard(feishu.Header(b.title(g), colour, tag), els...)
+}
+
+// handleList offers in one list what is left to do about a firing group: acknowledge it while nobody has it, and
+// silence it while no silence holds. Nil when nothing is. HandleAction takes what is chosen.
+func (b *Bridge) handleList(g *store.Group, now time.Time) map[string]any {
+	if !g.Firing() {
+		return nil
+	}
+	var options [][2]string
+	if !g.Ack.StopsEscalation() {
+		options = append(options, [2]string{b.t("Acknowledge"), "ack"})
+	}
+	if !g.Silence.Pauses(now) {
+		options = append(options, [2]string{b.t("Silence 1 hour"), "1h"}, [2]string{b.t("Silence 4 hours"), "4h"}, [2]string{b.t("Silence 24 hours"), "24h"})
+	}
+	if len(options) == 0 {
+		return nil
+	}
+	value := map[string]any{"a": "handle", "g": g.ID}
+	if g.Episode != "" {
+		value["e"] = g.Episode
+	}
+	return feishu.Select(b.t("Handle"), options, value)
 }
 
 // cardLines are the lines of a card's body, one for each thing there is to say. Everything they quote is text from

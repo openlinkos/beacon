@@ -616,7 +616,7 @@ func TestPressInOnesOwnChat(t *testing.T) {
 	e.hears(t, "firing", "critical", "f1")
 	f.took()
 	g, _ := e.st.Group(theGroup)
-	r := feishuCardCallback(t, e.b, "om_a_1", map[string]any{"a": "ack", "g": g.ID, "e": g.Episode})
+	r := feishuCardCallback(t, e.b, "om_a_1", map[string]any{"a": "handle", "g": g.ID, "e": g.Episode}, "ack")
 	if r.ToastKind != "success" || shows(r.Card) != "acknowledged" {
 		t.Fatalf("%+v", r)
 	}

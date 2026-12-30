@@ -48,7 +48,7 @@ func TestTokensDoNotStopPaging(t *testing.T) {
 			}
 			g, _ := e.st.Group(id)
 			card := cardText(e.b.card(ctx, &g))
-			for _, want := range []string{"Unacknowledged · Token oncall-bot recorded an acknowledgement · Token oncall-bot recorded a silence until 10-31 10:01", `"a":"ack"`, `"a":"silence"`} {
+			for _, want := range []string{"Unacknowledged · Token oncall-bot recorded an acknowledgement · Token oncall-bot recorded a silence until 10-31 10:01", `"value":"ack"`, `"value":"1h"`} {
 				if !strings.Contains(card, want) {
 					t.Errorf("no %q on the card: %s", want, card)
 				}

@@ -698,7 +698,7 @@ func (b *Bridge) ackedOnPhone(g *store.Group, r notify.Receipt) {
 
 // ---- Clicks
 
-// HandleAction answers a click on a card.
+// HandleAction answers a choice from the list on a card, or a press on a card of before.
 func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Response {
 	person, ok := b.d.Config.OnCallByID[a.OpenID]
 	if !ok {
@@ -725,7 +725,13 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 		note, _ = a.Form["note"].(string)
 		note = strings.TrimSpace(note)
 	}
-	d, _ := time.ParseDuration(fmt.Sprint(a.Value["d"])) // a silence's; refused by act when it is not one
+	chosen := fmt.Sprint(a.Value["d"])
+	if act == "handle" { // the card's list (handleList); cards of before have a button or a list for each action
+		if act = "silence"; chosen == "ack" {
+			act = "ack"
+		}
+	}
+	d, _ := time.ParseDuration(chosen) // a silence's; refused by act when it is not one
 	toast, takenFrom, err := b.act(ctx, &g, who, act, note, d, "from the Feishu card")
 	switch {
 	case errors.Is(err, errUnknownAction):

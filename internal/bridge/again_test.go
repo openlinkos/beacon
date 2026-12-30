@@ -126,7 +126,7 @@ func TestSeverityRises(t *testing.T) {
 		t.Errorf("card: %s", c)
 	}
 	e.after(5 * time.Second)
-	if last := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(last, `"template":"grey"`) || strings.Contains(last, `"a":"ack"`) {
+	if last := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(last, `"template":"grey"`) || strings.Contains(last, `"a":"handle"`) {
 		t.Errorf("the first card is out of date: %s", last)
 	}
 	if k := e.kinds(); count(k, "severity_raised") != 1 || count(k, "acknowledged") != 1 {
