@@ -75,7 +75,8 @@ func LinkButton(label, url string) map[string]any {
 	}
 }
 
-// Row lays elements out side by side, each as wide as it needs.
+// Row lays elements out side by side, each as wide as it needs. Where the card is narrow, as on a phone, those that
+// do not fit go to the next line: squeezed into one, each button would show two dots for its label.
 func Row(elements ...map[string]any) map[string]any {
 	cols := make([]any, 0, len(elements))
 	for _, e := range elements {
@@ -87,7 +88,7 @@ func Row(elements ...map[string]any) map[string]any {
 	if len(cols) == 0 {
 		return nil
 	}
-	return map[string]any{"tag": "column_set", "horizontal_spacing": "8px", "columns": cols}
+	return map[string]any{"tag": "column_set", "flex_mode": "flow", "horizontal_spacing": "8px", "columns": cols}
 }
 
 // NoteForm is a text input with a submit button; the input's value comes back as form value "note".

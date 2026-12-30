@@ -4,6 +4,12 @@
 
 ## 0.3.0
 
+### rc.73 (2026-12-30)
+
+#### Fixed
+
+- The buttons of a Feishu alert card keep their labels on a phone. In a narrow chat they were squeezed into one line and showed only dots.
+
 ### rc.72 (2026-12-29)
 
 #### New

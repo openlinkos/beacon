@@ -344,7 +344,7 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 				feishu.Button(b.t("Silence 4h"), "default", val("silence", "d", "4h")),
 				feishu.Button(b.t("Silence 24h"), "default", val("silence", "d", "24h")))
 		}
-		els = append(els, feishu.Hr(), feishu.Row(append(acts, links...)...))
+		els = append(els, feishu.Hr(), feishu.Row(acts...), feishu.Row(links...)) // what acts apart from what opens a page
 		if !g.Ack.StopsEscalation() {
 			els = append(els, feishu.NoteForm("ack_note", b.t("What are you doing about it?"), b.t("Acknowledge with note"), val("note")))
 		}
