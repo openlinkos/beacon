@@ -67,11 +67,24 @@ func Button(label, kind string, value map[string]any) map[string]any {
 	}
 }
 
-// LinkButton opens url.
+// LinkButton opens url. It has no frame and a link's colour, to stand apart from the buttons that act.
 func LinkButton(label, url string) map[string]any {
 	return map[string]any{
-		"tag": "button", "text": Text(label), "type": "default", "size": "small",
+		"tag": "button", "text": Text(label), "type": "primary_text", "size": "small",
 		"behaviors": []any{map[string]any{"type": "open_url", "default_url": url}},
+	}
+}
+
+// Select is a list to choose one of options from, each a label and the value that comes back as the action's "d"
+// with value, like a button's.
+func Select(placeholder string, options [][2]string, value map[string]any) map[string]any {
+	opts := make([]any, len(options))
+	for i, o := range options {
+		opts[i] = map[string]any{"text": Text(o[0]), "value": o[1]}
+	}
+	return map[string]any{
+		"tag": "select_static", "placeholder": Text(placeholder), "options": opts, "width": "default",
+		"behaviors": []any{map[string]any{"type": "callback", "value": value}},
 	}
 }
 
