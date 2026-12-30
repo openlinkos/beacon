@@ -34,10 +34,12 @@ func shows(c feishu.Card) string {
 	switch s := cardText(c); {
 	case strings.Contains(s, "Open the current alert card to act."):
 		return "outdated"
-	case strings.Contains(s, "Resolved at"):
+	case strings.Contains(s, "**Resolved**"):
 		return "resolved"
 	case strings.Contains(s, "Acknowledged by"):
 		return "acknowledged"
+	case strings.Contains(s, "Silenced until"):
+		return "silenced"
 	}
 	return "open"
 }
@@ -187,7 +189,11 @@ func TestEachRecipientHasACard(t *testing.T) {
 	if _, err := e.b.AddNote(context.Background(), theGroup, Actor{Name: "bot", Via: "api"}, "Restarted it."); err != nil {
 		t.Fatal(err)
 	}
-	sameNotices(t, "a note", f.took(), "patch om_a_1 acknowledged", "patch om_b_1 acknowledged")
+	sameNotices(t, "a note, which no card shows", f.took())
+	if _, err := e.b.Ack(context.Background(), theGroup, Actor{Name: "carol", Via: "console", Key: "user:carol"}, "Restarted it."); err != nil {
+		t.Fatal(err)
+	}
+	sameNotices(t, "taken over in the console", f.took(), "patch om_a_1 acknowledged", "patch om_b_1 acknowledged")
 	e.after(20 * time.Minute)
 	if got := f.took(); len(got) != 0 || len(e.push.sent) != 0 {
 		t.Errorf("escalated though Bob has it: %v %v", got, e.push.sent)
@@ -217,7 +223,7 @@ func TestSilencingOnOnesOwnCard(t *testing.T) {
 	if r := e.press("a", "om_a_1", "silence"); r.ToastKind != "success" {
 		t.Fatalf("%+v", r)
 	}
-	sameNotices(t, "Bob's card", f.took(), "patch om_b_1 acknowledged")
+	sameNotices(t, "Bob's card", f.took(), "patch om_b_1 silenced")
 	g, _ := e.st.Group(theGroup)
 	if g.Silence == nil || g.Silence.By != "Alice" {
 		t.Errorf("the silence: %+v", g.Silence)
@@ -448,10 +454,10 @@ func TestRecipientsChange(t *testing.T) {
 	if r := e.press("b", "om_b_1", "ack"); r.ToastKind != "error" {
 		t.Errorf("Bob acts: %+v", r)
 	}
-	if _, err := e.b.AddNote(context.Background(), theGroup, Actor{Name: "bot", Via: "api"}, "The password is on the desk."); err != nil {
+	if _, err := e.b.Ack(context.Background(), theGroup, Actor{Name: "bot", Via: "api"}, "The password is on the desk."); err != nil {
 		t.Fatal(err)
 	}
-	sameNotices(t, "a note", f.took(), "patch om_a_1 open")
+	sameNotices(t, "a token's acknowledgement", f.took(), "patch om_a_1 open")
 	e.after(2 * time.Minute)
 	sameNotices(t, "nothing of before", f.took())
 	e.hears(t, "resolved", "warning", "f1")
@@ -595,7 +601,7 @@ func TestOlderGroupsGoOn(t *testing.T) {
 	}
 	recipients(e.b, "ou_a:Alice", "ou_b:Bob")
 	e.now = e.now.Add(time.Minute)
-	if _, err := e.b.AddNote(context.Background(), theGroup, Actor{Name: "bot", Via: "api"}, "Restarted it."); err != nil {
+	if _, err := e.b.Ack(context.Background(), theGroup, Actor{Name: "carol", Via: "console", Key: "user:carol"}, "Restarted it."); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.fs.patches) != 1 || len(e.fs.sends) != 1 {

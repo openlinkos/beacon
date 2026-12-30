@@ -230,7 +230,7 @@ func TestFiringAckResolve(t *testing.T) {
 	e.now = e.now.Add(time.Minute)
 	_ = e.b.HandleWebhook(ctx, hook("resolved", "critical", "f1", "f2"))
 	last := cardText(e.fs.patches[len(e.fs.patches)-1])
-	if !strings.Contains(last, `"template":"green"`) || !strings.Contains(last, "Resolved at") || strings.Contains(last, `"a":"silence"`) {
+	if !strings.Contains(last, `"template":"green"`) || !strings.Contains(last, "**Resolved**") || strings.Contains(last, `"a":"silence"`) {
 		t.Errorf("resolved card: %s", last)
 	}
 	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_2", Value: map[string]any{"a": "ack", "g": id}}); r.Toast != "This alert has already resolved" {
@@ -274,7 +274,7 @@ func TestEscalation(t *testing.T) {
 	if g.Ack == nil || g.Ack.Via != "pushover" || !strings.Contains(g.Ack.By, "iphone") {
 		t.Fatalf("pushover ack: %+v", g.Ack)
 	}
-	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "via Pushover") {
+	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "Acknowledged by Pushover") {
 		t.Errorf("card after pushover ack: %s", c)
 	}
 

@@ -118,8 +118,8 @@ func TestWakeAgentRetries(t *testing.T) {
 		p.Hook != "claude-oncall" || !strings.Contains(p.Hint, "get_alert") || len(p.Untrusted.Fields) == 0 || p.Alert.StartsAt.IsZero() {
 		t.Fatalf("payload: %+v", p)
 	}
-	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "Alert delivered to callback claude-oncall at") {
-		t.Errorf("the card shows the hook delivery: %s", c)
+	if len(e.fs.patches) != 0 {
+		t.Errorf("the card changed for a delivery, which it does not show: %d times", len(e.fs.patches))
 	}
 	if last := e.bot.texts[len(e.bot.texts)-1]; last != `Delivered alert to callback claude-oncall for "git.example.com is down"` {
 		t.Errorf("echo: %q", last)
@@ -191,8 +191,8 @@ func TestWakeAgentGivesUp(t *testing.T) {
 	if len(failed) != 2 || strings.Contains(failed[0], "<at") || !strings.Contains(failed[0], "401 Unauthorized") {
 		t.Errorf("failures echoed, without mentions: %q", failed)
 	}
-	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "Delivery to callback second failed at 10-30 10:00") {
-		t.Errorf("card: %s", c)
+	if len(e.fs.patches) != 0 {
+		t.Errorf("the card changed for a delivery, which it does not show: %d times", len(e.fs.patches))
 	}
 }
 

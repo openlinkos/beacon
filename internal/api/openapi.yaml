@@ -5748,8 +5748,8 @@ paths:
       tags: [Incidents]
       summary: Leave a note on an alert group
       description: >-
-        Scope: alerts:write or alerts:raise. What was found or done, at most 2000 characters, on a firing or resolved group. The card
-        shows the latest notes; the note is audited and echoed to the alert chat. It does not acknowledge the group. One that begins
+        Scope: alerts:write or alerts:raise. What was found or done, at most 2000 characters, on a firing or resolved group. The
+        alert's page shows it; the note is audited and echoed to the alert chat. It does not acknowledge the group. One that begins
         with public: is shown on the status pages, and one by whoever has alerts:raise alone never is: they are refused such a
         note (auth.scope, 403).
       parameters:

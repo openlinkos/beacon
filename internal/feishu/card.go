@@ -34,11 +34,8 @@ func NewCard(header map[string]any, elements ...map[string]any) Card {
 func Text(s string) map[string]any { return map[string]any{"tag": "plain_text", "content": s} }
 
 // Header is the card header; template is one of the colour constants.
-func Header(title, subtitle, template string, tags ...map[string]any) map[string]any {
+func Header(title, template string, tags ...map[string]any) map[string]any {
 	h := map[string]any{"title": Text(title), "template": template}
-	if subtitle != "" {
-		h["subtitle"] = Text(subtitle)
-	}
 	if len(tags) > 0 {
 		list := make([]any, len(tags))
 		for i, t := range tags {
@@ -60,10 +57,11 @@ func Markdown(s string) map[string]any { return map[string]any{"tag": "markdown"
 // Hr is a divider.
 func Hr() map[string]any { return map[string]any{"tag": "hr"} }
 
-// Button sends value back to the service when clicked. kind is default, primary_filled or danger.
+// Button sends value back to the service when clicked. kind is default, primary_filled or danger. It is as tall as a
+// Select, which has no size to set.
 func Button(label, kind string, value map[string]any) map[string]any {
 	return map[string]any{
-		"tag": "button", "text": Text(label), "type": kind, "size": "small",
+		"tag": "button", "text": Text(label), "type": kind, "size": "medium",
 		"behaviors": []any{map[string]any{"type": "callback", "value": value}},
 	}
 }

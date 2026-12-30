@@ -115,7 +115,7 @@ func (s *Service) TestRule(ctx context.Context, who Actor, cfg *config.Config, i
 			note = toEach
 		}
 		send = func(ctx context.Context, m Message) error {
-			api, card := s.feishu(id, secret, domain), feishu.NewCard(feishu.Header(m.Title, "", feishu.Blue), feishu.Markdown(bridge.CardText(m.Text)))
+			api, card := s.feishu(id, secret, domain), feishu.NewCard(feishu.Header(m.Title, feishu.Blue), feishu.Markdown(bridge.CardText(m.Text)))
 			errs := bridge.Each(ctx, len(to), func(ctx context.Context, i int) error {
 				_, err := api.SendCard(ctx, to[i], card, fmt.Sprintf("%s-%d", m.Delivery, i))
 				return err

@@ -14,7 +14,7 @@ import (
 )
 
 func TestCardJSON(t *testing.T) {
-	c := NewCard(Header("git.linkos.io is down", "since 10:00", Red, Tag("critical", "red")),
+	c := NewCard(Header("git.linkos.io is down", Red, Tag("critical", "red")),
 		Markdown("**Service** git"),
 		nil, // skipped
 		Row(Button("Ack", "primary_filled", map[string]any{"a": "ack", "g": "abc"}), LinkButton("Runbook", "https://example.com"), nil),
@@ -27,7 +27,7 @@ func TestCardJSON(t *testing.T) {
 	for _, want := range []string{
 		`"schema":"2.0"`, `"update_multi":true`, `"template":"red"`, `"text_tag_list"`,
 		`"behaviors":[{"type":"callback","value":{"a":"ack","g":"abc"}}]`,
-		`"default_url":"https://example.com"`,
+		`"default_url":"https://example.com"`, `"size":"medium"`,
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %s in %s", want, s)

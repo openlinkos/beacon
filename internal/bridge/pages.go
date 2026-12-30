@@ -1,11 +1,6 @@
 package bridge
 
-import (
-	"strings"
-
-	"github.com/openlinkos/beacon/internal/feishu"
-	"github.com/openlinkos/beacon/internal/store"
-)
+import "github.com/openlinkos/beacon/internal/store"
 
 // The pages people open from the chat (internal/web): an alert's page, with its record and the sessions of
 // the agent runs it started, and each session's replay. They are reached by signed links that the bridge
@@ -19,12 +14,3 @@ func (b *Bridge) incidentPage(g *store.Group) string { return b.d.Pages.Incident
 
 // SessionPage is the signed link to a session's page, with its replay.
 func (b *Bridge) SessionPage(id string) string { return b.d.Pages.Session(id) }
-
-// agentBlock says which hooks were woken and how that went.
-func (b *Bridge) agentBlock(g *store.Group) map[string]any {
-	lines := b.agentLines(g)
-	if len(lines) == 0 {
-		return nil
-	}
-	return feishu.Markdown(b.t("**Agents**") + "\n" + strings.Join(lines, "\n"))
-}

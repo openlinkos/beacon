@@ -428,7 +428,7 @@ func (b *Bridge) telling(g *store.Group, quote func(string) string) string {
 		if n := len(g.Rises); n > 0 {
 			s := b.t("Severity raised from %s to %s", b.severityName(g.Rises[n-1].From), b.severityName(g.Rises[n-1].To))
 			if added != "" && g.Joins[len(g.Joins)-1].At.Equal(g.Rises[n-1].At) { // the alert that joined raised it
-				s += " · " + added
+				s = b.joined(s, added)
 			}
 			return s
 		}
@@ -466,8 +466,8 @@ func (b *Bridge) outdateCard(g *store.Group, c store.Card) {
 	if c.MessageID == "" || c.RouteID == "" {
 		return
 	}
-	card, err := json.Marshal(feishu.NewCard(feishu.Header(b.title(g), b.t("Since %s (%s)", b.clock(g.StartsAt), b.dur(b.now().Sub(g.StartsAt))), feishu.Grey),
-		feishu.Markdown(b.t("Open the current alert card to act."))))
+	card, err := json.Marshal(feishu.NewCard(feishu.Header(b.title(g), feishu.Grey),
+		feishu.Markdown(b.startedLine(g)+"\n"+b.t("Open the current alert card to act."))))
 	if err != nil {
 		return
 	}
