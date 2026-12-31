@@ -621,8 +621,8 @@ func TestNotes(t *testing.T) {
 	if err != nil || len(v.Notes) != 1 || v.Notes[0].By != "claude-code" || v.Notes[0].Via != "mcp" || v.Ack != nil {
 		t.Fatalf("AddNote: %+v %v", v, err)
 	}
-	if len(e.fs.patches) != 0 {
-		t.Errorf("the card changed for a note, which it does not show: %d times", len(e.fs.patches))
+	if len(e.fs.patches) != 1 || strings.Contains(cardText(e.fs.patches[0]), "<at id=all>") {
+		t.Errorf("the card shows the note, and mentions nobody: %d changes", len(e.fs.patches))
 	}
 	if echo := e.bot.texts[len(e.bot.texts)-1]; !strings.HasPrefix(echo, `claude-code left a note on "git.example.com is down" via MCP: `) || strings.Contains(echo, "<at") {
 		t.Errorf("echo: %q", echo)

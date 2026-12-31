@@ -189,7 +189,7 @@ func TestEachRecipientHasACard(t *testing.T) {
 	if _, err := e.b.AddNote(context.Background(), theGroup, Actor{Name: "bot", Via: "api"}, "Restarted it."); err != nil {
 		t.Fatal(err)
 	}
-	sameNotices(t, "a note, which no card shows", f.took())
+	sameNotices(t, "a note, which each card shows", f.took(), "patch om_a_1 acknowledged", "patch om_b_1 acknowledged")
 	if _, err := e.b.Ack(context.Background(), theGroup, Actor{Name: "carol", Via: "console", Key: "user:carol"}, "Restarted it."); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestEachRecipientHasACard(t *testing.T) {
 	if r := e.press("a", "om_a_1", "ack"); r.Toast != "This alert has already resolved" {
 		t.Errorf("a press after: %+v", r)
 	}
-	if n := e.b.Summarize().FeishuCalls; n != 2+2+1+2+2 {
+	if n := e.b.Summarize().FeishuCalls; n != 2+2+1+2+2+2 {
 		t.Errorf("%d calls counted", n)
 	}
 }

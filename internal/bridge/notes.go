@@ -10,8 +10,8 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Notes are what people and agents leave on an alert group: what they found, what they did. The alert's page
-// has them, and the alert chat is told of each.
+// Notes are what people and agents leave on an alert group: what they found, what they did. The card shows the
+// last one, the alert's page has them all, and the alert chat is told of each.
 
 const (
 	maxNote   = 2000 // characters in a note
@@ -69,6 +69,7 @@ func (b *Bridge) addNote(ctx context.Context, id string, who Actor, text string,
 	if len(g.Notes) > keepNotes {
 		g.Notes = g.Notes[len(g.Notes)-keepNotes:]
 	}
+	b.showCard(&g) // which has the last note
 	if err := b.saveGroup(g); err != nil {
 		return GroupView{}, err
 	}
