@@ -45,14 +45,14 @@ type fakeAM struct {
 	expired  []string
 }
 
-func (a *fakeAM) CreateSilence(context.Context, map[string]string, time.Time, time.Time, string, string, string) (string, error) {
+func (a *fakeAM) CreateSilence(context.Context, map[string]string, time.Time, time.Time, string, string, string, string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.made++
 	return "sil-" + strconv.Itoa(a.made), nil
 }
 
-func (a *fakeAM) RecordSilence(context.Context, map[string]string, time.Time, time.Time, string, string) (string, error) {
+func (a *fakeAM) RecordSilence(context.Context, map[string]string, time.Time, time.Time, string, string, string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.recorded++

@@ -30,8 +30,11 @@ func (f *fakeSilences) Silence(_ context.Context, id string, d time.Duration, wh
 	f.actors = append(f.actors, who)
 	s := alertmanager.Silence{ID: "sil-g1", EndsAt: time.Now().Add(d), CreatedBy: who.Name, Comment: comment,
 		Matchers: []alertmanager.Matcher{{Name: "alertname", Value: "ServiceDown", IsEqual: true}}}
+	if d == bridge.UntilResolved {
+		s.UntilResolved = id
+	}
 	f.silences = append(f.silences, s)
-	return bridge.GroupView{ID: id, Status: "firing", Title: "example.com is down", Silence: &store.Silence{ID: s.ID, By: who.Name, Until: s.EndsAt}}, nil
+	return bridge.GroupView{ID: id, Status: "firing", Title: "example.com is down", Silence: &store.Silence{ID: s.ID, By: who.Name, Until: s.EndsAt, UntilResolved: d == bridge.UntilResolved}}, nil
 }
 
 func (f *fakeSilences) SilenceLabels(_ context.Context, labels map[string]string, d time.Duration, who bridge.Actor, comment string) (alertmanager.Silence, error) {
@@ -86,10 +89,15 @@ func TestSilenceHandler(t *testing.T) {
 	if err != nil || out.Group == nil || out.Group.ID != "g1" || out.Silence.ID != "sil-g1" || len(out.Silence.Matchers) != 1 {
 		t.Fatalf("CreateSilence for a group: %+v %v", out, err)
 	}
+	if out, err = c.CreateSilence(ctx, SilenceRequest{Alert: "g1", Duration: "resolved", Comment: "known"}); err != nil || !out.Group.Silence.UntilResolved || out.Silence.UntilResolved != "g1" {
+		t.Fatalf("CreateSilence until resolved: %+v %v", out, err)
+	}
 	for _, bad := range []SilenceRequest{
 		{Duration: "1h", Comment: "x"}, // neither
 		{Alert: "g1", Matchers: map[string]string{"a": "b"}, Duration: "1h", Comment: "x"}, // both
 		{Alert: "g1", Duration: "soon", Comment: "x"},                                      // not a duration
+		{Alert: "g1", Duration: "720h", Comment: "x"},                                      // too long
+		{Matchers: map[string]string{"a": "b"}, Duration: "resolved", Comment: "x"},        // labels are silenced for a time
 		{Alert: "g1", Duration: "1h"},                                                      // no comment
 		{Matchers: map[string]string{"a": "b"}, Duration: "25h", Comment: "x"},             // too long
 	} {
@@ -101,7 +109,7 @@ func TestSilenceHandler(t *testing.T) {
 		t.Errorf("an unknown group: %v", err)
 	}
 	list, err = c.ListSilences(ctx)
-	if err != nil || len(list) != 2 {
+	if err != nil || len(list) != 3 {
 		t.Fatalf("ListSilences: %v %v", list, err)
 	}
 	if err := c.ExpireSilence(ctx, "sil-labels"); err != nil || len(f.expired) != 1 {

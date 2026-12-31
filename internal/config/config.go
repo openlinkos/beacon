@@ -52,7 +52,6 @@ type Config struct {
 	BuiltinProbe    BuiltinProbe    `json:"builtin_probe"`
 	Storage         Storage         `json:"storage"`
 	SSH             SSH             `json:"ssh"`
-	Links           Links           `json:"links"`
 	Pages           Pages           `json:"pages"`
 	Branding        Branding        `json:"branding"`
 	Credentials     Credentials     `json:"credentials"`
@@ -159,12 +158,6 @@ type SSH struct {
 	ConnectivityAccounts string       `json:"connectivity_accounts,omitempty"`
 	Recordings           string       `json:"recordings"`
 	RecordingsS3         RecordingsS3 `json:"recordings_s3"`
-}
-
-// Links holds URL templates ({service} and {alertname} are replaced) attached to alerts.
-type Links struct {
-	GrafanaService string `json:"grafana_service"`
-	Runbook        string `json:"runbook"`
 }
 
 // Pages configures signed share links opened from chat notifications.

@@ -8,7 +8,7 @@ import { useCan } from '../../lib/session'
 import { DataTable, Tag, Who, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 
-export type Silence = { id: string; matchers: { name: string; value: string }[]; startsAt: string; endsAt: string; createdBy: string; comment: string; status: { state: string } }
+export type Silence = { id: string; matchers: { name: string; value: string }[]; startsAt: string; endsAt: string; createdBy: string; comment: string; status: { state: string }; untilResolved?: string } // untilResolved: the alert it ends with, endsAt being the latest it lasts
 
 // useStandingSilences reads the silences in force but for those shown on an alert already; the one a link asks for
 // (linked) is among them in any case.
@@ -47,7 +47,7 @@ export function Silences({ rows, unfolded }: { rows: Silence[]; unfolded?: strin
     },
     { key: 'createdBy', header: t('By'), width: '180px', render: s => <Who name={s.createdBy} /> },
     { key: 'state', header: t('State'), width: '110px', keep: true, value: s => s.status.state, render: s => <State s={s} /> },
-    { key: 'endsAt', header: t('Until'), width: '170px', value: s => s.endsAt, render: s => <time dateTime={s.endsAt}>{format.dateTime(s.endsAt)}</time> },
+    { key: 'endsAt', header: t('Until'), width: '170px', value: s => s.endsAt, render: s => (s.untilResolved && s.status.state !== 'expired' ? t('resolved') : <time dateTime={s.endsAt}>{format.dateTime(s.endsAt)}</time>) },
   ]
   return (
     <>

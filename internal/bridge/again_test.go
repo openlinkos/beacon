@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,7 @@ var alice = Actor{Name: "Alice", Via: "console", Key: "user:alice"}
 func newRouted(t *testing.T) *routed {
 	t.Helper()
 	e := &routed{env: newEnv(t), t: t}
+	e.st.SetClock(func() time.Time { return e.now }) // it forgets silences that ended a week ago
 	e.r = router.New(router.Config{GroupBy: []string{"alertname", "service"}, GroupInterval: 2 * time.Minute, ResolveTimeout: 5 * time.Minute},
 		e.st, e.b, func() time.Time { return e.now }, nil)
 	e.b.d.AM = e.r
@@ -318,7 +320,7 @@ func TestSilenceEndsUnderAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := e.now
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, start, start.Add(3*time.Hour), "Bob", "person", "moving the shop"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, start, start.Add(3*time.Hour), "Bob", "person", "moving the shop", ""); err != nil {
 		t.Fatal(err)
 	}
 	e.after(time.Hour + time.Second)
@@ -498,7 +500,7 @@ func TestFiresAgainUnderASilence(t *testing.T) {
 func TestRecoversUnderASilence(t *testing.T) {
 	e := newRouted(t)
 	ctx := context.Background()
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(3*time.Hour), "Bob", "person", "moving the shop"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(3*time.Hour), "Bob", "person", "moving the shop", ""); err != nil {
 		t.Fatal(err)
 	}
 	e.post("warning", true)
@@ -530,7 +532,7 @@ func TestRecoversUnderASilence(t *testing.T) {
 func TestAcknowledgedUnderASilence(t *testing.T) {
 	e := newRouted(t)
 	ctx := context.Background()
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(time.Hour), "Bob", "person", "moving the shop"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(time.Hour), "Bob", "person", "moving the shop", ""); err != nil {
 		t.Fatal(err)
 	}
 	e.post("critical", true)
@@ -542,5 +544,216 @@ func TestAcknowledgedUnderASilence(t *testing.T) {
 	e.after(5 * time.Second)
 	if g := e.group(); g.Ack == nil || g.Silence != nil || e.heard() != "" || len(e.fs.sends) != 0 {
 		t.Errorf("acknowledged %+v, silence %+v, %d cards", g.Ack, g.Silence, len(e.fs.sends))
+	}
+}
+
+// A silence until the alert resolves holds through a rise and for as long as the alert fires, ends when the alert
+// does, and so mutes nothing when the same alert fires again: a person's and an agent's alike.
+func TestSilenceUntilResolved(t *testing.T) {
+	for _, who := range []Actor{alice, {Name: "alice / bot", Via: "mcp", Key: "agent:bot"}} {
+		e := newRouted(t)
+		ctx := t.Context()
+		e.post("warning", true)
+		e.after(time.Second)
+		e.heard()
+		id := e.group().ID
+		v, err := e.b.Silence(ctx, id, UntilResolved, who, "the disk is being replaced")
+		if err != nil || !v.Silence.UntilResolved || !v.Silence.Pauses(e.now) || !v.Ack.StopsEscalation() || v.Silence.By != who.Name {
+			t.Fatalf("%s: %+v, acknowledged %+v, %v", who.Name, v.Silence, v.Ack, err)
+		}
+		if said, want := e.bot.texts[len(e.bot.texts)-1], `" until resolved via `; !strings.Contains(said, want) {
+			t.Errorf("%s: the chat: %q lacks %q", who.Name, said, want)
+		}
+		if log := e.st.AuditLog(1); log[0].Action != "silence" || log[0].Target != id || log[0].Detail != "until resolved: the disk is being replaced" {
+			t.Errorf("%s: audit %+v", who.Name, log)
+		}
+		if ss, _ := e.b.Silences(ctx); len(ss) != 1 || ss[0].UntilResolved != id || !ss[0].EndsAt.Equal(e.now.Add(30*24*time.Hour)) {
+			t.Errorf("%s: listed %+v", who.Name, ss)
+		}
+
+		e.post("critical", true) // worse, and longer than a timed silence may last
+		for range 5 {
+			e.after(12 * time.Hour)
+			e.post("critical", true)
+		}
+		if g := e.group(); !g.Firing() || !g.Silence.Pauses(e.now) || e.heard() != "" || len(e.fs.sends) != 1 || len(e.fs.buzzes)+len(e.push.sent) != 0 {
+			t.Fatalf("%s: after days: silence %+v, %d cards", who.Name, g.Silence, len(e.fs.sends))
+		}
+
+		audited := len(e.st.AuditLog(100))
+		e.post("critical", false)
+		e.post("warning", false)
+		e.after(time.Second)
+		g := e.group()
+		if heard := e.heard(); g.Firing() || g.Silence.Pauses(e.now) || heard != "resolved warning" || len(e.st.AuditLog(100)) != audited {
+			t.Fatalf("%s: resolved: %s, silence %+v, told %q", who.Name, g.Status, g.Silence, heard)
+		}
+		if ss, _ := e.b.Silences(ctx); len(ss) != 1 || ss[0].Status.State != "expired" {
+			t.Errorf("%s: the silence is left: %+v", who.Name, ss)
+		}
+
+		e.after(time.Minute)
+		e.post("critical", true)
+		e.after(time.Second)
+		if g := e.group(); !g.Firing() || g.Silence != nil || g.Ack != nil || g.Quiet || e.heard() != "firing critical" || len(e.fs.sends) != 2 {
+			t.Errorf("%s: fires again: silence %+v, quiet %v, %d cards", who.Name, g.Silence, g.Quiet, len(e.fs.sends))
+		}
+	}
+}
+
+// One whose alert never resolves ends after 30 days, and people are told.
+func TestSilenceUntilResolvedHasAnEnd(t *testing.T) {
+	e := newRouted(t)
+	e.post("critical", true)
+	e.after(time.Second)
+	e.heard()
+	if _, err := e.b.Silence(t.Context(), e.group().ID, UntilResolved, alice, "known"); err != nil {
+		t.Fatal(err)
+	}
+	for range 30 {
+		e.post("critical", true)
+		e.after(24*time.Hour - time.Second)
+	}
+	if g := e.group(); !g.Silence.Pauses(e.now) || e.heard() != "" {
+		t.Fatalf("before 30 days: %+v", g.Silence)
+	}
+	e.after(time.Minute)
+	if g := e.group(); g.Silence != nil || g.Ack != nil || e.heard() != "silence_ended critical" {
+		t.Errorf("after 30 days: %+v", g.Silence)
+	}
+}
+
+// A token's silence until the alert resolves is a record alone, as its timed ones are: it pauses nobody, and it too is
+// over with the alert.
+func TestTokenSilenceUntilResolved(t *testing.T) {
+	e := newRouted(t)
+	e.post("critical", true)
+	e.after(time.Second)
+	e.heard()
+	v, err := e.b.Silence(t.Context(), e.group().ID, UntilResolved, Actor{Name: "ci", Via: "api", Key: "token:ci"}, "deploying")
+	if err != nil || !v.Silence.UntilResolved || v.Silence.Pauses(e.now) || v.Ack.StopsEscalation() {
+		t.Fatalf("%+v, acknowledged %+v, %v", v.Silence, v.Ack, err)
+	}
+	if s := e.st.SilenceRecords(); len(s) != 1 || !s[0].RecordOnly || s[0].UntilResolved != v.ID {
+		t.Fatalf("records %+v", s)
+	}
+	g := e.group()
+	if got := e.b.handling(&g, e.now, asIs); len(got) != 1 || !strings.HasSuffix(got[0], "Token ci recorded a silence until resolved") {
+		t.Errorf("handling: %q", got)
+	}
+	e.after(11 * time.Minute)
+	if len(e.fs.buzzes) != 1 {
+		t.Errorf("%d buzzes: a token's silence held people back", len(e.fs.buzzes))
+	}
+	e.post("critical", false)
+	e.after(time.Second)
+	if s := e.st.SilenceRecords(); e.now.Before(s[0].EndsAt) {
+		t.Errorf("the record lasts beyond the alert: %+v", s)
+	}
+}
+
+// Silences other than the one made for the alert outlast it: one by labels and another alert's, though both cover it.
+// And an alert that only another's covers has that one until its own end, without ending it.
+func TestResolvingEndsOnlyItsOwnSilence(t *testing.T) {
+	e := newRouted(t)
+	ctx := t.Context()
+	e.post("critical", true)
+	e.after(time.Second)
+	id := e.group().ID
+	if _, err := e.b.SilenceLabels(ctx, map[string]string{"alertname": "CertificateExpiring"}, 24*time.Hour, alice, "by its labels"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.PutSilence(store.SilenceRecord{ID: "other", Matchers: []store.Matcher{{Name: "service", Value: "shop", IsEqual: true}}, StartsAt: e.now,
+		EndsAt: e.now.Add(UntilResolved), CreatedBy: "Bob", Kind: "person", UntilResolved: "another"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.b.Silence(ctx, id, UntilResolved, alice, "this one"); err != nil {
+		t.Fatal(err)
+	}
+	e.post("critical", false)
+	e.after(time.Second)
+	left := map[string]bool{}
+	for _, s := range e.st.SilenceRecords() {
+		left[s.Comment+s.UntilResolved] = e.now.Before(s.EndsAt)
+	}
+	if len(left) != 3 || !left["by its labels"] || !left["another"] || left["this one"+id] {
+		t.Errorf("which silences still last: %v", left)
+	}
+
+	e.after(time.Minute)
+	e.post("critical", true)
+	e.after(time.Second)
+	if g := e.group(); !g.Quiet || g.Silence.ID != "other" || !g.Silence.UntilResolved {
+		t.Fatalf("under another alert's: %+v", g.Silence)
+	}
+	e.post("critical", false)
+	e.after(time.Second)
+	if g := e.group(); g.Firing() || g.Silence.Pauses(e.now) || !slices.ContainsFunc(e.st.SilenceRecords(), func(s store.SilenceRecord) bool { return s.ID == "other" && e.now.Before(s.EndsAt) }) {
+		t.Errorf("%s, silence %+v, records %+v", g.Status, g.Silence, e.st.SilenceRecords())
+	}
+}
+
+// failingAM is the router while its silences cannot be written, as on a full disk.
+type failingAM struct {
+	Silencer
+	fails bool
+}
+
+func (a *failingAM) ExpireSilence(ctx context.Context, id string) error {
+	if a.fails {
+		return errors.New("database or disk is full")
+	}
+	return a.Silencer.ExpireSilence(ctx, id)
+}
+
+// When the silence cannot be ended with its alert, people hear of the recovery all the same, and of the alert when it
+// fires again.
+func TestSilenceLeftOverEndsOnTheNextFailure(t *testing.T) {
+	e := newRouted(t)
+	am := &failingAM{Silencer: e.r}
+	e.b.d.AM = am
+	e.post("critical", true)
+	e.after(time.Second)
+	if _, err := e.b.Silence(t.Context(), e.group().ID, UntilResolved, alice, "known"); err != nil {
+		t.Fatal(err)
+	}
+	e.heard()
+	am.fails = true
+	e.post("critical", false)
+	e.after(time.Second)
+	if g := e.group(); g.Firing() || e.heard() != "resolved critical" {
+		t.Fatalf("resolved: %+v", g)
+	}
+	am.fails = false
+	e.after(time.Minute)
+	e.post("critical", true)
+	e.after(time.Second)
+	e.after(time.Second)
+	if g := e.group(); !g.Firing() || g.Silence != nil || g.Quiet || e.heard() != "firing critical" || len(e.fs.sends) != 2 {
+		t.Errorf("fires again: silence %+v, quiet %v, %d cards", g.Silence, g.Quiet, len(e.fs.sends))
+	}
+}
+
+// How long an alert is silenced for, as callers write it. A timed silence still lasts 24 hours at most, and only
+// "resolved" asks for more; a silence by labels is timed.
+func TestSilenceTime(t *testing.T) {
+	for in, want := range map[string]time.Duration{"30m": 30 * time.Minute, "24h": 24 * time.Hour, "resolved": UntilResolved} {
+		if d, err := SilenceTime(in); err != nil || d != want {
+			t.Errorf("%q: %v %v", in, d, err)
+		}
+	}
+	for _, in := range []string{"", "0s", "-1h", "24h1s", "720h", "Resolved", "soon"} {
+		if d, err := SilenceTime(in); !errors.Is(err, ErrBadInput) {
+			t.Errorf("%q: %v %v", in, d, err)
+		}
+	}
+	e := newRouted(t)
+	e.post("critical", true)
+	e.after(time.Second)
+	if _, err := e.b.Silence(t.Context(), e.group().ID, 25*time.Hour, alice, "too long"); !errors.Is(err, ErrBadInput) {
+		t.Errorf("25 hours: %v", err)
+	}
+	if _, err := e.b.SilenceLabels(t.Context(), map[string]string{"service": "shop"}, UntilResolved, alice, "every alert"); !errors.Is(err, ErrBadInput) {
+		t.Errorf("by labels until resolved: %v", err)
 	}
 }

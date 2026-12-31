@@ -39,6 +39,14 @@ func TestSeveralAlertsByREST(t *testing.T) {
 	if r := first(out); code != 200 || r["ok"] != true {
 		t.Fatalf("silencing: %d %v", code, out)
 	}
+	code, out = c.do(http.MethodPost, "/api/v1/alerts/"+id+"/silence", write, `{"duration": "resolved", "comment": "deploying"}`)
+	if s, _ := out["silence"].(map[string]any); code != 201 || s["until_resolved"] != true {
+		t.Fatalf("silencing until resolved: %d %v", code, out)
+	}
+	code, out = c.do(http.MethodPost, path, write, `{"action": "silence", "ids": ["`+id+`"], "duration": "resolved", "comment": "deploying"}`)
+	if r := first(out); code != 200 || r["ok"] != true {
+		t.Fatalf("silencing several until resolved: %d %v", code, out)
+	}
 	for _, body := range []string{`{"action": "silence", "ids": ["` + id + `"], "comment": "why"}`, `{"action": "silence", "ids": ["` + id + `"], "duration": "1h"}`,
 		`{"action": "note", "ids": ["` + id + `"]}`, `{"action": "ack", "ids": []}`, `{"action": "ack"}`} {
 		if code, out := c.do(http.MethodPost, path, write, body); code != 400 || out["code"] != "bad_input" {

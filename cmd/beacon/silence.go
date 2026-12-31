@@ -16,7 +16,7 @@ import (
 )
 
 const silenceUsage = `silence create -matchers 'alertname=ServiceDown,service=example.com' -duration 4h -comment TEXT
-silence create -alert GROUP_ID -duration 4h -comment TEXT
+silence create -alert GROUP_ID -duration 4h|resolved -comment TEXT
 silence list
 silence expire ID`
 
@@ -44,6 +44,14 @@ func parseMatchers(s string) (map[string]string, error) {
 		return nil, errors.New("no matchers: write them as alertname=ServiceDown,service=example.com")
 	}
 	return out, nil
+}
+
+// silenceEnd says when a silence ends, in the words of one that ends with its alert unless it has.
+func silenceEnd(s alertmanager.Silence) string {
+	if s.UntilResolved != "" && s.Status.State != "expired" {
+		return "alert " + s.UntilResolved + " resolves"
+	}
+	return s.EndsAt.Local().Format(time.DateTime)
 }
 
 // matchersText writes a silence's matchers the way -matchers takes them.
@@ -78,7 +86,7 @@ func silenceCmd(args []string, stdout, stderr io.Writer) int {
 		fs.SetOutput(stderr)
 		matchers := fs.String("matchers", "", "labels the alerts must all have, such as alertname=ServiceDown,service=example.com")
 		alert := fs.String("alert", "", "an alert group's id instead of matchers, as the API and silence_alert take it")
-		duration := fs.String("duration", "", "how long, such as 30m or 4h (at most 24h)")
+		duration := fs.String("duration", "", "how long, such as 30m or 4h (at most 24h); with -alert also resolved: until the alert resolves")
 		comment := fs.String("comment", "", "why: kept with the silence and shown in the alert chat")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
@@ -105,7 +113,7 @@ func silenceCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "silence %s until %s: %s\n", out.Silence.ID, out.Silence.EndsAt.Local().Format(time.DateTime), matchersText(out.Silence.Matchers))
+		fmt.Fprintf(stdout, "silence %s until %s: %s\n", out.Silence.ID, silenceEnd(out.Silence), matchersText(out.Silence.Matchers))
 		if out.Group != nil {
 			fmt.Fprintf(stdout, "alert group %s (%s) is silenced and acknowledged\n", out.Group.ID, out.Group.Title)
 		}
@@ -127,7 +135,7 @@ func silenceCmd(args []string, stdout, stderr io.Writer) int {
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ID\tSTATE\tMATCHERS\tENDS\tBY\tCOMMENT")
 		for _, s := range list {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Status.State, matchersText(s.Matchers), s.EndsAt.Local().Format(time.DateTime), s.CreatedBy, s.Comment)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Status.State, matchersText(s.Matchers), silenceEnd(s), s.CreatedBy, s.Comment)
 		}
 		_ = tw.Flush()
 		return 0

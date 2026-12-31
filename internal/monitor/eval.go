@@ -68,8 +68,6 @@ type Deps struct {
 	Store       StateStore
 	Now         func() time.Time
 	Log         *slog.Logger
-	// Runbooks is where an alert's runbook lives: the alert's name and .md are added.
-	Runbooks string
 }
 
 // away is a gap between two looks at the clock that is no slow tick: the machine slept, or the process was
@@ -97,9 +95,6 @@ func New(d Deps) *Evaluator {
 	}
 	if d.Log == nil {
 		d.Log = slog.New(slog.DiscardHandler)
-	}
-	if d.Runbooks == "" {
-		d.Runbooks = "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/"
 	}
 	e := &Evaluator{d: d, states: map[string]*state{}, dirty: map[string]bool{}, loaded: make(chan struct{})}
 	e.Reload()
@@ -739,7 +734,6 @@ func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.
 		a := router.Postable{Labels: withName(base, AlertDown), Annotations: map[string]string{
 			"summary":     desc + " is down",
 			"description": fmt.Sprintf("%s is down%s: %s.", desc, from(down.Failing), Why(i18n.EN, reasonOr(down.Reason), down.Facts)),
-			"runbook":     e.d.Runbooks + AlertDown + ".md",
 			"reason":      down.Reason,
 			"monitor":     m.ID,
 		}}
@@ -770,8 +764,7 @@ func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.
 			a := router.Postable{Labels: warning(base, AlertDegraded), Annotations: map[string]string{
 				"summary":     desc + " fails from some probe locations",
 				"description": fmt.Sprintf("%s fails%s, fewer than half of the locations that check it: %s.", desc, from(s.Failing), Why(i18n.EN, reasonOr(s.Reason), s.Facts)),
-				"runbook":     e.d.Runbooks + AlertDegraded + ".md", "monitor": m.ID,
-				"reason": s.Reason, "locations": strings.Join(s.Failing, ", "),
+				"monitor":     m.ID, "reason": s.Reason, "locations": strings.Join(s.Failing, ", "),
 			}}
 			s.annotate(a.Annotations)
 			want[AlertDegraded] = a
@@ -787,7 +780,7 @@ func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.
 			want[AlertMainland] = router.Postable{Labels: warning(base, AlertMainland), Annotations: map[string]string{
 				"summary":     desc + " is unreachable from mainland China",
 				"description": "Every mainland probe location fails " + desc + " while the overseas ones succeed: most likely the path from mainland China, not the service itself.",
-				"runbook":     e.d.Runbooks + AlertMainland + ".md", "monitor": m.ID,
+				"monitor":     m.ID,
 			}}
 		}
 	} else {
@@ -813,7 +806,6 @@ func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.
 			want[name] = router.Postable{Labels: labels, Annotations: map[string]string{
 				"summary":     fmt.Sprintf("The %s of %s expires in %s", what, desc, days(at.Sub(now))),
 				"description": fmt.Sprintf("The %s of %s expires on %s. Renew it, or say what renews it.", what, desc, at.UTC().Format(time.DateOnly)),
-				"runbook":     e.d.Runbooks + map[string]string{AlertCert: "CertificateExpiring", AlertDomain: "ResourceExpiring"}[name] + ".md",
 				"monitor":     m.ID,
 			}}
 		}

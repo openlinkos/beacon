@@ -118,19 +118,23 @@ func sendTelegramButtons(ctx context.Context, all map[string]string, text string
 	return sendError("telegram", err)
 }
 
-// telegramRows lay an alert's buttons out: acknowledge on a row of its own, the silences under it.
+// telegramRows lay an alert's buttons out: acknowledge on a row of its own, the timed silences under it, and the
+// one until the alert resolves, whose label is longer, under those.
 func telegramRows(buttons []bridge.ChatButton, group, episode string) [][]telegram.Button {
-	var ack, rest []telegram.Button
+	var ack, timed, last []telegram.Button
 	for _, b := range buttons {
 		tb := telegram.Button{Text: b.Label, Data: b.Data(group, episode)}
-		if b.Action == "ack" {
+		switch {
+		case b.Action == "ack":
 			ack = append(ack, tb)
-		} else {
-			rest = append(rest, tb)
+		case b.For == bridge.UntilResolved:
+			last = append(last, tb)
+		default:
+			timed = append(timed, tb)
 		}
 	}
 	var rows [][]telegram.Button
-	for _, row := range [][]telegram.Button{ack, rest} {
+	for _, row := range [][]telegram.Button{ack, timed, last} {
 		if len(row) > 0 {
 			rows = append(rows, row)
 		}
@@ -172,7 +176,10 @@ func slackButtons(buttons []bridge.ChatButton, group, episode string) []slack.Bu
 	out := make([]slack.Button, 0, len(buttons))
 	for _, b := range buttons {
 		id := "beacon_" + b.Action
-		if b.For > 0 {
+		switch {
+		case b.For == bridge.UntilResolved:
+			id += "_resolved"
+		case b.For > 0:
 			id += "_" + strconv.Itoa(int(b.For/time.Hour)) + "h"
 		}
 		out = append(out, slack.Button{Text: b.Label, ActionID: id, Value: b.Data(group, episode), Primary: b.Action == "ack"})

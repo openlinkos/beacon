@@ -211,6 +211,52 @@ func TestRulesTokenKeepsOlderDestinations(t *testing.T) {
 	}
 }
 
+// TestRetiredLinksAreIgnored: settings from before rc.82 may hold the addresses of a runbook and of a dashboard. They
+// load as they are, everything else in them counts, and the next change is stored without the two.
+func TestRetiredLinksAreIgnored(t *testing.T) {
+	st, _ := quick.Store(t)
+	key := bytes.Repeat([]byte{0x5a}, 32)
+	open := func() *Manager {
+		t.Helper()
+		m, err := OpenManager(st, key, Seed{PublicURL: "https://beacon.example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	first := open()
+	var cfg map[string]json.RawMessage
+	if err := json.Unmarshal(mustJSON(first.raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["links"] = json.RawMessage(`{"grafana_service":"https://dash.example.com/d/x?var-service={service}","runbook":"https://ops.example.com/{alertname}.md"}`)
+	cfg["timezone"] = json.RawMessage(`"Asia/Shanghai"`)
+	box, err := first.sealSecrets(fromSecrets(first.sec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CommitSettings("alice", "console", "an older version", first.version, mustJSON(cfg), box); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Reload(); err != nil { // a standby reads them while it runs
+		t.Fatal(err)
+	}
+	for _, m := range []*Manager{first, open()} {
+		if c, _ := m.Current(); c.Timezone != "Asia/Shanghai" || c.PublicURL != "https://beacon.example.com" {
+			t.Errorf("the rest of the settings: %q %q", c.Timezone, c.PublicURL)
+		}
+	}
+	m := open()
+	next := m.View().Settings
+	next.Language = "en"
+	if _, _, err := m.Update(t.Context(), "alice", "api", SettingsInput{Settings: &next}); err != nil {
+		t.Fatal(err)
+	}
+	if stored, _ := st.LoadSettings(); strings.Contains(string(stored.Config), "example.com/d/x") || strings.Contains(string(stored.Config), `"links"`) {
+		t.Errorf("the stored settings: %s", stored.Config)
+	}
+}
+
 func TestOlderSettingsAreRefused(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"settings":{"notification_webhook":{"url":"marker"}}}`: "notification_webhook is a notification channel now: add one of type webhook",
@@ -222,6 +268,7 @@ func TestOlderSettingsAreRefused(t *testing.T) {
 		`{"secrets":{"notification_webhook_secret":"marker"}}`:   "notification_webhook_secret is a notification channel now",
 		`{"settings":{"colour":"red"}}`:                          `unknown field "colour"`,
 		`{"colour":"red"}`:                                       `unknown field "colour"`,
+		`{"settings":{"links":{"runbook":"marker"}}}`:            `unknown field "links"`,
 	} {
 		var in SettingsInput
 		if err := json.Unmarshal([]byte(body), &in); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "marker") {

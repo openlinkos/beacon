@@ -80,8 +80,6 @@ type Deps struct {
 	Log     *slog.Logger
 	// Off are the alerts of records.go that the settings switch off (config.OwnAlerts); nil: none.
 	Off func() []string
-	// Runbooks is where an alert's runbook lives: the alert's name and .md are added.
-	Runbooks string
 }
 
 // location is what is known of a probe location: when it was first expected, and when it last reported.
@@ -129,9 +127,6 @@ func New(d Deps) *Watch {
 	}
 	if d.Log == nil {
 		d.Log = slog.New(slog.DiscardHandler)
-	}
-	if d.Runbooks == "" {
-		d.Runbooks = "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/"
 	}
 	return &Watch{d: d, s: state{Locations: map[string]*location{}, Alerts: map[string]*raised{}}}
 }
@@ -492,7 +487,6 @@ func (w *Watch) locationDown(l catalog.Location) router.Postable {
 		"summary": "Probe location " + l.ID + " stopped reporting",
 		"description": fmt.Sprintf("No probe results from %s for more than 10 minutes. The machine, its beacon-probe or its path to the "+
 			"gateway is down; the agent queues results on disk and fills the gap when it is back.", where),
-		"runbook": w.d.Runbooks + AlertLocation + ".md",
 	}}
 }
 
@@ -505,6 +499,5 @@ func (w *Watch) resourceExpiring(r catalog.Resource, severity string) router.Pos
 		"summary": fmt.Sprintf("%s %s %s", r.Kind, r.Name, when),
 		"description": fmt.Sprintf("Renew %[1]s and put its new date in the catalogue (on this alert's page, or with PUT "+
 			"/api/v1/config/resources/%[1]s), or remove it from there. This alert then ends.", r.Name),
-		"runbook": w.d.Runbooks + AlertResource + ".md",
 	}}
 }

@@ -48,7 +48,7 @@ type (
 	silenceIn struct {
 		ID       string   `json:"id,omitempty" jsonschema:"the alert group id; or ids"`
 		IDs      []string `json:"ids,omitempty" jsonschema:"several, at most 100; those silenced for longer already are left out"`
-		Duration string   `json:"duration" jsonschema:"such as 30m or 2h; at most 24h"`
+		Duration string   `json:"duration" jsonschema:"such as 30m or 2h, at most 24h; or resolved: until the alert resolves"`
 		Comment  string   `json:"comment" jsonschema:"why"`
 		runArgs
 	}
@@ -189,9 +189,9 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 			if err != nil {
 				return nil, alertsOut{}, err
 			}
-			d, err := time.ParseDuration(in.Duration)
+			d, err := bridge.SilenceTime(in.Duration)
 			if err != nil {
-				return nil, alertsOut{}, errors.New("duration is like 30m or 2h")
+				return nil, alertsOut{}, err
 			}
 			if len(in.IDs) > 0 {
 				if in.ID != "" {

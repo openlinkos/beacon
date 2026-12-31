@@ -601,7 +601,6 @@ func (w *Watch) ownerGiven(g given) router.Postable {
 			"summary": g.Name + " was given the owner role",
 			"description": g.By + " gave it. An owner reads and changes everything in Beacon. If that was not meant, take the role back where it " +
 				"is still held, and look at what was done with it in the audit log.",
-			"runbook": w.d.Runbooks + AlertOwner + ".md",
 		}}
 }
 
@@ -617,7 +616,6 @@ func (w *Watch) signInsFail(of, name, id string) router.Postable {
 			"summary": summary,
 			"description": "At least 10 sign-ins failed within 10 minutes. " + more + " The sign-in log has each of them; look there for one that " +
 				"succeeded after them.",
-			"runbook":       w.d.Runbooks + AlertSignIns + ".md",
 			AboutAnnotation: name,
 		}}
 }
@@ -628,7 +626,6 @@ func (w *Watch) secretsRead(agent string) router.Postable {
 			"summary": agent + " reads many secrets",
 			"description": "It read at least 10 different secrets within 10 minutes, or exported a vault. If that is not its work, disable the agent, " +
 				"and change the secrets it read: the audit log names them.",
-			"runbook": w.d.Runbooks + AlertSecrets + ".md",
 		}}
 }
 
@@ -641,6 +638,5 @@ func (w *Watch) secretReflected(seq string, x reflected) router.Postable {
 			"description": "Beacon withheld the answer. A service that repeats what it is sent does this, and so does a request made to try guesses at the " +
 				"secret. Whoever may use the item and not read it is refused until somebody who manages it resumes its use. The audit log names the item " +
 				"and the address; if the request was not meant, disable the agent and change the secret.",
-			"runbook": w.d.Runbooks + AlertReflected + ".md",
 		}}
 }

@@ -104,16 +104,6 @@
     </ul>
   </section>{{end}}
 
-  {{if or .Runbook .Dashboard}}<section class="ol-panel">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Details}}</h2></div>
-    <div class="ol-panel-body">
-      <p class="ol-cluster">
-        {{if .Runbook}}<a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.Runbook}}" rel="noopener noreferrer">{{.L.Runbook}}</a>{{end}}
-        {{if .Dashboard}}<a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.Dashboard}}" rel="noopener noreferrer">{{.L.Dashboard}}</a>{{end}}
-      </p>
-    </div>
-  </section>{{end}}
-
   {{if .Related}}<section class="ol-panel">
     <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Related}}</h2></div>
     <ul class="ol-list">{{range .Related}}<li>

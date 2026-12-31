@@ -12,7 +12,7 @@ import (
 )
 
 // laidOut is a card as people read it: its title with the tag and the colour of the header, the lines of its text,
-// "---" for a rule, and in brackets a row's links and its list with what there is to choose.
+// "---" for a rule, and in brackets a row's links, or its list with what there is to choose and the button beside it.
 func laidOut(t *testing.T, c feishu.Card) []string {
 	t.Helper()
 	text := func(x any) string { return x.(map[string]any)["content"].(string) }
@@ -35,7 +35,8 @@ func laidOut(t *testing.T, c feishu.Card) []string {
 		case "hr":
 			out = append(out, "---")
 		case "column_set":
-			if el["flex_mode"] == "none" { // fields: a label over its value
+			first := el["columns"].([]any)[0].(map[string]any)["elements"].([]any)[0].(map[string]any)
+			if first["tag"] == "markdown" { // fields: a label over its value
 				var fields []string
 				for _, col := range el["columns"].([]any) {
 					of := col.(map[string]any)["elements"].([]any)
@@ -90,18 +91,18 @@ func TestCardIsShort(t *testing.T) {
 		started  = "Started: 10-30 09:58 | Handler: "
 		object   = "Object: git.example.com"
 		places   = "Locations: <font color='red'>Failed</font> us-los-angeles / <font color='green'>Up</font> cn-shanghai-bgp"
-		silences = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours]"
-		all      = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours]"
-		links    = "[Open alert] [Open runbook] [Open dashboard]"
+		silences = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours, Silence until resolved]"
+		all      = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours, Silence until resolved]"
+		links    = "[Open alert]"
 		nobody   = "<font color='red'>Unacknowledged</font>"
 	)
 	// firing is a firing card: who has it, what stands beside the object, its list, and the last thing done.
 	firing := func(colour, handler, beside, list string, last ...string) []string {
-		out := []string{title + colour, what, started + handler, object + beside, places, "---"}
+		out := []string{title + colour, what, started + handler, object + beside, places}
 		if list != "" {
-			out = append(out, list)
+			out = append(out, "---", list)
 		}
-		if out = append(out, links); len(last) > 0 {
+		if out = append(out, "---", links); len(last) > 0 {
 			out = append(append(out, "---"), last...)
 		}
 		return out
@@ -118,6 +119,9 @@ func TestCardIsShort(t *testing.T) {
 	agentDid := did("10:00", "alice / claude", "acknowledged", "restarting it")
 	silence := func(by, kind string, d time.Duration) *store.Silence {
 		return &store.Silence{ID: "s1", By: by, Kind: kind, Until: at.Add(d)}
+	}
+	untilResolved := func(by, kind string) *store.Silence {
+		return &store.Silence{ID: "s1", By: by, Kind: kind, Until: at.Add(UntilResolved), UntilResolved: true}
 	}
 	ackOf := func(a store.Ack) *store.Ack { return &a }
 
@@ -158,12 +162,20 @@ func TestCardIsShort(t *testing.T) {
 		}, firing("yellow", "Alice", " | Silenced until: 14:00 by Alice", "", did("10:00", "Alice", "acknowledged")...)},
 		{"acknowledged, and silenced by another", func(g *store.Group) { g.Ack, g.Silence = ackOf(agentAck), silence("Bob", "person", 24*time.Hour) },
 			firing("yellow", "alice / claude", " | Silenced until: 10-31 10:00 by Bob", "", agentDid...)},
+		{"silenced until it resolves", func(g *store.Group) {
+			g.Ack, g.Silence = &store.Ack{By: "Alice", At: at, Kind: "person", Silence: "s1"}, untilResolved("Alice", "person")
+		}, firing("yellow", "Alice", " | Silenced until: resolved (Alice)", "", did("10:00", "Alice", "acknowledged")...)},
+		{"such a silence ended with an earlier failure", func(g *store.Group) { g.Silence = untilResolved("Alice", "person"); g.Silence.Until = at },
+			firing("red", nobody, "", all)},
 
 		{"a token acknowledged it", func(g *store.Group) { g.Ack = &store.Ack{By: "ci", At: at, Kind: "unattributed"} },
 			firing("red", waits("Token ci recorded an acknowledgement"), "", all)},
 		{"a token silenced it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed", Silence: "s1"}, silence("ci", "unattributed", time.Hour)
 		}, firing("red", waits("Token ci recorded a silence until 11:00"), "", all)},
+		{"a token silenced it until it resolves", func(g *store.Group) {
+			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed", Silence: "s1"}, untilResolved("ci", "unattributed")
+		}, firing("red", waits("Token ci recorded a silence until resolved"), "", all)},
 		{"a person silenced it after a token acknowledged it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed"}, silence("Bob", "person", time.Hour)
 		}, firing("yellow", "Unacknowledged", " | Silenced until: 11:00 by Bob", "[Handle: Acknowledge]")},
@@ -187,7 +199,7 @@ func TestCardIsShort(t *testing.T) {
 			}
 		}, []string{title + "red", what, started + nobody, object, places,
 			"Self-healing: Healing rule Restart git ran job restart-git · Succeeded · web-1 / Healing rule Free disk ran job clean · Failed · web-1 · exit &#42;1&#42; / " +
-				"Healing rule Call out did not run · The alert came from outside", "---", all, links}},
+				"Healing rule Call out did not run · The alert came from outside", "---", all, "---", links}},
 
 		{"it is over", func(g *store.Group) {
 			g.Status, g.ResolvedAt, g.Telling = "resolved", at.Add(time.Minute), EventSilenceEnded

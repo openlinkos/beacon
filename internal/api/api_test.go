@@ -156,6 +156,14 @@ func TestOperations(t *testing.T) {
 	if code != 201 || out["silence"] == nil || len(e.AM.Created) != 0 || len(e.AM.Recorded) != 1 {
 		t.Fatalf("silence: %d %v", code, out)
 	}
+	for _, duration := range []string{"", "720h", "forever"} {
+		if code, out := c.do("POST", "/api/v1/alerts/"+id+"/silence", write, `{"duration":"`+duration+`","comment":"harbor upgrade"}`); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("silence for %q: %d %v", duration, code, out)
+		}
+	}
+	if code, out := c.do("POST", "/api/v1/silences", write, `{"duration":"resolved","matchers":{"service":"shop"},"comment":"harbor upgrade"}`); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("a silence by labels is for a time: %d %v", code, out)
+	}
 	if code, _ := c.do("GET", "/api/v1/silences", read, ""); code != 200 {
 		t.Errorf("silences: %d", code)
 	}

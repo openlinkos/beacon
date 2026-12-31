@@ -23,7 +23,7 @@ import (
 type labels struct {
 	Service, RaisedBy, Labels, Probes, Related, Sessions, Commands, Output, Record, ChangesBefore          string
 	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason string
-	OK, Failing, Stale, Open, Runbook, Dashboard, RecordingError                                           string
+	OK, Failing, Stale, Open, RecordingError                                                               string
 	Details, Kind, Ended, ID, Time, What                                                                   string
 	ProbeResults                                                                                           string
 	Response, NoResult, SignIn                                                                             string
@@ -37,7 +37,6 @@ func (s *Server) labels() labels {
 		Sessions: s.t("Sessions"), Commands: s.t("Commands"), Output: s.t("Output"), Recording: s.t("Recording"), Replay: s.t("Replay"),
 		Download: s.t("Download the recording"), Machine: s.t("Machine"), Via: s.t("Via"), Started: s.t("Started"),
 		Duration: s.t("Duration"), Exit: s.t("Exit status"), Location: s.t("Location"), Instance: s.t("Target"), Result: s.t("Result"), Reason: s.t("Reason"), OK: s.t("OK"), Failing: s.t("Failing"), Stale: s.t("Stale"), Open: s.t("Still open"),
-		Runbook: s.t("Runbook"), Dashboard: s.t("Dashboard"),
 		RecordingError: s.t("The recording could not be loaded"),
 		Details:        s.t("Details"), Kind: s.t("Kind"), Ended: s.t("Ended"),
 		ID: s.t("Id"), Time: s.t("Time"), What: s.t("What happened"), Response: s.t("Alert response"), NoResult: s.t("No result"),
@@ -257,7 +256,7 @@ type alertPage struct {
 	PhoneCancellationPending                                                 bool
 	Services                                                                 []string
 	Labels                                                                   []kv
-	Runbook, Dashboard, Window                                               string
+	Window                                                                   string
 	Probes                                                                   []probeRow
 	ProbesError                                                              string
 	Related                                                                  []relatedRow
@@ -281,7 +280,6 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	p := alertPage{shell: s.viewOnly(r, s.t("Alert"), al.Title, a),
 		L: s.labels(), Heading: al.Title, Description: al.Description,
 		Service: al.Service, Services: al.Services, RaisedBy: s.Store.Called(al.RaisedBy), Severity: s.severity(al.Severity), SeverityClass: tone(al.Severity),
-		Runbook: external(g.Runbook), Dashboard: external(g.Dashboard),
 		Window: s.t("Window: %s to %s", s.clock(ev.Window.From), s.clock(ev.Window.To))}
 	if a.Grant != nil {
 		p.SharedViewHint = s.t("Sign in to act on this alert")
@@ -329,8 +327,12 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	}
 	silenced := g.Silence.Pauses(now)
 	switch {
+	case silenced && g.Silence.UntilResolved:
+		p.Escalation = s.t("Silenced by %s until resolved", s.Store.Called(g.Silence.By))
 	case silenced:
 		p.Escalation = s.t("Silenced until %s by %s", s.clock(g.Silence.Until), s.Store.Called(g.Silence.By))
+	case g.Silence != nil && now.Before(g.Silence.Until) && g.Silence.UntilResolved:
+		p.Escalation = s.t("Silenced by token %s until resolved (people still notified)", s.Store.Called(g.Silence.By))
 	case g.Silence != nil && now.Before(g.Silence.Until):
 		p.Escalation = s.t("Silenced by token %s until %s (people still notified)", s.Store.Called(g.Silence.By), s.clock(g.Silence.Until))
 	case g.Status == "firing" && (deviceAcknowledged(g.Ack) || g.Ack.StopsEscalation()):
@@ -539,6 +541,9 @@ func (s *Server) record(events []bridge.Event, l labels, selectedProbe string, f
 				until = s.clock(*e.Until)
 			}
 			row.Text, row.Detail = s.t("Silenced by %s until %s", e.By, until), e.Text
+			if e.UntilResolved {
+				row.Text = s.t("Silenced by %s until resolved", e.By)
+			}
 		case "silence_ended":
 			row.Text = s.t("Silence ended")
 		case "severity_raised":

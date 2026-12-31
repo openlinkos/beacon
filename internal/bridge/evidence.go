@@ -110,15 +110,13 @@ type AlertBrief struct {
 }
 
 // AlertLinks are where to read more: the REST route (status:read), the MCP endpoint (get_alert
-// and add_note take the group's id), the runbook, the dashboard, and the alert's page for
-// people (Page: a signed link that needs no token, to hand to a person).
+// and add_note take the group's id), and the alert's page for people (Page: a signed link that
+// needs no token, to hand to a person).
 type AlertLinks struct {
-	Alert     string `json:"alert"`
-	Evidence  string `json:"evidence"`
-	MCP       string `json:"mcp"`
-	Runbook   string `json:"runbook,omitempty"`
-	Dashboard string `json:"dashboard,omitempty"`
-	Page      string `json:"page,omitempty"`
+	Alert    string `json:"alert"`
+	Evidence string `json:"evidence"`
+	MCP      string `json:"mcp"`
+	Page     string `json:"page,omitempty"`
 }
 
 // Evidence is what an agent needs to judge an alert group. Heartbeats are there when its labels name a
@@ -219,6 +217,8 @@ type SilenceView struct {
 	Comment  string    `json:"comment,omitempty"`
 	StartsAt time.Time `json:"starts_at,omitzero"`
 	EndsAt   time.Time `json:"ends_at"`
+	// UntilResolved: it was made to last until the alert resolves, and ends_at is the latest it does.
+	UntilResolved bool `json:"until_resolved,omitempty"`
 }
 
 // SessionView is a session of an agent run the group started (runSessions), on whichever machine: Run is the run
@@ -290,12 +290,9 @@ func (b *Bridge) apiURL(path string) string {
 }
 
 func (b *Bridge) links(g *store.Group) AlertLinks {
-	cfg := b.rt().Config
 	base := "/api/v1/alerts/" + g.ID
 	// Evidence names the alert itself, which holds it, for harnesses that still read it.
-	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base),
-		MCP: b.apiURL("/mcp"), Runbook: cleanURL(b.link(cfg.Links.Runbook, g)), Dashboard: cleanURL(b.link(cfg.Links.GrafanaService, g)),
-		Page: b.incidentPage(g)}
+	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base), MCP: b.apiURL("/mcp"), Page: b.incidentPage(g)}
 }
 
 // groupServices are the group's service, or the services of its alerts (at most five).
@@ -412,8 +409,7 @@ func (b *Bridge) evidence(ctx context.Context, l i18n.Lang, g *store.Group, w Wi
 			"related[].title", "related[].service", "related[].why", "related[].acknowledged_by", "changes_before[].source", "changes_before[].kind", "changes_before[].summary",
 			"changes_before[].service", "changes_before[].object", "changes_before[].url", "changes_before[].revision", "changes_before[].severity",
 			"changes_before[].machine", "done.ack.note", "done.silences[].comment", "done.notes[].text",
-			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command", "screenshots[].reason",
-			"links.runbook", "links.dashboard"),
+			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command", "screenshots[].reason"),
 		Probes: b.probeEvidence(ctx, g, w), Heartbeats: b.heartbeats(ctx, g, w), Related: b.related(l, g, reaches),
 		Screenshots:   b.screenshotsIn(b.groupServices(g), w),
 		ChangesBefore: b.changesBefore(g, w, machines), Done: done, Links: b.links(g),
@@ -903,10 +899,10 @@ func (b *Bridge) silences(g *store.Group, w Window) []SilenceView {
 		if s.StartsAt.After(w.To) || s.EndsAt.Before(w.From) || !s.Covers(labels) {
 			continue
 		}
-		out = append(out, SilenceView{ID: s.ID, By: s.CreatedBy, Comment: clean(s.Comment, maxLong, true), StartsAt: s.StartsAt, EndsAt: s.EndsAt})
+		out = append(out, SilenceView{ID: s.ID, By: s.CreatedBy, Comment: clean(s.Comment, maxLong, true), StartsAt: s.StartsAt, EndsAt: s.EndsAt, UntilResolved: s.UntilResolved != ""})
 	}
 	if g.Silence != nil && !slices.ContainsFunc(out, func(v SilenceView) bool { return v.ID == g.Silence.ID }) {
-		out = append(out, SilenceView{ID: g.Silence.ID, By: g.Silence.By, EndsAt: g.Silence.Until})
+		out = append(out, SilenceView{ID: g.Silence.ID, By: g.Silence.By, EndsAt: g.Silence.Until, UntilResolved: g.Silence.UntilResolved})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].StartsAt.Before(out[j].StartsAt) })
 	return out

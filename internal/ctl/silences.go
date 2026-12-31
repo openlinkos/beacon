@@ -22,7 +22,8 @@ type Silences interface {
 }
 
 // SilenceRequest creates a silence for one firing alert group (Alert, its id) or for every alert whose
-// labels equal all of Matchers; one of the two. Duration is like 4h, at most 24h; Comment says why.
+// labels equal all of Matchers; one of the two. Duration is like 4h, at most 24h, or, with Alert, "resolved": until
+// the alert resolves. Comment says why.
 type SilenceRequest struct {
 	Alert    string            `json:"alert,omitempty"`
 	Matchers map[string]string `json:"matchers,omitempty"`
@@ -71,22 +72,27 @@ func SilenceHandler(s Silences) http.Handler {
 			fail(w, http.StatusBadRequest, err)
 			return
 		}
-		d, err := time.ParseDuration(in.Duration)
-		if err != nil {
-			fail(w, http.StatusBadRequest, errors.New("duration is like 30m or 4h"))
-			return
-		}
 		if (in.Alert == "") == (len(in.Matchers) == 0) {
 			fail(w, http.StatusBadRequest, errors.New("give either an alert group's id or matchers"))
 			return
 		}
 		if in.Alert == "" {
+			d, err := time.ParseDuration(in.Duration)
+			if err != nil {
+				fail(w, http.StatusBadRequest, errors.New("duration is like 30m or 4h"))
+				return
+			}
 			sil, err := s.SilenceLabels(r.Context(), in.Matchers, d, who(r), in.Comment)
 			if err != nil {
 				bridgeFail(w, err)
 				return
 			}
 			writeJSON(w, http.StatusCreated, SilenceResponse{Silence: sil})
+			return
+		}
+		d, err := bridge.SilenceTime(in.Duration)
+		if err != nil {
+			bridgeFail(w, err)
 			return
 		}
 		g, err := s.Silence(r.Context(), in.Alert, d, who(r), in.Comment)
@@ -97,6 +103,9 @@ func SilenceHandler(s Silences) http.Handler {
 		out := SilenceResponse{Group: &g}
 		if g.Silence != nil {
 			out.Silence = alertmanager.Silence{ID: g.Silence.ID, EndsAt: g.Silence.Until, CreatedBy: g.Silence.By, Comment: in.Comment}
+			if g.Silence.UntilResolved {
+				out.Silence.UntilResolved = g.ID
+			}
 			if list, err := s.Silences(r.Context()); err == nil {
 				for _, x := range list {
 					if x.ID == g.Silence.ID {

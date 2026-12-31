@@ -104,26 +104,6 @@ func (b *Bridge) services(g *store.Group) []string {
 	return out
 }
 
-// link fills a URL template's {service} and {alertname}. The rule engine's runbook and dashboard
-// annotations replace the configured runbook and dashboard; another sender's do not.
-func (b *Bridge) link(tmpl string, g *store.Group) string {
-	if tmpl == "" {
-		return ""
-	}
-	cfg := b.rt().Config
-	if v := g.Annotations["runbook"]; v != "" && tmpl == cfg.Links.Runbook && fromRuleEngine(g) {
-		return v
-	}
-	if v := g.Annotations["dashboard"]; v != "" && tmpl == cfg.Links.GrafanaService && fromRuleEngine(g) {
-		return v
-	}
-	name := g.Common["alertname"]
-	if name == "" {
-		name = g.Labels["alertname"]
-	}
-	return strings.NewReplacer("{service}", b.service(g), "{alertname}", name).Replace(tmpl)
-}
-
 // fromRuleEngine reports whether g holds only the rule engine's alerts: none of them, nor the group,
 // names a sender (the router labels every other sender's alerts with it).
 func fromRuleEngine(g *store.Group) bool {
@@ -286,8 +266,9 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	}
 
 	els := b.cardFacts(ctx, g, now)
-	// What opens a page looks like a link, not like the list that acts. They are buttons all the same: the card's
-	// markdown holds no link, so that none can come from an alert's text.
+	// The list that acts has a row of its own, and under a rule what opens a page: the alert's first, then its
+	// subject's. They look like links and are buttons all the same: the card's markdown holds no link, so that none can
+	// come from an alert's text.
 	var links []map[string]any
 	if pageURL != "" {
 		links = append(links, feishu.LinkButton(b.t("Open alert"), pageURL))
@@ -295,14 +276,11 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	for _, x := range b.subjectLinks(g) {
 		links = append(links, feishu.LinkButton(x.text, x.url))
 	}
-	if u := b.link(b.d.Config.Links.Runbook, g); u != "" {
-		links = append(links, feishu.LinkButton(b.t("Open runbook"), u))
+	if list := b.handleList(g, now); list != nil {
+		els = append(els, feishu.Hr(), feishu.Row(list))
 	}
-	if u := b.link(b.d.Config.Links.GrafanaService, g); u != "" {
-		links = append(links, feishu.LinkButton(b.t("Open dashboard"), u))
-	}
-	if list := b.handleList(g, now); list != nil || len(links) > 0 {
-		els = append(els, feishu.Hr(), feishu.Row(list), feishu.Row(links...))
+	if len(links) > 0 {
+		els = append(els, feishu.Hr(), feishu.Row(links...))
 	}
 	if last := b.lastDone(g); last != "" {
 		els = append(els, feishu.Hr(), feishu.Small(last))
@@ -321,7 +299,8 @@ func (b *Bridge) handleList(g *store.Group, now time.Time) map[string]any {
 		options = append(options, [2]string{b.t("Acknowledge"), "ack"})
 	}
 	if !g.Silence.Pauses(now) {
-		options = append(options, [2]string{b.t("Silence 1 hour"), "1h"}, [2]string{b.t("Silence 4 hours"), "4h"}, [2]string{b.t("Silence 24 hours"), "24h"})
+		options = append(options, [2]string{b.t("Silence 1 hour"), "1h"}, [2]string{b.t("Silence 4 hours"), "4h"}, [2]string{b.t("Silence 24 hours"), "24h"},
+			[2]string{b.t("Silence until resolved"), resolvedWord})
 	}
 	if len(options) == 0 {
 		return nil
@@ -357,7 +336,12 @@ func (b *Bridge) cardFacts(ctx context.Context, g *store.Group, now time.Time) [
 		narrow = append(narrow, [2]string{b.t("Object"), object})
 	}
 	if s := g.Silence; firing && s.Pauses(now) {
-		narrow = append(narrow, [2]string{b.t("Silenced until"), b.t("%s by %s", b.hour(s.Until), mdEscape(cleanLine(b.d.Store.Called(s.By))))})
+		by := mdEscape(cleanLine(b.d.Store.Called(s.By)))
+		until := b.t("%s by %s", b.hour(s.Until), by)
+		if s.UntilResolved {
+			until = b.t("resolved (%s)", by)
+		}
+		narrow = append(narrow, [2]string{b.t("Silenced until"), until})
 	}
 	if by := b.d.Store.Called(raisedBy(g)); by != "" {
 		narrow = append(narrow, [2]string{b.t("Raised by"), mdEscape(by)})
@@ -486,7 +470,11 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 		}
 	}
 	if s.Pauses(now) {
-		state = append(state, b.t("Silenced until %s by %s", b.hour(s.Until), quote(cleanLine(b.d.Store.Called(s.By)))))
+		if by := quote(cleanLine(b.d.Store.Called(s.By))); s.UntilResolved {
+			state = append(state, b.t("Silenced by %s until resolved", by))
+		} else {
+			state = append(state, b.t("Silenced until %s by %s", b.hour(s.Until), by))
+		}
 	}
 	if len(state) > 0 {
 		return state
@@ -495,7 +483,11 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 	if a != nil {
 		why = b.joined(why, b.t("Token %s recorded an acknowledgement", quote(cleanLine(a.By))))
 	}
-	if s != nil {
+	switch {
+	case s == nil:
+	case s.UntilResolved:
+		why = b.joined(why, b.t("Token %s recorded a silence until resolved", quote(cleanLine(s.By))))
+	default:
 		why = b.joined(why, b.t("Token %s recorded a silence until %s", quote(cleanLine(s.By)), b.hour(s.Until)))
 	}
 	if why == "" {
@@ -542,9 +534,6 @@ func (b *Bridge) plainFiring(g *store.Group) string {
 	lines = append(lines, b.plainBody(g))
 	for _, x := range b.subjectLinks(g) {
 		lines = append(lines, chatSafe(x.text)+" "+x.url)
-	}
-	if u := cleanURL(b.link(b.d.Config.Links.Runbook, g)); u != "" {
-		lines = append(lines, u)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -596,11 +585,4 @@ func (b *Bridge) subjectLinks(g *store.Group) []subjectLink {
 		}
 	}
 	return out
-}
-
-func (b *Bridge) phoneLink(g *store.Group) (string, string) {
-	if u := b.notificationPage(g); u != "" {
-		return u, b.t("Open alert")
-	}
-	return cleanURL(b.link(b.rt().Config.Links.Runbook, g)), b.t("Open runbook")
 }

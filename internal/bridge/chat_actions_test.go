@@ -12,7 +12,7 @@ import (
 )
 
 func TestChatButtonData(t *testing.T) {
-	for _, c := range []ChatButton{{Action: "ack"}, {Action: "silence", For: time.Hour}, {Action: "silence", For: 24 * time.Hour}} {
+	for _, c := range []ChatButton{{Action: "ack"}, {Action: "silence", For: time.Hour}, {Action: "silence", For: 24 * time.Hour}, {Action: "silence", For: UntilResolved}} {
 		data := c.Data("0123456789ab", "0123456789abcdef")
 		if len(data) > 64 {
 			t.Errorf("%s is longer than Telegram's 64 bytes", data)
@@ -22,7 +22,7 @@ func TestChatButtonData(t *testing.T) {
 			t.Errorf("%s read back as %+v %v", data, p, ok)
 		}
 	}
-	for _, bad := range []string{"", "ack:g:e", "beacon:ack:g", "beacon:note:g:e", "beacon:silence:g:e", "beacon:silence:g:e:48h", "beacon:silence:g:e:-1h", "beacon:ack::e"} {
+	for _, bad := range []string{"", "ack:g:e", "beacon:ack:g", "beacon:note:g:e", "beacon:silence:g:e", "beacon:silence:g:e:48h", "beacon:silence:g:e:720h", "beacon:silence:g:e:-1h", "beacon:ack::e"} {
 		if p, ok := ParseChatData(bad); ok {
 			t.Errorf("%q read as %+v", bad, p)
 		}
@@ -45,7 +45,7 @@ func chatEnv(t *testing.T) (*env, store.Group) {
 func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 	e, g := chatEnv(t)
 	ctx := context.Background()
-	if got := e.b.ChatButtons(g.ID, g.Episode); len(got) != 4 || got[0].Action != "ack" || got[3].For != 24*time.Hour {
+	if got := e.b.ChatButtons(g.ID, g.Episode); len(got) != 5 || got[0].Action != "ack" || got[3].For != 24*time.Hour || got[4].For != UntilResolved {
 		t.Fatalf("a firing alert's buttons: %+v", got)
 	}
 	if got := e.b.ChatButtons(g.ID, "earlier"); got != nil {
@@ -77,7 +77,7 @@ func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 	if a.Refused || !a.Update || a.Text != "Acknowledged" || len(a.State) != 1 || a.State[0] != "Acknowledged by Alice at 10:00" {
 		t.Fatalf("ack: %+v", a)
 	}
-	if len(a.Buttons) != 3 || slices.ContainsFunc(a.Buttons, func(b ChatButton) bool { return b.Action == "ack" }) {
+	if len(a.Buttons) != 4 || slices.ContainsFunc(a.Buttons, func(b ChatButton) bool { return b.Action == "ack" }) {
 		t.Errorf("an acknowledged alert's buttons: %+v", a.Buttons)
 	}
 	now, _ := e.st.Group(g.ID)
@@ -125,5 +125,21 @@ func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 	a = e.b.ChatAction(ctx, ChatPress{Via: "telegram", UserID: "1001", Action: "ack", Group: g.ID, Episode: g.Episode})
 	if !a.Refused || !a.Update || len(a.Buttons) != 0 || len(a.State) != 1 || !strings.HasPrefix(a.State[0], "Resolved at") {
 		t.Errorf("resolved: %+v", a)
+	}
+}
+
+// Silenced until the alert resolves from a chat: the message and the alert chat say so, and no button that silences is
+// left.
+func TestChatActionSilencesUntilResolved(t *testing.T) {
+	e, g := chatEnv(t)
+	a := e.b.ChatAction(t.Context(), ChatPress{Via: "telegram", UserID: "1001", Action: "silence", For: UntilResolved, Group: g.ID, Episode: g.Episode})
+	if a.Refused || a.Text != "Silenced until resolved" || len(a.Buttons) != 0 || !slices.Equal(a.State, []string{"Silenced by Alice until resolved"}) {
+		t.Fatalf("%+v", a)
+	}
+	if now, _ := e.st.Group(g.ID); !now.Silence.UntilResolved || !now.Silence.Pauses(e.now) || e.am.made[0].UntilResolved != g.ID {
+		t.Errorf("silence %+v, made %+v", now.Silence, e.am.made)
+	}
+	if n := len(e.bot.texts); e.bot.texts[n-1] != `Alice silenced "git.example.com is down" until resolved via Telegram` {
+		t.Errorf("echo: %q", e.bot.texts)
 	}
 }

@@ -313,6 +313,9 @@ type Event struct {
 	Cluster  string   `json:"cluster,omitempty"`
 	Page     string   `json:"page,omitempty"`
 
+	// UntilResolved is a silence's that ends when the alert does: Until is the latest it lasts.
+	UntilResolved bool `json:"until_resolved,omitempty"`
+
 	// TargetName is what a target that is only an id is called, for whoever may know it: a vault item's name.
 	// Of a run of a saved job for the alert (kind job) it is the saved job's: By is whose rights it ran with,
 	// Rule the healing rule that ran it (none: by hand), Machines where, Result how it went (pending, running,

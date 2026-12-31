@@ -383,7 +383,7 @@ func TestShippedRulesAreKnown(t *testing.T) {
 	}
 }
 
-// What Beacon judges itself besides the monitors has its title, its service and its runbook too.
+// What Beacon judges itself besides the monitors has its title and its service too, and names no page elsewhere.
 func TestWatchedAlertsAreKnown(t *testing.T) {
 	e := newEnv(t)
 	withResources(t, e, "example.com domain 2026-10-20", "example.org domain 2026-10-04")
@@ -439,8 +439,10 @@ func TestWatchedAlertsAreKnown(t *testing.T) {
 		if want, got := say(i18n.EN, ownAlerts[a.Labels["alertname"]].service, a.Labels), a.Labels["service"]; want != got {
 			t.Errorf("%s: its service is %q, not %q", name, got, want)
 		}
-		if _, err := os.Stat("../../deploy/runbooks/" + filepath.Base(a.Annotations["runbook"])); err != nil {
-			t.Errorf("%s: its runbook: %v", name, err)
+		for key, text := range a.Annotations {
+			if key == "runbook" || strings.Contains(text, "://") {
+				t.Errorf("%s: the annotation %s: %q", name, key, text)
+			}
 		}
 	}
 }

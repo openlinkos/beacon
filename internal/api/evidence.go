@@ -88,9 +88,9 @@ func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request, who bridge
 	if !readJSON(w, r, &in) {
 		return
 	}
-	d, err := time.ParseDuration(in.Duration)
+	d, err := bridge.SilenceTime(in.Duration)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_input", "duration is like 30m or 4h")
+		s.opError(w, err)
 		return
 	}
 	g, err := s.Bridge.Silence(r.Context(), r.PathValue("id"), d, who, in.Comment)
@@ -144,8 +144,8 @@ func (s *Server) bulkAlerts(w http.ResponseWriter, r *http.Request, who bridge.A
 		results, err = s.Bridge.AckAlerts(r.Context(), in.IDs, who, in.Note)
 	case "silence":
 		var d time.Duration
-		if d, err = time.ParseDuration(in.Duration); err != nil {
-			writeError(w, http.StatusBadRequest, "bad_input", "duration is like 30m or 4h")
+		if d, err = bridge.SilenceTime(in.Duration); err != nil {
+			s.opError(w, err)
 			return
 		}
 		results, err = s.Bridge.SilenceAlerts(r.Context(), in.IDs, d, who, in.Comment)

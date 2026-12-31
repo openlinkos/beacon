@@ -268,6 +268,7 @@ const wordings: [string, string[], Say][] = [
   ['bridge: .severity', ['warning'], msg('Warning')],
   ['bridge: .severity', ['info'], msg('Info')],
   ['bridge: end_alert', ['{alert}: {text}'], v => ({ name: v.text, detail: v.alert })],
+  ['bridge: silence', ['until resolved: {text}'], (v, w) => wide(w.t('until resolved'), v.text)],
   ['bridge: silence', ['{duration}: {text}'], (v, w) => wide(lasts(v.duration, w), v.text)],
   ['bridge: expire_silence', ['replaced by {id}'], msg('replaced by a new silence')],
   ['bridge: maintenance_update', ['{monitors} from {from} to {to}: {text} ({changes})'], (v, w) => ({ name: v.text, detail: wide(v.monitors, v.from + ' – ' + v.to, parts('.window', v.changes, w)) })],

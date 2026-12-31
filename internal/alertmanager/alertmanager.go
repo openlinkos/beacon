@@ -49,4 +49,7 @@ type Silence struct {
 	Status    struct {
 		State string `json:"state"` // active, pending, expired
 	} `json:"status"`
+	// UntilResolved is Beacon's own: the id of the alert group whose end ends the silence, EndsAt being the
+	// latest it lasts. Empty for one that lasts a set time.
+	UntilResolved string `json:"untilResolved,omitempty"`
 }

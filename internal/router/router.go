@@ -839,15 +839,16 @@ func (r *Router) activeSilences(now time.Time) []store.SilenceRecord {
 }
 
 // CreateSilence silences alerts whose labels equal all of labels, from start to end, for createdBy, who is of
-// a kind (person or agent).
-func (r *Router) CreateSilence(_ context.Context, labels map[string]string, start, end time.Time, createdBy, kind, comment string) (string, error) {
-	return r.keepSilence(labels, store.SilenceRecord{StartsAt: start, EndsAt: end, CreatedBy: createdBy, Kind: kind, Comment: comment})
+// a kind (person or agent). untilResolved is the id of the alert group that ends it by ending, "" for none: the
+// bridge ends it then (ExpireSilence), and end is the latest it lasts.
+func (r *Router) CreateSilence(_ context.Context, labels map[string]string, start, end time.Time, createdBy, kind, comment, untilResolved string) (string, error) {
+	return r.keepSilence(labels, store.SilenceRecord{StartsAt: start, EndsAt: end, CreatedBy: createdBy, Kind: kind, Comment: comment, UntilResolved: untilResolved})
 }
 
 // RecordSilence records a silence that mutes nothing. It is listed and can be ended like any other, but what
 // it matches still reaches people.
-func (r *Router) RecordSilence(_ context.Context, labels map[string]string, start, end time.Time, createdBy, comment string) (string, error) {
-	return r.keepSilence(labels, store.SilenceRecord{StartsAt: start, EndsAt: end, CreatedBy: createdBy, Comment: comment, RecordOnly: true})
+func (r *Router) RecordSilence(_ context.Context, labels map[string]string, start, end time.Time, createdBy, comment, untilResolved string) (string, error) {
+	return r.keepSilence(labels, store.SilenceRecord{StartsAt: start, EndsAt: end, CreatedBy: createdBy, Comment: comment, RecordOnly: true, UntilResolved: untilResolved})
 }
 
 func (r *Router) keepSilence(labels map[string]string, s store.SilenceRecord) (string, error) {
@@ -892,7 +893,7 @@ func (r *Router) Silences(context.Context) ([]alertmanager.Silence, error) {
 	now := r.now()
 	var out []alertmanager.Silence
 	for _, s := range r.store.SilenceRecords() {
-		x := alertmanager.Silence{ID: s.ID, StartsAt: s.StartsAt, EndsAt: s.EndsAt, CreatedBy: s.CreatedBy, Comment: s.Comment}
+		x := alertmanager.Silence{ID: s.ID, StartsAt: s.StartsAt, EndsAt: s.EndsAt, CreatedBy: s.CreatedBy, Comment: s.Comment, UntilResolved: s.UntilResolved}
 		for _, m := range s.Matchers {
 			x.Matchers = append(x.Matchers, alertmanager.Matcher{Name: m.Name, Value: m.Value, IsRegex: m.IsRegex, IsEqual: m.IsEqual})
 		}

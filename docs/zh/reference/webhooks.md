@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f4129466
+sourceHash: sha256-3b553b24
 ---
 
 # Webhook
@@ -94,7 +94,6 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
   "links": {
     "alert": "https://beacon.example.com/api/v1/alerts/0cdfbada62dd",
     "mcp": "https://beacon.example.com/mcp",
-    "runbook": "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ServiceDown.md",
     "page": "https://beacon.example.com/link/…"
   },
   "hint": "This alert group fired. Get its evidence and record in one call: …",
@@ -110,7 +109,6 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `alert` | `id`、`status`、`severity`、`title`、`description`、`service`（多个时是 `services`）、共同的 `labels`、触发中的告警数 `alerts`、`raised_by`、`starts_at` 和 `resolved_at` |
 | `links.alert` | 告警的诊断信息和处理记录，需要 `status:read` 令牌。`evidence` 是同一个地址 |
 | `links.mcp` | Beacon 的 MCP 地址 |
-| `links.runbook`、`links.dashboard` | 来自设置，或规则引擎发来的告警 |
 | `links.page` | 告警页面的签名链接，不用登录 |
 | `firing_call` | 只在 `resolved` 里：触发时的那次调用，包括 `delivery`、`at`、`status` 和 `recent`（距恢复不到十分钟） |
 | `hint` | 给 Agent 的简短提示：怎样开始，或怎样收尾 |
@@ -252,7 +250,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 | `401` | 签名错误，或调用已超过 15 分钟 |
 | `503` | 已有 32 个在排队，或正在停止。Beacon 会重试 |
 
-程序可以从环境变量读取告警：`BEACON_EVENT`、`BEACON_DELIVERY`、`BEACON_HOOK`、`BEACON_RUN`、`BEACON_ALERT_ID`、`BEACON_ALERT_TITLE`、`BEACON_ALERT_SERVICE`、`BEACON_ALERT_SEVERITY`、`BEACON_ALERT_STATUS`、`BEACON_ALERT_URL`、`BEACON_EVIDENCE_URL`、`BEACON_MCP_URL` 和 `BEACON_RUNBOOK_URL`。
+程序可以从环境变量读取告警：`BEACON_EVENT`、`BEACON_DELIVERY`、`BEACON_HOOK`、`BEACON_RUN`、`BEACON_ALERT_ID`、`BEACON_ALERT_TITLE`、`BEACON_ALERT_SERVICE`、`BEACON_ALERT_SEVERITY`、`BEACON_ALERT_STATUS`、`BEACON_ALERT_URL`、`BEACON_EVIDENCE_URL` 和 `BEACON_MCP_URL`。
 
 `claude-code.sh` 和 `codex.sh` 启动的 Agent 只能用 Beacon 的工具，不能操作自己所在的电脑。这两个脚本读取下面的变量：
 

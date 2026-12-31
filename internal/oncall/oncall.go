@@ -17,7 +17,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +24,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 )
 
 const (
@@ -81,7 +79,6 @@ type Payload struct {
 		Alert    string `json:"alert"`
 		Evidence string `json:"evidence"`
 		MCP      string `json:"mcp"`
-		Runbook  string `json:"runbook"`
 	} `json:"links"`
 }
 
@@ -530,7 +527,6 @@ func Environment(p Payload) []string {
 		{"BEACON_ALERT_URL", p.Links.Alert},
 		{"BEACON_EVIDENCE_URL", p.Links.Evidence},
 		{"BEACON_MCP_URL", p.Links.MCP},
-		{"BEACON_RUNBOOK_URL", link(p.Links.Runbook)},
 		{"BEACON_RUN", run},
 	}
 	env := make([]string, 0, len(pairs))
@@ -538,19 +534,6 @@ func Environment(p Payload) []string {
 		env = append(env, kv[0]+"="+printable(kv[1]))
 	}
 	return env
-}
-
-// link is s when it is an absolute http(s) address with a host and nothing else: no spaces, control
-// characters or credentials; otherwise "". The runbook comes from the payload's links, which Beacon
-// takes from its configuration or the rule engine's alert, and a program may hand it to its agent to
-// read, so it must be a link and never text to follow.
-func link(s string) string {
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || len(s) > 2000 ||
-		strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return ""
-	}
-	return s
 }
 
 // printable drops control characters and cuts the value to a sane length for an environment variable.

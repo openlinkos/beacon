@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f0c489c3
+sourceHash: sha256-5e13b5b5
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -217,6 +217,7 @@ docker compose exec beacon beacon machine list
 | 命令 | 作用 |
 | --- | --- |
 | `beacon silence create -matchers service=shop -duration 2h -comment "new release"` | 静默带有这些标签的告警，最长 24 小时 |
+| `beacon silence create -alert ID -duration resolved -comment "new disk on its way"` | 静默一条告警，直到它恢复，最长 30 天。也可以写时长，例如 `2h`，最长 24 小时 |
 | `beacon silence list` | 列出静默 |
 | `beacon silence expire ID` | 结束静默 |
 

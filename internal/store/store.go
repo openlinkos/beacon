@@ -210,12 +210,14 @@ type Join struct {
 	Count  int       `json:"count"`
 }
 
-// Silence is the silence created for a group. Kind is who made it, as for an acknowledgement.
+// Silence is the silence created for a group. Kind is who made it, as for an acknowledgement. One
+// UntilResolved ends when the alert does, and Until is then the latest it lasts.
 type Silence struct {
-	ID    string    `json:"id"`
-	By    string    `json:"by"`
-	Until time.Time `json:"until"`
-	Kind  string    `json:"kind,omitempty"` // person, agent or unattributed; absent on older records
+	ID            string    `json:"id"`
+	By            string    `json:"by"`
+	Until         time.Time `json:"until"`
+	UntilResolved bool      `json:"until_resolved,omitempty"`
+	Kind          string    `json:"kind,omitempty"` // person, agent or unattributed; absent on older records
 }
 
 // Pauses reports whether the silence holds at now and pauses notifications to people (PausesPeople).
@@ -1007,6 +1009,9 @@ type SilenceRecord struct {
 	// of what it matches: a token's (PausesPeople), and those of maintenance no person planned. An agent's was
 	// one too until agents' silences muted, hence its name in the record.
 	RecordOnly bool `json:"byAgent,omitempty"`
+	// UntilResolved is the id of the alert group whose end ends the silence; EndsAt is then the latest it lasts.
+	// Empty for one that lasts a set time.
+	UntilResolved string `json:"untilResolved,omitempty"`
 }
 
 // Persons reports whether a person made the silence.

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -126,9 +127,11 @@ var onCards = []struct {
 	name, action, option string
 	d                    any
 	silences             bool
+	until                time.Duration // how long, where it is not an hour
 }{
 	{name: "acknowledge in the list", action: "handle", option: "ack"},
 	{name: "silence in the list", action: "handle", option: "1h", silences: true},
+	{name: "silence until resolved in the list", action: "handle", option: "resolved", silences: true, until: UntilResolved},
 	{name: "earlier: acknowledge", action: "ack"},
 	{name: "earlier: a note", action: "note"},
 	{name: "earlier: silence in a list", action: "silence", option: "1h", silences: true},
@@ -176,7 +179,7 @@ func TestEarlierFeishuCardCannotHandleNewEpisode(t *testing.T) {
 			response = feishuCardCallback(t, e.b, "om_2", next, c.option)
 			g, _ = e.st.Group(id)
 			if response.ToastKind != "success" || response.Card == nil || len(e.push.cancelled) != 1 || !g.Ack.StopsEscalation() || g.Ack.By != "Alice" ||
-				g.Silence.Pauses(e.now) != c.silences || c.silences && !g.Silence.Until.Equal(e.now.Add(time.Hour)) {
+				g.Silence.Pauses(e.now) != c.silences || c.silences && (!g.Silence.Until.Equal(e.now.Add(cmp.Or(c.until, time.Hour))) || g.Silence.UntilResolved != (c.until == UntilResolved)) {
 				t.Fatalf("current card did not handle the alert: toast=%s, paging cancellations=%d", response.ToastKind, len(e.push.cancelled))
 			}
 		})
@@ -238,7 +241,7 @@ func TestHandleList(t *testing.T) {
 	id := GroupID(hook("firing", "critical").GroupKey)
 	value := cardActionValue(t, e.fs.sends[0], "handle")
 	audits := len(e.st.AuditLog(20))
-	for _, option := range []string{"", "note", "48h", "-1h", "0s", "handle"} {
+	for _, option := range []string{"", "note", "48h", "720h", "-1h", "0s", "handle"} {
 		if r := feishuCardCallback(t, e.b, "om_1", value, option); r.ToastKind != "error" || r.Toast != "Unknown action" {
 			t.Errorf("%q: %+v", option, r)
 		}

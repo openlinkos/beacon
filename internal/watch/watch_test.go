@@ -135,7 +135,7 @@ func TestLocationGoesSilentAndComesBack(t *testing.T) {
 		"service": "probe-tokyo-1", "failure_domain": "probe-tokyo-1"}; !maps.Equal(a.Labels, want) {
 		t.Fatalf("labels %v, want %v", a.Labels, want)
 	}
-	if !strings.Contains(a.Annotations["description"], "tokyo-1 (AS64500)") || !strings.HasSuffix(a.Annotations["runbook"], "/ProbeLocationDown.md") {
+	if !strings.Contains(a.Annotations["description"], "tokyo-1 (AS64500)") || a.Annotations["runbook"] != "" {
 		t.Fatalf("annotations %v", a.Annotations)
 	}
 	e.want("tokyo-1 is down", "+"+tokyoDown)

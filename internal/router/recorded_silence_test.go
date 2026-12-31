@@ -10,7 +10,7 @@ import (
 // listed but lets what it matches through, so that people are still notified of it.
 func TestRecordedSilenceMutesNothing(t *testing.T) {
 	e := newEnv(t, base)
-	id, err := e.r.RecordSilence(context.Background(), map[string]string{"service": "git"}, e.now, e.now.Add(time.Hour), "ci", "expected")
+	id, err := e.r.RecordSilence(context.Background(), map[string]string{"service": "git"}, e.now, e.now.Add(time.Hour), "ci", "expected", "")
 	if err != nil {
 		t.Fatal(err)
 	}

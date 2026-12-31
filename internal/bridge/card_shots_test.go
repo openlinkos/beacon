@@ -27,6 +27,7 @@ func TestCardShots(t *testing.T) {
 	if e.b.lang = i18n.Lang(os.Getenv("BEACON_CARD_LANG")); e.b.lang == "" {
 		e.b.lang = i18n.ZH
 	}
+	withPages(t, e) // or the card has no button to the alert's page
 	fired, _ := e.st.Group(id)
 	at := e.now
 	long := os.Getenv("BEACON_CARD_NOTE")
@@ -51,6 +52,10 @@ func TestCardShots(t *testing.T) {
 		{"silenced-note", fired, func(g *store.Group) {
 			g.Ack, g.Notes = ack, []store.Note{note}
 			g.Silence = &store.Silence{ID: "s1", By: "Alice", Kind: "person", Until: at.Add(4 * time.Hour)}
+		}},
+		{"silenced-until-resolved", fired, func(g *store.Group) {
+			g.Ack = &store.Ack{By: "Alice", Via: "feishu", At: at, Kind: "person", Severity: "critical", Silence: "s1"}
+			g.Silence = &store.Silence{ID: "s1", By: "Alice", Kind: "person", Until: at.Add(UntilResolved), UntilResolved: true}
 		}},
 		{"healing", fired, func(g *store.Group) {
 			g.Agents = []store.AgentCall{

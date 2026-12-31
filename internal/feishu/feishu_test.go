@@ -17,7 +17,7 @@ func TestCardJSON(t *testing.T) {
 	c := NewCard(Header("git.linkos.io is down", Red, Tag("critical", "red")),
 		Markdown("**Service** git"),
 		nil, // skipped
-		Row(Select("Handle", [][2]string{{"Acknowledge", "ack"}}, map[string]any{"a": "handle", "g": "abc"}), LinkButton("Runbook", "https://example.com"), nil),
+		Row(Select("Handle", [][2]string{{"Acknowledge", "ack"}}, map[string]any{"a": "handle", "g": "abc"}), LinkButton("Open alert", "https://example.com"), nil),
 	)
 	b, err := json.Marshal(c)
 	if err != nil {

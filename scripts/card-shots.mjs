@@ -5,7 +5,7 @@
 //   node scripts/card-shots.mjs [-out DIR] [-lang zh|en] [-width 390] [-note TEXT]
 //
 // It has the bridge's own code write each card (go test -run TestCardShots ./internal/bridge), draws the parts
-// of card JSON 2.0 that Beacon uses (header, markdown, divider, list, link buttons) and has a headless Chrome
+// of card JSON 2.0 that Beacon uses (header, markdown, divider, list, buttons) and has a headless Chrome
 // or Chromium (CHROME names its binary) take one PNG per card and one of all, cards.png.
 // A drawing, not Feishu: it shows the words, their order and what wraps; the last look is the real client.
 import { execFileSync } from 'node:child_process'
@@ -47,15 +47,21 @@ const markdown = s => s.split('\n').map(line => {
   line = line.replace(/<font color='([a-z]+)'>(.*?)<\/font>/g, (_, colour, text) => `\u0000${kept.push(`<span style="color:${fonts[colour] || 'inherit'}">${esc(text)}</span>`) - 1}\u0000`)
   return esc(line).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i])
 }).join('<br>')
+const wide = el => (el.width === 'fill' ? 'display:flex' : '')
+const offers = list => `<div class="options">${list.options.map(o => esc(o.text.content)).join(' · ')}</div>`
 const element = el => {
   switch (el.tag) {
     case 'markdown': return `<div class="md${el.text_size === 'notation' ? ' small' : ''}">${markdown(el.content)}</div>`
     case 'hr': return '<hr>'
     case 'column_set':
-      if (el.flex_mode === 'none') return `<div class="fields">${el.columns.map(c => `<div>${c.elements.map(element).join('')}</div>`).join('')}</div>`
+      if (el.flex_mode === 'none') { // fields, or the list and the button, each column as wide as it says; what a list offers is drawn under them
+        const lists = el.columns.flatMap(c => c.elements).filter(e => e.tag === 'select_static')
+        const kind = el.columns[0].elements[0].tag === 'markdown' ? 'fields' : 'controls'
+        return `<div class="${kind}">${el.columns.map(c => `<div style="flex:${c.width === 'weighted' ? c.weight : 'none'}">${c.elements.map(element).join('')}</div>`).join('')}</div>${lists.map(offers).join('')}`
+      }
       return `<div class="row">${el.columns.map(c => c.elements.map(element).join('')).join('')}</div>`
-    case 'select_static': return `<span class="select">${esc(el.placeholder.content)}<i></i></span><span class="options">${el.options.map(o => esc(o.text.content)).join(' · ')}</span>`
-    case 'button': return `<span class="link">${esc(el.text.content)}</span>`
+    case 'select_static': return `<span class="select" style="${wide(el)}">${esc(el.placeholder.content)}<i></i></span>`
+    case 'button': return el.type === 'default' ? `<span class="button" style="${wide(el)}">${esc(el.text.content)}</span>` : `<span class="link">${esc(el.text.content)}</span>`
     default: return `<div class="unknown">${esc(el.tag)}</div>`
   }
 }
@@ -73,11 +79,13 @@ section{margin-bottom:20px}.name{margin:0 0 4px;font-size:12px;color:#8f959e}
 .head{padding:12px 14px;font-size:17px;line-height:1.4}.body{padding:12px 14px}
 .tag{display:inline-block;font-size:12px;line-height:18px;padding:0 5px;border-radius:4px;font-weight:400;vertical-align:1px}
 .md{overflow-wrap:anywhere}.md.small{font-size:12px;line-height:1.6}.body>.md,.fields{margin-bottom:10px}
-.fields{display:flex;gap:12px}.fields>div{flex:1;min-width:0}hr{border:0;border-top:1px solid #dee0e3;margin:12px 0}
+.fields{display:flex;gap:12px}.fields>div,.controls>div{min-width:0}hr{border:0;border-top:1px solid #dee0e3;margin:12px 0}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
-.select{display:inline-flex;align-items:center;gap:18px;border:1px solid #d0d3d6;border-radius:6px;padding:5px 10px;color:#8f959e}
+.controls{display:flex;gap:8px;align-items:center}
+.select,.button{display:inline-flex;align-items:center;box-sizing:border-box;height:36px;border:1px solid #d0d3d6;border-radius:6px;padding:0 12px;white-space:nowrap}
+.select{justify-content:space-between;gap:18px;color:#8f959e}.button{justify-content:center}
 .select i{width:7px;height:7px;border:solid #646a73;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-2px)}
-.options{font-size:12px;color:#8f959e;flex-basis:100%}.link{color:#3370ff;font-size:14px;margin-right:8px}.unknown{color:#d83931}
+.options{font-size:12px;color:#8f959e;margin-top:6px}.link{color:#3370ff;font-size:14px;margin-right:8px}.unknown{color:#d83931}
 </style>${body}`
 
 const all = []

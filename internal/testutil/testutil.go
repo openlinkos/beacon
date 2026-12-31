@@ -27,14 +27,14 @@ type AM struct {
 	Expired  []string
 }
 
-func (a *AM) RecordSilence(_ context.Context, l map[string]string, _, _ time.Time, _, _ string) (string, error) {
+func (a *AM) RecordSilence(_ context.Context, l map[string]string, _, _ time.Time, _, _, _ string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.Recorded = append(a.Recorded, l)
 	return fmt.Sprintf("recorded-%d", len(a.Recorded)), nil
 }
 
-func (a *AM) CreateSilence(_ context.Context, l map[string]string, _, _ time.Time, _, _, _ string) (string, error) {
+func (a *AM) CreateSilence(_ context.Context, l map[string]string, _, _ time.Time, _, _, _, _ string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.Created = append(a.Created, l)

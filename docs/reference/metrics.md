@@ -129,7 +129,7 @@ Beacon itself judges the monitors, the probe locations and the expiring resource
 
 ### Custom rules {#own-rules}
 
-A custom rule needs the labels `severity` (`critical`, `warning` or `info`) and `service`, and the annotation `summary`. `description`, `runbook` and `dashboard` are shown too.
+A custom rule needs the labels `severity` (`critical`, `warning` or `info`) and `service`, and the annotation `summary`. `description` is shown too.
 
 ```yaml
 groups:

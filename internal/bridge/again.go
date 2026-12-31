@@ -193,12 +193,16 @@ func (b *Bridge) HandleSilenced(ctx context.Context, w alertmanager.Webhook, by 
 		if !wasFiring || !g.Quiet {
 			return nil
 		}
+		b.endSilencesOf(ctx, &g)
 		b.describe(&g, w)
 		g.Status, g.ResolvedAt = "resolved", b.now()
 		return b.keep(g, b.outcome(g, b.now(), time.Time{}))
 	}
 	if wasFiring && !g.Quiet {
 		return nil // people were told of it before the silence
+	}
+	if !wasFiring && by.UntilResolved == id { // the alert resolved, and the silence could not be ended then
+		return b.endWithAlert(ctx, id) // the router delivers the group next, as a new one
 	}
 	var previous *store.IncidentOutcome
 	if exists && !wasFiring {
@@ -230,7 +234,7 @@ func (b *Bridge) HandleSilenced(ctx context.Context, w alertmanager.Webhook, by 
 
 // groupSilence is a silence that mutes, as a group it covers names it.
 func groupSilence(s store.SilenceRecord) *store.Silence {
-	return &store.Silence{ID: s.ID, By: s.CreatedBy, Until: s.EndsAt, Kind: cmp.Or(s.Kind, "person")}
+	return &store.Silence{ID: s.ID, By: s.CreatedBy, Until: s.EndsAt, UntilResolved: s.UntilResolved != "", Kind: cmp.Or(s.Kind, "person")}
 }
 
 // describe writes on a group what was delivered of it, and returns when the first of its firing alerts

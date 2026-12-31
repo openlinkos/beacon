@@ -96,6 +96,12 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	if !strings.Contains(response, "Silenced until 2026-11-02 11:00:00 by duty") || strings.Contains(response, "Escalation paused") {
 		t.Fatal("the response did not show the active silence")
 	}
+	if _, err := e.b.Silence(context.Background(), e.id, bridge.UntilResolved, bridge.Actor{Name: "duty", Via: "console", Key: "user:duty"}, "known outage"); err != nil {
+		t.Fatal(err)
+	}
+	if response = alertResponse(t, e.shared(path)); !strings.Contains(response, "Silenced by duty until resolved") || strings.Contains(response, "Silenced until") {
+		t.Fatal("the response did not say that the silence lasts until the alert resolves")
+	}
 	g, _ = e.st.Group(e.id)
 	g.Status, g.ResolvedAt = "resolved", e.now
 	if err := e.st.PutGroup(g); err != nil {
