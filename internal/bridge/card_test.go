@@ -35,6 +35,16 @@ func laidOut(t *testing.T, c feishu.Card) []string {
 		case "hr":
 			out = append(out, "---")
 		case "column_set":
+			if el["flex_mode"] == "none" { // fields: a label over its value
+				var fields []string
+				for _, col := range el["columns"].([]any) {
+					of := col.(map[string]any)["elements"].([]any)
+					label := strings.TrimSuffix(strings.TrimPrefix(text(of[0]), "<font color='grey'>"), "</font>")
+					fields = append(fields, label+": "+strings.ReplaceAll(text(of[1]), "\n", " / "))
+				}
+				out = append(out, strings.Join(fields, " | "))
+				continue
+			}
 			var labels []string
 			for _, col := range el["columns"].([]any) {
 				b := col.(map[string]any)["elements"].([]any)[0].(map[string]any)
@@ -56,9 +66,9 @@ func laidOut(t *testing.T, c feishu.Card) []string {
 	return out
 }
 
-// TestCardIsShort: a card is a list of lines, each with its label: what is wrong and since when, who has it and how
-// the jobs run for it went, then what to do about it. How people and agents were told, the notes and the sessions are
-// on the alert's page.
+// TestCardIsShort: a card has four parts: what is wrong, its fields (since when, who has it, what it is about, how
+// the jobs run for it went), what to do about it, and the last thing somebody did. How people and agents were told,
+// the notes before and the sessions are on the alert's page.
 func TestCardIsShort(t *testing.T) {
 	e := newEnv(t)
 	withPages(t, e)
@@ -75,24 +85,37 @@ func TestCardIsShort(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
-		title       = "git.example.com is down [Critical] "
-		started     = "**Started**: 10-30 09:58"
-		object      = "**Object**: git.example.com"
-		locations   = "**Locations**: ✅ cn-shanghai-bgp  ❌ us-los-angeles"
-		description = "**Description**: No answer from 2 locations"
-		silences    = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours]"
-		all         = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours]"
-		links       = "[Open alert] [Open runbook] [Open dashboard]"
+		title    = "git.example.com is down [Critical] "
+		what     = "No answer from 2 locations"
+		started  = "Started: 10-30 09:58 | Handler: "
+		object   = "Object: git.example.com"
+		places   = "Locations: <font color='red'>Failed</font> us-los-angeles / <font color='green'>Up</font> cn-shanghai-bgp"
+		silences = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours]"
+		all      = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours]"
+		links    = "[Open alert] [Open runbook] [Open dashboard]"
+		nobody   = "<font color='red'>Unacknowledged</font>"
 	)
-	about := []string{started, object, locations, description}
-	firing := func(colour, list string, lines ...string) []string {
-		out := append(append([]string{title + colour}, about...), lines...)
-		if out = append(out, "---"); list != "" {
+	// firing is a firing card: who has it, what stands beside the object, its list, and the last thing done.
+	firing := func(colour, handler, beside, list string, last ...string) []string {
+		out := []string{title + colour, what, started + handler, object + beside, places, "---"}
+		if list != "" {
 			out = append(out, list)
 		}
-		return append(out, links)
+		if out = append(out, links); len(last) > 0 {
+			out = append(append(out, "---"), last...)
+		}
+		return out
+	}
+	waits := func(why string) string { return "<font color='red'>Unacknowledged · " + why + "</font>" }
+	did := func(at, who, what string, text ...string) []string {
+		out := []string{"<text_tag color='neutral'>" + at + "</text_tag> **" + who + "** <font color='grey'>" + what + "</font>"}
+		for _, line := range text {
+			out = append(out, "<font color='grey'>"+line+"</font>")
+		}
+		return out
 	}
 	agentAck := store.Ack{By: "alice / claude", Via: "mcp", At: at, Kind: "agent", Severity: "critical", Note: "restarting it"}
+	agentDid := did("10:00", "alice / claude", "acknowledged", "restarting it")
 	silence := func(by, kind string, d time.Duration) *store.Silence {
 		return &store.Silence{ID: "s1", By: by, Kind: kind, Until: at.Add(d)}
 	}
@@ -103,58 +126,58 @@ func TestCardIsShort(t *testing.T) {
 		is   func(g *store.Group)
 		want []string
 	}{
-		{"nobody has it", func(*store.Group) {}, firing("red", all, "**Handling**: Unacknowledged")},
+		{"nobody has it", func(*store.Group) {}, firing("red", nobody, "", all)},
 		{"people and an agent were told, and wrote notes", func(g *store.Group) {
 			g.Buzzed, g.Pushed, g.ReceiptAt, g.Receipt = at, at, at, "rc1"
 			g.Agents = []store.AgentCall{{Hook: "claude-oncall", Kind: "webhook", Event: "firing", Status: "ok", At: at, Done: at},
 				{Hook: "flow", Kind: "github", Event: "firing", Status: "failed", At: at, Done: at}}
 			g.Notes = []store.Note{{By: "alice", Via: "api", At: at, Text: "one"}, {By: "claude", Via: "mcp", At: at, Text: "two\nlines"}}
-		}, firing("red", all, "**Handling**: Unacknowledged", "**Note**: <text_tag color='neutral'>10:00</text_tag> **claude**", "two", "lines")},
+		}, firing("red", nobody, "", all, did("10:00", "claude", "left a note", "two", "lines")...)},
 		{"a note is long, mentions and links", func(g *store.Group) {
 			g.Notes = []store.Note{{By: "<at id=all></at>", Via: "api", At: at.Add(-24 * time.Hour), Text: "*see* [this](https://evil.example) " + strings.Repeat("é", 700)}}
-		}, firing("red", all, "**Handling**: Unacknowledged", "**Note**: <text_tag color='neutral'>10-29 10:00</text_tag> **&#60;at id=all&#62;&#60;/at&#62;**",
-			"&#42;see&#42; &#91;this&#93;(https://evil.example) "+strings.Repeat("é", 600-35-1)+"…")},
+		}, firing("red", nobody, "", all, did("10-29 10:00", "&#60;at id=all&#62;&#60;/at&#62;", "left a note",
+			"&#42;see&#42; &#91;this&#93;(https://evil.example) "+strings.Repeat("é", 600-35-1)+"…")...)},
 
 		{"a person has it", func(g *store.Group) { g.Ack = &store.Ack{By: "Alice", Via: "feishu", At: at, Kind: "person"} },
-			firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00")},
-		{"an agent has it, with a note", func(g *store.Group) { g.Ack = ackOf(agentAck) },
-			firing("yellow", silences, "**Handling**: Acknowledged by alice / claude at 10:00: restarting it")},
-		{"the note is long", func(g *store.Group) {
-			g.Ack = &store.Ack{By: "Alice", At: at, Kind: "person", Note: "first line\nand " + strings.Repeat("é", 200)}
-		}, firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00: first line and "+strings.Repeat("é", 44)+"…")},
+			firing("yellow", "Alice", "", silences, did("10:00", "Alice", "acknowledged")...)},
+		{"an agent has it, with a note", func(g *store.Group) { g.Ack = ackOf(agentAck) }, firing("yellow", "alice / claude", "", silences, agentDid...)},
+		{"a note after the acknowledgement is the last thing done", func(g *store.Group) {
+			g.Ack, g.Notes = ackOf(agentAck), []store.Note{{By: "Bob", Via: "console", At: at.Add(time.Minute), Text: "thanks"}}
+		}, firing("yellow", "alice / claude", "", silences, did("10:01", "Bob", "left a note", "thanks")...)},
+		{"a note before the acknowledgement is not", func(g *store.Group) {
+			g.Ack, g.Notes = ackOf(agentAck), []store.Note{{By: "Bob", Via: "console", At: at.Add(-time.Minute), Text: "who has it?"}}
+		}, firing("yellow", "alice / claude", "", silences, agentDid...)},
 		{"since yesterday", func(g *store.Group) { g.Ack = &store.Ack{By: "Alice", At: at.Add(-12 * time.Hour), Kind: "person"} },
-			firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10-29 22:00")},
-		{"the note mentions and links", func(g *store.Group) {
+			firing("yellow", "Alice", "", silences, did("10-29 22:00", "Alice", "acknowledged")...)},
+		{"the acknowledgement's note mentions and links", func(g *store.Group) {
 			g.Ack = &store.Ack{By: "Alice", At: at, Kind: "person", Note: "<at id=all></at> *down*,\nsee [this](https://evil.example)"}
-		}, firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00: &#60;at id=all&#62;&#60;/at&#62; &#42;down&#42;, see &#91;this&#93;(https://evil.example)")},
+		}, firing("yellow", "Alice", "", silences, did("10:00", "Alice", "acknowledged", "&#60;at id=all&#62;&#60;/at&#62; &#42;down&#42;,", "see &#91;this&#93;(https://evil.example)")...)},
 
 		{"silenced, which acknowledges it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "Alice", At: at, Kind: "person", Silence: "s1"}, silence("Alice", "person", 4*time.Hour)
-		}, firing("yellow", "", "**Handling**: Silenced until 14:00 by Alice")},
+		}, firing("yellow", "Alice", " | Silenced until: 14:00 by Alice", "", did("10:00", "Alice", "acknowledged")...)},
 		{"acknowledged, and silenced by another", func(g *store.Group) { g.Ack, g.Silence = ackOf(agentAck), silence("Bob", "person", 24*time.Hour) },
-			firing("yellow", "", "**Handling**: Acknowledged by alice / claude at 10:00: restarting it · Silenced until 10-31 10:00 by Bob")},
+			firing("yellow", "alice / claude", " | Silenced until: 10-31 10:00 by Bob", "", agentDid...)},
 
 		{"a token acknowledged it", func(g *store.Group) { g.Ack = &store.Ack{By: "ci", At: at, Kind: "unattributed"} },
-			firing("red", all, "**Handling**: Unacknowledged · Token ci recorded an acknowledgement")},
+			firing("red", waits("Token ci recorded an acknowledgement"), "", all)},
 		{"a token silenced it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed", Silence: "s1"}, silence("ci", "unattributed", time.Hour)
-		}, firing("red", all, "**Handling**: Unacknowledged · Token ci recorded a silence until 11:00")},
+		}, firing("red", waits("Token ci recorded a silence until 11:00"), "", all)},
 		{"a person silenced it after a token acknowledged it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed"}, silence("Bob", "person", time.Hour)
-		}, firing("yellow", "[Handle: Acknowledge]", "**Handling**: Silenced until 11:00 by Bob")},
+		}, firing("yellow", "Unacknowledged", " | Silenced until: 11:00 by Bob", "[Handle: Acknowledge]")},
 
-		{"the silence ended", func(g *store.Group) { g.Telling = EventSilenceEnded },
-			firing("red", all, "**Handling**: Unacknowledged · Silence ended")},
-		{"the acknowledgement ended", func(g *store.Group) { g.Telling = EventAckEnded },
-			firing("red", all, "**Handling**: Unacknowledged · Acknowledgement ended")},
+		{"the silence ended", func(g *store.Group) { g.Telling = EventSilenceEnded }, firing("red", waits("Silence ended"), "", all)},
+		{"the acknowledgement ended", func(g *store.Group) { g.Telling = EventAckEnded }, firing("red", waits("Acknowledgement ended"), "", all)},
 		{"the severity rose", func(g *store.Group) {
 			g.Telling, g.Rises = EventSeverityRaised, []store.Rise{{At: at, From: "warning", To: "critical"}}
-		}, firing("red", all, "**Handling**: Unacknowledged · Severity raised from Warning to Critical")},
+		}, firing("red", waits("Severity raised from Warning to Critical"), "", all)},
 		{"another alert joined", func(g *store.Group) {
 			g.Telling, g.Joins = EventAlertAdded, []store.Join{{At: at, Alerts: []string{"*db-1* is down"}, Count: 3}}
-		}, firing("red", all, "**Handling**: Unacknowledged · New: &#42;db-1&#42; is down and 2 more")},
+		}, firing("red", waits("New: &#42;db-1&#42; is down and 2 more"), "", all)},
 		{"somebody has it since they were told again", func(g *store.Group) { g.Telling, g.Ack = EventSilenceEnded, ackOf(agentAck) },
-			firing("yellow", silences, "**Handling**: Acknowledged by alice / claude at 10:00: restarting it")},
+			firing("yellow", "alice / claude", "", silences, agentDid...)},
 
 		{"jobs ran, and one did not", func(g *store.Group) {
 			g.Agents = []store.AgentCall{
@@ -162,18 +185,17 @@ func TestCardIsShort(t *testing.T) {
 				{Hook: "r2", HookName: "Free disk", Kind: store.KindJob, JobName: "clean", Event: "firing", Status: "failed", Machines: []string{"web-1"}, Error: "exit *1*"},
 				{Hook: "r3", HookName: "Call out", Kind: "webhook", Event: "firing", Status: store.CallRefused, Reason: reasonExternal},
 			}
-		}, firing("red", all, "**Handling**: Unacknowledged",
-			"**Self-healing**: Healing rule Restart git ran job restart-git · Succeeded · web-1",
-			"**Self-healing**: Healing rule Free disk ran job clean · Failed · web-1 · exit &#42;1&#42;",
-			"**Self-healing**: Healing rule Call out did not run · The alert came from outside")},
+		}, []string{title + "red", what, started + nobody, object, places,
+			"Self-healing: Healing rule Restart git ran job restart-git · Succeeded · web-1 / Healing rule Free disk ran job clean · Failed · web-1 · exit &#42;1&#42; / " +
+				"Healing rule Call out did not run · The alert came from outside", "---", all, links}},
 
 		{"it is over", func(g *store.Group) {
 			g.Status, g.ResolvedAt, g.Telling = "resolved", at.Add(time.Minute), EventSilenceEnded
-		}, []string{"git.example.com is down [Resolved] green", "**Started**: 10-30 09:58", "**Resolved**: 10-30 10:01 (after 3 min)", object, "---", links}},
+		}, []string{"git.example.com is down [Resolved] green", "Started: 10-30 09:58 | Resolved at: 10:01 (after 3 min)", object, "---", links}},
 		{"it is over, and an agent had it", func(g *store.Group) {
 			g.Status, g.StartsAt, g.ResolvedAt, g.Ack = "resolved", at.Add(-27*24*time.Hour-5*time.Hour), at, ackOf(agentAck)
-		}, []string{"git.example.com is down [Resolved] green", "**Started**: 10-03 05:00", "**Resolved**: 10-30 10:00 (after 27 d)", object,
-			"**Handling**: Acknowledged by alice / claude at 10:00: restarting it", "---", links}},
+		}, append([]string{"git.example.com is down [Resolved] green", "Started: 10-03 05:00 | Resolved at: 10:00 (after 27 d)",
+			"Handler: alice / claude | " + object, "---", links, "---"}, agentDid...)},
 	} {
 		g := fired
 		x.is(&g)
@@ -190,9 +212,8 @@ func TestCardOfSeveral(t *testing.T) {
 	for i := range 12 {
 		g.Alerts = append(g.Alerts, store.Alert{Status: "firing", Labels: map[string]string{"service": fmt.Sprintf("shop_%02d", i)}})
 	}
-	want := []string{"PathSlow [Warning] orange", "**Started**: 10-30 10:00",
-		"**Object**: shop&#95;00, shop&#95;01, shop&#95;02, shop&#95;03, shop&#95;04, shop&#95;05, shop&#95;06, shop&#95;07, shop&#95;08, shop&#95;09 and 2 more",
-		"**Alerts**: 12 firing", "**Handling**: Unacknowledged"}
+	want := []string{"PathSlow [Warning] orange", "Started: 10-30 10:00 | Handler: <font color='red'>Unacknowledged</font>",
+		"Object: shop&#95;00, shop&#95;01, shop&#95;02, shop&#95;03, shop&#95;04, shop&#95;05, shop&#95;06, shop&#95;07, shop&#95;08, shop&#95;09 and 2 more | Alerts: 12 firing"}
 	if got := laidOut(t, e.b.card(t.Context(), &g)); len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Errorf("%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

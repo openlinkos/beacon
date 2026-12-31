@@ -91,7 +91,7 @@ func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 	if len(log) != 1 || log[0].Actor != "Alice" || log[0].Via != "telegram" || log[0].Action != "ack" || log[0].Target != g.ID {
 		t.Errorf("audit: %+v", log)
 	}
-	if len(e.fs.patches) != patches+1 || !strings.Contains(cardText(e.fs.patches[len(e.fs.patches)-1]), "Acknowledged by Alice at 10:00") {
+	if len(e.fs.patches) != patches+1 || !strings.Contains(cardText(e.fs.patches[len(e.fs.patches)-1]), "**Alice**") {
 		t.Errorf("the Feishu card shows the acknowledgement: %d patches", len(e.fs.patches)-patches)
 	}
 	if n := len(e.bot.texts); n == 0 || e.bot.texts[n-1] != `Alice acknowledged "git.example.com is down" via Telegram` {

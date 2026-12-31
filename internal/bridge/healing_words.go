@@ -59,7 +59,7 @@ func (b *Bridge) healingLines(g *store.Group) []string {
 	for _, c := range g.Agents {
 		if onCard(c) {
 			title, detail := JobRunWords(b.rt().Lang, c.Called(), b.d.Store.Called(c.By), c.JobName, c.Status, c.Machines, c.Reason, cleanLine(c.Error))
-			out = append(out, b.t("**Self-healing**: %s", mdEscape(title+" · "+detail)))
+			out = append(out, mdEscape(title+" · "+detail))
 		}
 	}
 	return out

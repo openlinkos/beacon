@@ -54,6 +54,22 @@ func Tag(text, color string) map[string]any {
 // Markdown is a block of card markdown (lark_md).
 func Markdown(s string) map[string]any { return map[string]any{"tag": "markdown", "content": s} }
 
+// Small is a block of card markdown in the small size, for what is read after the rest.
+func Small(s string) map[string]any {
+	return map[string]any{"tag": "markdown", "content": s, "text_size": "notation"}
+}
+
+// Fields lays fields side by side in columns of one width, each a small grey label over its value. Both are card
+// markdown: the caller escapes what comes from outside.
+func Fields(fields ...[2]string) map[string]any {
+	cols := make([]any, len(fields))
+	for i, f := range fields {
+		cols[i] = map[string]any{"tag": "column", "width": "weighted", "weight": 1, "vertical_spacing": "2px",
+			"elements": []any{Small("<font color='grey'>" + f[0] + "</font>"), Markdown(f[1])}}
+	}
+	return map[string]any{"tag": "column_set", "flex_mode": "none", "horizontal_spacing": "12px", "columns": cols}
+}
+
 // Hr is a divider.
 func Hr() map[string]any { return map[string]any{"tag": "hr"} }
 

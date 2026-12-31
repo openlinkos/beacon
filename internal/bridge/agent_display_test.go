@@ -53,7 +53,7 @@ func TestAgentDisplayNameOnAlerts(t *testing.T) {
 	if _, err := e.b.AddNote(ctx, id, agent, "The disk is full."); err != nil {
 		t.Fatal(err)
 	}
-	if card := e.cardOf(t, id); !strings.Contains(card, "Acknowledged by alice / Night watch at") || strings.Contains(card, "ops-bot") {
+	if card := e.cardOf(t, id); !strings.Contains(card, "**alice / Night watch**") || strings.Contains(card, "ops-bot") {
 		t.Errorf("the card: %s", card)
 	}
 	g, _ := e.st.Group(id)
@@ -67,7 +67,7 @@ func TestAgentDisplayNameOnAlerts(t *testing.T) {
 	if _, err := e.st.UpdateAgent("ops-bot", func(a *store.Agent) error { a.DisplayName = "Day watch"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if card := e.cardOf(t, id); !strings.Contains(card, "Acknowledged by alice / Day watch at") || strings.Contains(card, "Night watch") {
+	if card := e.cardOf(t, id); !strings.Contains(card, "**alice / Day watch**") || strings.Contains(card, "Night watch") {
 		t.Errorf("the card after a new name: %s", card)
 	}
 	if again, err := e.b.AckWith(ctx, id, agent, "", AckOptions{TakeOver: true}); err != nil || again.Ack.From != "" {
@@ -106,7 +106,7 @@ func TestAgentDisplayNameIsText(t *testing.T) {
 	if len(raw) != 1 || !strings.Contains(raw[0], name) {
 		t.Fatalf("who has it: %q", raw)
 	}
-	said := e.b.handling(&g, e.now, mdEscape)[0]
+	said := e.b.handler(&g, e.now)
 	quoted, err := json.Marshal(said) // as the card's JSON has it
 	if err != nil {
 		t.Fatal(err)
