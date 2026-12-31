@@ -297,6 +297,9 @@ func (b *Bridge) wordsOf(l i18n.Lang, alert string, f ownFacts) (title, todo str
 	if own.words != nil {
 		return own.words(b, l, f)
 	}
+	if by := f.values["by"]; strings.HasPrefix(by, "cli:") { // as records name whoever used beacon on the host
+		f.values = with(f.values, "by", i18n.T(l, "the command line on the server"))
+	}
 	return say(l, own.title, f.values), say(l, own.todo, f.values)
 }
 

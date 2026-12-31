@@ -4,6 +4,15 @@
 
 ## 0.3.0
 
+### rc.79 (2026-12-31)
+
+#### Fixed
+
+- A Feishu alert card shows the alert's last note again, with its time marked and its author in bold, and is drawn again when a note is added. The alert's page has the earlier notes.
+- The card names an agent by its display name in the title and the description as well.
+- The card of a firing alert gives the time it started without the time passed since, which stayed as it was when the card was drawn.
+- The alert about an owner role given with `beacon` on the host says it was given by the command line on the server.
+
 ### rc.78 (2026-12-31)
 
 #### New

@@ -118,3 +118,27 @@ func TestAgentDisplayNameIsText(t *testing.T) {
 		t.Errorf("in the chat: %s", chat)
 	}
 }
+
+// TestOwnerGivenCardNamesTheAgentAndTheGiver: the card of an owner role given on the host calls the agent by its
+// display name, shows the last note under whose it is, and does not show how records name the host's command line.
+func TestOwnerGivenCardNamesTheAgentAndTheGiver(t *testing.T) {
+	e, _ := displayed(t, "Ops Bot")
+	g := store.Group{ID: "own", Status: "firing", Severity: "warning", StartsAt: e.now,
+		Labels:      map[string]string{"alertname": "OwnerRoleGiven", "service": "beacon"},
+		Common:      map[string]string{"alertname": "OwnerRoleGiven", "service": "beacon"},
+		Annotations: map[string]string{"summary": "alice / ops-bot was given the owner role"},
+		Alerts: []store.Alert{{Fingerprint: "o1", Status: "firing", Annotations: map[string]string{"summary": "alice / ops-bot was given the owner role"},
+			Labels: map[string]string{"alertname": "OwnerRoleGiven", "service": "beacon", "kind": "agent", "name": "alice / ops-bot", "by": "cli:nonroot"}}},
+		Notes: []store.Note{{By: "alice / ops-bot", Via: "mcp", At: e.now, Text: "meant"}}}
+	text := cardText(e.b.card(context.Background(), &g))
+	for _, want := range []string{"alice / Ops Bot was given the owner role", "Given by the command line on the server", "**alice / Ops Bot**"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the card lacks %q:\n%s", want, text)
+		}
+	}
+	for _, not := range []string{"cli:nonroot", "ops-bot"} {
+		if strings.Contains(strings.ReplaceAll(text, "agents/ops-bot", ""), not) {
+			t.Errorf("the card has %q:\n%s", not, text)
+		}
+	}
+}

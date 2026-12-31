@@ -196,6 +196,9 @@ func cardHash(g *store.Group) string {
 		sil = g.Silence.ID
 	}
 	parts = append(parts, g.Status, ack, sil)
+	if n := len(g.Notes); n > 0 { // the card shows the last note
+		parts = append(parts, "note:"+g.Notes[n-1].By+g.Notes[n-1].At.String())
+	}
 	for _, c := range g.Agents {
 		if onCard(c) {
 			parts = append(parts, c.Hook+":"+c.Event+":"+c.Status)
@@ -248,8 +251,8 @@ func (b *Bridge) withLocations(ctx context.Context, id string) context.Context {
 }
 
 // card renders the group's card: what is wrong and since when, who has it and how the jobs run for it went, each on
-// a line with its label, and what to do about it. How people and agents were told of it, its notes and the sessions
-// of its agent runs are on the alert's page, one press away.
+// a line with its label, its last note, and what to do about it. How people and agents were told of it, the notes
+// before and the sessions of its agent runs are on the alert's page, one press away.
 func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	// The link is signed whenever a card is drawn, and cardHash leaves it out: a card is never drawn for its link.
 	pageURL := b.incidentPage(g)
@@ -292,7 +295,7 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	if list := b.handleList(g, now); list != nil || len(links) > 0 {
 		els = append(els, feishu.Hr(), feishu.Row(list), feishu.Row(links...))
 	}
-	return feishu.NewCard(feishu.Header(b.title(g), colour, tag), els...)
+	return feishu.NewCard(feishu.Header(b.d.Store.CalledIn(b.title(g)), colour, tag), els...)
 }
 
 // handleList offers in one list what is left to do about a firing group: acknowledge it while nobody has it, and
@@ -349,7 +352,7 @@ func (b *Bridge) cardLines(ctx context.Context, g *store.Group, now time.Time) [
 			out = append(out, b.t("**Locations**: %s", loc))
 		}
 		if d := b.descriptionIn("", g); d != "" { // of the failure, so not once it is over
-			out = append(out, b.t("**Description**: %s", mdEscape(clean(d, maxLong, true))))
+			out = append(out, b.t("**Description**: %s", mdEscape(clean(b.d.Store.CalledIn(d), maxLong, true))))
 		}
 	}
 	if firing || g.Ack.StopsEscalation() {
@@ -359,12 +362,27 @@ func (b *Bridge) cardLines(ctx context.Context, g *store.Group, now time.Time) [
 		}
 		out = append(out, b.t("**Handling**: %s", state))
 	}
-	return append(out, b.healingLines(g)...)
+	return append(append(out, b.healingLines(g)...), b.noteLines(g)...)
 }
 
-// startedLine says when a firing group began, and how long ago.
+// noteLines are the last note on a card: when and whose on one line, the time on a ground of its own so that the
+// eye finds it, and under it what the note says. The alert's page has the notes before it, and what is cut here.
+func (b *Bridge) noteLines(g *store.Group) []string {
+	if len(g.Notes) == 0 {
+		return nil
+	}
+	n := g.Notes[len(g.Notes)-1]
+	at := "<text_tag color='neutral'>" + b.hour(n.At) + "</text_tag>"
+	return []string{
+		b.t("**Note**: %s", at+" **"+mdEscape(cleanLine(b.d.Store.Called(n.By)))+"**"),
+		mdEscape(clean(n.Text, maxNoteShown, true)),
+	}
+}
+
+// startedLine says when a firing group began. Not how long ago: a card is drawn again only when something
+// happens to its alert, and would go on saying "a minute ago".
 func (b *Bridge) startedLine(g *store.Group) string {
-	return b.t("**Started**: %s (%s ago)", b.clock(g.StartsAt), b.lasted(b.now().Sub(g.StartsAt)))
+	return b.t("**Started**: %s", b.clock(g.StartsAt))
 }
 
 // object is what a group is about, for a card: its service, or the first of its several.

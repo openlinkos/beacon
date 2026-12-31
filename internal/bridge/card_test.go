@@ -76,7 +76,7 @@ func TestCardIsShort(t *testing.T) {
 	}
 	const (
 		title       = "git.example.com is down [Critical] "
-		started     = "**Started**: 10-30 09:58 (2 min ago)"
+		started     = "**Started**: 10-30 09:58"
 		object      = "**Object**: git.example.com"
 		locations   = "**Locations**: ✅ cn-shanghai-bgp  ❌ us-los-angeles"
 		description = "**Description**: No answer from 2 locations"
@@ -109,7 +109,11 @@ func TestCardIsShort(t *testing.T) {
 			g.Agents = []store.AgentCall{{Hook: "claude-oncall", Kind: "webhook", Event: "firing", Status: "ok", At: at, Done: at},
 				{Hook: "flow", Kind: "github", Event: "firing", Status: "failed", At: at, Done: at}}
 			g.Notes = []store.Note{{By: "alice", Via: "api", At: at, Text: "one"}, {By: "claude", Via: "mcp", At: at, Text: "two\nlines"}}
-		}, firing("red", all, "**Handling**: Unacknowledged")},
+		}, firing("red", all, "**Handling**: Unacknowledged", "**Note**: <text_tag color='neutral'>10:00</text_tag> **claude**", "two", "lines")},
+		{"a note is long, mentions and links", func(g *store.Group) {
+			g.Notes = []store.Note{{By: "<at id=all></at>", Via: "api", At: at.Add(-24 * time.Hour), Text: "*see* [this](https://evil.example) " + strings.Repeat("é", 700)}}
+		}, firing("red", all, "**Handling**: Unacknowledged", "**Note**: <text_tag color='neutral'>10-29 10:00</text_tag> **&#60;at id=all&#62;&#60;/at&#62;**",
+			"&#42;see&#42; &#91;this&#93;(https://evil.example) "+strings.Repeat("é", 600-35-1)+"…")},
 
 		{"a person has it", func(g *store.Group) { g.Ack = &store.Ack{By: "Alice", Via: "feishu", At: at, Kind: "person"} },
 			firing("yellow", silences, "**Handling**: Acknowledged by Alice at 10:00")},
@@ -186,7 +190,7 @@ func TestCardOfSeveral(t *testing.T) {
 	for i := range 12 {
 		g.Alerts = append(g.Alerts, store.Alert{Status: "firing", Labels: map[string]string{"service": fmt.Sprintf("shop_%02d", i)}})
 	}
-	want := []string{"PathSlow [Warning] orange", "**Started**: 10-30 10:00 (under a minute ago)",
+	want := []string{"PathSlow [Warning] orange", "**Started**: 10-30 10:00",
 		"**Object**: shop&#95;00, shop&#95;01, shop&#95;02, shop&#95;03, shop&#95;04, shop&#95;05, shop&#95;06, shop&#95;07, shop&#95;08, shop&#95;09 and 2 more",
 		"**Alerts**: 12 firing", "**Handling**: Unacknowledged"}
 	if got := laidOut(t, e.b.card(t.Context(), &g)); len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
@@ -194,7 +198,7 @@ func TestCardOfSeveral(t *testing.T) {
 	}
 }
 
-// TestCardHash: a card is behind when who has the alert or how a job went changed, not for what it leaves to the
+// TestCardHash: a card is behind when who has the alert, how a job went or its last note changed, not for what it leaves to the
 // alert's page.
 func TestCardHash(t *testing.T) {
 	at := time.Date(2026, 10, 30, 2, 0, 0, 0, time.UTC)
@@ -209,13 +213,13 @@ func TestCardHash(t *testing.T) {
 		"an acknowledgement": func(g *store.Group) { g.Ack = &store.Ack{By: "Alice", At: at} },
 		"a silence":          func(g *store.Group) { g.Silence = &store.Silence{ID: "s1", By: "Alice", Until: at} },
 		"a job's outcome":    func(g *store.Group) { g.Agents[0].Status = "ok" },
+		"a note":             func(g *store.Group) { g.Notes = []store.Note{{By: "alice", At: at, Text: "looking"}} },
 	} {
 		if of(change) == was {
 			t.Errorf("%s leaves the card as it is", what)
 		}
 	}
 	for what, change := range map[string]func(*store.Group){
-		"a note":            func(g *store.Group) { g.Notes = []store.Note{{By: "alice", At: at, Text: "looking"}} },
 		"a callback's call": func(g *store.Group) { g.Agents[1].Status = "ok" },
 	} {
 		if of(change) != was {
