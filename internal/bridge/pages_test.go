@@ -71,7 +71,7 @@ func TestPageLinks(t *testing.T) {
 	g, _ := e.st.Group(id)
 	c := cardText(e.b.card(ctx, &g))
 	incident := link.IncidentPath(id, g.Episode)
-	if !strings.Contains(c, `"default_url":"https://beacon.example.com`+incident+`?s=`) || !strings.Contains(c, `"content":"View details"`) {
+	if !strings.Contains(c, `"default_url":"https://beacon.example.com`+incident+`?s=`) || !strings.Contains(c, `"content":"Open alert"`) {
 		t.Errorf("the card lacks the button to the alert's page: %s", c)
 	}
 
@@ -157,7 +157,7 @@ func TestResolvedCardLink(t *testing.T) {
 		t.Errorf("without signed links: %q, %q", got, text)
 	}
 	e.b.d.Pages, e.b.d.Config.PublicURL = &link.Pages{Signer: s}, ""
-	if c := cardText(e.b.card(t.Context(), &g)); strings.Contains(c, "View details") {
+	if c := cardText(e.b.card(t.Context(), &g)); strings.Contains(c, "Open alert") {
 		t.Errorf("a link without a public address: %s", c)
 	}
 }
@@ -169,7 +169,7 @@ func openAlert(t *testing.T, c feishu.Card) string {
 		columns, _ := x.(map[string]any)["columns"].([]any)
 		for _, col := range columns {
 			b := col.(map[string]any)["elements"].([]any)[0].(map[string]any)
-			if text, _ := b["text"].(map[string]any); text["content"] == "View details" {
+			if text, _ := b["text"].(map[string]any); text["content"] == "Open alert" {
 				return b["behaviors"].([]any)[0].(map[string]any)["default_url"].(string)
 			}
 		}

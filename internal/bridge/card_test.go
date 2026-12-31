@@ -88,22 +88,21 @@ func TestCardIsShort(t *testing.T) {
 	const (
 		title    = "git.example.com is down [Critical] "
 		what     = "No answer from 2 locations"
-		details  = "[View details]"
 		started  = "Started: 10-30 09:58 | Handler: "
 		object   = "Object: git.example.com"
 		places   = "Locations: <font color='red'>Failed</font> us-los-angeles / <font color='green'>Up</font> cn-shanghai-bgp"
 		silences = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours, Silence until resolved]"
 		all      = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours, Silence until resolved]"
-		links    = "[Open runbook] [Open dashboard]"
+		links    = "[Open alert] [Open runbook] [Open dashboard]"
 		nobody   = "<font color='red'>Unacknowledged</font>"
 	)
 	// firing is a firing card: who has it, what stands beside the object, its list, and the last thing done.
 	firing := func(colour, handler, beside, list string, last ...string) []string {
-		out := []string{title + colour, what, started + handler, object + beside, places, "---"}
+		out := []string{title + colour, what, started + handler, object + beside, places}
 		if list != "" {
-			list += " "
+			out = append(out, "---", list)
 		}
-		if out = append(out, list+details, links); len(last) > 0 {
+		if out = append(out, "---", links); len(last) > 0 {
 			out = append(append(out, "---"), last...)
 		}
 		return out
@@ -200,15 +199,15 @@ func TestCardIsShort(t *testing.T) {
 			}
 		}, []string{title + "red", what, started + nobody, object, places,
 			"Self-healing: Healing rule Restart git ran job restart-git · Succeeded · web-1 / Healing rule Free disk ran job clean · Failed · web-1 · exit &#42;1&#42; / " +
-				"Healing rule Call out did not run · The alert came from outside", "---", all + " " + details, links}},
+				"Healing rule Call out did not run · The alert came from outside", "---", all, "---", links}},
 
 		{"it is over", func(g *store.Group) {
 			g.Status, g.ResolvedAt, g.Telling = "resolved", at.Add(time.Minute), EventSilenceEnded
-		}, []string{"git.example.com is down [Resolved] green", "Started: 10-30 09:58 | Resolved at: 10:01 (after 3 min)", object, "---", details, links}},
+		}, []string{"git.example.com is down [Resolved] green", "Started: 10-30 09:58 | Resolved at: 10:01 (after 3 min)", object, "---", links}},
 		{"it is over, and an agent had it", func(g *store.Group) {
 			g.Status, g.StartsAt, g.ResolvedAt, g.Ack = "resolved", at.Add(-27*24*time.Hour-5*time.Hour), at, ackOf(agentAck)
 		}, append([]string{"git.example.com is down [Resolved] green", "Started: 10-03 05:00 | Resolved at: 10:00 (after 27 d)",
-			"Handler: alice / claude | " + object, "---", details, links, "---"}, agentDid...)},
+			"Handler: alice / claude | " + object, "---", links, "---"}, agentDid...)},
 	} {
 		g := fired
 		x.is(&g)

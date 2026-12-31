@@ -1,7 +1,5 @@
 package feishu
 
-import "slices"
-
 // Builders for card JSON 2.0 elements. They return plain maps, so a card can be inspected in tests and
 // sent as JSON.
 
@@ -75,15 +73,6 @@ func Fields(fields ...[2]string) map[string]any {
 // Hr is a divider.
 func Hr() map[string]any { return map[string]any{"tag": "hr"} }
 
-// PageButton opens url, and has a frame, to stand beside a Select (Controls). Its size, the default, is 32 px high,
-// 36 on a phone; a list has no size to set.
-func PageButton(label, url string) map[string]any {
-	return map[string]any{
-		"tag": "button", "text": Text(label), "type": "default", "size": "medium", "width": "default",
-		"behaviors": []any{map[string]any{"type": "open_url", "default_url": url}},
-	}
-}
-
 // LinkButton opens url. It has no frame and a link's colour, to stand apart from what acts.
 func LinkButton(label, url string) map[string]any {
 	return map[string]any{
@@ -103,24 +92,6 @@ func Select(placeholder string, options [][2]string, value map[string]any) map[s
 		"tag": "select_static", "placeholder": Text(placeholder), "options": opts, "width": "default",
 		"behaviors": []any{map[string]any{"type": "callback", "value": value}},
 	}
-}
-
-// Controls lays a list and buttons out on one row that never wraps, each filling the same share of its width; one
-// alone is as wide as its label needs.
-func Controls(elements ...map[string]any) map[string]any {
-	elements = slices.DeleteFunc(elements, func(e map[string]any) bool { return e == nil })
-	if len(elements) == 0 {
-		return nil
-	}
-	cols := make([]any, len(elements))
-	for i, e := range elements {
-		col := map[string]any{"tag": "column", "width": "auto", "vertical_align": "center", "elements": []any{e}}
-		if len(elements) > 1 {
-			col["width"], col["weight"], e["width"] = "weighted", 1, "fill"
-		}
-		cols[i] = col
-	}
-	return map[string]any{"tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px", "columns": cols}
 }
 
 // Row lays elements out side by side, each as wide as it needs. Where the card is narrow, as on a phone, those that

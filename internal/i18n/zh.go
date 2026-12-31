@@ -96,7 +96,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Dashboard":                             "面板",
 	"Acknowledge":                           "认领",
 	"Handle":                                "处理",
-	"View details":                          "查看详情",
 	"Silence 1 hour":                        "静默 1 小时",
 	"Silence 4 hours":                       "静默 4 小时",
 	"Silence 24 hours":                      "静默 24 小时",
