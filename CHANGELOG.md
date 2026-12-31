@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### New
+
+- On a Feishu alert card, **View details** is a button of the same width beside the **Handle** list and opens the alert's page. It replaces the link **Open alert**, and the other links have a row of their own.
+
 ## 0.3.0
 
 ### rc.81 (2026-12-31)

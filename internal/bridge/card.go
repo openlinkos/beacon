@@ -286,12 +286,14 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	}
 
 	els := b.cardFacts(ctx, g, now)
-	// What opens a page looks like a link, not like the list that acts. They are buttons all the same: the card's
-	// markdown holds no link, so that none can come from an alert's text.
-	var links []map[string]any
+	// The alert's page stands beside the list that acts; what opens another page looks like a link, on a row of its
+	// own. Those are buttons all the same: the card's markdown holds no link, so that none can come from an alert's
+	// text.
+	var details map[string]any
 	if pageURL != "" {
-		links = append(links, feishu.LinkButton(b.t("Open alert"), pageURL))
+		details = feishu.PageButton(b.t("View details"), pageURL)
 	}
+	var links []map[string]any
 	for _, x := range b.subjectLinks(g) {
 		links = append(links, feishu.LinkButton(x.text, x.url))
 	}
@@ -301,8 +303,8 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	if u := b.link(b.d.Config.Links.GrafanaService, g); u != "" {
 		links = append(links, feishu.LinkButton(b.t("Open dashboard"), u))
 	}
-	if list := b.handleList(g, now); list != nil || len(links) > 0 {
-		els = append(els, feishu.Hr(), feishu.Row(list), feishu.Row(links...))
+	if list := b.handleList(g, now); list != nil || details != nil || len(links) > 0 {
+		els = append(els, feishu.Hr(), feishu.Controls(list, details), feishu.Row(links...))
 	}
 	if last := b.lastDone(g); last != "" {
 		els = append(els, feishu.Hr(), feishu.Small(last))

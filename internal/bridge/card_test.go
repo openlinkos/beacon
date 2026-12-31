@@ -12,7 +12,7 @@ import (
 )
 
 // laidOut is a card as people read it: its title with the tag and the colour of the header, the lines of its text,
-// "---" for a rule, and in brackets a row's links and its list with what there is to choose.
+// "---" for a rule, and in brackets a row's links, or its list with what there is to choose and the button beside it.
 func laidOut(t *testing.T, c feishu.Card) []string {
 	t.Helper()
 	text := func(x any) string { return x.(map[string]any)["content"].(string) }
@@ -35,7 +35,8 @@ func laidOut(t *testing.T, c feishu.Card) []string {
 		case "hr":
 			out = append(out, "---")
 		case "column_set":
-			if el["flex_mode"] == "none" { // fields: a label over its value
+			first := el["columns"].([]any)[0].(map[string]any)["elements"].([]any)[0].(map[string]any)
+			if first["tag"] == "markdown" { // fields: a label over its value
 				var fields []string
 				for _, col := range el["columns"].([]any) {
 					of := col.(map[string]any)["elements"].([]any)
@@ -87,21 +88,22 @@ func TestCardIsShort(t *testing.T) {
 	const (
 		title    = "git.example.com is down [Critical] "
 		what     = "No answer from 2 locations"
+		details  = "[View details]"
 		started  = "Started: 10-30 09:58 | Handler: "
 		object   = "Object: git.example.com"
 		places   = "Locations: <font color='red'>Failed</font> us-los-angeles / <font color='green'>Up</font> cn-shanghai-bgp"
 		silences = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours]"
 		all      = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours]"
-		links    = "[Open alert] [Open runbook] [Open dashboard]"
+		links    = "[Open runbook] [Open dashboard]"
 		nobody   = "<font color='red'>Unacknowledged</font>"
 	)
 	// firing is a firing card: who has it, what stands beside the object, its list, and the last thing done.
 	firing := func(colour, handler, beside, list string, last ...string) []string {
 		out := []string{title + colour, what, started + handler, object + beside, places, "---"}
 		if list != "" {
-			out = append(out, list)
+			list += " "
 		}
-		if out = append(out, links); len(last) > 0 {
+		if out = append(out, list+details, links); len(last) > 0 {
 			out = append(append(out, "---"), last...)
 		}
 		return out
@@ -187,15 +189,15 @@ func TestCardIsShort(t *testing.T) {
 			}
 		}, []string{title + "red", what, started + nobody, object, places,
 			"Self-healing: Healing rule Restart git ran job restart-git · Succeeded · web-1 / Healing rule Free disk ran job clean · Failed · web-1 · exit &#42;1&#42; / " +
-				"Healing rule Call out did not run · The alert came from outside", "---", all, links}},
+				"Healing rule Call out did not run · The alert came from outside", "---", all + " " + details, links}},
 
 		{"it is over", func(g *store.Group) {
 			g.Status, g.ResolvedAt, g.Telling = "resolved", at.Add(time.Minute), EventSilenceEnded
-		}, []string{"git.example.com is down [Resolved] green", "Started: 10-30 09:58 | Resolved at: 10:01 (after 3 min)", object, "---", links}},
+		}, []string{"git.example.com is down [Resolved] green", "Started: 10-30 09:58 | Resolved at: 10:01 (after 3 min)", object, "---", details, links}},
 		{"it is over, and an agent had it", func(g *store.Group) {
 			g.Status, g.StartsAt, g.ResolvedAt, g.Ack = "resolved", at.Add(-27*24*time.Hour-5*time.Hour), at, ackOf(agentAck)
 		}, append([]string{"git.example.com is down [Resolved] green", "Started: 10-03 05:00 | Resolved at: 10:00 (after 27 d)",
-			"Handler: alice / claude | " + object, "---", links, "---"}, agentDid...)},
+			"Handler: alice / claude | " + object, "---", details, links, "---"}, agentDid...)},
 	} {
 		g := fired
 		x.is(&g)

@@ -27,6 +27,7 @@ func TestCardShots(t *testing.T) {
 	if e.b.lang = i18n.Lang(os.Getenv("BEACON_CARD_LANG")); e.b.lang == "" {
 		e.b.lang = i18n.ZH
 	}
+	withPages(t, e) // or the card has no button to the alert's page
 	fired, _ := e.st.Group(id)
 	at := e.now
 	long := os.Getenv("BEACON_CARD_NOTE")
