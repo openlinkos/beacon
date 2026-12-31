@@ -797,8 +797,6 @@ components:
           enum: [pending, confirmed, expired, unconfirmed]
           description: The cancellation of the current incident's latest accepted emergency. Confirmed means Pushover accepted the request to stop repeated pages. Unconfirmed means Beacon could not verify the original delivery route.
         machines: {type: array, items: {type: string}, description: "In a list: the enrolled machines its alerts are about, of those the reader reaches"}
-        runbook: {type: string, format: uri}
-        dashboard: {type: string, format: uri}
         notes: {type: array, items: {$ref: "#/components/schemas/Note"}}
         agents: {type: array, items: {$ref: "#/components/schemas/AgentCall"}, description: "What the healing rules did and the jobs run by hand from the alert, and how that went"}
         page: {type: string, format: uri, description: "The alert's page for people (its record, the sessions of the agents it called, each with its replay): a signed link that needs no token, valid for pages.link_ttl; set when public_url is"}
@@ -1248,8 +1246,6 @@ components:
             alert: {type: string}
             evidence: {type: string}
             mcp: {type: string}
-            runbook: {type: string}
-            dashboard: {type: string}
             page: {type: string, format: uri, description: "The alert's page for people: a signed link that needs no token"}
     AlertEvent:
       type: object
@@ -5320,7 +5316,7 @@ paths:
       description: >-
         Scope: config:write or accounts:write. The sections are general (public_url, Beacon's public address; gateway.public_url for machines where it is another; trusted_proxies, where
         docker stands for the networks of Beacon's own container,
-        language, time zone, branding, links, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
+        language, time zone, branding, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
         of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
         rule engine's Watchdog, turned on by the first one that arrives), probe (builtin_probe: whether Beacon
         checks from itself as its own probe location, beacon, and that location's public name and region), and alerting (grouping, escalation, the

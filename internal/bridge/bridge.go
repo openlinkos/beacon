@@ -623,8 +623,7 @@ func (b *Bridge) makePage(_ context.Context, d *delivery, g *store.Group) (func(
 	if phone == nil || !d.tells(g) || !rings(g) {
 		return nil, nil
 	}
-	target, label := b.phoneLink(g)
-	page := notify.Emergency{Title: b.t("%s: %s", b.severityName(g.Severity), b.title(g)), Message: b.plainBody(g), URL: target, URLTitle: label}
+	page := notify.Emergency{Title: b.t("%s: %s", b.severityName(g.Severity), b.title(g)), Message: b.plainBody(g), URL: b.notificationPage(g), URLTitle: b.t("Open alert")}
 	route, lasts, receipt := b.deliveryRoutes["pushover"], pushoverLifetime(b.d.Config.Pushover.Expire.D()), ""
 	call := func(ctx context.Context) (err error) {
 		receipt, err = phone.Send(ctx, page)
@@ -659,8 +658,8 @@ func (b *Bridge) makeBark(_ context.Context, d *delivery, g *store.Group) (func(
 	if bark == nil || !d.tells(g) || !rings(g) {
 		return nil, nil
 	}
-	target, _ := b.phoneLink(g)
-	title, body, route := b.t("%s: %s", b.severityName(g.Severity), b.title(g)), b.plainBody(g), b.deliveryRoutes["bark"]
+	target, route := b.notificationPage(g), b.deliveryRoutes["bark"]
+	title, body := b.t("%s: %s", b.severityName(g.Severity), b.title(g)), b.plainBody(g)
 	return func(ctx context.Context) error { return bark.Send(ctx, title, body, target) }, func(g *store.Group, err error) bool {
 		b.recordDelivery(d, g, route, err)
 		if err != nil {
@@ -1292,8 +1291,6 @@ type GroupView struct {
 	Buzzed      *time.Time        `json:"buzzed_at,omitempty"`
 	Pushed      *time.Time        `json:"pushover_at,omitempty"`
 	Machines    []string          `json:"machines,omitempty"` // in a list: the machines it is about that the reader reaches
-	Runbook     string            `json:"runbook,omitempty"`
-	Dashboard   string            `json:"dashboard,omitempty"`
 	Notes       []store.Note      `json:"notes,omitempty"`
 	Agents      []store.AgentCall `json:"agents,omitempty"` // what the healing rules did, and jobs run by hand, and how that went
 	Page        string            `json:"page,omitempty"`   // the signed link to the alert's page, for people
@@ -1311,7 +1308,6 @@ func tp(t time.Time) *time.Time {
 
 // view is the group as whoever reads l sees it (empty: Beacon's own language).
 func (b *Bridge) view(l i18n.Lang, g *store.Group) GroupView {
-	cfg := b.rt().Config
 	firing := 0
 	for _, a := range g.Alerts {
 		if a.Status == "firing" {
@@ -1323,7 +1319,6 @@ func (b *Bridge) view(l i18n.Lang, g *store.Group) GroupView {
 		ID: g.ID, Status: g.Status, Severity: g.Severity, Title: title, Description: description, Annotations: rulesWords(g, title, description),
 		RaisedBy: raisedBy(g), Service: b.service(g), Labels: g.Labels, Alerts: firing, StartsAt: g.StartsAt, ResolvedAt: tp(g.ResolvedAt),
 		Channel: g.Channel, Ack: g.Ack, AckVersion: ackVersion(g), Episode: g.Episode, Silence: g.Silence, Buzzed: tp(g.Buzzed), Pushed: acceptedPushoverAt(g),
-		Runbook: b.link(cfg.Links.Runbook, g), Dashboard: b.link(cfg.Links.GrafanaService, g),
 		Notes: g.Notes, Agents: g.Agents, Page: b.incidentPage(g), PushoverCancellation: g.PushoverCancelStatus,
 		Quiet: g.Quiet,
 	}

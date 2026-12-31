@@ -11,6 +11,10 @@
 - 告警可以静默到恢复为止：在飞书卡片、告警页面，或者 Telegram、Slack 的消息里选择**静默至恢复**。静默随告警恢复一起结束，同一告警再次触发时照常通知；告警一直没有恢复时，静默最长 30 天。Agent 和脚本把时长写成 `resolved`。
 - 飞书告警卡片上，链接单独一行，与上面的**处理**列表用一条线隔开。
 
+#### 升级前
+
+- 告警里不再有处理手册和面板的链接，`links.runbook` 和 `links.grafana_service` 两项设置已移除，请改为打开告警页面查看。HTTP 回调的内容里不再有 `links.runbook` 和 `links.dashboard`，API 返回的告警里不再有 `runbook` 和 `dashboard`，`beacon-oncall` 也不再设置 `BEACON_RUNBOOK_URL`。修改系统设置的脚本需要去掉这两项，否则会返回错误。
+
 ### rc.81 (2026-12-31)
 
 #### 新增

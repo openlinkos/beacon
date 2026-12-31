@@ -147,8 +147,6 @@ func newEnv(t *testing.T) *env {
 			"info":     {Channel: "webhook"},
 		},
 	}
-	cfg.Links.Runbook = "https://ops.example/runbooks/{alertname}.md"
-	cfg.Links.GrafanaService = "https://grafana.example/d/svc?var-service={service}"
 	st, _ := quick.Store(t)
 	e := &env{fs: &fakeFeishu{}, am: &fakeAM{}, push: &fakePush{}, bot: &fakeBot{}, st: st, now: time.Date(2026, 10, 30, 2, 0, 0, 0, time.UTC)}
 	cat := &catalog.Catalog{Locations: []catalog.Location{{ID: "us-los-angeles", Name: "United States - Los Angeles", Region: "overseas"}}}
@@ -182,7 +180,7 @@ func TestFiringAckResolve(t *testing.T) {
 		t.Fatalf("one card expected, got %d", len(e.fs.sends))
 	}
 	c := cardText(e.fs.sends[0])
-	for _, want := range []string{"git.example.com is down", `"template":"red"`, "Acknowledge", "select_static", `"value":"4h"`, "font\\u003e us-los-angeles", "font\\u003e cn-shanghai-bgp", "runbooks/ServiceDown.md", "var-service=git-example-com", "10-30 09:58"} {
+	for _, want := range []string{"git.example.com is down", `"template":"red"`, "Acknowledge", "select_static", `"value":"4h"`, "font\\u003e us-los-angeles", "font\\u003e cn-shanghai-bgp", "10-30 09:58"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("card lacks %q: %s", want, c)
 		}
@@ -607,6 +605,24 @@ func TestPushoverOnlyRetriesInitialSubmission(t *testing.T) {
 	}
 }
 
+// Without Beacon's public address there is no page to open, and the phone gets no link.
+func TestPhoneWithoutAPageHasNoLink(t *testing.T) {
+	e := newEnv(t)
+	bark := &routeTestBark{}
+	e.b.d.Bark = bark
+	e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "webhook", Pushover: config.Duration(time.Minute), Bark: config.Duration(time.Minute)}
+	w := hook("firing", "critical", "mobile")
+	w.CommonAnnotations["runbook"] = "https://runbooks.example.net/fix-it-now"
+	if err := e.b.HandleWebhook(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(time.Minute)
+	e.b.Tick(t.Context())
+	if len(e.push.sent) != 1 || e.push.sent[0].URL != "" || bark.sent != 1 || bark.link != "" || len(e.bot.texts) != 1 || strings.Contains(e.bot.texts[0], "://") {
+		t.Errorf("Pushover %+v, Bark %+v, group bot %q", e.push.sent, bark, e.bot.texts)
+	}
+}
+
 func TestPhoneAndGroupBotLinkToSameIncident(t *testing.T) {
 	e := newEnv(t)
 	bark := &routeTestBark{}
@@ -621,7 +637,7 @@ func TestPhoneAndGroupBotLinkToSameIncident(t *testing.T) {
 	id := GroupID(w.GroupKey)
 	g, _ := e.st.Group(id)
 	want := "https://beacon.example.com/workspace/sign-in?next=%2Fconsole%2Falerts%2F" + id + "%2Fepisodes%2F" + g.Episode
-	if len(e.bot.texts) != 1 || !strings.Contains(e.bot.texts[0], want) || !strings.Contains(e.bot.texts[0], "https://ops.example/runbooks/ServiceDown.md") {
+	if len(e.bot.texts) != 1 || !strings.Contains(e.bot.texts[0], want) {
 		t.Fatalf("initial group bot notification: %q", e.bot.texts)
 	}
 	e.now = e.now.Add(time.Minute)
@@ -760,7 +776,7 @@ func TestAPIOperations(t *testing.T) {
 	if s = e.b.Summarize(); s.Acknowledged != 1 {
 		t.Errorf("summary: %+v", s)
 	}
-	if gs := e.b.Groups(true); len(gs) != 1 || gs[0].Runbook == "" || gs[0].Service != "git-example-com" {
+	if gs := e.b.Groups(true); len(gs) != 1 || gs[0].Service != "git-example-com" {
 		t.Errorf("groups: %+v", gs)
 	}
 	if len(e.b.Audit(10)) != 3 {

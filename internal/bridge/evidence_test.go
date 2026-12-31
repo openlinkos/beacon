@@ -230,7 +230,7 @@ func TestEvidence(t *testing.T) {
 	if len(d.Sessions) != 1 || d.Sessions[0].Run != id+"/d-1" || d.Sessions[0].Command != "systemctl status relay" || d.Sessions[0].Machine != "edge-3" {
 		t.Errorf("sessions: %+v", d.Sessions)
 	}
-	if ev.Links.Alert != "https://status.example.com/api/v1/alerts/"+id || ev.Links.Evidence != ev.Links.Alert || ev.Links.Runbook == "" {
+	if ev.Links.Alert != "https://status.example.com/api/v1/alerts/"+id || ev.Links.Evidence != ev.Links.Alert {
 		t.Errorf("links: %+v", ev.Links)
 	}
 	b, _ := json.Marshal(ev)

@@ -90,7 +90,6 @@ A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` i
   "links": {
     "alert": "https://beacon.example.com/api/v1/alerts/0cdfbada62dd",
     "mcp": "https://beacon.example.com/mcp",
-    "runbook": "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ServiceDown.md",
     "page": "https://beacon.example.com/link/…"
   },
   "hint": "This alert group fired. Get its evidence and record in one call: …",
@@ -106,7 +105,6 @@ A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` i
 | `alert` | `id`, `status`, `severity`, `title`, `description`, `service` (`services` when there are several), the common `labels`, how many `alerts` fire, `raised_by`, `starts_at` and `resolved_at` |
 | `links.alert` | The alert with its evidence and response record, for a token with `status:read`. `evidence` is the same address |
 | `links.mcp` | Beacon's MCP endpoint |
-| `links.runbook`, `links.dashboard` | From the settings or the rule engine's alert |
 | `links.page` | A signed link to the alert's page that needs no sign-in |
 | `firing_call` | In `resolved` only: the call made when it fired, with `delivery`, `at`, `status`, and `recent` when that was less than ten minutes before |
 | `hint` | A short text for an agent: how to begin, or how to close |
@@ -248,7 +246,7 @@ The program used in [Let an agent handle alerts](../guide/agent-alerts.md). `bea
 | `401` | The signature is wrong, or the delivery is older than 15 minutes |
 | `503` | 32 programs wait already, or it is stopping. Beacon tries again |
 
-The program finds the alert in its environment: `BEACON_EVENT`, `BEACON_DELIVERY`, `BEACON_HOOK`, `BEACON_RUN`, `BEACON_ALERT_ID`, `BEACON_ALERT_TITLE`, `BEACON_ALERT_SERVICE`, `BEACON_ALERT_SEVERITY`, `BEACON_ALERT_STATUS`, `BEACON_ALERT_URL`, `BEACON_EVIDENCE_URL`, `BEACON_MCP_URL` and `BEACON_RUNBOOK_URL`.
+The program finds the alert in its environment: `BEACON_EVENT`, `BEACON_DELIVERY`, `BEACON_HOOK`, `BEACON_RUN`, `BEACON_ALERT_ID`, `BEACON_ALERT_TITLE`, `BEACON_ALERT_SERVICE`, `BEACON_ALERT_SEVERITY`, `BEACON_ALERT_STATUS`, `BEACON_ALERT_URL`, `BEACON_EVIDENCE_URL` and `BEACON_MCP_URL`.
 
 The scripts `claude-code.sh` and `codex.sh` let the agent use Beacon's tools and nothing on its own computer. They read:
 

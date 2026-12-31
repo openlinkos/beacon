@@ -24,9 +24,6 @@ func TestCardShots(t *testing.T) {
 		t.Skip("BEACON_CARD_SHOTS names no folder")
 	}
 	e, id := displayed(t, "Ops Bot")
-	// As an installation is unless someone sets them: no runbook and no dashboard, so that the pictures show what
-	// people get.
-	e.b.d.Config.Links.Runbook, e.b.d.Config.Links.GrafanaService = "", ""
 	if e.b.lang = i18n.Lang(os.Getenv("BEACON_CARD_LANG")); e.b.lang == "" {
 		e.b.lang = i18n.ZH
 	}

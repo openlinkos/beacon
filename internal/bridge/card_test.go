@@ -93,7 +93,7 @@ func TestCardIsShort(t *testing.T) {
 		places   = "Locations: <font color='red'>Failed</font> us-los-angeles / <font color='green'>Up</font> cn-shanghai-bgp"
 		silences = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours, Silence until resolved]"
 		all      = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours, Silence until resolved]"
-		links    = "[Open alert] [Open runbook] [Open dashboard]"
+		links    = "[Open alert]"
 		nobody   = "<font color='red'>Unacknowledged</font>"
 	)
 	// firing is a firing card: who has it, what stands beside the object, its list, and the last thing done.

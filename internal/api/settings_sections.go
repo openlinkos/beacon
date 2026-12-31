@@ -38,7 +38,7 @@ type settingsSection struct {
 var SettingsSections = map[string]settingsSection{
 	// healthchecks, the healthchecks.io ping that says Beacon itself is alive, is the platform's; alerting
 	// keeps it as well, for whoever set it there. gateway holds the machines' address, beside Beacon's own.
-	"general": {keys: []string{"public_url", "gateway", "trusted_proxies", "language", "timezone", "branding", "links", "pages", "oauth", "healthchecks"},
+	"general": {keys: []string{"public_url", "gateway", "trusted_proxies", "language", "timezone", "branding", "pages", "oauth", "healthchecks"},
 		secrets: []string{"healthchecks_bridge_url"}},
 	"security": {keys: []string{"security"}},
 	"ssh":      {keys: []string{"ssh"}, secrets: []string{"s3_access_key_id", "s3_secret_access_key"}},

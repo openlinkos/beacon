@@ -40,7 +40,7 @@ func TestPushover(t *testing.T) {
 	defer srv.Close()
 	p := &Pushover{API: srv.URL, Token: "app", User: "usr", Retry: time.Minute, Expire: 3 * time.Hour}
 	ctx := context.Background()
-	rc, err := p.Send(ctx, Emergency{Title: "git.linkos.io is down", Message: "since 10:00", URL: "https://example.com", URLTitle: "Runbook"})
+	rc, err := p.Send(ctx, Emergency{Title: "git.linkos.io is down", Message: "since 10:00", URL: "https://example.com", URLTitle: "Open alert"})
 	if err != nil || rc != "rcpt1" {
 		t.Fatalf("Send: %q %v", rc, err)
 	}

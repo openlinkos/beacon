@@ -110,15 +110,13 @@ type AlertBrief struct {
 }
 
 // AlertLinks are where to read more: the REST route (status:read), the MCP endpoint (get_alert
-// and add_note take the group's id), the runbook, the dashboard, and the alert's page for
-// people (Page: a signed link that needs no token, to hand to a person).
+// and add_note take the group's id), and the alert's page for people (Page: a signed link that
+// needs no token, to hand to a person).
 type AlertLinks struct {
-	Alert     string `json:"alert"`
-	Evidence  string `json:"evidence"`
-	MCP       string `json:"mcp"`
-	Runbook   string `json:"runbook,omitempty"`
-	Dashboard string `json:"dashboard,omitempty"`
-	Page      string `json:"page,omitempty"`
+	Alert    string `json:"alert"`
+	Evidence string `json:"evidence"`
+	MCP      string `json:"mcp"`
+	Page     string `json:"page,omitempty"`
 }
 
 // Evidence is what an agent needs to judge an alert group. Heartbeats are there when its labels name a
@@ -292,12 +290,9 @@ func (b *Bridge) apiURL(path string) string {
 }
 
 func (b *Bridge) links(g *store.Group) AlertLinks {
-	cfg := b.rt().Config
 	base := "/api/v1/alerts/" + g.ID
 	// Evidence names the alert itself, which holds it, for harnesses that still read it.
-	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base),
-		MCP: b.apiURL("/mcp"), Runbook: cleanURL(b.link(cfg.Links.Runbook, g)), Dashboard: cleanURL(b.link(cfg.Links.GrafanaService, g)),
-		Page: b.incidentPage(g)}
+	return AlertLinks{Alert: b.apiURL(base), Evidence: b.apiURL(base), MCP: b.apiURL("/mcp"), Page: b.incidentPage(g)}
 }
 
 // groupServices are the group's service, or the services of its alerts (at most five).
@@ -414,8 +409,7 @@ func (b *Bridge) evidence(ctx context.Context, l i18n.Lang, g *store.Group, w Wi
 			"related[].title", "related[].service", "related[].why", "related[].acknowledged_by", "changes_before[].source", "changes_before[].kind", "changes_before[].summary",
 			"changes_before[].service", "changes_before[].object", "changes_before[].url", "changes_before[].revision", "changes_before[].severity",
 			"changes_before[].machine", "done.ack.note", "done.silences[].comment", "done.notes[].text",
-			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command", "screenshots[].reason",
-			"links.runbook", "links.dashboard"),
+			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command", "screenshots[].reason"),
 		Probes: b.probeEvidence(ctx, g, w), Heartbeats: b.heartbeats(ctx, g, w), Related: b.related(l, g, reaches),
 		Screenshots:   b.screenshotsIn(b.groupServices(g), w),
 		ChangesBefore: b.changesBefore(g, w, machines), Done: done, Links: b.links(g),

@@ -11,6 +11,10 @@
 - Silence an alert until it resolves: choose **Silence until resolved** on its Feishu card, its page or its Telegram or Slack message. The silence ends with the alert, so you are notified if the alert fires again, and after 30 days at the latest. Agents and scripts give `resolved` as the duration.
 - On a Feishu alert card, the links have a row of their own under the **Handle** list, with a line between them.
 
+#### Before you upgrade
+
+- Alerts no longer link to a runbook or a dashboard, and the settings `links.runbook` and `links.grafana_service` are gone: open the alert's page instead. A callback's payload no longer has `links.runbook` and `links.dashboard`, nor has an alert in the API `runbook` and `dashboard`, and `beacon-oncall` no longer sets `BEACON_RUNBOOK_URL`. Take the two settings out of scripts that change the settings, or they get an error.
+
 ### rc.81 (2026-12-31)
 
 #### New

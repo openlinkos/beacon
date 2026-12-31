@@ -73,6 +73,11 @@ func (h *harness) evaluator() *Evaluator {
 			if sender != "" {
 				h.t.Errorf("posted as %q, not as the rule engine", sender)
 			}
+			for _, x := range a {
+				if x.Annotations["runbook"] != "" {
+					h.t.Errorf("%s names a runbook: %v", x.Labels["alertname"], x.Annotations)
+				}
+			}
 			h.posted = append(h.posted, a...)
 			return nil
 		},

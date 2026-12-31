@@ -53,8 +53,6 @@ export type Alert = {
   episode?: string
   silence?: { id: string; by: string; until: string; until_resolved?: boolean; kind?: string }
   machines?: string[] // in a list
-  runbook?: string
-  dashboard?: string
   notes?: Note[]
   agents?: HealingCall[]
 }
@@ -625,8 +623,6 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
                 </div>
               )}
               {about && <div><dt>{t('Description')}</dt><dd className="pre-wrap">{about}</dd></div>}
-              {a.runbook && <div><dt>{t('Runbook')}</dt><dd><a href={a.runbook} target="_blank" rel="noopener noreferrer">{address(a.runbook)}</a></dd></div>}
-              {a.dashboard && <div><dt>{t('Dashboard')}</dt><dd><a href={a.dashboard} target="_blank" rel="noopener noreferrer">{address(a.dashboard)}</a></dd></div>}
             </dl>
           </Card>
         </div>
@@ -723,8 +719,6 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   )
 }
 
-// address is a link's address as it is read: without its scheme.
-const address = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
 
 // MachineLinks are the machines an alert is about, each to its page, where its terminal is.
 function MachineLinks({ names }: { names: string[] }) {

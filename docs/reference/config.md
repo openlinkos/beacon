@@ -209,8 +209,6 @@ The token needs `config:write` and `accounts:write`. An agent's, without the rol
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | `own_alerts_off` | `[]` | `OwnerRoleGiven`, `SignInFailures`, `SecretReadsUnusual`, `SecretReflected` | The [security alerts](metrics.md#security-alerts) that are turned off. Also under **Notification rules** |
-| `links.grafana_service` |  | A URL with `{service}` | `general`. The dashboard a card links to |
-| `links.runbook` |  | A URL with `{alertname}` | `general`. The runbook |
 | `oauth.client_id_documents` | `true` |  | `general`. `false` where Beacon cannot reach the internet: MCP clients then register themselves |
 | `storage.audit.checkpoint_interval` | `24h` | At least `1m` | `storage`. How often the audit log is signed |
 | `gateway.exercise_target` |  | The drill's URL | `storage`. `PUBLIC_URL/drill/healthz`, to prove that locations see a drill |

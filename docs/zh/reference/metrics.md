@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e8aa5aa0
+sourceHash: sha256-83f13ae5
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -130,7 +130,7 @@ import "../../.vitepress/reference/ref.css"
 
 ### 自定义规则 {#own-rules}
 
-自定义规则要有标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注解 `summary`。`description`、`runbook` 和 `dashboard` 也会显示。
+自定义规则要有标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注解 `summary`。`description` 也会显示。
 
 ```yaml
 groups:

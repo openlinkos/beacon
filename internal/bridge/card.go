@@ -104,26 +104,6 @@ func (b *Bridge) services(g *store.Group) []string {
 	return out
 }
 
-// link fills a URL template's {service} and {alertname}. The rule engine's runbook and dashboard
-// annotations replace the configured runbook and dashboard; another sender's do not.
-func (b *Bridge) link(tmpl string, g *store.Group) string {
-	if tmpl == "" {
-		return ""
-	}
-	cfg := b.rt().Config
-	if v := g.Annotations["runbook"]; v != "" && tmpl == cfg.Links.Runbook && fromRuleEngine(g) {
-		return v
-	}
-	if v := g.Annotations["dashboard"]; v != "" && tmpl == cfg.Links.GrafanaService && fromRuleEngine(g) {
-		return v
-	}
-	name := g.Common["alertname"]
-	if name == "" {
-		name = g.Labels["alertname"]
-	}
-	return strings.NewReplacer("{service}", b.service(g), "{alertname}", name).Replace(tmpl)
-}
-
 // fromRuleEngine reports whether g holds only the rule engine's alerts: none of them, nor the group,
 // names a sender (the router labels every other sender's alerts with it).
 func fromRuleEngine(g *store.Group) bool {
@@ -287,20 +267,14 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 
 	els := b.cardFacts(ctx, g, now)
 	// The list that acts has a row of its own, and under a rule what opens a page: the alert's first, then its
-	// subject's, the runbook and the dashboard. They look like links and are buttons all the same: the card's markdown
-	// holds no link, so that none can come from an alert's text.
+	// subject's. They look like links and are buttons all the same: the card's markdown holds no link, so that none can
+	// come from an alert's text.
 	var links []map[string]any
 	if pageURL != "" {
 		links = append(links, feishu.LinkButton(b.t("Open alert"), pageURL))
 	}
 	for _, x := range b.subjectLinks(g) {
 		links = append(links, feishu.LinkButton(x.text, x.url))
-	}
-	if u := b.link(b.d.Config.Links.Runbook, g); u != "" {
-		links = append(links, feishu.LinkButton(b.t("Open runbook"), u))
-	}
-	if u := b.link(b.d.Config.Links.GrafanaService, g); u != "" {
-		links = append(links, feishu.LinkButton(b.t("Open dashboard"), u))
 	}
 	if list := b.handleList(g, now); list != nil {
 		els = append(els, feishu.Hr(), feishu.Row(list))
@@ -561,9 +535,6 @@ func (b *Bridge) plainFiring(g *store.Group) string {
 	for _, x := range b.subjectLinks(g) {
 		lines = append(lines, chatSafe(x.text)+" "+x.url)
 	}
-	if u := cleanURL(b.link(b.d.Config.Links.Runbook, g)); u != "" {
-		lines = append(lines, u)
-	}
 	return strings.Join(lines, "\n")
 }
 
@@ -614,11 +585,4 @@ func (b *Bridge) subjectLinks(g *store.Group) []subjectLink {
 		}
 	}
 	return out
-}
-
-func (b *Bridge) phoneLink(g *store.Group) (string, string) {
-	if u := b.notificationPage(g); u != "" {
-		return u, b.t("Open alert")
-	}
-	return cleanURL(b.link(b.rt().Config.Links.Runbook, g)), b.t("Open runbook")
 }
