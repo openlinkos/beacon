@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-07cb7883
+sourceHash: sha256-4e382da7
 ---
 
 # 通知渠道类型
