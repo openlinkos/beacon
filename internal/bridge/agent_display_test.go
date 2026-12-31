@@ -142,3 +142,18 @@ func TestOwnerGivenCardNamesTheAgentAndTheGiver(t *testing.T) {
 		}
 	}
 }
+
+// TestNoteRedrawsTheCard: a note changes the card people have, which shows it under whoever left it.
+func TestNoteRedrawsTheCard(t *testing.T) {
+	e, id := displayed(t, "Ops Bot")
+	before := len(e.fs.patches)
+	if _, err := e.b.AddNote(context.Background(), id, Actor{Name: "alice / ops-bot", Via: "mcp"}, "restarted it"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.fs.patches) != before+1 {
+		t.Fatalf("the card was changed %d times for a note, not once", len(e.fs.patches)-before)
+	}
+	if last := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(last, "**alice / Ops Bot**") || !strings.Contains(last, "restarted it") {
+		t.Errorf("the card lacks the note:\n%s", last)
+	}
+}

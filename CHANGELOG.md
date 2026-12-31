@@ -4,6 +4,12 @@
 
 ## 0.3.0
 
+### rc.80 (2026-12-31)
+
+#### Fixed
+
+- A note added to an alert redraws its Feishu card at once. In rc.79 the card showed the note only after something else changed it.
+
 ### rc.79 (2026-12-31)
 
 #### Fixed
