@@ -57,7 +57,7 @@ func TestRaisedAlertStands(t *testing.T) {
 	e.after(31 * time.Second)
 	g := e.group()
 	if g.ID != out.AlertID || g.Severity != "critical" || len(e.fs.sends) != 1 || !strings.Contains(cardText(e.fs.sends[0]), "builder ran 400 commands") ||
-		!strings.Contains(cardText(e.fs.sends[0]), "**Raised by**: alice / supervisor") {
+		!strings.Contains(cardText(e.fs.sends[0]), "alice / supervisor") {
 		t.Fatalf("told: %+v, %d cards", g, len(e.fs.sends))
 	}
 	for range 3 { // the router alone would end it 5 minutes after a restart

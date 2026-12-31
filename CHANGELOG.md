@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### New
+
+- A Feishu alert card has four parts, in one order for every alert: what is wrong in a sentence, its fields with a small label over each value (started, handler, object, silenced until, probe locations, self-healing), the **Handle** list with the links, and the last thing somebody did, an acknowledgement or a note, with its time and author.
+
 ## 0.3.0
 
 ### rc.80 (2026-12-31)

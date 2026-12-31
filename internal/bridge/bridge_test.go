@@ -182,7 +182,7 @@ func TestFiringAckResolve(t *testing.T) {
 		t.Fatalf("one card expected, got %d", len(e.fs.sends))
 	}
 	c := cardText(e.fs.sends[0])
-	for _, want := range []string{"git.example.com is down", `"template":"red"`, "Acknowledge", "select_static", `"value":"4h"`, "❌ us-los-angeles", "✅ cn-shanghai-bgp", "runbooks/ServiceDown.md", "var-service=git-example-com", "10-30 09:58"} {
+	for _, want := range []string{"git.example.com is down", `"template":"red"`, "Acknowledge", "select_static", `"value":"4h"`, "font\\u003e us-los-angeles", "font\\u003e cn-shanghai-bgp", "runbooks/ServiceDown.md", "var-service=git-example-com", "10-30 09:58"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("card lacks %q: %s", want, c)
 		}
@@ -216,7 +216,7 @@ func TestFiringAckResolve(t *testing.T) {
 	if r.ToastKind != "success" || r.Card == nil {
 		t.Fatalf("ack: %+v", r)
 	}
-	if c := cardText(r.Card); !strings.Contains(c, "Acknowledged by Alice") || !strings.Contains(c, "restarting gitea") || strings.Contains(c, `"value":"ack"`) || !strings.Contains(c, `"template":"yellow"`) {
+	if c := cardText(r.Card); !strings.Contains(c, "**Alice**") || !strings.Contains(c, "restarting gitea") || strings.Contains(c, `"value":"ack"`) || !strings.Contains(c, `"template":"yellow"`) {
 		t.Errorf("acknowledged card: %s", c)
 	}
 	// acknowledged: no escalation even after the delays
@@ -230,7 +230,7 @@ func TestFiringAckResolve(t *testing.T) {
 	e.now = e.now.Add(time.Minute)
 	_ = e.b.HandleWebhook(ctx, hook("resolved", "critical", "f1", "f2"))
 	last := cardText(e.fs.patches[len(e.fs.patches)-1])
-	if !strings.Contains(last, `"template":"green"`) || !strings.Contains(last, "**Resolved**") || strings.Contains(last, `"a":"handle"`) {
+	if !strings.Contains(last, `"template":"green"`) || !strings.Contains(last, "Resolved at") || strings.Contains(last, `"a":"handle"`) {
 		t.Errorf("resolved card: %s", last)
 	}
 	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_2", Value: map[string]any{"a": "ack", "g": id}}); r.Toast != "This alert has already resolved" {
@@ -274,7 +274,7 @@ func TestEscalation(t *testing.T) {
 	if g.Ack == nil || g.Ack.Via != "pushover" || !strings.Contains(g.Ack.By, "iphone") {
 		t.Fatalf("pushover ack: %+v", g.Ack)
 	}
-	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "Acknowledged by Pushover") {
+	if c := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(c, "**Pushover") {
 		t.Errorf("card after pushover ack: %s", c)
 	}
 

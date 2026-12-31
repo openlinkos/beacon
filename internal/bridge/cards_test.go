@@ -34,12 +34,12 @@ func shows(c feishu.Card) string {
 	switch s := cardText(c); {
 	case strings.Contains(s, "Open the current alert card to act."):
 		return "outdated"
-	case strings.Contains(s, "**Resolved**"):
+	case strings.Contains(s, "Resolved at"):
 		return "resolved"
-	case strings.Contains(s, "Acknowledged by"):
-		return "acknowledged"
 	case strings.Contains(s, "Silenced until"):
 		return "silenced"
+	case strings.Contains(s, `"template":"yellow"`):
+		return "acknowledged"
 	}
 	return "open"
 }
@@ -182,7 +182,7 @@ func TestEachRecipientHasACard(t *testing.T) {
 		t.Errorf("a card that is nobody's: %+v", r)
 	}
 	r := e.press("b", "om_b_1", "note")
-	if r.ToastKind != "success" || !strings.Contains(cardText(r.Card), "Acknowledged by Bob") {
+	if r.ToastKind != "success" || !strings.Contains(cardText(r.Card), "**Bob**") {
 		t.Fatalf("Bob acknowledges: %+v", r)
 	}
 	sameNotices(t, "Bob's answer is his card, and Alice's follows", f.took(), "patch om_a_1 acknowledged")
@@ -539,7 +539,7 @@ func TestRecipientsBudget(t *testing.T) {
 	if r := e.press("b", "om_b_5", "silence"); r.ToastKind != "success" {
 		t.Errorf("a press above 90%%: %+v", r)
 	}
-	sameNotices(t, "what one of them does cannot", f.took(), "patch om_a_5 acknowledged")
+	sameNotices(t, "what one of them does cannot", f.took(), "patch om_a_5 silenced")
 }
 
 // TestRecipientsAfterARestart: the next Beacon, or the standby, goes on with every recipient's card: with the one

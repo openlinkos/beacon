@@ -208,9 +208,9 @@ func cardHash(g *store.Group) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// locations returns "✅ id  ❌ id" for the service's probes over the last three minutes, or "". Cards are
-// internal, so they show the location ids, which name the probe's machine; the public names (where and on
-// which network) are for the status page.
+// locations says which of the service's probe locations reached it over the last three minutes and which failed,
+// or "". Cards are internal, so they show the location ids, which name the probe's machine; the public names
+// (where and on which network) are for the status page.
 func (b *Bridge) locations(ctx context.Context, g *store.Group) string {
 	if known, ok := ctx.Value(locationsKey{}).(string); ok {
 		return known
@@ -227,15 +227,23 @@ func (b *Bridge) locations(ctx context.Context, g *store.Group) string {
 		return ""
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Labels["location"] < rows[j].Labels["location"] })
-	var parts []string
+	var up, down []string
 	for _, r := range rows {
-		mark := "✅"
+		name := mdEscape(clean(r.Labels["location"], maxShort, false))
 		if r.Value < 1 {
-			mark = "❌"
+			down = append(down, name)
+		} else {
+			up = append(up, name)
 		}
-		parts = append(parts, mark+" "+mdEscape(clean(r.Labels["location"], maxShort, false)))
 	}
-	return strings.Join(parts, "  ")
+	var parts []string
+	if len(down) > 0 {
+		parts = append(parts, "<font color='red'>"+b.t("Failed")+"</font> "+strings.Join(down, ", "))
+	}
+	if len(up) > 0 {
+		parts = append(parts, "<font color='green'>"+b.t("Up")+"</font> "+strings.Join(up, ", "))
+	}
+	return strings.Join(parts, "\n")
 }
 
 type locationsKey struct{}
@@ -250,9 +258,10 @@ func (b *Bridge) withLocations(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, locationsKey{}, b.locations(ctx, &g))
 }
 
-// card renders the group's card: what is wrong and since when, who has it and how the jobs run for it went, each on
-// a line with its label, its last note, and what to do about it. How people and agents were told of it, the notes
-// before and the sessions of its agent runs are on the alert's page, one press away.
+// card renders the group's card in four parts, each of one kind: what is wrong, in a sentence; its fields, a small
+// label over each value (since when, who has it, what it is about, how the jobs run for it went); what to do about
+// it; and the last thing somebody did, an acknowledgement or a note. How people and agents were told of it, the
+// notes before and the sessions of its agent runs are on the alert's page, one press away.
 func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	// The link is signed whenever a card is drawn, and cardHash leaves it out: a card is never drawn for its link.
 	pageURL := b.incidentPage(g)
@@ -276,7 +285,7 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 		tag = feishu.Tag(b.t("Resolved"), "green")
 	}
 
-	els := []map[string]any{feishu.Markdown(strings.Join(b.cardLines(ctx, g, now), "\n"))}
+	els := b.cardFacts(ctx, g, now)
 	// What opens a page looks like a link, not like the list that acts. They are buttons all the same: the card's
 	// markdown holds no link, so that none can come from an alert's text.
 	var links []map[string]any
@@ -294,6 +303,9 @@ func (b *Bridge) card(ctx context.Context, g *store.Group) feishu.Card {
 	}
 	if list := b.handleList(g, now); list != nil || len(links) > 0 {
 		els = append(els, feishu.Hr(), feishu.Row(list), feishu.Row(links...))
+	}
+	if last := b.lastDone(g); last != "" {
+		els = append(els, feishu.Hr(), feishu.Small(last))
 	}
 	return feishu.NewCard(feishu.Header(b.d.Store.CalledIn(b.title(g)), colour, tag), els...)
 }
@@ -321,22 +333,34 @@ func (b *Bridge) handleList(g *store.Group, now time.Time) map[string]any {
 	return feishu.Select(b.t("Handle"), options, value)
 }
 
-// cardLines are the lines of a card's body, one for each thing there is to say. Everything they quote is text from
-// outside Beacon or from people: escaped, it mentions nobody and links nowhere (mdEscape).
-func (b *Bridge) cardLines(ctx context.Context, g *store.Group, now time.Time) []string {
-	var out []string
+// cardFacts are the first two parts of a card: the description while it fires, then the fields, two to a row and
+// those that need the width alone. Everything they quote is text from outside Beacon or from people: escaped, it
+// mentions nobody and links nowhere (mdEscape).
+func (b *Bridge) cardFacts(ctx context.Context, g *store.Group, now time.Time) []map[string]any {
+	var els []map[string]any
+	var narrow, wide [][2]string
 	firing := g.Firing()
+	titles, _ := b.own(b.rt().Lang, g)
 	if firing {
-		out = append(out, b.startedLine(g))
-	} else {
-		out = append(out, b.t("**Started**: %s", b.clock(g.StartsAt)),
-			b.t("**Resolved**: %s (after %s)", b.clock(g.ResolvedAt), b.lasted(g.ResolvedAt.Sub(g.StartsAt))))
+		if d := b.descriptionIn("", g); d != "" { // of the failure, so not once it is over
+			els = append(els, feishu.Markdown(mdEscape(clean(b.d.Store.CalledIn(d), maxLong, true))))
+		}
 	}
-	if object := b.object(g); object != "" {
-		out = append(out, b.t("**Object**: %s", object))
+	narrow = append(narrow, [2]string{b.t("Started"), b.clock(g.StartsAt)})
+	if !firing {
+		narrow = append(narrow, [2]string{b.t("Resolved at"), b.t("%s (after %s)", b.hour(g.ResolvedAt), b.lasted(g.ResolvedAt.Sub(g.StartsAt)))})
+	}
+	if who := b.handler(g, now); who != "" {
+		narrow = append(narrow, [2]string{b.t("Handler"), who})
+	}
+	if object := b.object(g); object != "" && (len(titles) == 0 || b.service(g) != "beacon") { // Beacon's own say whom in the title
+		narrow = append(narrow, [2]string{b.t("Object"), object})
+	}
+	if s := g.Silence; firing && s.Pauses(now) {
+		narrow = append(narrow, [2]string{b.t("Silenced until"), b.t("%s by %s", b.hour(s.Until), mdEscape(cleanLine(b.d.Store.Called(s.By))))})
 	}
 	if by := b.d.Store.Called(raisedBy(g)); by != "" {
-		out = append(out, b.t("**Raised by**: %s", mdEscape(by)))
+		narrow = append(narrow, [2]string{b.t("Raised by"), mdEscape(by)})
 	}
 	if firing {
 		n := 0
@@ -346,37 +370,66 @@ func (b *Bridge) cardLines(ctx context.Context, g *store.Group, now time.Time) [
 			}
 		}
 		if n > 1 {
-			out = append(out, b.t("**Alerts**: %d firing", n))
+			narrow = append(narrow, [2]string{b.t("Alerts"), b.t("%d firing", n)})
 		}
 		if loc := b.locations(ctx, g); loc != "" {
-			out = append(out, b.t("**Locations**: %s", loc))
-		}
-		if d := b.descriptionIn("", g); d != "" { // of the failure, so not once it is over
-			out = append(out, b.t("**Description**: %s", mdEscape(clean(b.d.Store.CalledIn(d), maxLong, true))))
+			wide = append(wide, [2]string{b.t("Locations"), loc})
 		}
 	}
-	if firing || g.Ack.StopsEscalation() {
-		state := ""
-		for _, s := range b.handling(g, now, mdEscape) {
-			state = b.joined(state, s)
-		}
-		out = append(out, b.t("**Handling**: %s", state))
+	if runs := b.healingLines(g); len(runs) > 0 {
+		wide = append(wide, [2]string{b.t("Self-healing"), strings.Join(runs, "\n")})
 	}
-	return append(append(out, b.healingLines(g)...), b.noteLines(g)...)
+	for ; len(narrow) > 1; narrow = narrow[2:] {
+		els = append(els, feishu.Fields(narrow[0], narrow[1]))
+	}
+	for _, f := range append(narrow, wide...) {
+		els = append(els, feishu.Fields(f))
+	}
+	return els
 }
 
-// noteLines are the last note on a card: when and whose on one line, the time on a ground of its own so that the
-// eye finds it, and under it what the note says. The alert's page has the notes before it, and what is cut here.
-func (b *Bridge) noteLines(g *store.Group) []string {
-	if len(g.Notes) == 0 {
-		return nil
+// handler is who has a group: whoever acknowledged it; while it fires and nobody does, that it waits for one, in
+// red while people are still told, with why they were told again and what a token recorded, which pauses nothing
+// (store.PausesPeople). Empty once it is over and nobody had it.
+func (b *Bridge) handler(g *store.Group, now time.Time) string {
+	if g.Ack.StopsEscalation() {
+		return mdEscape(cleanLine(b.d.Store.Called(g.Ack.By)))
 	}
-	n := g.Notes[len(g.Notes)-1]
-	at := "<text_tag color='neutral'>" + b.hour(n.At) + "</text_tag>"
-	return []string{
-		b.t("**Note**: %s", at+" **"+mdEscape(cleanLine(b.d.Store.Called(n.By)))+"**"),
-		mdEscape(clean(n.Text, maxNoteShown, true)),
+	if !g.Firing() {
+		return ""
 	}
+	waits := b.handling(g, now, mdEscape)[0]
+	if g.Silence.Pauses(now) { // its field says so
+		return b.t("Unacknowledged")
+	}
+	return "<font color='red'>" + waits + "</font>"
+}
+
+// lastDone is the last thing somebody did about a group, for the foot of its card: the acknowledgement that holds,
+// or a later note. The time is on a ground of its own and the name in bold, so that the eye finds them; what was
+// written follows, a note up to maxNoteShown. The alert's page has the rest.
+func (b *Bridge) lastDone(g *store.Group) string {
+	var at time.Time
+	by, did, text := "", "", ""
+	if a := g.Ack; a.StopsEscalation() {
+		at, by, did, text = a.At, a.By, b.t("acknowledged"), clean(a.Note, maxNoteShown, true)
+	}
+	if n := len(g.Notes); n > 0 && !g.Notes[n-1].At.Before(at) {
+		at, by, did, text = g.Notes[n-1].At, g.Notes[n-1].By, b.t("left a note"), clean(g.Notes[n-1].Text, maxNoteShown, true)
+	}
+	if by == "" {
+		return ""
+	}
+	head := "<text_tag color='neutral'>" + b.hour(at) + "</text_tag> **" + mdEscape(cleanLine(b.d.Store.Called(by))) + "** <font color='grey'>" + did + "</font>"
+	if text == "" {
+		return head
+	}
+	for line := range strings.SplitSeq(mdEscape(text), "\n") { // a font ends with its line
+		if head += "\n"; line != "" {
+			head += "<font color='grey'>" + line + "</font>"
+		}
+	}
+	return head
 }
 
 // startedLine says when a firing group began. Not how long ago: a card is drawn again only when something

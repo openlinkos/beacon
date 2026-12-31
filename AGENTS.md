@@ -72,6 +72,7 @@ go test -race ./...            # unit tests; no workflow runs them on a pull req
 golangci-lint run ./...        # also with GOOS=linux: some files are Unix-only
 pnpm --dir docs build          # verify bilingual docs, reference parity and links
 node scripts/console-shots.mjs # every console page as a PNG (BEACON_USER, BEACON_PASSWORD; -theme, -lang, -width): compare before and after a change to the console
+node scripts/card-shots.mjs    # the Feishu alert card in each state as a PNG at a phone's width (-out, -lang, -note): look at it before a change to the card is released
 ```
 
 ## Rules
