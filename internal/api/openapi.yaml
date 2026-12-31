@@ -760,6 +760,7 @@ components:
         id: {type: string}
         by: {type: string}
         until: {type: string, format: date-time}
+        until_resolved: {type: boolean, description: "It ends when the alert resolves, and at until if the alert still fires then. Absent for one that lasts a set time"}
     Alert:
       type: object
       properties:
@@ -1212,6 +1213,7 @@ components:
                   comment: {type: string}
                   starts_at: {type: string, format: date-time}
                   ends_at: {type: string, format: date-time}
+                  until_resolved: {type: boolean, description: "It lasts until the alert resolves: ends_at is the latest it does"}
             notes: {type: array, items: {$ref: "#/components/schemas/Note"}}
             agents: {type: array, items: {$ref: "#/components/schemas/AgentCall"}}
             buzzed_at: {type: string, format: date-time}
@@ -1271,6 +1273,7 @@ components:
         service: {type: string}
         id: {type: string, description: "The silence, the call to an agent (its delivery) or the on-demand check"}
         until: {type: string, format: date-time, description: When a silence ends}
+        until_resolved: {type: boolean, description: "A silence that ends when the alert resolves: until is the latest it lasts"}
         event: {type: string, enum: [firing, resolved, cancel]}
         result: {type: string, description: "A notification's, an agent call's or a job's outcome (pending, running, ok, failed; skipped and refused are a job's: it did not run), a program's (running, succeeded, failed, timed_out, not_started), or the severity it rose to", enum: [pending, ok, failed, running, succeeded, timed_out, not_started, skipped, refused, critical, warning, info]}
         exit: {type: integer, description: A program's exit status}
@@ -5521,7 +5524,7 @@ paths:
                 action: {type: string, enum: [ack, silence]}
                 ids: {type: array, items: {type: string}, minItems: 1, maxItems: 100}
                 note: {type: string, description: "With ack: what is being done about them"}
-                duration: {type: string, examples: ["2h"], description: "With silence: at most 24h"}
+                duration: {type: string, examples: ["2h", resolved], description: "With silence: at most 24h, or resolved, as for one alert"}
                 comment: {type: string, description: "With silence, required: why"}
       responses:
         "200":
@@ -5561,7 +5564,7 @@ paths:
                     description: "What happened to the alert itself, the oldest first: who was told, acknowledgements, silences, notes, calls to agents, jobs and on-demand checks. Changes, sessions and the monitor's changes of state are in their own lists"
                     items: {$ref: "#/components/schemas/AlertEvent"}
                   record_truncated: {type: boolean, description: "The record has older entries: these are its latest 300. Absent otherwise"}
-                  silences: {type: array, items: {type: object}}
+                  silences: {type: array, items: {type: object}, description: "As GET /silences lists them"}
                   outcomes: {type: array, items: {type: object}}
                   machines: {type: array, items: {type: string}, description: "The enrolled machines its alerts are about, of those the reader reaches"}
                   monitor_description: {type: string, description: What the description of the alert's monitor says}
@@ -5691,8 +5694,8 @@ paths:
   /alerts/{id}/silence:
     post:
       tags: [Incidents]
-      summary: Silence an alert group for a while
-      description: "Scope: alerts:write. As POST /silences for this group. People are not notified while it lasts. One made with a standalone token is recorded and shown, but people are still notified. On a silenced group, the new silence replaces the one made for it; a standalone token's is recorded beside it."
+      summary: Silence an alert group for a while or until it resolves
+      description: "Scope: alerts:write. As POST /silences for this group. With the duration resolved it lasts until the alert resolves, at most 30 days, and the alert notifies people when it fires again. People are not notified while it lasts. One made with a standalone token is recorded and shown, but people are still notified. On a silenced group, the new silence replaces the one made for it; a standalone token's is recorded beside it."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5704,7 +5707,7 @@ paths:
               additionalProperties: false
               required: [duration, comment]
               properties:
-                duration: {type: string, examples: ["2h"]}
+                duration: {type: string, examples: ["2h", resolved], description: "At most 24h; or resolved: until the alert resolves"}
                 comment: {type: string}
       responses:
         "201":
@@ -5874,7 +5877,7 @@ paths:
       description: "Scope: status:read"
       responses:
         "200":
-          description: Silences, ending soonest first
+          description: "Silences, ending soonest first. untilResolved is the id of the alert group whose end ends one, endsAt then being the latest it lasts; absent for one that lasts a set time"
           content:
             application/json:
               schema:

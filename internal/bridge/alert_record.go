@@ -79,7 +79,7 @@ func (b *Bridge) ownEvents(g *store.Group, w Window) []Event {
 	}
 	for _, s := range b.silences(g, w) {
 		until := s.EndsAt
-		add(rankSilence, Event{At: s.StartsAt, Kind: "silenced", By: s.By, Text: s.Comment, ID: s.ID, Until: &until})
+		add(rankSilence, Event{At: s.StartsAt, Kind: "silenced", By: s.By, Text: s.Comment, ID: s.ID, Until: &until, UntilResolved: s.UntilResolved})
 		if !s.EndsAt.After(b.now()) {
 			add(rankSilence, Event{At: s.EndsAt, Kind: "silence_ended", ID: s.ID})
 		}

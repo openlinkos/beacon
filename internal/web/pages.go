@@ -329,8 +329,12 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	}
 	silenced := g.Silence.Pauses(now)
 	switch {
+	case silenced && g.Silence.UntilResolved:
+		p.Escalation = s.t("Silenced by %s until resolved", s.Store.Called(g.Silence.By))
 	case silenced:
 		p.Escalation = s.t("Silenced until %s by %s", s.clock(g.Silence.Until), s.Store.Called(g.Silence.By))
+	case g.Silence != nil && now.Before(g.Silence.Until) && g.Silence.UntilResolved:
+		p.Escalation = s.t("Silenced by token %s until resolved (people still notified)", s.Store.Called(g.Silence.By))
 	case g.Silence != nil && now.Before(g.Silence.Until):
 		p.Escalation = s.t("Silenced by token %s until %s (people still notified)", s.Store.Called(g.Silence.By), s.clock(g.Silence.Until))
 	case g.Status == "firing" && (deviceAcknowledged(g.Ack) || g.Ack.StopsEscalation()):
@@ -539,6 +543,9 @@ func (s *Server) record(events []bridge.Event, l labels, selectedProbe string, f
 				until = s.clock(*e.Until)
 			}
 			row.Text, row.Detail = s.t("Silenced by %s until %s", e.By, until), e.Text
+			if e.UntilResolved {
+				row.Text = s.t("Silenced by %s until resolved", e.By)
+			}
 		case "silence_ended":
 			row.Text = s.t("Silence ended")
 		case "severity_raised":

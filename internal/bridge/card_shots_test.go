@@ -53,6 +53,10 @@ func TestCardShots(t *testing.T) {
 			g.Ack, g.Notes = ack, []store.Note{note}
 			g.Silence = &store.Silence{ID: "s1", By: "Alice", Kind: "person", Until: at.Add(4 * time.Hour)}
 		}},
+		{"silenced-until-resolved", fired, func(g *store.Group) {
+			g.Ack = &store.Ack{By: "Alice", Via: "feishu", At: at, Kind: "person", Severity: "critical", Silence: "s1"}
+			g.Silence = &store.Silence{ID: "s1", By: "Alice", Kind: "person", Until: at.Add(UntilResolved), UntilResolved: true}
+		}},
 		{"healing", fired, func(g *store.Group) {
 			g.Agents = []store.AgentCall{
 				{Hook: "r1", HookName: "Restart git", Kind: store.KindJob, JobName: "restart-git", Event: "firing", Status: "ok", Machines: []string{"web-1"}},

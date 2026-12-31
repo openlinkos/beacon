@@ -51,7 +51,7 @@ export type Alert = {
   ack?: Ack
   ack_version?: string
   episode?: string
-  silence?: { id: string; by: string; until: string; kind?: string }
+  silence?: { id: string; by: string; until: string; until_resolved?: boolean; kind?: string }
   machines?: string[] // in a list
   runbook?: string
   dashboard?: string
@@ -100,6 +100,7 @@ type RecordEvent = {
   type?: string // what kind of actor acknowledged it
   from?: string; result?: string // the severity before and after; whose acknowledgement another took over
   until?: string // when a silence ends
+  until_resolved?: boolean // or it ends when the alert does
   probes?: { location: string; status: string; reason?: string; http_status?: number }[] // what a check on demand found
 }
 
@@ -180,7 +181,7 @@ function earlierRecord(o: Outcome, entries: AuditEntry[]): RecordEvent[] {
     switch (e.action) {
       case 'ack': events.push({ ...base, kind: 'acknowledged', text: e.via === 'pushover' ? undefined : e.detail }); break // a phone's names only the alert
       case 'add_note': events.push({ ...base, kind: 'note', text: e.detail }); break
-      case 'silence': events.push({ ...base, kind: 'silenced', text: e.detail?.replace(/^[\dhms.]+: /, '') }); break // without how long it was made for
+      case 'silence': events.push({ ...base, kind: 'silenced', text: e.detail?.replace(/^(?:[\dhms.]+|until resolved): /, ''), until_resolved: e.detail?.startsWith('until resolved: ') }); break // without how long it was made for
       case 'probe_now': events.push({ ...base, kind: 'probe_now' }); break
       case 'wake_agent': if (!o.agent_deliveries?.length) events.push({ at: e.time, kind: 'agent', text: e.detail }); break // older outcomes keep no calls (earlierCalls)
     }
@@ -270,7 +271,7 @@ export function AlertsPage({ query, selected, episode, silence }: {
       key: 'silence', header: t('Silenced until'), width: '220px', searchable: false, value: a => activeSilence(a)?.until,
       render: a => {
         const s = activeSilence(a)
-        return s && <span className="mon-who alert-until"><Icon name="timer" size="xs" /><Who name={s.by} kind={whoKind(s.kind)} /><small>{format.dateTime(s.until)}</small></span>
+        return s && <span className="mon-who alert-until"><Icon name="timer" size="xs" /><Who name={s.by} kind={whoKind(s.kind)} /><small>{s.until_resolved ? t('resolved') : format.dateTime(s.until)}</small></span>
       },
     },
     {
@@ -425,7 +426,7 @@ function Incidents({ first, error, severity, machine, filters, onOpen }: {
 
 // activeSilence is the alert's silence while it holds. It mutes the alert, but for a token's, which is only
 // recorded: people are still notified.
-function activeSilence(a: Alert): { id: string; by: string; until: string; kind?: string; mutes: boolean } | undefined {
+function activeSilence(a: Alert): { id: string; by: string; until: string; until_resolved?: boolean; kind?: string; mutes: boolean } | undefined {
   const s = a.silence
   if (!s || a.status !== 'firing' || Date.parse(s.until) <= Date.now()) return undefined
   return { ...s, mutes: s.kind !== 'unattributed' }
@@ -637,7 +638,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
               <ul className="mon-members">
                 {otherSilences.map(s => (
                   <li key={s.id}>
-                    <span>{s.comment}<small className="muted-text">{s.createdBy} · {t('until {when}', { when: format.dateTime(s.endsAt) })}</small></span>
+                    <span>{s.comment}<small className="muted-text">{s.createdBy} · {s.untilResolved ? t('until resolved') : t('until {when}', { when: format.dateTime(s.endsAt) })}</small></span>
                     {canWrite && <button type="button" className="button btn-sm" onClick={() => endSilence(s.id, true)}>{t('End')}</button>}
                   </li>
                 ))}
@@ -701,7 +702,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
       {silence && (
         <div className="mon-banner" data-tone={silence.mutes ? undefined : 'warning'} role="status">
           <div>
-            <p>{t('Silenced by {who} until {when}', { who: called(silence.by), when: format.dateTime(silence.until) })}</p>
+            <p>{silence.until_resolved ? t('Silenced by {who} until resolved', { who: called(silence.by) }) : t('Silenced by {who} until {when}', { who: called(silence.by), when: format.dateTime(silence.until) })}</p>
             {!silence.mutes && <p>{t('People are still notified.')}</p>}
           </div>
           {canWrite && <button type="button" className="button btn-sm" disabled={busy} onClick={() => endSilence(silence.id, silence.mutes)}>{t('End silence')}</button>}
@@ -840,7 +841,7 @@ function ResponseRecord({ events, upside }: { events: RecordEvent[]; upside?: bo
     switch (e.kind) {
       case 'severity_raised': return e.from && e.result && t('{from} to {to}', { from: t(severityWords[e.from] ?? e.from), to: t(severityWords[e.result] ?? e.result) })
       case 'acknowledged': return e.from && t('took over from {who}', { who: called(e.from) })
-      case 'silenced': return e.until && t('until {when}', { when: format.dateTime(e.until) })
+      case 'silenced': return e.until_resolved ? t('until resolved') : e.until && t('until {when}', { when: format.dateTime(e.until) })
       case 'probe_now': return !!e.probes?.length && found({
         results: e.probes.filter(p => p.status !== 'missing').map(p => ({ ...p, ok: p.status === 'ok' })), missing: e.probes.filter(p => p.status === 'missing').map(p => p.location),
       }, upside)[0]
@@ -1042,7 +1043,8 @@ function TakeOverModal({ alert, ack, onClose, onDone }: { alert: Alert; ack: Ack
 }
 
 // SilenceForm asks for how long and why to silence an alert, or several (count), or to silence one again: the new
-// silence replaces the one it has (a token's is recorded beside one that mutes), from now for as long.
+// silence replaces the one it has (a token's is recorded beside one that mutes), from now for as long, or until the
+// alert resolves.
 function SilenceForm({ count = 1, current, replaces = false, onClose, onSave }: {
   count?: number
   current?: ReturnType<typeof activeSilence>
@@ -1078,13 +1080,14 @@ function SilenceForm({ count = 1, current, replaces = false, onClose, onSave }: 
       <form id="silence-form" className="ws-form" onSubmit={save}>
         {current && (
           <p className="confirm-consequence">
-            {t('{who} silenced it until {when}.', { who: called(current.by), when: format.dateTime(current.until) })
+            {(current.until_resolved ? t('{who} silenced it until resolved.', { who: called(current.by) }) : t('{who} silenced it until {when}.', { who: called(current.by), when: format.dateTime(current.until) }))
               + ' ' + (replaces ? t('Yours replaces it, starting now.') : t('Theirs stays, and yours is recorded beside it.'))}
           </p>
         )}
         <Field label={t('For')} htmlFor="silence-for">
           <select id="silence-for" value={duration} onChange={e => setDuration(e.target.value)}>
             {([['30m', 30], ['1h', 60], ['2h', 120], ['4h', 240], ['8h', 480], ['24h', 1440]] as const).map(([x, minutes]) => <option key={x} value={x}>{minutes === 1440 ? t('24 hours') : format.duration(minutes * 60_000)}</option>)}
+            <option value="resolved">{t('Silence until resolved')}</option>
           </select>
         </Field>
         <Field label={t('Why')} htmlFor="silence-why" help={count > 1 ? t('It also acknowledges them, and people are not notified until it ends.') : t('It also acknowledges the alert, and people are not notified until it ends.')}>

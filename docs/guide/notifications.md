@@ -25,7 +25,7 @@ Follow the link in the notification, or open the alert from **Monitoring › Ale
 On the alert's page you can:
 
 - **Acknowledge**: let the rest of the team know you are dealing with it. An acknowledged alert is not escalated.
-- **Silence**: stop notifications about it for a set time.
+- **Silence**: stop notifications about it for a set time, or until it resolves.
 - **Check again**: have every probe location check immediately, to confirm after a fix that the service is back.
 - **Add note**: write down the cause and what you did. A note that begins with `public:` is shown on the [status page](status-pages.md).
 

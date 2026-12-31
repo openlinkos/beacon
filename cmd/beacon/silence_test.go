@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
 )
@@ -22,6 +23,20 @@ func TestParseMatchers(t *testing.T) {
 		{Name: "severity", Value: "info", IsEqual: false}}
 	if got := matchersText(ms); got != "alertname=ServiceDown,service=~a|b,severity!=info" {
 		t.Errorf("matchersText: %q", got)
+	}
+}
+
+// A silence that ends with its alert is listed so, and one that has ended with its time.
+func TestSilenceEnd(t *testing.T) {
+	at := time.Date(2026, 11, 29, 10, 0, 0, 0, time.Local)
+	s := alertmanager.Silence{EndsAt: at, UntilResolved: "b34e8247df47"}
+	s.Status.State = "active"
+	if got := silenceEnd(s); got != "alert b34e8247df47 resolves" {
+		t.Errorf("active: %q", got)
+	}
+	s.Status.State = "expired"
+	if got := silenceEnd(s); got != "2026-11-29 10:00:00" {
+		t.Errorf("ended: %q", got)
 	}
 }
 

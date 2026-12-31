@@ -172,7 +172,7 @@ func (b *Bridge) silenceMaintenance(ctx context.Context, m store.Maintenance, wh
 	}
 	var made []string
 	for _, s := range m.Services {
-		id, err := b.createSilence(ctx, map[string]string{"service": s}, start, m.EndsAt, who, MaintenancePrefix+" "+m.Title, !m.ByAgent)
+		id, err := b.createSilence(ctx, map[string]string{"service": s}, start, m.EndsAt, who, MaintenancePrefix+" "+m.Title, "", !m.ByAgent)
 		if err != nil {
 			b.undoSilences(ctx, m.ID, made)
 			return nil, err

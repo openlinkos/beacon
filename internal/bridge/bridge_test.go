@@ -65,16 +65,16 @@ type fakeAM struct {
 	made     []alertmanager.Silence // what Silences lists
 }
 
-func (a *fakeAM) CreateSilence(_ context.Context, l map[string]string, s, e time.Time, by, kind, c string) (string, error) {
+func (a *fakeAM) CreateSilence(_ context.Context, l map[string]string, s, e time.Time, by, kind, c, until string) (string, error) {
 	a.created = append(a.created, l)
-	return a.record(fmt.Sprintf("sil-%d", len(a.created)), l), nil
+	return a.record(fmt.Sprintf("sil-%d", len(a.created)), l, e, until), nil
 }
-func (a *fakeAM) RecordSilence(_ context.Context, l map[string]string, s, e time.Time, by, c string) (string, error) {
+func (a *fakeAM) RecordSilence(_ context.Context, l map[string]string, s, e time.Time, by, c, until string) (string, error) {
 	a.recorded = append(a.recorded, l)
-	return a.record(fmt.Sprintf("recorded-%d", len(a.recorded)), l), nil
+	return a.record(fmt.Sprintf("recorded-%d", len(a.recorded)), l, e, until), nil
 }
-func (a *fakeAM) record(id string, l map[string]string) string {
-	s := alertmanager.Silence{ID: id}
+func (a *fakeAM) record(id string, l map[string]string, e time.Time, until string) string {
+	s := alertmanager.Silence{ID: id, EndsAt: e, UntilResolved: until}
 	for _, k := range slices.Sorted(maps.Keys(l)) {
 		s.Matchers = append(s.Matchers, alertmanager.Matcher{Name: k, Value: l[k], IsEqual: true})
 	}

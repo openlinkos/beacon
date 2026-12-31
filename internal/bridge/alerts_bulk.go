@@ -48,16 +48,23 @@ func (b *Bridge) AckAlerts(ctx context.Context, ids []string, who Actor, note st
 	}, noteSuffix(b, strings.TrimSpace(note)))
 }
 
-// SilenceAlerts silences the firing alert groups of ids for d. One that is silenced for longer keeps that
-// silence, and one that is silenced at all when who is a token.
+// SilenceAlerts silences the firing alert groups of ids for d, or until each resolves (UntilResolved). One that
+// is silenced for longer keeps that silence, and one that is silenced at all when who is a token.
 func (b *Bridge) SilenceAlerts(ctx context.Context, ids []string, d time.Duration, who Actor, comment string) ([]AlertResult, error) {
 	return b.each(ctx, ids, who, func(ctx context.Context, g *store.Group) (string, string, error) {
 		if s := g.Silence; s.Pauses(b.now()) && (!pausesPeople(who) || s.Until.After(b.now().Add(d))) {
-			return "alert.silenced", s.By, fmt.Errorf("%s silenced it until %s", s.By, s.Until.UTC().Format(time.RFC3339))
+			until := s.Until.UTC().Format(time.RFC3339)
+			if s.UntilResolved {
+				until = "it resolves"
+			}
+			return "alert.silenced", s.By, fmt.Errorf("%s silenced it until %s", s.By, until)
 		}
 		_, err := b.Silence(ctx, g.ID, d, who, comment)
 		return "", "", err
 	}, func(n int) string {
+		if d == UntilResolved {
+			return b.t("%s silenced %d alerts until resolved via %s: %s", who.Name, n, b.viaName(who.Via), strings.TrimSpace(comment))
+		}
 		return b.t("%s silenced %d alerts for %s via %s: %s", who.Name, n, b.dur(d), b.viaName(who.Via), strings.TrimSpace(comment))
 	}, "")
 }

@@ -219,6 +219,8 @@ type SilenceView struct {
 	Comment  string    `json:"comment,omitempty"`
 	StartsAt time.Time `json:"starts_at,omitzero"`
 	EndsAt   time.Time `json:"ends_at"`
+	// UntilResolved: it was made to last until the alert resolves, and ends_at is the latest it does.
+	UntilResolved bool `json:"until_resolved,omitempty"`
 }
 
 // SessionView is a session of an agent run the group started (runSessions), on whichever machine: Run is the run
@@ -903,10 +905,10 @@ func (b *Bridge) silences(g *store.Group, w Window) []SilenceView {
 		if s.StartsAt.After(w.To) || s.EndsAt.Before(w.From) || !s.Covers(labels) {
 			continue
 		}
-		out = append(out, SilenceView{ID: s.ID, By: s.CreatedBy, Comment: clean(s.Comment, maxLong, true), StartsAt: s.StartsAt, EndsAt: s.EndsAt})
+		out = append(out, SilenceView{ID: s.ID, By: s.CreatedBy, Comment: clean(s.Comment, maxLong, true), StartsAt: s.StartsAt, EndsAt: s.EndsAt, UntilResolved: s.UntilResolved != ""})
 	}
 	if g.Silence != nil && !slices.ContainsFunc(out, func(v SilenceView) bool { return v.ID == g.Silence.ID }) {
-		out = append(out, SilenceView{ID: g.Silence.ID, By: g.Silence.By, EndsAt: g.Silence.Until})
+		out = append(out, SilenceView{ID: g.Silence.ID, By: g.Silence.By, EndsAt: g.Silence.Until, UntilResolved: g.Silence.UntilResolved})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].StartsAt.Before(out[j].StartsAt) })
 	return out

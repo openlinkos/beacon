@@ -279,6 +279,22 @@ func TestSeveralAlertsAtOnce(t *testing.T) {
 	if _, err := e.b.SilenceAlerts(ctx, []string{shop}, time.Hour, alice, " "); !errors.Is(err, ErrBadInput) {
 		t.Errorf("a silence without a reason: %v", err)
 	}
+	// until each resolves is longer than any time, and no time replaces it
+	e.bot.texts = nil
+	rs, err = e.b.SilenceAlerts(ctx, []string{shop, held}, UntilResolved, alice, "the rack is moving")
+	if got := say(rs); err != nil || got != "shop is down=ok held is down=ok" {
+		t.Errorf("silenced until resolved: %q %v", got, err)
+	}
+	if g, _ := e.b.Group(held); g.Silence.By != "alice" || !g.Silence.UntilResolved {
+		t.Errorf("held is silenced %+v", g.Silence)
+	}
+	if len(e.bot.texts) != 1 || !strings.HasPrefix(e.bot.texts[0], "alice silenced 2 alerts until resolved via ") {
+		t.Errorf("the chat: %q", e.bot.texts)
+	}
+	rs, err = e.b.SilenceAlerts(ctx, []string{shop}, 24*time.Hour, bob, "for the day")
+	if got := say(rs); err != nil || got != "shop is down=alert.silenced:alice" || rs[0].Error != "alice silenced it until it resolves" {
+		t.Errorf("silenced for a day after: %q %v %+v", got, err, rs)
+	}
 	// none done, nothing said
 	e.bot.texts = nil
 	if _, err := e.b.AckAlerts(ctx, []string{over}, alice, ""); err != nil || len(e.bot.texts) != 0 {

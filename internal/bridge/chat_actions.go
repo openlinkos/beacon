@@ -19,17 +19,22 @@ import (
 type ChatButton struct {
 	Label  string
 	Action string        // ack or silence
-	For    time.Duration // a silence's
+	For    time.Duration // a silence's, or UntilResolved
 }
 
 // chatPrefix starts the data of every button Beacon puts on a message.
 const chatPrefix = "beacon:"
 
 // Data is what the button carries back when pressed: beacon:ack:<group>:<episode>, or
-// beacon:silence:<group>:<episode>:1h. It fits in Telegram's 64 bytes for a button's data.
+// beacon:silence:<group>:<episode>:1h, with resolved for the time of one until the alert resolves. It fits in
+// Telegram's 64 bytes for a button's data.
 func (c ChatButton) Data(group, episode string) string {
 	out := chatPrefix + c.Action + ":" + group + ":" + episode
-	if c.Action == "silence" {
+	switch {
+	case c.Action != "silence":
+	case c.For == UntilResolved:
+		out += ":" + resolvedWord
+	default:
 		out += ":" + config.Duration(c.For).String()
 	}
 	return out
@@ -58,8 +63,8 @@ func ParseChatData(data string) (ChatPress, bool) {
 	switch {
 	case len(parts) == 3 && parts[0] == "ack":
 	case len(parts) == 4 && parts[0] == "silence":
-		d, err := time.ParseDuration(parts[3])
-		if err != nil || d <= 0 || d > maxSilence {
+		d, err := SilenceTime(parts[3])
+		if err != nil {
 			return ChatPress{}, false
 		}
 		p.For = d
@@ -107,7 +112,8 @@ func (b *Bridge) chatButtons(g *store.Group) []ChatButton {
 		out = append(out,
 			ChatButton{Label: b.t("Silence 1h"), Action: "silence", For: time.Hour},
 			ChatButton{Label: b.t("Silence 4h"), Action: "silence", For: 4 * time.Hour},
-			ChatButton{Label: b.t("Silence 24h"), Action: "silence", For: 24 * time.Hour})
+			ChatButton{Label: b.t("Silence 24h"), Action: "silence", For: 24 * time.Hour},
+			ChatButton{Label: b.t("Silence until resolved"), Action: "silence", For: UntilResolved})
 	}
 	return out
 }
@@ -167,6 +173,8 @@ func (b *Bridge) ChatAction(ctx context.Context, p ChatPress) ChatAnswer {
 		b.echo(ctx, b.t("%s took over \"%s\" from %s via %s", who.Name, b.title(&g), takenFrom, chat))
 	case p.Action == "ack":
 		b.echo(ctx, b.t("%s acknowledged \"%s\" via %s", who.Name, b.title(&g), chat))
+	case p.For == UntilResolved:
+		b.echo(ctx, b.t("%s silenced \"%s\" until resolved via %s", who.Name, b.title(&g), chat))
 	default:
 		b.echo(ctx, b.t("%s silenced \"%s\" for %s via %s", who.Name, b.title(&g), b.dur(p.For), chat))
 	}

@@ -92,8 +92,8 @@ func TestCardIsShort(t *testing.T) {
 		started  = "Started: 10-30 09:58 | Handler: "
 		object   = "Object: git.example.com"
 		places   = "Locations: <font color='red'>Failed</font> us-los-angeles / <font color='green'>Up</font> cn-shanghai-bgp"
-		silences = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours]"
-		all      = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours]"
+		silences = "[Handle: Silence 1 hour, Silence 4 hours, Silence 24 hours, Silence until resolved]"
+		all      = "[Handle: Acknowledge, Silence 1 hour, Silence 4 hours, Silence 24 hours, Silence until resolved]"
 		links    = "[Open runbook] [Open dashboard]"
 		nobody   = "<font color='red'>Unacknowledged</font>"
 	)
@@ -120,6 +120,9 @@ func TestCardIsShort(t *testing.T) {
 	agentDid := did("10:00", "alice / claude", "acknowledged", "restarting it")
 	silence := func(by, kind string, d time.Duration) *store.Silence {
 		return &store.Silence{ID: "s1", By: by, Kind: kind, Until: at.Add(d)}
+	}
+	untilResolved := func(by, kind string) *store.Silence {
+		return &store.Silence{ID: "s1", By: by, Kind: kind, Until: at.Add(UntilResolved), UntilResolved: true}
 	}
 	ackOf := func(a store.Ack) *store.Ack { return &a }
 
@@ -160,12 +163,20 @@ func TestCardIsShort(t *testing.T) {
 		}, firing("yellow", "Alice", " | Silenced until: 14:00 by Alice", "", did("10:00", "Alice", "acknowledged")...)},
 		{"acknowledged, and silenced by another", func(g *store.Group) { g.Ack, g.Silence = ackOf(agentAck), silence("Bob", "person", 24*time.Hour) },
 			firing("yellow", "alice / claude", " | Silenced until: 10-31 10:00 by Bob", "", agentDid...)},
+		{"silenced until it resolves", func(g *store.Group) {
+			g.Ack, g.Silence = &store.Ack{By: "Alice", At: at, Kind: "person", Silence: "s1"}, untilResolved("Alice", "person")
+		}, firing("yellow", "Alice", " | Silenced until: resolved (Alice)", "", did("10:00", "Alice", "acknowledged")...)},
+		{"such a silence ended with an earlier failure", func(g *store.Group) { g.Silence = untilResolved("Alice", "person"); g.Silence.Until = at },
+			firing("red", nobody, "", all)},
 
 		{"a token acknowledged it", func(g *store.Group) { g.Ack = &store.Ack{By: "ci", At: at, Kind: "unattributed"} },
 			firing("red", waits("Token ci recorded an acknowledgement"), "", all)},
 		{"a token silenced it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed", Silence: "s1"}, silence("ci", "unattributed", time.Hour)
 		}, firing("red", waits("Token ci recorded a silence until 11:00"), "", all)},
+		{"a token silenced it until it resolves", func(g *store.Group) {
+			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed", Silence: "s1"}, untilResolved("ci", "unattributed")
+		}, firing("red", waits("Token ci recorded a silence until resolved"), "", all)},
 		{"a person silenced it after a token acknowledged it", func(g *store.Group) {
 			g.Ack, g.Silence = &store.Ack{By: "ci", At: at, Kind: "unattributed"}, silence("Bob", "person", time.Hour)
 		}, firing("yellow", "Unacknowledged", " | Silenced until: 11:00 by Bob", "[Handle: Acknowledge]")},

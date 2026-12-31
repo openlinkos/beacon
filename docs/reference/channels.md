@@ -165,7 +165,9 @@ Alerts arrive as cards you can act on, in a group or in each recipient's own cha
 
 A card shows when the alert started, what it is about, who is handling it and how self-healing jobs went, and a description while the alert fires. Notes in full and the rest of the record are on the alert's page: click **View details**. The page opens without a sign-in while the alert fires, and for 7 days after it resolves unless it fires again. The link also ends after the time set under **Shared links last**, 30 days by default. From then on, only people who are signed in can open the page.
 
-To act on an alert, open **Handle** on its card and choose **Acknowledge** or a silence of 1, 4 or 24 hours. The choice takes effect at once, and the list keeps only what is still to be done.
+To act on an alert, open **Handle** on its card and choose **Acknowledge** or a silence, which lasts 1, 4 or 24 hours or until the alert resolves. The choice takes effect at once, and the list keeps only what is still to be done.
+
+**Silence until resolved** suits an outage you already know about. It ends with the alert, so you are notified if the alert fires again. If the alert never resolves, the silence ends after 30 days.
 
 ### Create by scanning {#feishu-scan}
 
@@ -222,7 +224,7 @@ To receive what people choose on cards over HTTP instead, see `feishu.callback` 
 ## Actions from the chat {#chat-actions}
 
 - Only the recipients under **Monitoring › Notification rules** can act on an alert. Beacon recognises each by their ID in that chat, and anyone else who tries gets a message saying so.
-- **Acknowledge** stops the escalation. **Silence** lasts 1, 4 or 24 hours. Both are recorded under the name of the person who acted.
+- **Acknowledge** stops the escalation. **Silence** lasts 1, 4 or 24 hours, or until the alert resolves, 30 days at most. Both are recorded under the name of the person who acted.
 - A message about an earlier failure, or one after the recovery, can no longer be acted on.
 - Receiving the clicks needs no public address. For a Telegram channel with an API address of its own, only an owner can turn the buttons on. When it cannot receive the clicks, the channel's form says why.
 

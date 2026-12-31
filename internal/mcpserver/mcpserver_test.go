@@ -160,6 +160,12 @@ func TestMCP(t *testing.T) {
 	if res, text := call(t, write, "silence_alert", map[string]any{"ids": []string{testutil.GroupID()}, "duration": "4h", "comment": "harbor upgrade"}); res.IsError || !strings.Contains(text, `"ok":true`) {
 		t.Errorf("several silenced: %s", text)
 	}
+	if res, text := call(t, write, "silence_alert", map[string]any{"id": testutil.GroupID(), "duration": "resolved", "comment": "harbor upgrade"}); res.IsError || !strings.Contains(text, `"until_resolved":true`) {
+		t.Errorf("silenced until resolved: %s", text)
+	}
+	if res, text := call(t, write, "silence_alert", map[string]any{"id": testutil.GroupID(), "duration": "720h", "comment": "harbor upgrade"}); !res.IsError {
+		t.Errorf("silenced for 30 days: %s", text)
+	}
 	if res, text := call(t, write, "ack_alert", map[string]any{"ids": []string{testutil.GroupID()}, "takeover": true}); !res.IsError {
 		t.Errorf("several taken over: %s", text)
 	}

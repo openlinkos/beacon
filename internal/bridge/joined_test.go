@@ -156,7 +156,7 @@ func TestAlertJoinsOutsideTheSilence(t *testing.T) {
 func TestAlertJoinsUnderASilence(t *testing.T) {
 	e := newRouted(t)
 	ctx := context.Background()
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"alertname": "HostDown"}, e.now, e.now.Add(time.Hour), "Bob", "person", "moving the rack"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"alertname": "HostDown"}, e.now, e.now.Add(time.Hour), "Bob", "person", "moving the rack", ""); err != nil {
 		t.Fatal(err)
 	}
 	e.host("web-1", "critical", true)

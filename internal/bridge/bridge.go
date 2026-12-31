@@ -44,10 +44,11 @@ import (
 )
 
 // Silencer is what the bridge needs from the router: creating, ending and listing silences. One recorded
-// (RecordSilence) is kept and listed, and mutes nothing.
+// (RecordSilence) is kept and listed, and mutes nothing. untilResolved is the id of the alert group whose end
+// ends the silence (endWithAlert), if any.
 type Silencer interface {
-	CreateSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, kind, comment string) (string, error)
-	RecordSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, comment string) (string, error)
+	CreateSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, kind, comment, untilResolved string) (string, error)
+	RecordSilence(ctx context.Context, labels map[string]string, start, end time.Time, createdBy, comment, untilResolved string) (string, error)
 	ExpireSilence(ctx context.Context, id string) error
 	Silences(ctx context.Context) ([]alertmanager.Silence, error)
 }
@@ -183,6 +184,34 @@ const (
 	watchdogMax     = 3 * time.Minute
 	maxSilence      = 24 * time.Hour
 )
+
+// UntilResolved is how long to silence an alert for so that the silence ends when the alert resolves
+// (endWithAlert). It is the latest such a silence lasts, should the alert fire on, and more than a timed one may.
+const UntilResolved = 30 * 24 * time.Hour
+
+// resolvedWord is what a caller writes for UntilResolved in place of a duration.
+const resolvedWord = "resolved"
+
+// SilenceTime reads how long a caller asks to silence an alert for: a duration such as 4h, at most 24 hours, or
+// "resolved", until the alert resolves (UntilResolved).
+func SilenceTime(s string) (time.Duration, error) {
+	if s == resolvedWord {
+		return UntilResolved, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("%w: duration is like 30m or 4h, or resolved", ErrBadInput)
+	}
+	if d <= 0 || d > maxSilence {
+		return 0, errSilenceTime
+	}
+	return d, nil
+}
+
+var errSilenceTime = fmt.Errorf("%w: a silence lasts between 1 second and 24 hours", ErrBadInput)
+
+// silenceable reports whether an alert may be silenced for d.
+func silenceable(d time.Duration) bool { return d > 0 && d <= maxSilence || d == UntilResolved }
 
 // New creates a bridge.
 func New(d Deps) *Bridge {
@@ -424,6 +453,7 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 		if !wasFiring {
 			return nil
 		}
+		b.endSilencesOf(ctx, &g)
 		g.Status = "resolved"
 		g.ResolvedAt = b.now()
 		b.queuePushoverCancellation(&g)
@@ -731,7 +761,7 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 			act = "ack"
 		}
 	}
-	d, _ := time.ParseDuration(chosen) // a silence's; refused by act when it is not one
+	d, _ := SilenceTime(chosen) // a silence's; refused by act when it is not one
 	toast, takenFrom, err := b.act(ctx, &g, who, act, note, d, "from the Feishu card")
 	switch {
 	case errors.Is(err, errUnknownAction):
@@ -763,7 +793,7 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 var errUnknownAction = errors.New("unknown action")
 
 // act does to a firing group what a button pressed in a chat asks, as who: acknowledge (ack, or note
-// with the note given) or silence for d with comment. It answers in a few words for whoever pressed,
+// with the note given) or silence for d (silenceable) with comment. It answers in a few words for whoever pressed,
 // and names whoever an acknowledgement took the alert over from.
 func (b *Bridge) act(ctx context.Context, g *store.Group, who Actor, act, note string, d time.Duration, comment string) (answer, takenFrom string, err error) {
 	switch act {
@@ -772,13 +802,16 @@ func (b *Bridge) act(ctx context.Context, g *store.Group, who Actor, act, note s
 		recordParticipation(g, who, "ack", b.now())
 		return b.t("Acknowledged"), takenFrom, nil
 	case "silence":
-		if d <= 0 || d > maxSilence {
+		if !silenceable(d) {
 			return "", "", errUnknownAction
 		}
 		if err := b.silence(ctx, g, d, who, comment); err != nil {
 			return "", "", err
 		}
 		recordParticipation(g, who, "silence", b.now())
+		if d == UntilResolved {
+			return b.t("Silenced until resolved"), "", nil
+		}
 		return b.t("Silenced for %s", b.dur(d)), "", nil
 	}
 	return "", "", errUnknownAction
@@ -839,21 +872,24 @@ func ackVersion(g *store.Group) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// silence silences a firing group for d. A silence made for the group before is replaced, so that
-// whoever silences an alert again sets until when it stays silenced, sooner or later
-// (endReplacedSilence).
+// silence silences a firing group for d, or until it resolves (UntilResolved). A silence made for the group
+// before is replaced, so that whoever silences an alert again sets until when it stays silenced, sooner or
+// later (endReplacedSilence).
 func (b *Bridge) silence(ctx context.Context, g *store.Group, d time.Duration, who Actor, comment string) error {
 	labels := g.Labels
 	if len(labels) == 0 {
 		labels = map[string]string{"alertname": g.Common["alertname"]}
 	}
-	now := b.now()
-	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment, pausesPeople(who))
+	now, until := b.now(), ""
+	if d == UntilResolved {
+		until = g.ID
+	}
+	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment, until, pausesPeople(who))
 	if err != nil {
 		return err
 	}
 	previous := g.Silence
-	b.markSilence(g, store.Silence{ID: id, By: who.Name, Until: now.Add(d)}, who)
+	b.markSilence(g, store.Silence{ID: id, By: who.Name, Until: now.Add(d), UntilResolved: until != ""}, who)
 	b.endReplacedSilence(ctx, g, previous, labels, who)
 	return nil
 }
@@ -877,6 +913,31 @@ func (b *Bridge) endReplacedSilence(ctx context.Context, g *store.Group, previou
 	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "expire_silence", Target: previous.ID, Detail: "replaced by " + g.Silence.ID})
 }
 
+// endWithAlert ends the silences that were to last until the alert group id resolves, so that people hear of it
+// when it fires again: those made for this group alone, a token's record too, and no other that covers it.
+func (b *Bridge) endWithAlert(ctx context.Context, id string) error {
+	for _, s := range b.d.Store.SilenceRecords() {
+		if s.UntilResolved != id || !b.now().Before(s.EndsAt) {
+			continue
+		}
+		if err := b.d.AM.ExpireSilence(ctx, s.ID); err != nil {
+			return fmt.Errorf("end silence %s with its alert: %w", s.ID, err)
+		}
+	}
+	return nil
+}
+
+// endSilencesOf is endWithAlert for a group that resolves. Its end is told all the same when that fails, as while
+// the disk is full: a silence left over ends when the alert fires again (HandleSilenced).
+func (b *Bridge) endSilencesOf(ctx context.Context, g *store.Group) {
+	if err := b.endWithAlert(ctx, g.ID); err != nil {
+		b.d.Log.Error("a silence did not end with its alert; it ends when the alert fires again", "group", g.ID, "err", err)
+	}
+	if s := g.Silence; s != nil && s.UntilResolved && b.now().Before(s.Until) {
+		s.Until = b.now()
+	}
+}
+
 // matchesExactly reports whether a silence's matchers are labels, each an equality, and nothing more.
 func matchesExactly(s alertmanager.Silence, labels map[string]string) bool {
 	if len(s.Matchers) != len(labels) {
@@ -890,12 +951,13 @@ func matchesExactly(s alertmanager.Silence, labels map[string]string) bool {
 	return true
 }
 
-// createSilence makes a silence in the router, which mutes what it matches or is only recorded.
-func (b *Bridge) createSilence(ctx context.Context, labels map[string]string, start, end time.Time, who Actor, comment string, mutes bool) (string, error) {
+// createSilence makes a silence in the router, which mutes what it matches or is only recorded. untilResolved is
+// the id of the alert group it ends with, if any.
+func (b *Bridge) createSilence(ctx context.Context, labels map[string]string, start, end time.Time, who Actor, comment, untilResolved string, mutes bool) (string, error) {
 	if !mutes {
-		return b.d.AM.RecordSilence(ctx, labels, start, end, who.Name, comment)
+		return b.d.AM.RecordSilence(ctx, labels, start, end, who.Name, comment, untilResolved)
 	}
-	return b.d.AM.CreateSilence(ctx, labels, start, end, who.Name, actorKind(who), comment)
+	return b.d.AM.CreateSilence(ctx, labels, start, end, who.Name, actorKind(who), comment, untilResolved)
 }
 
 // markSilence marks a group silenced. The silence pauses escalation and cancels a pending Pushover
@@ -1502,15 +1564,15 @@ func noteSuffix(b *Bridge, note string) string {
 	return "\n" + b.t("Note: %s", note)
 }
 
-// Silence silences a firing group for d (at most 24 hours) with a comment.
+// Silence silences a firing group for d (at most 24 hours), or until it resolves (UntilResolved), with a comment.
 func (b *Bridge) Silence(ctx context.Context, id string, d time.Duration, who Actor, comment string) (GroupView, error) {
 	return b.silenceAlert(ctx, id, d, who, comment, nil)
 }
 
 func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, who Actor, comment string, episode *string) (GroupView, error) {
 	comment = strings.TrimSpace(comment)
-	if d <= 0 || d > maxSilence {
-		return GroupView{}, fmt.Errorf("%w: a silence lasts between 1 second and 24 hours", ErrBadInput)
+	if !silenceable(d) {
+		return GroupView{}, errSilenceTime
 	}
 	if comment == "" {
 		return GroupView{}, fmt.Errorf("%w: say why in the comment", ErrBadInput)
@@ -1535,9 +1597,13 @@ func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, w
 	if err := b.d.Store.PutGroup(g); err != nil {
 		return GroupView{}, err
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "silence", Target: g.ID, Detail: d.String() + ": " + comment})
+	detail, said := d.String()+": "+comment, b.t("%s silenced \"%s\" for %s via %s: %s", who.Name, b.title(&g), b.dur(d), b.viaName(who.Via), comment)
+	if d == UntilResolved {
+		detail, said = "until resolved: "+comment, b.t("%s silenced \"%s\" until resolved via %s: %s", who.Name, b.title(&g), b.viaName(who.Via), comment)
+	}
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "silence", Target: g.ID, Detail: detail})
 	b.submitNewPushoverCancellation(&g)
-	b.echo(ctx, b.t("%s silenced \"%s\" for %s via %s: %s", who.Name, b.title(&g), b.dur(d), b.viaName(who.Via), comment))
+	b.echo(ctx, said)
 	return b.view(who.Lang, &g), nil
 }
 
@@ -1553,7 +1619,7 @@ const maxMatchers = 20
 func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d time.Duration, who Actor, comment string) (alertmanager.Silence, error) {
 	comment = strings.TrimSpace(comment)
 	if d <= 0 || d > maxSilence {
-		return alertmanager.Silence{}, fmt.Errorf("%w: a silence lasts between 1 second and 24 hours", ErrBadInput)
+		return alertmanager.Silence{}, errSilenceTime
 	}
 	if comment == "" {
 		return alertmanager.Silence{}, fmt.Errorf("%w: say why in the comment", ErrBadInput)
@@ -1572,7 +1638,7 @@ func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d 
 	b.mu.Lock()
 	defer b.release(ctx)
 	now := b.now()
-	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment, pausesPeople(who))
+	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment, "", pausesPeople(who))
 	if err != nil {
 		return alertmanager.Silence{}, err
 	}

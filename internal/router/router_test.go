@@ -194,7 +194,7 @@ func TestRouteGroupWaitIgnoresSilencedMember(t *testing.T) {
 	critical, warning := down("git"), down("git")
 	warning["severity"] = "warning"
 	e.fire(critical, warning)
-	if _, err := e.r.CreateSilence(context.Background(), map[string]string{"severity": "critical"}, e.now, e.now.Add(time.Hour), "alice", "person", "deploy"); err != nil {
+	if _, err := e.r.CreateSilence(context.Background(), map[string]string{"severity": "critical"}, e.now, e.now.Add(time.Hour), "alice", "person", "deploy", ""); err != nil {
 		t.Fatal(err)
 	}
 	e.tick(5 * time.Second)
@@ -222,7 +222,7 @@ func TestInhibitAndSilence(t *testing.T) {
 	}
 	// a silence matching the HostDown alert: no group left to send
 	e2 := newEnv(t, base)
-	if _, err := e2.r.CreateSilence(context.Background(), map[string]string{"service": "git"}, e2.now, e2.now.Add(time.Hour), "alice", "person", "deploy"); err != nil {
+	if _, err := e2.r.CreateSilence(context.Background(), map[string]string{"service": "git"}, e2.now, e2.now.Add(time.Hour), "alice", "person", "deploy", ""); err != nil {
 		t.Fatal(err)
 	}
 	e2.fire(down("git"), down("hub"))
@@ -254,7 +254,7 @@ func TestSilencedGroupStaysQuietAndResolvesAfterwards(t *testing.T) {
 	e.fire(down("git"))
 	e.tick(31 * time.Second)
 	e.s.take()
-	id, _ := e.r.CreateSilence(context.Background(), map[string]string{"alertname": "ServiceDown", "service": "git"}, e.now, e.now.Add(time.Hour), "a", "person", "x")
+	id, _ := e.r.CreateSilence(context.Background(), map[string]string{"alertname": "ServiceDown", "service": "git"}, e.now, e.now.Add(time.Hour), "a", "person", "x", "")
 	e.fire(down("git"))
 	e.tick(3 * time.Minute)
 	if len(e.s.take()) != 0 {
@@ -374,11 +374,11 @@ func TestSilencedGroupsAreHandedOver(t *testing.T) {
 	cfg := base
 	cfg.Maintenance = func(service string, _ time.Time) bool { return service == "moving" }
 	e := newEnv(t, cfg)
-	if _, err := e.r.RecordSilence(ctx, map[string]string{"service": "moving"}, e.now, e.now.Add(time.Hour), "bot", "known"); err != nil {
+	if _, err := e.r.RecordSilence(ctx, map[string]string{"service": "moving"}, e.now, e.now.Add(time.Hour), "bot", "known", ""); err != nil {
 		t.Fatal(err)
 	}
 	// made last: the store forgets silences that ended a week ago by its own clock
-	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "git"}, e.now, e.now.Add(time.Hour), "Alice", "person", "known"); err != nil {
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "git"}, e.now, e.now.Add(time.Hour), "Alice", "person", "known", ""); err != nil {
 		t.Fatal(err)
 	}
 	e.fire(down("git"), down("moving"))
