@@ -337,11 +337,11 @@ func (b *Bridge) cardFacts(ctx context.Context, g *store.Group, now time.Time) [
 	}
 	if s := g.Silence; firing && s.Pauses(now) {
 		by := mdEscape(cleanLine(b.d.Store.Called(s.By)))
-		until := b.t("%s by %s", b.hour(s.Until), by)
 		if s.UntilResolved {
-			until = b.t("resolved (%s)", by)
+			narrow = append(narrow, [2]string{b.t("Silenced by"), b.t("%s, until resolved", by)})
+		} else {
+			narrow = append(narrow, [2]string{b.t("Silenced until"), b.t("%s by %s", b.hour(s.Until), by)})
 		}
-		narrow = append(narrow, [2]string{b.t("Silenced until"), until})
 	}
 	if by := b.d.Store.Called(raisedBy(g)); by != "" {
 		narrow = append(narrow, [2]string{b.t("Raised by"), mdEscape(by)})

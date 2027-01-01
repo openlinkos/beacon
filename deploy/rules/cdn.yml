@@ -19,7 +19,6 @@ groups:
         annotations:
           summary: "{{ $labels.location }} is not in the DNS rotation {{ $labels.rotation }}"
           description: "{{ $labels.rotation }} does not answer with the address of {{ $labels.location }}: the node is up but serves no users through it. Taken out on purpose, or dropped by the CDN's health check?"
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/CDNNodeOutOfRotation.md
 
       - alert: CDNStandbyInRotation
         expr: max by (location, rotation) (beacon_location_in_rotation{job="beacon",role="standby"}) == 1
@@ -31,7 +30,6 @@ groups:
         annotations:
           summary: "Standby node {{ $labels.location }} is serving in {{ $labels.rotation }}"
           description: "The standby node {{ $labels.location }} is in the DNS answers of {{ $labels.rotation }}: a primary node failed or was taken out. See which one with CDNNodeOutOfRotation, and take the standby out again once the primary is back."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/CDNNodeOutOfRotation.md
 
       - alert: CDNRotationUnknownAddress
         expr: max by (rotation, address) (beacon_rotation_unknown_address{job="beacon"}) == 1
@@ -43,7 +41,6 @@ groups:
         annotations:
           summary: "{{ $labels.rotation }} answers with {{ $labels.address }}, which no probe location claims"
           description: "A node in the rotation is not in the catalogue, so nobody watches it. Add it as a probe location with its address, or take it out of the rotation."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/CDNNodeOutOfRotation.md
 
       - alert: CDNRotationResolveFailing
         expr: max by (rotation) (beacon_rotation_resolve_success{job="beacon"}) == 0
@@ -55,4 +52,3 @@ groups:
         annotations:
           summary: "{{ $labels.rotation }} does not resolve from the monitoring host"
           description: "Beacon cannot resolve {{ $labels.rotation }}. Either the rotation's DNS is broken, and the sites on that CDN cluster fail for everyone, or the monitoring host's resolver is."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/CDNNodeOutOfRotation.md

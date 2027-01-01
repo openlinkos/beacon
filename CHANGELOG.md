@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+#### New
+
+- A silence until resolved has a shorter name in Chinese, and a Feishu card shows who made it under **Silenced by**.
+
+#### Before you upgrade
+
+- The runbook pages in `deploy/runbooks/` are gone, and the shipped vmalert rules no longer name them. Rules of your own that link there need another address.
+
 ## 0.3.0
 
 ### rc.82 (2026-12-31)
