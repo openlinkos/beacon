@@ -371,12 +371,20 @@ func alertOf(r Rule, s vm.Sample) candidate {
 	delete(labels, NoDataLabel)
 	labels["alertname"], labels["severity"], labels[RuleLabel] = r.Name, r.Severity, r.ID
 	value := FormatValue(s.Value)
-	ann := map[string]string{"summary": store.CleanText(Expand(r.Summary, s.Labels, s.Value), 300, false), "expr": r.Expr, "value": value,
+	summary, description := Words(r.Summary, r.Description, s.Labels, s.Value)
+	ann := map[string]string{"summary": summary, "expr": r.Expr, "value": value,
 		"for": r.For.String()} // what a call to an agent reads as the rule's for
 	if r.Description != "" {
-		ann["description"] = store.CleanText(Expand(r.Description, s.Labels, s.Value), maxText, true)
+		ann["description"] = description
 	}
 	return candidate{labels: labels, annotations: ann, value: value}
+}
+
+// Words fills a rule's summary and description for one series, as its alert carries them: the summary one
+// clean line, the description clean with its lines. Whoever says a built-in rule's alert in another
+// language fills that language's templates the same way.
+func Words(summary, description string, labels map[string]string, value float64) (string, string) {
+	return store.CleanText(Expand(summary, labels, value), 300, false), store.CleanText(Expand(description, labels, value), maxText, true)
 }
 
 // noDataOf is a rule's no-data alert: of a machine, or with none of the rule as a whole.

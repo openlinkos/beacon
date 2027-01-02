@@ -91,6 +91,17 @@ func Catalogue(l Lang) map[string]string {
 	return maps.Clone(zh)
 }
 
+// Text is text in l as the catalogue has it, without anything filled in: for what is no format string, such
+// as the template of a built-in alert rule.
+func Text(l Lang, text string) string {
+	if l == ZH {
+		if t, ok := zh[text]; ok {
+			return t
+		}
+	}
+	return text
+}
+
 // T renders a format string and its arguments in l.
 func T(l Lang, format string, args ...any) string { return render(l, format, args) }
 
