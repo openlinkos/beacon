@@ -7,9 +7,9 @@ The design goals are in [Goals](GOALS.md), and the rules for changing the code i
 ## The whole picture
 
 ```
-beacon-probe agent ──push (text format, gzip)──▶ gateway ──▶ VictoriaMetrics ◀──────── vmalert (rules, if wanted)
-  ▲ targets, modules, settings ◀── gateway                                                │ alerts (Alertmanager API v2)
-                                                                                          ▼
+beacon-probe: probe agent, collector on a machine ──push (text format, gzip)──▶ gateway ──▶ VictoriaMetrics ◀── alert rules (Beacon's; vmalert, if wanted)
+  ▲ targets, modules, settings, collection configuration ◀── gateway ──▶ security events          │ alerts
+                                                                                                  ▼
 people ◀── cards, channels, Pushover ◀── notification ◀── router (group, inhibit, silence) ◀── gateway ◀── CI, Flux (change events)
 machines, agents ◀── job, webhook, workflow dispatch ◀── notification (healing rules, on a new alert)
 people (console), agents (REST /api/v1, MCP /mcp) ──▶ Beacon (evidence, response record, notes), store, SSH channel
@@ -17,8 +17,8 @@ people, agents ──▶ ssh, scp, sftp, rsync (port 17002) ──▶ SSH channe
 people, agents ──▶ kubectl (/k8s/CLUSTER, port 17001) ──▶ Kubernetes proxy ──▶ clusters (credentials Beacon keeps)
 ```
 
-- **Results.** Each probe pushes to the gateway, which writes to VictoriaMetrics and hands every result to Beacon's own judgement of the monitors.
-- **Alerts.** Beacon posts what its monitors fire to the router, and so do its own two checks: a silent probe location, and what is about to expire. vmalert, where there is one, posts what its rules fire through the gateway. The router groups it. Beacon tells people and the notification channels, and runs the healing rules.
+- **Results.** Each probe pushes to the gateway, which writes to VictoriaMetrics and hands every result to Beacon's own judgement of the monitors. A machine's collector pushes its host metrics the same way, and its security events, which Beacon keeps in a list of their own.
+- **Alerts.** Beacon posts what its monitors fire to the router. So do the alert rules it evaluates over the metrics, the detections over security events, and its own checks: a silent probe location, a machine whose collector went silent, and what is about to expire. vmalert, where there is one, posts what its rules fire through the gateway. The router groups it. Beacon tells people and the notification channels, and runs the healing rules.
 - **Access.** People through the console, and agents over REST and MCP, read the evidence and leave notes. Both reach machines and databases over the SSH channel, and clusters through the Kubernetes proxy.
 
 ## What runs where
@@ -26,7 +26,7 @@ people, agents ──▶ kubectl (/k8s/CLUSTER, port 17001) ──▶ Kubernetes
 | Binary | Where it runs | What it does |
 | --- | --- | --- |
 | `beacon` | The centre (the machine Beacon runs on), beside VictoriaMetrics | The service (`serve`) and its command line: `config`, `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `access`, `ssh`, `kube`, `database`, `silence`, `vault`, `audit`, `storage`, `drill`, `healthcheck`, `version` |
-| `beacon-probe` | Each probe location: an edge node, a small VPS where users are | `agent` pushes results to the gateway; `serve` answers scrapes like the Blackbox Exporter; `check` validates a module file; `run` probes once |
+| `beacon-probe` | Each probe location: an edge node, a small VPS where users are. Each machine that has a collector | `agent` pushes results to the gateway, and on a machine its host metrics and security events; `serve` answers scrapes like the Blackbox Exporter; `check` validates a module file; `run` probes once |
 | `beacon-oncall` | The machine where an agent runs | The reference receiver: checks a webhook's signature and starts the agent program you name, with the payload on its standard input |
 
 The installation (`deploy/compose.yaml`) is two containers on the centre, and two more for who wants them:
@@ -36,9 +36,9 @@ The installation (`deploy/compose.yaml`) is two containers on the centre, and tw
 | Beacon | 512 MB |
 | VictoriaMetrics | 1 GB |
 | Caddy, for TLS (`COMPOSE_PROFILES=https`) | 128 MB |
-| vmalert, for rules of your own (`compose.vmalert.yaml`) | 256 MB |
+| vmalert, for the rules in `deploy/rules` or rule files you keep for it (`compose.vmalert.yaml`) | 256 MB |
 
-The whole installation uses about 200 MB when idle. Each probe machine runs one `beacon-probe`, about 15 to 20 MB resident; when memory runs short, systemd ends it before what the machine serves.
+The whole installation uses about 200 MB when idle. Each probe location and each machine with a collector runs one `beacon-probe`. Its unit sets no memory limit, and what it uses is measured with `scripts/collector-measure.sh`; when memory runs short, systemd ends it before what the machine serves.
 
 ## One process, three ports
 
@@ -60,7 +60,7 @@ The whole installation uses about 200 MB when idle. Each probe machine runs one 
 - **`master.key`** beside it, made on the first start (mode 0600): the key that encrypts the settings' secrets, the SSH channel's keys, the kept credentials and the vault. Back it up with the database.
 - **Recordings** of SSH sessions, as files beside it under `recordings/YYYY/MM/DD/` (or in an S3-compatible bucket, with `ssh.recordings: s3`), kept for `ssh.keep` (180 days by default).
 - **The admin socket**, `ctl.sock` in the same directory, mode 0600; only the service's own user and root may connect. The command line's `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `access`, `ssh`, `kube`, `database`, `silence`, `vault`, `config` and `drill` reach the service through it, with no network and no token.
-- **Metrics and rules**: VictoriaMetrics stores and queries the probes' results (400 days). Beacon judges the monitors, silent locations and expiring resources, and vmalert evaluates rules of your own. Beacon keeps each monitor's state, latest checks, events and uptime counters itself.
+- **Metrics and rules**: VictoriaMetrics stores and queries the probes' results (400 days). Beacon judges the monitors, silent locations and machines and expiring resources, and evaluates the alert rules over the metrics. vmalert is for who still wants it. Beacon keeps each monitor's state, latest checks, events and uptime counters itself.
 
 ## An alert's path
 
@@ -70,9 +70,9 @@ The times are those of the default settings:
 2. **Beacon decides.** It judges every monitor as results arrive, and again every 10 seconds.
    - A location counts as failing a monitor once it has failed more times in a row than the monitor's retries.
    - The monitor is down when at least two locations fail it, and they are at least half of those reporting (or the only one reporting).
-   - `ServiceDown` fires at once, and goes to the router. vmalert, where there is one, evaluates its rules and posts what fires to the gateway's `POST /api/v2/alerts` with the rules token.
+   - `ServiceDown` fires at once, and goes to the router. Beacon evaluates each alert rule on its own interval against VictoriaMetrics and posts what fires the same way. vmalert, where there is one, evaluates its rules and posts what fires to the gateway's `POST /api/v2/alerts` with the rules token.
 3. **The router groups.**
-   - Alerts are grouped by `alertname` and `service`, unless a route says otherwise.
+   - Alerts are grouped by `alertname`, `service` and `machine`, unless a route says otherwise.
    - A new group waits `group_wait` (30 seconds) before it is sent. It is then updated at most every `group_interval` (2 minutes).
    - Inhibition and silences mute what they match.
    - An alert fires until the `endsAt` the rule engine gives it. An alert sent without `endsAt` resolves `resolve_timeout` (5 minutes) after it was last sent.
@@ -139,17 +139,19 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 | Package | What it is |
 | --- | --- |
 | `cmd/beacon` | The service and its command line; wires everything, and applies changed settings from the database without a restart |
-| `cmd/beacon-probe` | The probe agent: `agent` (push mode), `serve` (pull mode, like the Blackbox Exporter), `check`, `run` |
+| `cmd/beacon-probe` | The probe agent, and a machine's collector: `agent` (push mode), `serve` (pull mode, like the Blackbox Exporter), `check`, `run` |
 | `cmd/beacon-oncall`, `internal/oncall` | The reference receiver on the agent's machine: checks a webhook's signature and starts the program named on its command line with the payload on standard input; `contrib/oncall` has the wrappers for Claude Code and Codex, the prompt and a systemd unit |
 | `internal/server` | The routes on port 17001: health and readiness, `/metrics` for direct connections, Feishu's HTTP callbacks, the drill target, the REST API, MCP, the pages and the Kubernetes proxy |
-| `internal/gateway` | The machines' door: token scopes, labels from the catalogue, the write and import proxy to VictoriaMetrics, targets, modules and settings for probes, alerts from the rule engine, change events from CI and Flux, the read proxy for `metrics:read` |
+| `internal/gateway` | The machines' door: token scopes, labels from the catalogue, the write and import proxy to VictoriaMetrics, targets, modules and settings for probes, the collection configuration and security events of machines' collectors, alerts from the rule engine, change events from CI and Flux, the read proxy for `metrics:read` |
 | `internal/probenow` | Probing on demand: the board of requests that the gateway's long-poll serves and `probe_now` waits on |
 | `internal/exercise` | Checks that a drill's failure came from Beacon's own drill endpoint |
-| `internal/router` | Alertmanager's job: grouping, `group_wait` and `group_interval`, `resolve_timeout`, inhibition, silences and the Watchdog; groups survive restarts |
+| `internal/router` | Alertmanager's job: grouping, `group_wait` and `group_interval`, `resolve_timeout`, inhibition (inhibited alerts are kept and marked), silences by matchers and the Watchdog; groups survive restarts |
+| `internal/rules`, `internal/matcher` | The alert rules Beacon evaluates over the metrics, with the built-in rules for machines and Prometheus rule files; label matchers as Alertmanager writes them |
+| `internal/secevents`, `internal/hostevents`, `internal/collectors` | Machines' security events kept and judged; their collection on the machine; what each machine's collector last said |
 | `internal/bridge` | Alert groups to people (cards, acknowledgements, silences, escalation, the Feishu budget, readiness, the healthchecks.io ping), the healing rules (jobs, webhooks, GitHub workflows), and what agents read and write (an alert's evidence and response record, notes, change events, untrusted text cleaned) |
 | `internal/feishu`, `internal/notify`, `internal/telegram`, `internal/slack` | The Feishu app (cards, the long connection, buzz); Pushover, Bark and the group's custom bot; what acting on alerts in Telegram and Slack needs of their APIs |
 | `internal/monitor`, `internal/monitors` | Monitors: their types, compiled to probe targets, and Beacon's judgement of the results; what REST and MCP do with them |
-| `internal/watch` | What Beacon judges besides the monitors: a probe location that has stopped reporting (`ProbeLocationDown`) and a resource about to expire (`ResourceExpiring`). No rule in `deploy/rules` judges them. Where vmalert still runs the rules for them from rc.66 or earlier, each is one alert |
+| `internal/watch` | What Beacon judges besides the monitors: a probe location that has stopped reporting (`ProbeLocationDown`), a machine whose collector has (`MachineDown`) and a resource about to expire (`ResourceExpiring`). No rule in `deploy/rules` judges them. Where vmalert still runs the rules for them from rc.66 or earlier, each is one alert |
 | `internal/channels`, `internal/mail` | Notification channels with their tests and lasting queue; Beacon's own email, sent through an owner's mail server |
 | `internal/api`, `internal/mcpserver` | REST (`openapi.yaml`) and MCP, both calling the same methods, for whoever a credential resolves to: a person, a person's agent, or a token of its own |
 | `internal/oauth` | Beacon as the authorization server for its own `/mcp`: the metadata, client registration and client ID metadata documents, the token and revocation endpoints; the consent page is the console's |

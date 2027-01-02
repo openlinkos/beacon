@@ -72,7 +72,7 @@ Nobody reads a long page. [Machines](docs/guide/machines.md) is the model.
 - **Secrets and settings** live encrypted in Beacon's database under `<data-dir>/master.key`, are never logged and never put in errors.
 - **Security first**: tokens are stored hashed, with scopes and an expiry unless given without an end; a machine's token writes only as its own subject. Do not weaken a check to make a test pass.
 - **The probe protocol** is shared across versions: add fields and routes, never change or remove them.
-- **Probe agents stay small**: about 15 MB resident, 64 MB hard limit. No new dependency in `cmd/beacon-probe` without measuring.
+- **The collector is as light as it can be**: measure before and after any addition to `cmd/beacon-probe` (`sh scripts/collector-measure.sh`). There is no fixed number, and no new dependency without asking.
 - **Close to how agents work**: SSH, the shell, HTTP with JSON, Prometheus queries, MCP; no protocol or configuration language of our own. **No approval workflows**: Beacon records; the agent's harness decides. **Beacon calls no model.**
 - **Public repository, no internal information**: machines are named by place and network, examples use `example.com`, nothing about any particular deployment. Code that only one deployment needs is configuration, kept outside this repository.
 - **Ask before adding a dependency**, and keep `go.mod` tidy.
