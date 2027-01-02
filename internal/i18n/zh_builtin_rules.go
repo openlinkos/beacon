@@ -4,6 +4,12 @@ package i18n
 // (internal/rules/builtin.go). Each is the rule's template with the same actions; the names follow the
 // trade's and Nightingale's built-in rules.
 var zhBuiltinRules = map[string]string{
+	// a rule without data, of any rule: its name stays as it is
+	"{rule}: no data":                "{rule}：无数据",
+	"{rule}: no data from {machine}": "{machine} {rule}：无数据",
+	"No series of {metrics} for {duration}: the rule cannot tell whether its expression is met.":                "{metrics} 已有 {duration} 没有数据，无法判断规则的表达式是否成立。",
+	"No series of {metrics} from {machine} for {duration}: the rule cannot tell whether its expression is met.": "{machine} 的 {metrics} 已有 {duration} 没有数据，无法判断规则的表达式是否成立。",
+
 	"CPU usage is high on {{ $labels.host }}":                                             "{{ $labels.host }} CPU 使用率过高",
 	`CPU usage has been above 90% for 5 minutes, and is {{ printf "%.1f" $value }}% now.`: `CPU 使用率超过 90% 已持续 5 分钟，当前 {{ printf "%.1f" $value }}%。`,
 

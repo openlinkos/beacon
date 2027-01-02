@@ -92,13 +92,57 @@ func TestChangedRuleKeepsItsWords(t *testing.T) {
 		t.Errorf("a rule of their own with the same words: %q", title)
 	}
 	g = ruleAlert(r, ruleSeries, 0.07)
-	g.Labels[rules.NoDataLabel] = "true"
-	if title := e.b.titleIn(i18n.ZH, g); title != g.Annotations["summary"] {
-		t.Errorf("a no-data alert: %q", title)
-	}
-	g = ruleAlert(r, ruleSeries, 0.07)
 	g.Labels["sender"] = "ci" // somebody's token sent it with a built-in rule's labels
 	if title := e.b.titleIn(i18n.ZH, g); title != g.Annotations["summary"] {
 		t.Errorf("an alert somebody sent: %q", title)
+	}
+}
+
+// A rule's no-data alert is said in Chinese, whosever the rule is, with the rule's name as it is; in English
+// it is what the engine wrote. A text the engine did not write stays.
+func TestNoDataAlertsInChinese(t *testing.T) {
+	e := newEnv(t)
+	noData := func(machine string) *store.Group {
+		labels := map[string]string{"alertname": "QueueDepth", "severity": "warning", rules.RuleLabel: "mine", rules.NoDataLabel: "true"}
+		summary, from := "QueueDepth: no data", ""
+		if machine != "" {
+			labels["machine"], labels["host"] = machine, machine
+			summary, from = "QueueDepth: no data from "+machine, " from "+machine
+		}
+		return &store.Group{Status: "firing", Labels: labels, Annotations: map[string]string{"summary": summary, "expr": "queue_depth > 5", "for": "5m0s",
+			"description": "No series of queue_depth, queue_age" + from + " for 5m0s: the rule cannot tell whether its expression is met."}}
+	}
+	for _, machine := range []string{"", "web-1"} {
+		g := noData(machine)
+		if title, todo := e.b.titleIn(i18n.EN, g), e.b.descriptionIn(i18n.EN, g); title != g.Annotations["summary"] || todo != g.Annotations["description"] {
+			t.Errorf("no data from %q in English: %q, %q", machine, title, todo)
+		}
+		title, todo := e.b.titleIn(i18n.ZH, g), e.b.descriptionIn(i18n.ZH, g)
+		for _, word := range []string{"QueueDepth", machine} {
+			if !strings.Contains(title, word) {
+				t.Errorf("no data from %q: the title %q does not say %q", machine, title, word)
+			}
+		}
+		for _, word := range []string{"queue_depth, queue_age", "5m0s", machine} {
+			if !strings.Contains(todo, word) {
+				t.Errorf("no data from %q: %q does not say %q", machine, todo, word)
+			}
+		}
+		if !han(title) || !han(todo) || placeholderRe.MatchString(title+todo) || strings.Contains(title+todo, "no data") {
+			t.Errorf("no data from %q is not said in Chinese: %q, %q", machine, title, todo)
+		}
+		if e.b.recorded(g) != g.Annotations["summary"] {
+			t.Errorf("kept as %q", e.b.recorded(g))
+		}
+	}
+	g := noData("web-1")
+	g.Annotations["summary"] = "QueueDepth has no data"
+	if title := e.b.titleIn(i18n.ZH, g); title != "QueueDepth has no data" {
+		t.Errorf("a text of another's: %q", title)
+	}
+	g = noData("web-1")
+	g.Annotations["description"] = "Something else."
+	if title, todo := e.b.titleIn(i18n.ZH, g), e.b.descriptionIn(i18n.ZH, g); !han(title) || todo != "Something else." {
+		t.Errorf("a description of another's: %q, %q", title, todo)
 	}
 }

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/rules"
@@ -39,4 +40,35 @@ func builtinWords(l i18n.Lang, labels, annotations map[string]string) (title, de
 		description = saidDescription
 	}
 	return said, description, true
+}
+
+// noDataWords says a rule's no-data alert in l, of any rule: the engine writes "NAME: no data from MACHINE"
+// and which metrics have no series for how long. The rule's name stays as it is. False for a text the
+// engine did not write so.
+func noDataWords(l i18n.Lang, labels, annotations map[string]string) (title, description string, ok bool) {
+	rule, machine := labels["alertname"], labels["machine"]
+	if labels[rules.NoDataLabel] == "" || labels[rules.RuleLabel] == "" || rule == "" {
+		return "", "", false
+	}
+	values := map[string]string{"rule": rule, "machine": machine, "duration": annotations["for"]}
+	title, was := msg("{rule}: no data"), rule+": no data"
+	if machine != "" {
+		title, was = msg("{rule}: no data from {machine}"), rule+": no data from "+machine
+	}
+	if annotations["summary"] != was {
+		return "", "", false
+	}
+	// "No series of METRICS[ from MACHINE] for DURATION: the rule cannot …"
+	text, from := msg("No series of {metrics} for {duration}: the rule cannot tell whether its expression is met."), ""
+	if machine != "" {
+		text, from = msg("No series of {metrics} from {machine} for {duration}: the rule cannot tell whether its expression is met."), " from "+machine
+	}
+	d := annotations["description"]
+	metrics, found := strings.CutPrefix(d, "No series of ")
+	metrics, cut := strings.CutSuffix(metrics, from+" for "+annotations["for"]+": the rule cannot tell whether its expression is met.")
+	if !found || !cut || annotations["for"] == "" {
+		return say(l, title, values), "", true
+	}
+	values["metrics"] = metrics
+	return say(l, title, values), say(l, text, values), true
 }

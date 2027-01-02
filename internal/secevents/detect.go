@@ -606,7 +606,7 @@ func postable(machine, k string, st *standing) router.Postable {
 		set("port", x.Port)
 		set("address", x.Address)
 		set("process", x.Process)
-		p.Annotations["summary"] = "New listening port on " + machine
+		p.Annotations["summary"] = "Listening port opened on " + machine
 		since := "which did not listen in the machine's first 24 hours with a collector"
 		if x.Initial {
 			p.Annotations["initial"] = "true"
