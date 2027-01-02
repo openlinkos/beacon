@@ -413,3 +413,18 @@ func TestModeText(t *testing.T) {
 		}
 	}
 }
+
+// TestFirstPIDNamespace: only the machine's first PID namespace, which the kernel numbers the same
+// everywhere, is one where the proc connector's IDs are the collector's own.
+func TestFirstPIDNamespace(t *testing.T) {
+	for link, want := range map[string]bool{
+		"pid:[4026531836]": true,
+		"pid:[4026532311]": false, // a container's
+		"pid:[4026531835]": false,
+		"":                 false,
+	} {
+		if got := isFirstPIDNamespace(link); got != want {
+			t.Errorf("isFirstPIDNamespace(%q) = %v, want %v", link, got, want)
+		}
+	}
+}

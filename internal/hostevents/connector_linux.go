@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -110,17 +109,9 @@ func connectorOp(fd int, op uint32) error {
 	return unix.Sendto(fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK})
 }
 
-// firstPIDNamespace reports whether the collector runs in the machine's first PID namespace: its
-// NSpid line then has one ID. A kernel too old to say so is taken to have no other.
+// firstPIDNamespace reports whether the collector runs in the machine's first PID namespace, by the
+// namespace's own number. A kernel that does not say is taken to have no other.
 func firstPIDNamespace() bool {
-	b, err := os.ReadFile("/proc/self/status")
-	if err != nil {
-		return true
-	}
-	for l := range strings.Lines(string(b)) {
-		if v, ok := strings.CutPrefix(l, "NSpid:"); ok {
-			return len(strings.Fields(v)) == 1
-		}
-	}
-	return true
+	link, err := os.Readlink("/proc/self/ns/pid")
+	return err != nil || isFirstPIDNamespace(link)
 }

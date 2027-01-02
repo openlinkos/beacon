@@ -23,6 +23,19 @@ import (
 // Either way a process is described from /proc after the fact: one that ended at once is sent with
 // what was still readable, or not at all.
 
+// firstPIDNamespaceLink is what /proc/self/ns/pid links to in the machine's first PID namespace: the kernel
+// gives that one a number of its own (PROC_PID_INIT_INO), the same on every machine.
+const firstPIDNamespaceLink = "pid:[4026531836]"
+
+// isFirstPIDNamespace reports whether link, read from /proc/self/ns/pid, names the machine's first PID
+// namespace. The proc connector tells of processes by their IDs there, whoever listens: a collector in
+// a container that shares the machine's network hears them and finds none of them in its own /proc, so
+// it reads /proc once a cycle instead. The NSpid line of /proc/self/status does not tell: it lists a
+// process's IDs from the reader's namespace downwards, which is one ID for a process that reads its own.
+func isFirstPIDNamespace(link string) bool {
+	return link == firstPIDNamespaceLink
+}
+
 // procScan is the cycle's memory of the processes: each one's start time, by ID.
 type procScan struct {
 	seen    map[int]uint64
