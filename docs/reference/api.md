@@ -47,13 +47,29 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 <ApiFilter />
 
-<ApiPart of="monitors alerts maintenance status-pages self-healing notification-rules notification-channels probe-locations docker-hosts security-events">
+<ApiPart of="monitors alert-rules metric-queries alerts silences inhibit-rules maintenance status-pages self-healing notification-rules notification-channels probe-locations docker-hosts security-events">
 
 ## Monitoring {#monitoring}
 
 <ApiRoutes name="monitors">
 
 ### Monitors {#monitors}
+
+</ApiRoutes>
+
+<ApiRoutes name="alert-rules">
+
+### Alert rules {#alert-rules}
+
+Fields, built-in rules and rule files: [alert rules](alert-rules.md).
+
+</ApiRoutes>
+
+<ApiRoutes name="metric-queries">
+
+### Metric queries {#metric-queries}
+
+Who reads which series: [queries](metrics.md#queries).
 
 </ApiRoutes>
 
@@ -67,6 +83,20 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 | Changes that may have caused it | `evidence.changes_before` there, from 30 minutes before it started (more with `before`) to 10 minutes after. Every other change is at `GET /changes`, by service, machine and time |
 | What the agents it called did | `evidence.done.sessions` there, and `alert=ALERT` on the lists of records |
 | All of this in one file | `POST /alerts/{id}/export` |
+
+</ApiRoutes>
+
+<ApiRoutes name="silences">
+
+### Silences {#silences}
+
+Matchers and how a silence ends: [silences](alert-handling.md#silences).
+
+</ApiRoutes>
+
+<ApiRoutes name="inhibit-rules">
+
+### Inhibit rules {#inhibit-rules}
 
 </ApiRoutes>
 
@@ -91,6 +121,8 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="notification-rules">
 
 ### Notification rules {#notification-rules}
+
+Fields, order and what stays the same under every rule: [notification rules](alert-handling.md#notification-rules).
 
 </ApiRoutes>
 
@@ -122,13 +154,21 @@ What each alert fires on: [security events](security-events.md).
 
 </ApiPart>
 
-<ApiPart of="machines clusters databases jobs sessions command-records file-transfers access-rules connection-tokens ssh-access">
+<ApiPart of="machines collectors clusters databases jobs sessions command-records file-transfers access-rules connection-tokens ssh-access">
 
 ## Bastion {#bastion}
 
 <ApiRoutes name="machines">
 
 ### Machines {#machines}
+
+</ApiRoutes>
+
+<ApiRoutes name="collectors">
+
+### Collectors {#collectors}
+
+What an installation does and the collection configuration's fields: [collector](collector.md).
 
 </ApiRoutes>
 

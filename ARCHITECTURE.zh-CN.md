@@ -7,8 +7,8 @@ Beacon 是 Agent 原生运维基础设施：监控、告警、故障自愈、堡
 ## 整体结构
 
 ```
-beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 ──▶ VictoriaMetrics ◀── vmalert（规则，可选）
-  ▲ 检测目标、检测模块、设置 ◀── 网关                                             │ 告警（Alertmanager API v2）
+beacon-probe：拨测程序、机器上的采集器 ──推送（文本格式，gzip）──▶ 网关 ──▶ VictoriaMetrics ◀── 告警规则（Beacon 计算；vmalert 可选）
+  ▲ 检测目标、检测模块、设置、采集配置 ◀── 网关 ──▶ 安全事件                         │ 告警
                                                                                   ▼
 人 ◀── 卡片、通知渠道、Pushover ◀── 告警通知 ◀── 路由（分组、抑制、静默）◀──────────── 网关 ◀── CI、Flux（变更事件）
 机器、Agent ◀── 作业、Webhook、GitHub 工作流 ◀── 告警通知（自愈规则，有新告警时）
@@ -17,8 +17,8 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 人、Agent ──▶ kubectl（/k8s/CLUSTER，17001 端口）──▶ Kubernetes 代理 ──▶ 集群（凭据由 Beacon 保管）
 ```
 
-- **检测结果**：拨测节点把结果推给网关，网关写进 VictoriaMetrics，并交给 Beacon 判断监控项的状态。
-- **告警**：Beacon 把监控项、没有上报的拨测节点和即将到期的资源的告警交给路由。装了 vmalert 时，它的规则触发的告警经网关交给路由。路由分组后，通知人和通知渠道，并执行自愈规则。
+- **检测结果**：拨测节点把结果推给网关，网关写进 VictoriaMetrics，并交给 Beacon 判断监控项的状态。机器上的采集器以同样的方式推送主机指标，并上报安全事件，安全事件由 Beacon 单独列出。
+- **告警**：Beacon 把监控项的告警交给路由；它在指标上计算的告警规则、对安全事件的检测，以及拨测节点停止上报、机器失联和资源即将到期的告警也是如此。装了 vmalert 时，它的规则触发的告警经网关交给路由。路由分组后，通知人和通知渠道，并执行自愈规则。
 - **访问**：人通过控制台，Agent 通过 REST 和 MCP，查看检测结果、写备注。机器和数据库都通过 SSH 服务访问，集群通过 Kubernetes 代理访问。
 
 ## 程序运行在哪里
@@ -26,7 +26,7 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 | 程序 | 运行在哪里 | 做什么 |
 | --- | --- | --- |
 | `beacon` | 中心（运行 Beacon 的机器），和 VictoriaMetrics 在一起 | 服务本身（`serve`）和命令行：`config`、`setup`、`user`、`agent`、`token`、`enroll`、`machine`、`access`、`ssh`、`kube`、`database`、`silence`、`vault`、`audit`、`storage`、`drill`、`healthcheck`、`version` |
-| `beacon-probe` | 每个拨测节点：边缘节点，或用户所在地的小 VPS | `agent` 把结果推给网关；`serve` 像 Blackbox Exporter 一样等待抓取；`check` 校验检测模块文件；`run` 检测一次 |
+| `beacon-probe` | 每个拨测节点：边缘节点，或用户所在地的小 VPS。每台装有采集器的机器 | `agent` 把结果推给网关，在机器上则推送主机指标和安全事件；`serve` 像 Blackbox Exporter 一样等待抓取；`check` 校验检测模块文件；`run` 检测一次 |
 | `beacon-oncall` | Agent 所在的机器 | 参考接收程序：校验 Webhook 的签名，启动你指定的 Agent 程序，从标准输入传入请求体 |
 
 安装（`deploy/compose.yaml`）在中心上运行两个容器，另外两个按需启用：
@@ -36,9 +36,9 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 | Beacon | 512 MB |
 | VictoriaMetrics | 1 GB |
 | Caddy，负责 TLS（`COMPOSE_PROFILES=https`） | 128 MB |
-| vmalert，用于自己的规则（`compose.vmalert.yaml`） | 256 MB |
+| vmalert，用于 `deploy/rules` 里的规则或已有的规则文件（`compose.vmalert.yaml`） | 256 MB |
 
-整套空闲时约占 200 MB 内存。每个拨测节点运行一个 `beacon-probe`，常驻内存 15 到 20 MB；内存不足时，systemd 先结束它，再轮到机器上的业务。
+整套空闲时约占 200 MB 内存。每个拨测节点和每台装有采集器的机器各运行一个 `beacon-probe`。它的 systemd 单元不设内存上限，实际开销用 `scripts/collector-measure.sh` 测量；内存不足时，systemd 先结束它，再轮到机器上的业务。
 
 ## 一个进程，三个端口
 
@@ -60,7 +60,7 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 - **`master.key`**：和数据库在同一目录，首次启动时生成，权限 0600。设置里的密钥、SSH 服务的密钥、保管的凭据和密码库都用它加密。必须和数据库一起备份。
 - **SSH 会话的录像**：同一目录的 `recordings/YYYY/MM/DD/` 下，`ssh.recordings: s3` 时存到 S3 兼容的存储桶。保留 `ssh.keep`，默认 180 天。
 - **管理套接字**：同一目录的 `ctl.sock`，权限 0600，只有服务自己的用户和 root 能连接。命令行的 `setup`、`user`、`agent`、`token`、`enroll`、`machine`、`access`、`ssh`、`kube`、`database`、`silence`、`vault`、`config` 和 `drill` 通过它连接服务，不需要网络和令牌。
-- **指标和规则**：检测结果由 VictoriaMetrics 存储和查询（保留 400 天）。监控项、没有上报的拨测节点和即将到期的资源由 Beacon 判断，自己写的规则由 vmalert 计算。每个监控项的状态、最近的检测、事件和可用率计数由 Beacon 保存。
+- **指标和规则**：检测结果由 VictoriaMetrics 存储和查询（保留 400 天）。监控项、没有上报的拨测节点和机器、即将到期的资源由 Beacon 判断，告警规则也由 Beacon 在指标上计算。vmalert 可选。每个监控项的状态、最近的检测、事件和可用率计数由 Beacon 保存。
 
 ## 告警的处理过程
 
@@ -70,9 +70,9 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 2. **Beacon 判断**。结果到达时判断一次，此外每 10 秒判断一次。
    - 某个拨测节点连续失败的次数超过监控项的重试次数，才算这个拨测节点失败。
    - 至少两个拨测节点失败，并且不少于有数据的节点的一半（或只有一个节点有数据），监控项才算故障。
-   - `ServiceDown` 立即触发，交给路由。装了 vmalert 时，它的规则触发的告警用规则令牌发到网关的 `POST /api/v2/alerts`。
+   - `ServiceDown` 立即触发，交给路由。告警规则由 Beacon 按各自的执行频率在 VictoriaMetrics 上计算，触发的告警同样交给路由。装了 vmalert 时，它的规则触发的告警用规则令牌发到网关的 `POST /api/v2/alerts`。
 3. **路由分组**。
-   - 告警按 `alertname` 和 `service` 分组，路由规则另有规定的除外。
+   - 告警按 `alertname`、`service` 和 `machine` 分组，路由规则另有规定的除外。
    - 新的告警组先等 `group_wait`（30 秒）再发出，之后最多每 `group_interval`（2 分钟）更新一次。
    - 抑制和静默的告警不发送。
    - 告警持续到规则引擎给出的 `endsAt`；没有 `endsAt` 的，在最后一次收到它 `resolve_timeout`（5 分钟）之后恢复。
@@ -139,17 +139,19 @@ Beacon 连不到的机器，用 `ssh -R` 和为它登记的密钥主动连出，
 | 包 | 是什么 |
 | --- | --- |
 | `cmd/beacon` | 服务和命令行；组装各个部分，数据库里的设置修改后直接应用，无需重启 |
-| `cmd/beacon-probe` | 拨测程序：`agent`（推送模式）、`serve`（拉取模式，像 Blackbox Exporter）、`check`、`run` |
+| `cmd/beacon-probe` | 拨测程序，也是机器上的采集器：`agent`（推送模式）、`serve`（拉取模式，像 Blackbox Exporter）、`check`、`run` |
 | `cmd/beacon-oncall`、`internal/oncall` | Agent 机器上的参考接收程序：校验 Webhook 的签名，启动命令行里指定的程序，从标准输入传入请求体；`contrib/oncall` 里有 Claude Code 和 Codex 的包装脚本、提示词和一个 systemd 单元 |
 | `internal/server` | 17001 端口上的路由：存活和就绪检查、只回答直连的 `/metrics`、飞书的 HTTP 回调、演练用的检测目标、REST API、MCP、各个页面和 Kubernetes 代理 |
-| `internal/gateway` | 供机器使用的网关：令牌作用域、按目录打标签、到 VictoriaMetrics 的写入和导入代理、给拨测节点的检测目标、检测模块和设置、规则引擎的告警、CI 和 Flux 的变更事件、给 `metrics:read` 的查询代理 |
+| `internal/gateway` | 供机器使用的网关：令牌作用域、按目录打标签、到 VictoriaMetrics 的写入和导入代理、给拨测节点的检测目标、检测模块和设置、机器采集器的采集配置和安全事件、规则引擎的告警、CI 和 Flux 的变更事件、给 `metrics:read` 的查询代理 |
 | `internal/probenow` | 按需检测：保存请求的队列，网关的长轮询从中取请求，`probe_now` 在上面等结果 |
 | `internal/exercise` | 核实演练中的故障确实来自 Beacon 自己的演练地址 |
-| `internal/router` | 代替 Alertmanager：分组、`group_wait` 和 `group_interval`、`resolve_timeout`、抑制、静默和 Watchdog；告警组在重启后保留 |
+| `internal/router` | 代替 Alertmanager：分组、`group_wait` 和 `group_interval`、`resolve_timeout`、抑制（被抑制的告警保留并标记）、按匹配器的静默和 Watchdog；告警组在重启后保留 |
+| `internal/rules`、`internal/matcher` | Beacon 在指标上计算的告警规则，包括内置的机器规则和 Prometheus 规则文件；Alertmanager 写法的标签匹配器 |
+| `internal/secevents`、`internal/hostevents`、`internal/collectors` | 机器安全事件的保存和检测；机器上的事件采集；各台机器采集器最近上报的内容 |
 | `internal/bridge` | 告警通知：通知人（卡片、认领、静默、升级、飞书额度、就绪状态、healthchecks.io 的 ping），自愈规则（作业、Webhook、GitHub 工作流），Agent 的读写（告警的检测结果和处理记录、备注、变更事件、清理不可信文本） |
 | `internal/feishu`、`internal/notify`、`internal/telegram`、`internal/slack` | 飞书应用（卡片、长连接、飞书加急）；Pushover、Bark 和群自定义机器人；在 Telegram 和 Slack 里处理告警所用的接口 |
 | `internal/monitor`、`internal/monitors` | 监控项：各种类型、转换成检测目标、判断检测结果；REST 和 MCP 对监控项的操作 |
-| `internal/watch` | 监控项之外由 Beacon 自己判断的告警：拨测节点停止上报（`ProbeLocationDown`）和资源即将到期（`ResourceExpiring`）。`deploy/rules` 里没有对应的规则。vmalert 仍在使用 rc.66 或更早版本的规则文件时，两边同时触发只算一条告警 |
+| `internal/watch` | 监控项之外由 Beacon 自己判断的告警：拨测节点停止上报（`ProbeLocationDown`）、机器失联（`MachineDown`）和资源即将到期（`ResourceExpiring`）。`deploy/rules` 里没有对应的规则。vmalert 仍在使用 rc.66 或更早版本的规则文件时，两边同时触发只算一条告警 |
 | `internal/channels`、`internal/mail` | 通知渠道及其测试和持久队列；Beacon 自己的邮件，通过所有者设置的邮件服务器发送 |
 | `internal/api`、`internal/mcpserver` | REST（`openapi.yaml`）和 MCP，调用同样的告警通知方法和堡垒机方法，以凭据对应的身份执行：一个人、一个人的 Agent，或一个独立的令牌 |
 | `internal/oauth` | Beacon 为自己的 `/mcp` 提供的授权服务器：元数据、客户端注册和客户端 ID 元数据文档、令牌端点和吊销端点；授权页面属于控制台 |

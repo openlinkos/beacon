@@ -2,6 +2,34 @@
 
 ## 未发布 {#unreleased}
 
+#### 新增
+
+- 可以从 Beacon 为任意 Linux 机器安装采集器，通过堡垒机的 SSH 完成，支持单台和批量。采集器向 Beacon 上报机器的指标和安全事件。
+- 采集配置在 Beacon 里设置：采集频率（5 到 300 秒）、采集插件、要跟踪的进程和安全事件，可以针对全部机器、机器组或单台机器。修改后一分钟内生效。
+- 采集器上报更多机器指标：文件描述符、内核和 TCP 计数器、套接字、conntrack、按名称跟踪的进程和 systemd 单元，指标名与 node_exporter 和 process-exporter 相同。
+- 告警规则由 Beacon 自己计算：PromQL 表达式，可设持续时长、生效时间、无数据告警和适用的机器，带变更历史和测试，并能导入、导出 Prometheus 规则文件。自己的规则不再需要 vmalert。
+- 内置 22 条告警规则，装有采集器的机器自动适用：CPU、负载、内存、交换分区、磁盘空间和 inode、文件系统、文件描述符、OOM、磁盘和网络错误、conntrack、时钟、指定的进程、systemd 单元和重启。
+- 可以通过 Beacon 查询指标：`GET /api/v1/metrics/query` 和 MCP 工具 `query_metrics`。成员和 Agent 只能读取自己有权访问的机器的序列。
+- 静默可以用匹配器（`=`、`!=`、`=~`、`!~`）选择告警，创建前可预览覆盖的告警，开始和结束时间自定，也可以不设结束时间。成员和 Agent 的静默不再限于 24 小时。
+- 抑制规则可以通过 `/api/v1/inhibit-rules` 管理。被抑制的告警保留在告警列表里，标为已抑制，并显示抑制它的告警。
+- 通知规则可以按级别、标签和时段选择接收人，并按重复通知间隔再次通知，直到最大发送次数。第一条匹配的规则生效，现有设置成为默认规则。
+- 告警列表按服务和告警名称统计数量，并可按两者筛选。
+- 发给 Agent 的回调带有告警规则（`alert.rule`）、触发时的值（`alert.value`）和涉及的机器（`alert.machines`）。设置了 `notify_at_once` 的告警规则、安全告警和 `MachineDown` 立即通知，不经过分组等待。
+- 机器失联告警 `MachineDown`：采集器连续三个采集周期、且至少一分钟没有上报时触发。
+- 安全事件：采集器上报登录、进程启动、监听端口和受监控文件的变更。Beacon 按机器列出事件，并触发 `UnexpectedLogin`、`LoginBruteForce`、`SuspiciousProcess`、`ListeningPortOpened` 和 `WatchedFileChanged` 五种告警。
+- `beacon silence create -matchers` 支持全部四种运算符，时长不限。
+- `beacon storage verify` 同时校验安全事件的哈希链。
+
+#### 升级前
+
+- 告警分组增加了机器：`routing.group_by` 仍是 `[alertname, service]` 的，升级后变为 `[alertname, service, machine]`。每台机器各有一条告警，自愈规则为每台机器的告警各执行一次。升级时正在触发的告警保持不变。
+- 被抑制规则抑制的告警现在会出现在告警列表里，状态为 `inhibited`。统计触发中告警的脚本会看到更多告警。
+- `POST /api/v1/silences` 的 `duration`、`ends_at` 和 `until_ended` 必须且只能填一个。
+- `deploy/probe/` 里的 systemd 单元不再设置内存上限。拨测程序需要限制内存时，请在自己的单元里加上 `MemoryMax=`。
+- 主机令牌现在可以读取 `GET /api/v1/agent`，返回它的采集配置。
+- 安装采集器前先设置 `gateway.public_url` 或 `public_url`，采集器向这个地址上报。
+- 机器看到的 Beacon 地址与 `ssh.public_address` 不同时，请设置 `ssh.source_addresses`，否则 Beacon 自己的登录会触发 `UnexpectedLogin`。
+
 ## 0.3.0
 
 ### rc.83 (2027-01-02)

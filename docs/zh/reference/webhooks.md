@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3b553b24
+sourceHash: sha256-0ed8a9e9
 ---
 
 # Webhook
@@ -107,6 +107,9 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `at` | 发生的时间，可以用来拒绝过旧的调用 |
 | `hook` | 规则的 `id` |
 | `alert` | `id`、`status`、`severity`、`title`、`description`、`service`（多个时是 `services`）、共同的 `labels`、触发中的告警数 `alerts`、`raised_by`、`starts_at` 和 `resolved_at` |
+| `alert.rule` | 告警来自[告警规则](alert-rules.md)时：规则的 `id`、表达式 `expr` 和持续时长 `for` |
+| `alert.value` | 告警触发时表达式的值，仅在各条告警的值相同时给出 |
+| `alert.machines` | 告警涉及的机器，取自 `machine` 标签 |
 | `links.alert` | 告警的诊断信息和处理记录，需要 `status:read` 令牌。`evidence` 是同一个地址 |
 | `links.mcp` | Beacon 的 MCP 地址 |
 | `links.page` | 告警页面的签名链接，不用登录 |

@@ -27,7 +27,7 @@ Teams that host their own services, from one person with a dozen machines to a s
 | **6. Records, not approvals** | Sessions are recorded. Commands, file transfers, SQL statements and Kubernetes requests are kept for at least six months, and the audit log has a hash chain. There are no approval workflows, command filters or session locks. People can pause access, end sessions and limit which machines and clusters may be used |
 | **7. Credentials stay in Beacon** | Machines are reached with certificates valid for minutes; clusters, databases and Telnet devices with credentials Beacon keeps and does not show again. Secrets are encrypted in the database. Tokens have scopes, and expire unless given without an end on purpose |
 | **8. Configured in the console** | Monitors, machines, access rules, vault items and settings are changed in the console, with a history. Monitors and machines can also be changed through the API, MCP, the command line and files |
-| **9. Small** | The centre runs on 2 CPUs and 4 GB. The probe, and the connection program on a machine, stay within 20 MB of memory. Installing takes 30 minutes |
+| **9. Small** | The centre runs on 2 CPUs and 4 GB. The probe, the collector and the connection program on a machine are as light as they can be, measured before and after every addition. Installing takes 30 minutes |
 | **10. Open source** | Apache-2.0, with everything in this repository. No lock-in to a model, a chat service or a cloud |
 | **11. Hostable** | The workspace, the storage interface, protocol versions and metering are kept as seams. No hosted feature is built ahead of need |
 
@@ -35,7 +35,7 @@ Teams that host their own services, from one person with a dozen machines to a s
 
 - Beacon is not an agent and calls no model.
 - No approval workflow, and no limits on individual operations.
-- No log platform, tracing, APM or custom dashboards.
+- No log platform, tracing, APM or custom dashboards. Beacon has built-in dashboards for machines, and no editor for dashboards of one's own.
 - No time-series database of our own. Metrics live in VictoriaMetrics.
 - No remote desktop and no deployment system. Beacon receives deployment events from Flux and the like.
 - No code that only one deployment needs.

@@ -140,9 +140,9 @@ services:
 
 Put the username and password into `.env` as `BEACON_VM_USER` and `BEACON_VM_PASSWORD`. After the first start, change them under **System settings › Storage**.
 
-## Custom alert rules {#vmalert}
+## vmalert {#vmalert}
 
-To write alert rules in PromQL, add vmalert. Beacon judges the monitors without it:
+Beacon evaluates [alert rules](alert-rules.md) itself, so an installation needs no vmalert. Add it to run the rules in `deploy/rules/`, or rules you already keep in rule files for it:
 
 1. From the [deploy folder](https://github.com/openlinkos/beacon/tree/main/deploy), put `compose.vmalert.yaml`, `metrics/` and `rules/` beside `compose.yaml`. Your rules go into `rules/`.
 

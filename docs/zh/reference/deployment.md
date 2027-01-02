@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-591427cb
+sourceHash: sha256-56a7064a
 ---
 
 # 部署
@@ -144,9 +144,9 @@ services:
 
 用户名和密码写在 `.env` 的 `BEACON_VM_USER` 和 `BEACON_VM_PASSWORD` 里。启动过之后，在**系统设置 › 存储**里修改。
 
-## 自定义告警规则 {#vmalert}
+## vmalert {#vmalert}
 
-要用 PromQL 编写告警规则，加上 vmalert。监控项由 Beacon 判断，不依赖它：
+[告警规则](alert-rules.md)由 Beacon 自己计算，安装时无需 vmalert。要运行 `deploy/rules/` 里的规则，或继续使用已有的规则文件，再加上它：
 
 1. 从 [deploy 目录](https://github.com/openlinkos/beacon/tree/main/deploy)取 `compose.vmalert.yaml`、`metrics/` 和 `rules/`，放在 `compose.yaml` 旁边。规则写在 `rules/` 里。
 

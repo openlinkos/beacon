@@ -56,6 +56,18 @@ An alert also ends when everything it shows has become an exception in the setti
 
 A login that succeeds after such failures is what matters, so it raises `UnexpectedLogin` even from a trusted source or from Beacon's own address, and the alert says how many failures came before. Only a certificate signed by Beacon's own authority (`cert_ca`) exempts the login. Check with the account's user, then end the alert.
 
+## Limits {#limits}
+
+Security events record what a collector can read from the machine. They are not a host intrusion detection product.
+
+| Limit | What it means |
+| --- | --- |
+| No kernel module | The collector reads the journal, `/proc`, the proc connector and inotify. It sees no system calls, no network traffic and no memory |
+| Short-lived processes | A process is described from `/proc` after it started. One that ends at once is reported with what was still readable, or not at all |
+| Without the proc connector | Process starts are read once a collection cycle. A process that starts and ends within a cycle is missed, and so is a program that replaces a running one. [The collector says](metrics.md#security-collection) which way it collects |
+| A compromised machine | Whoever is root on the machine can stop the collector, change what it reads or hide from `/proc`. Nothing here stops a rootkit |
+| No response | Beacon notifies and records. Acting on the machine is for the person or agent who gets the alert |
+
 ## Beacon's own logins {#own-logins}
 
 `UnexpectedLogin` leaves out the logins Beacon makes through the bastion. Beacon knows them by the address the machine reports.

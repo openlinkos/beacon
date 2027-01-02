@@ -200,14 +200,33 @@ The token needs `config:write` and `accounts:write`. An agent's, without the rol
 | `routing.routes.match` |  | Labels: regular expressions | The first route that matches sets the two below |
 | `routing.routes.group_by` |  | Labels |  |
 | `routing.routes.group_wait` | `routing.group_wait` |  |  |
-| `routing.inhibit.source` |  | Labels: regular expressions | While such an alert fires… |
-| `routing.inhibit.target` |  | Labels: regular expressions | …these are not notified |
+| `routing.inhibit.id`, `routing.inhibit.name` |  |  | An [inhibit rule](alert-handling.md#inhibit-rules), as `/inhibit-rules` lists it |
+| `routing.inhibit.source`, `routing.inhibit.source_matchers` |  | Labels: regular expressions, and [matchers](alert-handling.md#matchers) | While such an alert fires… |
+| `routing.inhibit.target`, `routing.inhibit.target_matchers` |  | The same | …these are inhibited |
 | `routing.inhibit.equal` |  | Labels | The labels both must share |
+
+### Notification rules {#notification-rule-settings}
+
+The fields and their bounds are under [notification rules](alert-handling.md#notification-rules). `/notification-rules` changes one rule at a time.
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `notification_rules.id`, `notification_rules.name` |  |  | A rule. The list's order is the order they are asked in |
+| `notification_rules.disabled` | `false` |  | The rule is passed over |
+| `notification_rules.severities` | All |  | The severities it applies to |
+| `notification_rules.labels` |  | Matchers | The labels it applies to |
+| `notification_rules.times.days`, `notification_rules.times.from`, `notification_rules.times.to` | Always |  | The times of the week it applies in |
+| `notification_rules.timezone` | `timezone` |  | The time zone of its times |
+| `notification_rules.recipients` | All |  | The recipients it notifies |
+| `notification_rules.repeat_interval`, `notification_rules.max_notifications` | `0s`, `0` | `1m`–`168h`, up to `1000` | Its repeats |
+| `notification_default.repeat_interval` | `0s` | `1m`–`168h` | The default rule's repeats |
+| `notification_default.max_notifications` | `0` | Up to `1000` | The most notifications of one incident. `0` is no limit |
 
 ### Others {#others}
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
+| `upgrades` | `1` | Set by Beacon | How many once-only changes of an upgrade these settings have had. A value sent is ignored |
 | `own_alerts_off` | `[]` | `OwnerRoleGiven`, `SignInFailures`, `SecretReadsUnusual`, `SecretReflected`, `UnexpectedLogin`, `LoginBruteForce`, `SuspiciousProcess`, `ListeningPortOpened`, `WatchedFileChanged` | The [security alerts](metrics.md#security-alerts) and the [alerts of machines' security events](security-events.md#alerts) that are turned off. Also under **Notification rules** |
 | `security.trusted_sources` | `[]` | Addresses and CIDR ranges | `security`. Where logins to machines may come from besides Beacon: [security events](security-events.md#settings) |
 | `security.ignore_processes` | `[]` | Names and path patterns | `security`. Processes `SuspiciousProcess` leaves out |

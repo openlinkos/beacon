@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+#### New
+
+- Install a collector on any Linux machine from Beacon, over the bastion's SSH, for one machine or many. It sends the machine's metrics and security events to Beacon.
+- Set what a collector collects in Beacon: the collection interval (5 to 300 seconds), the collector plugins, the processes to follow and the security events, for all machines, a machine group or one machine. A change is in force within a minute.
+- Collectors report more about a machine: file descriptors, kernel and TCP counters, sockets, conntrack, processes by name and systemd units, under the metric names of node_exporter and process-exporter.
+- Beacon evaluates alert rules itself: PromQL expressions with a duration, an effective time, a no-data alert and a choice of machines, with history, a test and import and export of Prometheus rule files. vmalert is no longer needed for rules of your own.
+- 22 built-in alert rules cover every machine with a collector: CPU, load, memory, swap, disk space and inodes, file systems, file descriptors, OOM kills, disk and network errors, conntrack, the clock, named processes, systemd units and reboots.
+- Query metrics through Beacon with `GET /api/v1/metrics/query` and the MCP tool `query_metrics`. A person or an agent reads the series of the machines they may use.
+- Silence alerts by matchers (`=`, `!=`, `=~`, `!~`), with a preview of what a silence covers, a start and an end of your choice or no end at all. A person's or an agent's silence no longer stops at 24 hours.
+- Inhibit rules are managed through `/api/v1/inhibit-rules`, and an alert that another alert inhibits stays in the alert list, marked as inhibited with the alert that inhibits it.
+- Notification rules choose recipients by severity, labels and time of the week, and repeat a notification at an interval up to a maximum count. The first rule that matches decides, and your present settings are the default rule.
+- The alert list counts its alerts by service and by alert name, and filters by both.
+- A call to an agent carries the alert rule (`alert.rule`), the value that fired it (`alert.value`) and the machines it is about (`alert.machines`). Alert rules with `notify_at_once`, security alerts and `MachineDown` notify without the group wait.
+- `MachineDown` fires when a machine's collector has sent nothing for three collection intervals and at least a minute.
+- Security events: a collector reports logins, process starts, listening ports and changes to watched files. Beacon lists them by machine and raises `UnexpectedLogin`, `LoginBruteForce`, `SuspiciousProcess`, `ListeningPortOpened` and `WatchedFileChanged`.
+- `beacon silence create -matchers` takes all four operators and any duration.
+- `beacon storage verify` also checks the chain of security events.
+
+#### Before you upgrade
+
+- Alerts are grouped by machine as well: a `routing.group_by` that is still `[alertname, service]` becomes `[alertname, service, machine]`. Each machine then has an alert of its own, and a self-healing rule runs for each machine's alert. Alerts that fire during the upgrade stay as they are.
+- An alert that an inhibit rule suppresses now appears in the alert list, in the state `inhibited`. Scripts that count firing alerts see more of them.
+- `POST /api/v1/silences` takes exactly one of `duration`, `ends_at` and `until_ended`.
+- The units in `deploy/probe/` set no memory limit any more. Add `MemoryMax=` to your own unit if a probe must stay under one.
+- A host token may now read `GET /api/v1/agent`, which answers its collection configuration.
+- Set `gateway.public_url` or `public_url` before installing collectors: a collector sends to that address.
+- Where machines see Beacon at another address than `ssh.public_address`, set `ssh.source_addresses`, or `UnexpectedLogin` fires for Beacon's own logins.
+
 ## 0.3.0
 
 ### rc.83 (2027-01-02)

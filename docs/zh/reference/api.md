@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d2570a95
+sourceHash: sha256-9bfd0016
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page
@@ -48,13 +48,29 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 <ApiFilter />
 
-<ApiPart of="monitors alerts maintenance status-pages self-healing notification-rules notification-channels probe-locations docker-hosts security-events">
+<ApiPart of="monitors alert-rules metric-queries alerts silences inhibit-rules maintenance status-pages self-healing notification-rules notification-channels probe-locations docker-hosts security-events">
 
 ## 监控 {#monitoring}
 
 <ApiRoutes name="monitors">
 
 ### 监控项 {#monitors}
+
+</ApiRoutes>
+
+<ApiRoutes name="alert-rules">
+
+### 告警规则 {#alert-rules}
+
+字段、内置规则和规则文件见[告警规则](alert-rules.md)。
+
+</ApiRoutes>
+
+<ApiRoutes name="metric-queries">
+
+### 指标查询 {#metric-queries}
+
+各类调用方能读取的序列见[查询](metrics.md#queries)。
 
 </ApiRoutes>
 
@@ -68,6 +84,20 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 | 可能引起告警的变更 | `GET /alerts/{id}` 的 `evidence.changes_before`，从告警开始前 30 分钟（用 `before` 可以加长）到开始后 10 分钟。其他变更用 `GET /changes` 按服务、机器和时间查询 |
 | 告警启动的 Agent 做了什么 | `GET /alerts/{id}` 的 `evidence.done.sessions`，或在各个记录列表里加 `alert=ALERT` |
 | 导出以上全部内容 | `POST /alerts/{id}/export` |
+
+</ApiRoutes>
+
+<ApiRoutes name="silences">
+
+### 静默 {#silences}
+
+匹配器和结束方式见[静默](alert-handling.md#silences)。
+
+</ApiRoutes>
+
+<ApiRoutes name="inhibit-rules">
+
+### 抑制规则 {#inhibit-rules}
 
 </ApiRoutes>
 
@@ -92,6 +122,8 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="notification-rules">
 
 ### 通知规则 {#notification-rules}
+
+字段、顺序和各规则共用的设置见[通知规则](alert-handling.md#notification-rules)。
 
 </ApiRoutes>
 
@@ -123,13 +155,21 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 </ApiPart>
 
-<ApiPart of="machines clusters databases jobs sessions command-records file-transfers access-rules connection-tokens ssh-access">
+<ApiPart of="machines collectors clusters databases jobs sessions command-records file-transfers access-rules connection-tokens ssh-access">
 
 ## 堡垒机 {#bastion}
 
 <ApiRoutes name="machines">
 
 ### 机器 {#machines}
+
+</ApiRoutes>
+
+<ApiRoutes name="collectors">
+
+### 采集器 {#collectors}
+
+安装过程和采集配置的字段见[采集器](collector.md)。
 
 </ApiRoutes>
 

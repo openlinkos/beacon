@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8258e509
+sourceHash: sha256-f97ccca3
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -10,7 +10,33 @@ import "../../.vitepress/reference/ref.css"
 
 # 指标
 
-指标保存在 VictoriaMetrics。可以直接在那里查询，也可以用带 `metrics:read` 的令牌在[机器上报地址](api.md#the-gateway)查询。
+指标保存在 VictoriaMetrics。可以通过 Beacon [查询](#queries)，直接在那里查询，也可以用带 `metrics:read` 的令牌在[机器上报地址](api.md#the-gateway)查询。
+
+## 查询 {#queries}
+
+| 方式 | 说明 |
+| --- | --- |
+| REST | `GET /api/v1/metrics/query`、`/query_range`、`/series`、`/labels` 和 `/label/{name}/values`，即 Prometheus API，参数和响应格式不变。支持 PromQL 和 MetricsQL |
+| MCP | `query_metrics`，参数 `query`；查询一段时间时加 `start`、`end` 和 `step`。最多返回 200 条序列、2,000 个点和 48 KB，截断时会说明 |
+
+两种方式都需要 `metrics:read` 或 `status:read`。[接口](api.md#metric-queries)在 REST API 里。
+
+| 调用方 | 能读取 |
+| --- | --- |
+| 可以访问全部机器 | 所有机器的序列 |
+| 可以访问部分机器 | 这些机器的序列，按 `host` 标签区分 |
+| 有 `status:read` | 另可读取不属于任何机器的序列：Beacon 自身的指标和监控项的检测结果 |
+| 既没有机器，也没有 `status:read` | 空结果 |
+
+范围限制由 VictoriaMetrics 加在查询的每个选择器上，换一种写法也读不到其他机器的序列。
+
+查询当前时刻附近的数据，结果最多滞后 30 秒，因为 VictoriaMetrics 要等样本到齐。告警规则计算时使用当时已有的样本。
+
+| 错误 | 状态码 | 含义 |
+| --- | --- | --- |
+| `metrics.bad_query` | 422 | VictoriaMetrics 拒绝这条查询，原因在 `error` 里 |
+| `metrics.too_large` | 422 | 结果超过 32 MiB |
+| `metrics.unavailable` | 502、503、504 | VictoriaMetrics 没有配置、无法访问或响应过慢 |
 
 ## Beacon {#beacon}
 
@@ -108,7 +134,7 @@ import "../../.vitepress/reference/ref.css"
 
 ## 采集器 {#collector}
 
-机器上的 beacon-probe，用 `beacon enroll host NAME` 的令牌启动。采集配置由 Beacon 下发：采集频率（5 到 300 秒）、采集插件和安全事件。修改后一分钟内生效。没有采集配置时，每分钟上报前七个插件的主机指标。
+机器上的 beacon-probe，由 [Beacon 安装](collector.md)。[采集配置](collector.md#collection)由 Beacon 下发：采集频率、采集插件和安全事件。每条序列都带有 `host`（机器名称）和 `job="host"`。指标名与 node_exporter 和 process-exporter 相同，为它们编写的规则和仪表盘可以直接使用。没有采集配置时，采集器每分钟上报前七个插件的主机指标。
 
 | 采集插件 | 指标 |
 | --- | --- |
@@ -141,17 +167,11 @@ import "../../.vitepress/reference/ref.css"
 
 命令行最多发送 512 字节。被监控的文件只发送 SHA-256、权限和属主。最多监控 2,000 个文件，每秒最多发送 50 个进程启动事件。
 
-单元 `beacon-probe-machine.service` 以采集器自己的账号运行，带三项能力。
-
-| 能力 | 用途 |
-| --- | --- |
-| `CAP_DAC_READ_SEARCH` | journal、认证日志和只有 root 能读的被监控文件 |
-| `CAP_SYS_PTRACE` | 其他账号进程的程序路径，以及监听端口对应的进程 |
-| `CAP_NET_ADMIN` | 内核的 proc connector |
+采集器以自己的账号运行，带[三项能力](collector.md#capabilities)。
 
 ## 告警 {#alert-rules}
 
-监控项、拨测节点和到期资源由 Beacon 自己判断。其他告警需要安装 [vmalert](deployment.md#vmalert)，由它执行 `deploy/rules/` 里的规则。
+下表中来源为 Beacon 的告警由 Beacon 自己判断。[告警规则](alert-rules.md)也由 Beacon 计算，[内置规则](alert-rules.md#builtin)另有一张表。来源为 `cdn.yml` 和 `meta.yml` 的告警需要安装 [vmalert](deployment.md#vmalert)，由它执行 `deploy/rules/` 里的规则。
 
 | 告警 | 级别 | 来源 | 条件 |
 | --- | --- | --- | --- |
@@ -162,6 +182,7 @@ import "../../.vitepress/reference/ref.css"
 | `DomainExpiring` | `warning`、`critical` | Beacon | 域名同上 |
 | `ProbeLocationDown` | `warning` | Beacon | 拨测节点 15 分钟没有上报 |
 | `ResourceExpiring` | `warning`、`critical` | Beacon | 资源在 30 天内到期（`warning`），或 7 天内到期（`critical`） |
+| `MachineDown` | `warning` | Beacon | 机器失联：[采集器](collector.md#state)连续三个采集周期、且至少 60 秒没有上报 |
 | `OwnerRoleGiven` | `warning` | Beacon | 有成员或 Agent 被授予**所有者**角色 |
 | `SignInFailures` | `warning` | Beacon | 同一地址或同一账号登录连续失败 |
 | `SecretReadsUnusual` | `warning` | Beacon | 某个 Agent 大量读取密码 |
@@ -183,7 +204,9 @@ import "../../.vitepress/reference/ref.css"
 
 ### 自定义规则 {#own-rules}
 
-自定义规则要有标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注解 `summary`。`description` 也会显示。
+自己的规则请在 Beacon 里写成[告警规则](alert-rules.md)，也可以[导入规则文件](alert-rules.md#files)。本节以下内容针对由 vmalert 执行的规则。
+
+这类规则要有标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注解 `summary`。`description` 也会显示。
 
 ```yaml
 groups:

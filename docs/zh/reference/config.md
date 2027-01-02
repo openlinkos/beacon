@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d95e41b0
+sourceHash: sha256-5f359f20
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -201,14 +201,33 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 | `routing.routes.match` |  | 标签：正则表达式 | 第一个匹配的路由决定下面两项 |
 | `routing.routes.group_by` |  | 标签 |  |
 | `routing.routes.group_wait` | `routing.group_wait` |  |  |
-| `routing.inhibit.source` |  | 标签：正则表达式 | 存在这样的告警时… |
-| `routing.inhibit.target` |  | 标签：正则表达式 | …这些告警不通知 |
+| `routing.inhibit.id`、`routing.inhibit.name` |  |  | 一条[抑制规则](alert-handling.md#inhibit-rules)，与 `/inhibit-rules` 列出的相同 |
+| `routing.inhibit.source`、`routing.inhibit.source_matchers` |  | 标签：正则表达式，以及[匹配器](alert-handling.md#matchers) | 存在这样的告警时… |
+| `routing.inhibit.target`、`routing.inhibit.target_matchers` |  | 同上 | …这些告警被抑制 |
 | `routing.inhibit.equal` |  | 标签 | 两者必须相同的标签 |
+
+### 通知规则 {#notification-rule-settings}
+
+字段和取值范围见[通知规则](alert-handling.md#notification-rules)。`/notification-rules` 每次修改一条规则。
+
+| 设置 | 默认 | 取值 | 作用 |
+| --- | --- | --- | --- |
+| `notification_rules.id`、`notification_rules.name` |  |  | 一条规则。列表的顺序就是匹配的顺序 |
+| `notification_rules.disabled` | `false` |  | 跳过这条规则 |
+| `notification_rules.severities` | 全部 |  | 适用级别 |
+| `notification_rules.labels` |  | 匹配器 | 适用标签 |
+| `notification_rules.times.days`、`notification_rules.times.from`、`notification_rules.times.to` | 始终 |  | 适用时段 |
+| `notification_rules.timezone` | `timezone` |  | 适用时段的时区 |
+| `notification_rules.recipients` | 全部 |  | 通知的接收人 |
+| `notification_rules.repeat_interval`、`notification_rules.max_notifications` | `0s`、`0` | `1m`–`168h`，最多 `1000` | 重复通知间隔和最大发送次数 |
+| `notification_default.repeat_interval` | `0s` | `1m`–`168h` | 默认规则的重复通知间隔 |
+| `notification_default.max_notifications` | `0` | 最多 `1000` | 一次故障的最大发送次数。`0` 为不限 |
 
 ### 其他 {#others}
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
+| `upgrades` | `1` | 由 Beacon 设置 | 这份设置已完成的升级调整次数。提交的值会被忽略 |
 | `own_alerts_off` | `[]` | `OwnerRoleGiven`、`SignInFailures`、`SecretReadsUnusual`、`SecretReflected`、`UnexpectedLogin`、`LoginBruteForce`、`SuspiciousProcess`、`ListeningPortOpened`、`WatchedFileChanged` | 已关闭的[安全告警](metrics.md#security-alerts)和[机器安全事件的告警](security-events.md#alerts)。也可以在**通知规则**里设置 |
 | `security.trusted_sources` | `[]` | 地址和 CIDR 网段 | `security`：除 Beacon 外，登录机器的可信来源，见[安全事件](security-events.md#settings) |
 | `security.ignore_processes` | `[]` | 进程名和路径模式 | `security`：`SuspiciousProcess` 不计入的进程 |

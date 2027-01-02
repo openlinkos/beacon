@@ -103,6 +103,9 @@ A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` i
 | `at` | When it happened. Refuse one that is old |
 | `hook` | The rule's `id` |
 | `alert` | `id`, `status`, `severity`, `title`, `description`, `service` (`services` when there are several), the common `labels`, how many `alerts` fire, `raised_by`, `starts_at` and `resolved_at` |
+| `alert.rule` | For an alert of an [alert rule](alert-rules.md): the rule's `id`, its expression `expr` and its `for` |
+| `alert.value` | What the expression gave when the alert fired, when its alerts share one value |
+| `alert.machines` | The machines the alert is about, from the label `machine` |
 | `links.alert` | The alert with its evidence and response record, for a token with `status:read`. `evidence` is the same address |
 | `links.mcp` | Beacon's MCP endpoint |
 | `links.page` | A signed link to the alert's page that needs no sign-in |
