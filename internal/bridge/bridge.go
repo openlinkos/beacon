@@ -1640,7 +1640,7 @@ func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d 
 	}
 	ms, err := matcher.FromLabels(labels)
 	if err != nil {
-		return alertmanager.Silence{}, fmt.Errorf("%w: %s", ErrBadInput, err)
+		return alertmanager.Silence{}, fmt.Errorf("%w: %s", ErrBadInput, err.Error())
 	}
 	return b.SilenceMatchers(ctx, SilenceInput{Matchers: ms, Duration: d, Comment: comment}, who)
 }

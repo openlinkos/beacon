@@ -339,8 +339,11 @@ func (b *Bridge) cardFacts(ctx context.Context, g *store.Group, now time.Time) [
 	if s := g.Silence; firing && s.Pauses(now) {
 		by := mdEscape(cleanLine(b.d.Store.Called(s.By)))
 		until := b.t("%s by %s", b.hour(s.Until), by)
-		if s.UntilResolved {
+		switch {
+		case s.UntilResolved:
 			until = b.t("resolved (%s)", by)
+		case !s.Until.Before(store.SilenceNoEnd):
+			until = b.t("ended by hand (%s)", by)
 		}
 		narrow = append(narrow, [2]string{b.t("Silenced until"), until})
 	}
@@ -473,6 +476,8 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 	if s.Pauses(now) {
 		if by := quote(cleanLine(b.d.Store.Called(s.By))); s.UntilResolved {
 			state = append(state, b.t("Silenced by %s until resolved", by))
+		} else if !s.Until.Before(store.SilenceNoEnd) {
+			state = append(state, b.t("Silenced by %s until ended", by))
 		} else {
 			state = append(state, b.t("Silenced until %s by %s", b.hour(s.Until), by))
 		}

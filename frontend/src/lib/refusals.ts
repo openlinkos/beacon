@@ -135,6 +135,8 @@ const codes: Record<string, string> = {
   'monitor.not_probed': msg('A paused, push or group monitor cannot be checked now.'),
   'screenshot.not_found': msg('This screenshot is no longer kept.'),
   'channel.not_found': msg('This channel is not there any more.'),
+  'inhibit_rule.not_found': msg('This inhibit rule is not there any more.'),
+  'notification_rule.not_found': msg('This notification rule is not there any more.'),
   'feishu_app.exists': msg('A Feishu app is connected already.'),
   'feishu_app.open': msg('Someone is creating a Feishu app already. Try again later.'),
   'feishu_app.none': msg('No Feishu app is connected.'),

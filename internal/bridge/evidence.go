@@ -154,7 +154,7 @@ func ruleOfAlerts(a *AlertBrief, g *store.Group) {
 	}
 	a.Value = cleanLine(annotation("value"))
 	for _, x := range g.Alerts {
-		if m := cleanLine(x.Labels["machine"]); m != "" && !(g.Firing() && x.Status != "firing") && !slices.Contains(a.Machines, m) {
+		if m := cleanLine(x.Labels["machine"]); m != "" && (!g.Firing() || x.Status == "firing") && !slices.Contains(a.Machines, m) {
 			a.Machines = append(a.Machines, m)
 		}
 	}

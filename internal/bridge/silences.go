@@ -56,7 +56,7 @@ func checkMatchers(ms matcher.Set) error {
 	case len(ms) > maxMatchers:
 		return fmt.Errorf("%w: a silence has at most %d matchers", ErrBadInput, maxMatchers)
 	case ms.MatchesEmpty():
-		return fmt.Errorf("%w: %s", ErrBadInput, router.ErrMatchesAll)
+		return fmt.Errorf("%w: %s", ErrBadInput, router.ErrMatchesAll.Error())
 	}
 	for _, m := range ms {
 		if cleanLine(m.Value) != m.Value {
@@ -129,7 +129,7 @@ func (b *Bridge) SilenceMatchers(ctx context.Context, in SilenceInput, who Actor
 	}
 	if err != nil {
 		if errors.Is(err, router.ErrMatchesAll) {
-			return alertmanager.Silence{}, fmt.Errorf("%w: %s", ErrBadInput, err)
+			return alertmanager.Silence{}, fmt.Errorf("%w: %s", ErrBadInput, err.Error())
 		}
 		return alertmanager.Silence{}, err
 	}
@@ -223,7 +223,11 @@ func (b *Bridge) firingAlerts() []alertmanager.AlertStatus {
 				continue
 			}
 			seen[a.Fingerprint] = true
-			st := alertmanager.AlertStatus{Alert: alertmanager.Alert{Status: "firing", Labels: a.Labels, Annotations: a.Annotations, StartsAt: a.StartsAt, Fingerprint: a.Fingerprint},
+			labels := a.Labels
+			if len(labels) == 0 {
+				labels = g.Labels // a record that kept only what its alerts share
+			}
+			st := alertmanager.AlertStatus{Alert: alertmanager.Alert{Status: "firing", Labels: labels, Annotations: a.Annotations, StartsAt: a.StartsAt, Fingerprint: a.Fingerprint},
 				GroupKey: g.Key, State: "active", SilencedBy: []string{}, InhibitedBy: []string{}}
 			if i := slices.IndexFunc(g.Inhibited, func(in store.Inhibited) bool { return in.Fingerprint == a.Fingerprint }); i >= 0 {
 				st.State, st.InhibitedBy = "suppressed", []string{g.Inhibited[i].By}

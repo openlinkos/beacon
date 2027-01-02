@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -224,6 +225,13 @@ type RuleInForce struct {
 // Tells reports whether the rule tells the recipient called name.
 func (r RuleInForce) Tells(name string) bool {
 	return len(r.Recipients) == 0 || slices.Contains(r.Recipients, name)
+}
+
+// ReadNotificationRules puts rules in place of the notification rules and makes them ready to decide, as
+// Compile does for the settings as a whole.
+func (c *Config) ReadNotificationRules(rules []NotificationRule) error {
+	c.NotificationRules = rules
+	return errors.Join(c.validateNotifications()...)
 }
 
 // NotificationRule is the rule that decides for an alert of a severity with these labels at now: the first

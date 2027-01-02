@@ -92,7 +92,7 @@ components:
             two_factor.unavailable, two_factor.not_pending, two_factor.off, two_factor.required, two_factor.failed, password.weak,
             auth.code_expired, two_factor.email_off, two_factor.email_on, two_factor.email_unavailable, two_factor.email_too_soon,
             two_factor.email_limit,
-            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.forbidden, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, alert.acknowledged, alert.silenced, alert.not_raised, alert.sender_full, alerts.rate_limited, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
+            sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.forbidden, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, alert.acknowledged, alert.silenced, alert.not_raised, alert.sender_full, alerts.rate_limited, inhibit_rule.not_found, notification_rule.not_found, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, ssh.no_public_address, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
             database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable, database.check_unavailable,
@@ -782,7 +782,20 @@ components:
               name: {type: string}
               owner: {type: string, description: "Whose agent it is; when the alert names the agent alone, only for its owner and for whoever reads everyone's sign-ins"}
         service: {type: string}
+        name: {type: string, description: "The alert name (the label alertname) its alerts share; absent when they differ"}
         labels: {type: object, additionalProperties: {type: string}}
+        inhibited: {type: boolean, description: "Other firing alerts inhibit every alert that fires in the group (an inhibit rule): nobody is told of it while they fire, and it notifies as a new alert once they end. Absent otherwise"}
+        inhibited_by:
+          type: array
+          description: "The group's firing alerts that another alert inhibits now, each with that alert. With inhibited these are all of them; without it, the rest of the group still notifies"
+          items: {$ref: "#/components/schemas/InhibitedAlert"}
+        notification_rule:
+          type: object
+          description: "Of a firing group: the notification rule that decides now who is told of it and how often (GET /notification-rules/{id})"
+          properties:
+            id: {type: string, description: "default for the default rule"}
+            name: {type: string, description: "Absent for the default rule"}
+        repeats: {type: integer, description: "How often people were told again of this incident under the rule's repeat_interval; absent when never"}
         alerts: {type: integer, description: Alerts firing in the group}
         starts_at: {type: string, format: date-time}
         resolved_at: {type: string, format: date-time}
@@ -800,6 +813,130 @@ components:
         notes: {type: array, items: {$ref: "#/components/schemas/Note"}}
         agents: {type: array, items: {$ref: "#/components/schemas/AgentCall"}, description: "What the healing rules did and the jobs run by hand from the alert, and how that went"}
         page: {type: string, format: uri, description: "The alert's page for people (its record, the sessions of the agents it called, each with its replay): a signed link that needs no token, valid for pages.link_ttl; set when public_url is"}
+    InhibitedAlert:
+      type: object
+      description: An alert that another firing alert inhibits
+      properties:
+        fingerprint: {type: string}
+        labels: {type: object, additionalProperties: {type: string}}
+        by:
+          type: object
+          description: The alert that inhibits it
+          properties:
+            fingerprint: {type: string}
+            labels: {type: object, additionalProperties: {type: string}}
+            alert: {type: string, description: "The alert group it is in, as GET /alerts/{id} takes it; absent while Beacon holds no such group"}
+            title: {type: string, description: "That group's title"}
+    AlertCount:
+      type: object
+      properties:
+        value: {type: string, description: The service, or the alert name}
+        count: {type: integer, description: Alert groups that have it}
+    SilenceMatcher:
+      description: >-
+        A label matcher as Alertmanager has it: a text of a label's name, an operator and a value that may stand in
+        double quotes (= equals, != does not equal, =~ matches the regular expression, !~ does not match it; a regular
+        expression matches the whole value, and a label an alert does not have is the empty value), or the object of
+        Alertmanager's API.
+      oneOf:
+        - {type: string, examples: ['service="example.com"', 'env=~"prod|stage"', 'severity!="info"']}
+        - type: object
+          required: [name, value]
+          properties:
+            name: {type: string}
+            value: {type: string}
+            isRegex: {type: boolean, default: false}
+            isEqual: {type: boolean, default: true}
+    Silence:
+      type: object
+      description: A silence, in Alertmanager's form with Beacon's additions
+      properties:
+        id: {type: string}
+        matchers:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              value: {type: string}
+              isRegex: {type: boolean}
+              isEqual: {type: boolean, description: "false for != and !~"}
+        startsAt: {type: string, format: date-time}
+        endsAt: {type: string, format: date-time, description: "With untilEnded, 9999-12-31T00:00:00Z"}
+        createdBy: {type: string}
+        comment: {type: string}
+        status:
+          type: object
+          properties:
+            state: {type: string, enum: [pending, active, expired], description: "pending: it starts later"}
+        untilResolved: {type: string, description: "The id of the alert group whose end ends it, endsAt then being the latest it lasts; absent otherwise"}
+        untilEnded: {type: boolean, description: "It lasts until somebody ends it (DELETE /silences/{id}); absent otherwise"}
+        recordOnly: {type: boolean, description: "A standalone token made it: it is listed and mutes nothing; absent otherwise"}
+        covers: {type: integer, description: "How many firing alerts its matchers cover now; absent on one that has ended"}
+    InhibitRule:
+      type: object
+      description: >-
+        An inhibit rule, as Alertmanager has it: while an alert that matches all of source fires, the alerts that match
+        all of target and have the same values of the equal labels (a label neither has counts as the same) are
+        inhibited: kept and shown with the alert that inhibits them, and nobody is told of them until it ends.
+      properties:
+        id: {type: string, description: "Stable; a rule saved before rules had ids has one made of what it says, which it keeps until it is changed"}
+        name: {type: string}
+        source: {type: array, items: {type: string}, description: "Matchers as texts (SilenceMatcher), all of which the inhibiting alert matches", examples: [['severity="critical"']]}
+        target: {type: array, items: {type: string}, description: "Matchers, all of which an inhibited alert matches", examples: [['severity="warning"']]}
+        equal: {type: array, items: {type: string}, description: "Label names whose values the two alerts share", examples: [[alertname, service, machine]]}
+    InhibitRuleInput:
+      type: object
+      additionalProperties: false
+      required: [source, target]
+      properties:
+        name: {type: string, maxLength: 64}
+        source: {type: array, minItems: 1, maxItems: 20, items: {type: string}, description: "Matchers as texts, such as severity=\"critical\""}
+        target: {type: array, minItems: 1, maxItems: 20, items: {type: string}}
+        equal: {type: array, maxItems: 20, items: {type: string}}
+        if_version: {type: integer, description: "The settings' version the change is based on; a later one is settings.conflict"}
+    TimeRange:
+      type: object
+      required: [from, to]
+      properties:
+        days: {type: array, items: {type: string, enum: [mon, tue, wed, thu, fri, sat, sun]}, description: "None is every day"}
+        from: {type: string, examples: ["09:00"], description: "HH:MM"}
+        to: {type: string, examples: ["18:00"], description: "HH:MM, or 24:00. Not after from: it ends on the next day, so 22:00 to 06:00 on fri is Friday night"}
+    NotificationRule:
+      type: object
+      description: >-
+        A notification rule. The rules are asked in their order, and the first that is on and applies to an alert (its
+        severity, its labels and the time) decides who is told of it and how often while it fires; the default rule
+        decides for the rest.
+      properties:
+        id: {type: string, description: "default for the default rule"}
+        name: {type: string, description: "Empty for the default rule"}
+        default: {type: boolean}
+        disabled: {type: boolean, description: "It is passed over"}
+        severities: {type: array, items: {type: string, enum: [critical, warning, info]}, description: "The severities it applies to; none is all"}
+        labels: {type: array, items: {type: string}, description: "Matchers as texts (SilenceMatcher), all of which the labels the group's alerts share must match; none is every alert"}
+        times: {type: array, items: {$ref: "#/components/schemas/TimeRange"}, description: "The times of the week it applies in; none is always"}
+        timezone: {type: string, description: "The time zone of times (IANA); empty is the settings' timezone"}
+        recipients: {type: array, items: {type: string}, description: "The recipients told, by name; none is all of them. They get the Feishu app's card in their own chat, and its urgent message. Who may act on an alert in the chat stays every recipient"}
+        repeat_interval: {type: string, examples: ["1h"], description: "People and the notification channels are told again this long after they were last told, while the alert fires and nobody acknowledged or silenced it and no other alert inhibits it; 0s is not again. 1m to 168h"}
+        max_notifications: {type: integer, minimum: 0, maximum: 1000, description: "The most notifications of one incident, the first one counted; 0 is without a limit"}
+        escalation: {type: object, additionalProperties: {type: object}, description: "Of the default rule alone: how an alert goes out by severity, the same under every rule; changed in the alerting settings (escalation)"}
+        ack_ttl: {type: string, description: "Of the default rule alone: how long an acknowledgement holds, the same under every rule; changed in the alerting settings (ack_ttl)"}
+    NotificationRuleInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, maxLength: 64, description: "Required but for the default rule; no two rules share one"}
+        disabled: {type: boolean}
+        severities: {type: array, items: {type: string, enum: [critical, warning, info]}}
+        labels: {type: array, maxItems: 20, items: {type: string}}
+        times: {type: array, items: {$ref: "#/components/schemas/TimeRange"}}
+        timezone: {type: string}
+        recipients: {type: array, items: {type: string}, description: "Names among the recipients (GET /notification-rules answers them)"}
+        repeat_interval: {type: string, examples: ["1h"]}
+        max_notifications: {type: integer, minimum: 0, maximum: 1000}
+        position: {type: integer, minimum: 0, description: "Where it stands among the rules, 0 being asked first; by default the end for a new rule, and where it stood for one that is changed"}
+        if_version: {type: integer, description: "The settings' version the change is based on; a later one is settings.conflict"}
     AlertResult:
       type: object
       description: What came of one of several alerts acknowledged or silenced at once
@@ -1116,6 +1253,15 @@ components:
         alerts: {type: integer}
         starts_at: {type: string, format: date-time}
         resolved_at: {type: string, format: date-time}
+        rule:
+          type: object
+          description: "The alert rule its alerts came from, where they name one; absent otherwise"
+          properties:
+            id: {type: string, description: "The alerts' label rule"}
+            expr: {type: string, description: "The rule's expression (the annotation expr)"}
+            for: {type: string, description: "How long the expression held before the alert fired (the annotation for), where the rule says so"}
+        value: {type: string, description: "What the expression was when the alert fired (the annotation value), where the group's alerts share one; absent otherwise"}
+        machines: {type: array, items: {type: string}, description: "The machines its firing alerts name (the label machine), by name; absent when they name none"}
     Evidence:
       type: object
       properties:
@@ -5425,15 +5571,18 @@ paths:
       tags: [Incidents]
       summary: Alert groups in a state, with the count of each state; for resolved, also the retained history
       description: >-
-        Scope: status:read. state is firing (the default), unacknowledged (firing, nobody acknowledged it, not silenced),
-        silenced (firing under a silence), resolved (the groups resolved in the last seven days, and in history a page
+        Scope: status:read. state is firing (the default), unacknowledged (firing, nobody acknowledged it, neither
+        silenced nor inhibited), silenced (firing under a silence), inhibited (firing, and other firing alerts inhibit
+        all of it), resolved (the groups resolved in the last seven days, and in history a page
         of every retained resolved episode with its outcome; before pages on) or all. severity, service (a monitor's id),
-        machine (one its alerts are about, within the reader's SSH scope), q (in the title or service) and since (started
-        at or after; for history, resolved at or after) narrow it. service and q leave history as it is.
+        name (the alert name), machine (one its alerts are about, within the reader's SSH scope), q (in the title or
+        service) and since (started at or after; for history, resolved at or after) narrow it. service, name and q
+        leave history as it is.
       parameters:
-        - {name: state, in: query, schema: {type: string, enum: [firing, unacknowledged, silenced, resolved, all], default: firing}}
+        - {name: state, in: query, schema: {type: string, enum: [firing, unacknowledged, silenced, inhibited, resolved, all], default: firing}}
         - {name: severity, in: query, schema: {type: string, enum: [critical, warning, info]}}
         - {name: service, in: query, schema: {type: string}}
+        - {name: name, in: query, description: The alert name (the label alertname), schema: {type: string}}
         - {name: machine, in: query, schema: {type: string}}
         - {name: q, in: query, schema: {type: string}}
         - {name: since, in: query, schema: {type: string, format: date-time}}
@@ -5448,7 +5597,9 @@ paths:
                 type: object
                 properties:
                   alerts: {type: array, items: {$ref: "#/components/schemas/Alert"}}
-                  counts: {type: object, additionalProperties: {type: integer}, description: "Groups held in each state: firing, unacknowledged, silenced, resolved"}
+                  counts: {type: object, additionalProperties: {type: integer}, description: "Groups held in each state: firing, unacknowledged, silenced, inhibited, resolved"}
+                  by_service: {type: array, items: {$ref: "#/components/schemas/AlertCount"}, description: "The groups the filters choose, counted by service without the filter service: each is a value for it. The most first, 50 at most"}
+                  by_name: {type: array, items: {$ref: "#/components/schemas/AlertCount"}, description: "The same by alert name, without the filter name"}
                   history:
                     type: object
                     description: With state=resolved, the retained resolved episodes, the newest first
@@ -5869,24 +6020,31 @@ paths:
   /silences:
     get:
       tags: [Incidents]
-      summary: Active and pending silences
-      description: "Scope: status:read"
+      summary: The silences, with how many firing alerts each covers
+      description: "Scope: status:read. Those that ended stay listed for seven days."
       responses:
         "200":
-          description: "Silences, ending soonest first. untilResolved is the id of the alert group whose end ends one, endsAt then being the latest it lasts; absent for one that lasts a set time"
+          description: "Silences, ending soonest first"
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  silences: {type: array, items: {type: object}}
+                  silences: {type: array, items: {$ref: "#/components/schemas/Silence"}}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Incidents]
-      summary: Silence every alert that has the labels given
+      summary: Silence every alert that matches the matchers given
       description: >-
-        Scope: alerts:write. Silences the alerts that fire now and those that begin to while it lasts, for at most 24
-        hours. One made with a standalone token is recorded and shown, but people are still notified. Audited (silence) and echoed to the alert chat. To silence one alert group, POST /alerts/{id}/silence.
+        Scope: alerts:write. Silences the alerts that fire now and those that begin to while it lasts: every alert
+        whose labels match all of the matchers. Say how it ends with exactly one of duration (from its start), ends_at
+        and until_ended (until somebody ends it with DELETE /silences/{id}). A person's, and an agent's, may last as
+        long as they say and may start later (starts_at, within 366 days); a firing alert group all of whose alerts it
+        covers is marked silenced and acknowledged when it begins. At least one matcher must not match the empty
+        value, so that no silence covers every alert; at most 20 matchers, and a comment of at most 1000 bytes. One
+        made with a standalone token is recorded and shown, but people are still notified: it starts now and lasts at
+        most 24 hours. Audited (silence) and echoed to the alert chat. POST /silences/preview answers what the
+        matchers cover first. To silence one alert group, POST /alerts/{id}/silence.
       requestBody:
         required: true
         content:
@@ -5894,17 +6052,72 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [matchers, duration, comment]
+              required: [matchers, comment]
               properties:
-                matchers: {type: object, minProperties: 1, maxProperties: 20, additionalProperties: {type: string}, description: "The labels an alert has, all of them, each with its value", examples: [{service: example.com}]}
-                duration: {type: string, examples: ["2h"]}
-                comment: {type: string, description: "Why"}
+                matchers:
+                  description: "A list of matchers; or, as before there were operators, an object of labels and the values they must equal"
+                  oneOf:
+                    - {type: array, minItems: 1, maxItems: 20, items: {$ref: "#/components/schemas/SilenceMatcher"}}
+                    - {type: object, minProperties: 1, maxProperties: 20, additionalProperties: {type: string}, examples: [{service: example.com}]}
+                  examples: [['alertname="DiskSpaceLow"', 'machine=~"web-.*"']]
+                duration: {type: string, examples: ["2h", "720h"], description: "How long it lasts from its start"}
+                starts_at: {type: string, format: date-time, description: "When it starts; now by default, and for a time that has passed"}
+                ends_at: {type: string, format: date-time, description: "When it ends, in place of duration"}
+                until_ended: {type: boolean, description: "It lasts until somebody ends it, in place of duration and ends_at"}
+                comment: {type: string, maxLength: 1000, description: "Why"}
       responses:
         "201":
           description: The silence
           content:
             application/json:
-              schema: {type: object}
+              schema: {$ref: "#/components/schemas/Silence"}
+        default: {$ref: "#/components/responses/Error"}
+  /silences/preview:
+    post:
+      tags: [Incidents]
+      summary: The firing alerts a set of matchers covers
+      description: >-
+        Scope: alerts:write, as the silence it comes before. Answers the alerts that fire now and match all of the
+        matchers, the newest first and 200 at most, each with the alert group it is in and what mutes it already.
+        Nothing is made, recorded or echoed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [matchers]
+              properties:
+                matchers:
+                  description: As POST /silences takes them
+                  oneOf:
+                    - {type: array, minItems: 1, maxItems: 20, items: {$ref: "#/components/schemas/SilenceMatcher"}}
+                    - {type: object, minProperties: 1, maxProperties: 20, additionalProperties: {type: string}}
+      responses:
+        "200":
+          description: What the matchers cover now
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matchers: {type: array, items: {type: string}, description: The matchers as texts}
+                  total: {type: integer, description: Firing alerts covered}
+                  alerts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        fingerprint: {type: string}
+                        labels: {type: object, additionalProperties: {type: string}}
+                        summary: {type: string}
+                        starts_at: {type: string, format: date-time}
+                        alert: {type: string, description: "The alert group it is in, as GET /alerts/{id} takes it; absent while people are not told of the group yet"}
+                        state: {type: string, enum: [active, suppressed], description: "suppressed: a silence or another alert mutes it already"}
+                        silenced_by: {type: array, items: {type: string}, description: The silences that cover it, by id}
+                        inhibited_by: {type: array, items: {type: string}, description: The alerts that inhibit it, by fingerprint}
+                  untrusted: {$ref: "#/components/schemas/Untrusted"}
         default: {$ref: "#/components/responses/Error"}
   /silences/{id}:
     delete:
@@ -5915,6 +6128,198 @@ paths:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         "204": {description: Ended}
+        default: {$ref: "#/components/responses/Error"}
+  /inhibit-rules:
+    get:
+      tags: [Incidents]
+      summary: The inhibit rules
+      description: "Scope: status:read. The rules are the settings' routing.inhibit, and version is the settings' version."
+      responses:
+        "200":
+          description: The inhibit rules, in their order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  rules: {type: array, items: {$ref: "#/components/schemas/InhibitRule"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Incidents]
+      summary: Add an inhibit rule
+      description: >-
+        Scope: accounts:write and config:write, as the alerting settings. The change is a new version of the settings,
+        recorded in the audit log (settings.update, naming the rule) and echoed to the alert chat; it is in force at
+        once. At most 100 rules. A rule that cannot be read is settings.invalid.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InhibitRuleInput"}
+      responses:
+        "201":
+          description: The rule added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  rule: {$ref: "#/components/schemas/InhibitRule"}
+        default: {$ref: "#/components/responses/Error"}
+  /inhibit-rules/{id}:
+    get:
+      tags: [Incidents]
+      summary: One inhibit rule
+      description: "Scope: status:read. An unknown id is inhibit_rule.not_found."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The rule
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  rule: {$ref: "#/components/schemas/InhibitRule"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Incidents]
+      summary: Change an inhibit rule
+      description: "Scope: accounts:write and config:write. Replaces the rule, which keeps its id and its place; recorded and echoed as adding one is."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InhibitRuleInput"}
+      responses:
+        "200":
+          description: The rule as it is now
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  rule: {$ref: "#/components/schemas/InhibitRule"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Incidents]
+      summary: Remove an inhibit rule
+      description: "Scope: accounts:write and config:write. The alerts it inhibited notify as new alerts. Recorded and echoed as adding one is."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: if_version, in: query, description: "The settings' version the change is based on", schema: {type: integer}}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /notification-rules:
+    get:
+      tags: [Incidents]
+      summary: The notification rules, with the default rule and the recipients
+      description: >-
+        Scope: status:read. rules are asked in their order; default is the rule for the alerts none of them applies
+        to: every recipient, with the escalation and the acknowledgement's time of the alerting settings, which hold
+        under every rule. The rules are the settings' notification_rules and notification_default, and version is the
+        settings' version.
+      responses:
+        "200":
+          description: The rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  rules: {type: array, items: {$ref: "#/components/schemas/NotificationRule"}}
+                  default: {$ref: "#/components/schemas/NotificationRule"}
+                  recipients: {type: array, items: {type: string}, description: "The recipients' names, which a rule's recipients are chosen from"}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Incidents]
+      summary: Add a notification rule
+      description: >-
+        Scope: accounts:write and config:write, as the alerting settings. The change is a new version of the settings,
+        recorded in the audit log (settings.update, naming the rule) and echoed to the alert chat; it is in force at
+        once. At most 50 rules. A rule names recipients among those there are: who the recipients are is the
+        settings' feishu.on_call, which only an owner, or an owner's agent with the owner role, changes. What cannot
+        be read is settings.invalid.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NotificationRuleInput"}
+      responses:
+        "201":
+          description: The rule added, and where it stands
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  rule: {$ref: "#/components/schemas/NotificationRule"}
+                  position: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /notification-rules/{id}:
+    get:
+      tags: [Incidents]
+      summary: One notification rule
+      description: "Scope: status:read. An unknown id is notification_rule.not_found."
+      parameters:
+        - {name: id, in: path, required: true, description: "A rule's id, or default", schema: {type: string}}
+      responses:
+        "200":
+          description: The rule, and where it stands (none for the default rule)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  rule: {$ref: "#/components/schemas/NotificationRule"}
+                  position: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Incidents]
+      summary: Change a notification rule, or the default rule's repeats
+      description: >-
+        Scope: accounts:write and config:write. Replaces the rule, which keeps its id, and moves it with position.
+        The default rule takes repeat_interval and max_notifications alone: its recipients, escalation and ack_ttl
+        are the alerting settings' (PATCH /settings/alerting). Recorded and echoed as adding one is.
+      parameters:
+        - {name: id, in: path, required: true, description: "A rule's id, or default", schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NotificationRuleInput"}
+      responses:
+        "200":
+          description: The rule as it is now
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  rule: {$ref: "#/components/schemas/NotificationRule"}
+                  position: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Incidents]
+      summary: Remove a notification rule
+      description: "Scope: accounts:write and config:write. The alerts it applied to have the next rule that applies. The default rule stays (bad_input). Recorded and echoed as adding one is."
+      parameters:
+        - {name: id, in: path, required: true, description: "A rule's id, or default", schema: {type: string}}
+        - {name: if_version, in: query, description: "The settings' version the change is based on", schema: {type: integer}}
+      responses:
+        "204": {description: Removed}
         default: {$ref: "#/components/responses/Error"}
   /audit:
     get:
