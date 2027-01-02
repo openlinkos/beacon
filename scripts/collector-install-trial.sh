@@ -178,8 +178,14 @@ done
 passed 'The token is in no job, session, recording, operation log, command line or log'
 
 # 6. Its first push: the machine reports, with its figures, CPU after the second push.
-reports() { collector | jq -e '.state == "reporting" and .memory != null and .load1 != null and .disk != null and .last_seen != null' >/dev/null; }
-wait_for 'The collector reports' 120 reports
+reports() { collector | jq -e '.state == "reporting" and .last_seen != null' >/dev/null; }
+installed_at=$(date +%s)
+if ! wait_for 'The collector reports' 120 reports; then
+  echo "The machine's collector, as Beacon has it: $(collector)" >&2
+  exit 1
+fi
+echo "    first push $(($(date +%s) - installed_at)) s or less after the installation: $(collector)"
+collector | jq -e '.memory != null and .load1 != null and .disk != null' >/dev/null
 has_cpu() { collector | jq -e '.cpu != null' >/dev/null; }
 wait_for 'CPU is there after a second push' 120 has_cpu
 echo "    $(collector)"
