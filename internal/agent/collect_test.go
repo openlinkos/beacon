@@ -191,7 +191,7 @@ func fast(t *testing.T) {
 
 // TestMachineWithAnOlderGateway: a collector with a machine's token at a gateway older than the
 // collection configuration (no settings for a host token, no targets) sends the first host metrics
-// once a probing cycle, as it always did, asks for targets and modules once and says nothing of it.
+// once a probing cycle, as it always did, asks for no targets or modules and says nothing of it.
 func TestMachineWithAnOlderGateway(t *testing.T) {
 	fast(t)
 	gw := &machineGateway{}
@@ -206,7 +206,7 @@ func TestMachineWithAnOlderGateway(t *testing.T) {
 	if !strings.Contains(pushes[0], `node_load1{job="node"} 0.5 `) || strings.Contains(pushes[0], "node_filefd") || strings.Contains(pushes[0], "namedprocess") {
 		t.Fatalf("the first host metrics, and only they:\n%s", pushes[0])
 	}
-	if n := gw.asked("/api/v1/targets"); n != 1 {
+	if n := gw.asked("/api/v1/targets"); n != 0 {
 		t.Errorf("targets asked for %d times", n)
 	}
 	if n := gw.asked("/api/v1/modules"); n != 0 {

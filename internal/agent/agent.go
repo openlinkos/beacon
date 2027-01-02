@@ -166,7 +166,7 @@ func (a *Agent) step(ctx context.Context, full, all bool) error {
 	at := a.cfg.Now()
 	var b bytes.Buffer
 	receipt := a.probeDue(ctx, &b, at, all) // sends the screenshots too
-	if full && !a.collecting.Load() {       // else the collection cycle sends them, at its own interval
+	if full && a.collection() == nil {      // else the collection cycle sends them, at its own interval
 		a.host(&b, at)
 		a.self(&b, at)
 	}
@@ -230,12 +230,14 @@ type source struct {
 	probes      bool        // only a probe location is given it: a machine's token is refused, and asks no more
 }
 
-// refresh fetches the targets, the modules and the settings, falling back to the cache on disk, then to
-// what it had. The modules come after the targets: a monitor added in between has its module.
+// refresh fetches the settings, the targets and the modules, falling back to the cache on disk, then to
+// what it had. The settings come first: they tell a machine's collector that it has nothing to probe,
+// and so nothing else to ask for. The modules come after the targets: a monitor added in between has
+// its module.
 func (a *Agent) refresh(ctx context.Context) {
+	a.refreshSettings(ctx)
 	a.refreshTargets(ctx)
 	a.refreshModules(ctx)
-	a.refreshSettings(ctx)
 }
 
 // refreshTargets fetches what to check, unless the token is a machine's, which checks nothing.
@@ -260,7 +262,8 @@ func (a *Agent) refreshSettings(ctx context.Context) {
 	a.settingsMu.Lock()
 	defer a.settingsMu.Unlock()
 	a.settingsAt.Store(a.cfg.Now().UnixNano())
-	a.fetch(ctx, source{path: "/api/v1/agent", cache: "agent.json", use: func(b []byte) error {
+	location := "?"
+	fetched := a.fetch(ctx, source{path: "/api/v1/agent", cache: "agent.json", use: func(b []byte) error {
 		var s targets.Settings
 		err := json.Unmarshal(b, &s)
 		if err == nil {
@@ -268,9 +271,13 @@ func (a *Agent) refreshSettings(ctx context.Context) {
 			a.settings = s
 			a.mu.Unlock()
 			a.settingsOK.Store(true)
+			location = s.Location
 		}
 		return err
 	}, have: func() bool { return true }, optional: true})
+	if fetched && location == "" { // the gateway's own answer names no probe location: the token is a machine's
+		a.machine.Store(true)
+	}
 }
 
 // refreshModules fetches the modules, in the cycle and before a check on request.
@@ -296,23 +303,29 @@ func (a *Agent) refreshModules(ctx context.Context) {
 	}, have: a.ready, probes: true})
 }
 
-func (a *Agent) fetch(ctx context.Context, f source) {
+// fetch reads a source from the gateway and reports whether the gateway's own answer is in use.
+func (a *Agent) fetch(ctx context.Context, f source) bool {
 	cache := filepath.Join(a.cfg.StateDir, f.cache)
 	b, err := a.get(ctx, f.path)
 	var he *httpError
-	// An older gateway has no settings (404), or none for a machine's token (403): the defaults, quietly.
-	if f.optional && errors.As(err, &he) && (he.code == http.StatusNotFound || he.scope()) {
-		_ = f.use([]byte("{}"))
-		return
-	}
-	if f.probes && errors.As(err, &he) && he.scope() { // a machine's token: nothing to probe, and nothing to say
+	// A machine's token is refused what only a probe location is given, by an older gateway its settings
+	// too: it has nothing to probe, and there is nothing to say of it.
+	if errors.As(err, &he) && he.scope() && (f.optional || f.probes) {
 		a.machine.Store(true)
-		return
+		if f.optional {
+			_ = f.use([]byte("{}"))
+		}
+		return false
+	}
+	// An older gateway has no settings (404): the defaults, quietly.
+	if f.optional && errors.As(err, &he) && he.code == http.StatusNotFound {
+		_ = f.use([]byte("{}"))
+		return false
 	}
 	if err == nil {
 		if err = f.use(b); err == nil {
 			_ = writeAtomic(cache, b)
-			return
+			return true
 		}
 	}
 	a.cfg.Log.Warn("cannot fetch from the gateway; using the cached copy", "what", f.path, "err", err)
@@ -321,6 +334,7 @@ func (a *Agent) fetch(ctx context.Context, f source) {
 			_ = f.use(b)
 		}
 	}
+	return false
 }
 
 func writeAtomic(path string, b []byte) error {
