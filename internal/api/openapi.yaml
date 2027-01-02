@@ -1259,7 +1259,7 @@ components:
           properties:
             id: {type: string, description: "The alerts' label rule"}
             expr: {type: string, description: "The rule's expression (the annotation expr)"}
-            for: {type: string, description: "How long the expression held before the alert fired (the annotation for), where the rule says so"}
+            for: {type: string, description: "How long the expression had to hold before the alert fired, such as 15s: the alert's annotation for, as its rule wrote it. Absent when the alert has no such annotation"}
         value: {type: string, description: "What the expression was when the alert fired (the annotation value), where the group's alerts share one; absent otherwise"}
         machines: {type: array, items: {type: string}, description: "The machines its firing alerts name (the label machine), by name; absent when they name none"}
     Evidence:
