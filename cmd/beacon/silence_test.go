@@ -11,10 +11,20 @@ import (
 
 func TestParseMatchers(t *testing.T) {
 	m, err := parseMatchers(" alertname=ServiceDown, service=example.com ,note=a=b")
-	if err != nil || len(m) != 3 || m["alertname"] != "ServiceDown" || m["service"] != "example.com" || m["note"] != "a=b" {
+	if err != nil || strings.Join(m.Strings(), " ") != `alertname="ServiceDown" service="example.com" note="a=b"` {
 		t.Fatalf("parseMatchers: %v %v", m, err)
 	}
-	for _, bad := range []string{"", ",", "alertname", "=x", "bad-name=x", "service=", "a=1,a=2"} {
+	// the four operators, as the API takes them; a value in quotes may have a comma
+	m, err = parseMatchers(`alertname=DiskSpaceLow,machine=~"web-.*|db-1",severity!=info,service!~"test-.*",note="a, b",machine!=web-9`)
+	if err != nil || strings.Join(m.Strings(), " ") != `alertname="DiskSpaceLow" machine=~"web-.*|db-1" severity!="info" service!~"test-.*" note="a, b" machine!="web-9"` {
+		t.Fatalf("parseMatchers with operators: %v %v", m, err)
+	}
+	if !m.Matches(map[string]string{"alertname": "DiskSpaceLow", "machine": "web-3", "severity": "warning", "service": "shop", "note": "a, b"}) ||
+		m.Matches(map[string]string{"alertname": "DiskSpaceLow", "machine": "web-9", "severity": "warning", "service": "shop", "note": "a, b"}) ||
+		m.Matches(map[string]string{"alertname": "DiskSpaceLow", "machine": "web-33x", "severity": "info", "service": "shop", "note": "a, b"}) {
+		t.Error("the matchers match otherwise than they say")
+	}
+	for _, bad := range []string{"", ",", "alertname", "=x", "bad-name=x", "service=", "a=1,a=2", `machine=~"("`, `machine=~".*"`, "severity!=info", `a="b`} {
 		if _, err := parseMatchers(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

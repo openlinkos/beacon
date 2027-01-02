@@ -216,7 +216,7 @@ docker compose exec beacon beacon machine list
 
 | 命令 | 作用 |
 | --- | --- |
-| `beacon silence create -matchers service=shop -duration 2h -comment "new release"` | 按给定时长静默带有这些标签的告警 |
+| `beacon silence create -matchers service=shop -duration 2h -comment "new release"` | 按给定时长静默匹配的告警。匹配条件由标签、`=`、`!=`、`=~` 或 `!~` 和取值组成 |
 | `beacon silence create -alert ID -duration resolved -comment "new disk on its way"` | 静默一条告警，直到它恢复，最长 30 天。也可以写时长，例如 `2h`，最长 24 小时 |
 | `beacon silence list` | 列出静默 |
 | `beacon silence expire ID` | 结束静默 |

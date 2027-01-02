@@ -9,6 +9,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/matcher"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -17,15 +18,18 @@ import (
 type Silences interface {
 	Silence(ctx context.Context, id string, d time.Duration, who bridge.Actor, comment string) (bridge.GroupView, error)
 	SilenceLabels(ctx context.Context, labels map[string]string, d time.Duration, who bridge.Actor, comment string) (alertmanager.Silence, error)
+	SilenceMatchers(ctx context.Context, in bridge.SilenceInput, who bridge.Actor) (alertmanager.Silence, error)
 	ExpireSilence(ctx context.Context, id string, who bridge.Actor) error
 	Silences(ctx context.Context) ([]alertmanager.Silence, error)
 }
 
-// SilenceRequest creates a silence for one firing alert group (Alert, its id) or for every alert whose
-// labels equal all of Matchers; one of the two. Duration is like 4h; with Alert at most 24h, or "resolved": until
-// the alert resolves. Comment says why.
+// SilenceRequest creates a silence for one firing alert group (Alert, its id), for every alert that matches
+// all of Match (matchers as texts, with =, !=, =~ or !~, as the API takes them) or, as a command line of
+// before sends it, for every alert whose labels equal all of Matchers; one of the three. Duration is like
+// 4h; with Alert at most 24h, or "resolved": until the alert resolves. Comment says why.
 type SilenceRequest struct {
 	Alert    string            `json:"alert,omitempty"`
+	Match    []string          `json:"match,omitempty"`
 	Matchers map[string]string `json:"matchers,omitempty"`
 	Duration string            `json:"duration"`
 	Comment  string            `json:"comment"`
@@ -72,17 +76,33 @@ func SilenceHandler(s Silences) http.Handler {
 			fail(w, http.StatusBadRequest, err)
 			return
 		}
-		if (in.Alert == "") == (len(in.Matchers) == 0) {
+		given := 0
+		for _, is := range []bool{in.Alert != "", len(in.Match) > 0, len(in.Matchers) > 0} {
+			if is {
+				given++
+			}
+		}
+		if given != 1 {
 			fail(w, http.StatusBadRequest, errors.New("give either an alert group's id or matchers"))
 			return
 		}
 		if in.Alert == "" {
 			d, err := time.ParseDuration(in.Duration)
-			if err != nil {
+			if err != nil || d <= 0 {
 				fail(w, http.StatusBadRequest, errors.New("duration is like 30m or 4h"))
 				return
 			}
-			sil, err := s.SilenceLabels(r.Context(), in.Matchers, d, who(r), in.Comment)
+			var sil alertmanager.Silence
+			if len(in.Match) > 0 {
+				ms, perr := matcher.ParseAll(in.Match)
+				if perr != nil {
+					fail(w, http.StatusBadRequest, perr)
+					return
+				}
+				sil, err = s.SilenceMatchers(r.Context(), bridge.SilenceInput{Matchers: ms, Duration: d, Comment: in.Comment}, who(r))
+			} else {
+				sil, err = s.SilenceLabels(r.Context(), in.Matchers, d, who(r), in.Comment)
+			}
 			if err != nil {
 				bridgeFail(w, err)
 				return
