@@ -108,12 +108,14 @@ RUN apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -y -qq install 
  && systemctl enable ssh.service >/dev/null 2>&1 \
  && systemctl mask systemd-resolved.service getty.target console-getty.service >/dev/null 2>&1
 COPY beacon_ca.pub /etc/ssh/beacon_ca.pub
-RUN printf 'TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nPasswordAuthentication no\n' > /etc/ssh/sshd_config.d/beacon.conf
+RUN printf 'Port 2222\nTrustedUserCAKeys /etc/ssh/beacon_ca.pub\nPasswordAuthentication no\n' > /etc/ssh/sshd_config.d/beacon.conf
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 DOCKERFILE
 docker build -q -t beacon-trial-machine "$work/image" >/dev/null
-docker run -d --name "$machine" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+# It shares the runner's network: the kernel's proc connector, which tells the collector of each program that
+# starts, answers only in the first network namespace. So its sshd listens on 2222, at the bridge's address.
+docker run -d --name "$machine" --privileged --cgroupns=host --network host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
   --tmpfs /run --tmpfs /run/lock beacon-trial-machine >/dev/null
 on_machine() { docker exec "$machine" "$@"; }
 systemd_runs() { on_machine systemctl is-system-running 2>/dev/null | grep -Eq 'running|degraded'; }
@@ -123,8 +125,8 @@ if ! wait_for 'systemd runs in the machine' 90 systemd_runs; then
 fi
 sshd_runs() { on_machine systemctl is-active --quiet ssh.service; }
 wait_for 'sshd runs in the machine' 60 sshd_runs
-address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$machine")
-"$work/bin/beacon" machine add box "$address:22" -user ops -accounts plain >/dev/null
+address=$host
+"$work/bin/beacon" machine add box "$address:2222" -user ops -accounts plain >/dev/null
 "$work/bin/beacon" access add -name 'Trial' -subjects everyone -machines box -accounts ops,plain >/dev/null
 api POST /machines/box/run --data '{"command": "id -un"}' | jq -e '.exit_code == 0 and .stdout == "ops\n"' >/dev/null
 api GET /machines/box | jq -e '.machine.collector.state == "none"' >/dev/null
@@ -296,11 +298,11 @@ api DELETE /alert-rules/trial-host-cpu >/dev/null
 # 11. Security events: a login that did not come through Beacon (from another container, with a key of its own),
 #     a program started from /tmp, a port that listens, and /etc/passwd changed and put back.
 ssh-keygen -q -t ed25519 -N '' -f "$work/direct_key"
-on_machine sh -c 'install -d -m 0700 -o ops -g ops /home/ops/.ssh && cat > /home/ops/.ssh/authorized_keys && chown ops:ops /home/ops/.ssh/authorized_keys && chmod 0600 /home/ops/.ssh/authorized_keys' < "$work/direct_key.pub"
+docker exec -i "$machine" sh -c 'install -d -m 0700 -o ops -g ops /home/ops/.ssh && cat > /home/ops/.ssh/authorized_keys && chown ops:ops /home/ops/.ssh/authorized_keys && chmod 0600 /home/ops/.ssh/authorized_keys' < "$work/direct_key.pub"
 events_from=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 happened=$(now)
 docker run --rm -i --name beacon-trial-visitor --entrypoint sh beacon-trial-machine -c \
-  'umask 077; cat > /key; ip=$(hostname -i); echo "visitor $ip"; ssh -i /key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "ops@$0" "cp /bin/sleep /tmp/trial-tool && /tmp/trial-tool 2 && echo ran-from-tmp"' \
+  'umask 077; cat > /key; ip=$(hostname -i); echo "visitor $ip"; ssh -p 2222 -i /key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "ops@$0" "cp /bin/sleep /tmp/trial-tool && /tmp/trial-tool 2 && echo ran-from-tmp"' \
   "$address" < "$work/direct_key" > "$work/visitor.out"
 grep -Fq ran-from-tmp "$work/visitor.out"
 visitor=$(sed -n 's/^visitor //p' "$work/visitor.out")
