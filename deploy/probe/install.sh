@@ -1,8 +1,12 @@
 #!/bin/sh
-# Installs or updates beacon-probe, the probe agent, on this machine as the systemd service beacon-probe.
+# Installs or updates beacon-probe on this machine as the systemd service beacon-probe: the probe agent of a
+# probe location, or with -machine the collector of a machine that is none.
 #   sudo sh install.sh -gateway https://beacon.example.com -token-file edge-1.token [-version v0.3.0-rc.83]
-# The token comes from `beacon enroll probe <location id>` on the centre (printed once); the file is
-# moved into /etc/beacon-probe/token. The binary is downloaded from the GitHub release and checked against its
+#   sudo sh install.sh -machine -gateway https://beacon.example.com -token-file web-1.token
+# The token comes from `beacon enroll probe <location id>` on the centre (printed once), or for a machine
+# from `beacon enroll host <machine name>`; the file is moved into /etc/beacon-probe/token. A machine's
+# collector needs no probe location: it probes nothing, and what it collects and how often is set in
+# Beacon. Its unit (beacon-probe-machine.service) gives it the capabilities the security collection needs. The binary is downloaded from the GitHub release and checked against its
 # SHA256SUMS; -binary FILE installs one you fetched yourself (a machine without access to GitHub). Idempotent:
 # run it again to update the binary (a new -version) or the token; only what changed is replaced.
 set -eu
@@ -11,8 +15,9 @@ version=v0.3.0-rc.83 # the release deploy/compose.yaml runs: the probe and the s
 gateway=""
 token=""
 binary=""
+machine=""
 usage() {
-  echo "usage: install.sh -gateway URL -token-file FILE [-version vX.Y.Z] [-binary FILE]" >&2
+  echo "usage: install.sh [-machine] -gateway URL -token-file FILE [-version vX.Y.Z] [-binary FILE]" >&2
   exit 2
 }
 while [ $# -gt 0 ]; do
@@ -21,6 +26,7 @@ while [ $# -gt 0 ]; do
     -token-file) token=${2:-}; shift 2 ;;
     -version) version=${2:-}; shift 2 ;;
     -binary) binary=${2:-}; shift 2 ;;
+    -machine) machine=1; shift ;;
     *) usage ;;
   esac
 done
@@ -51,7 +57,7 @@ if [ -n "$token" ]; then
   [ -s "$token" ] || die "the token file $token is empty or missing"
   put "$token" /etc/beacon-probe/token 0640 root:beacon-probe
 fi
-[ -s /etc/beacon-probe/token ] || die "no token: -token-file FILE, with the output of 'beacon enroll probe <id>'"
+[ -s /etc/beacon-probe/token ] || die "no token: -token-file FILE, with the output of 'beacon enroll probe <id>' or, with -machine, 'beacon enroll host <name>'"
 if [ -n "$gateway" ]; then
   t=$(mktemp)
   printf 'GATEWAY=%s\n' "$gateway" > "$t"
@@ -82,7 +88,14 @@ if [ -z "$binary" ]; then
   binary="$d/beacon-probe"
 fi
 put "$binary" /opt/beacon-probe/bin/beacon-probe 0755 root:root
-put "$here/beacon-probe.service" /etc/systemd/system/beacon-probe.service 0644 root:root
+# the unit: a machine's collector keeps its kind when the script runs again without -machine
+unit=beacon-probe.service
+if [ -n "$machine" ] || grep -qs '^Description=Beacon collector' /etc/systemd/system/beacon-probe.service; then
+  unit=beacon-probe-machine.service
+  machine=1
+fi
+[ -f "$here/$unit" ] || die "$here/$unit is missing: it comes with install.sh"
+put "$here/$unit" /etc/systemd/system/beacon-probe.service 0644 root:root
 [ ! -f "$here/beacon-heartbeat" ] || put "$here/beacon-heartbeat" /usr/local/bin/beacon-heartbeat 0755 root:root
 rm -rf "${d:-}"
 
@@ -114,7 +127,9 @@ done
 rss=$(ps -o rss= -p "$(systemctl show -p MainPID --value beacon-probe)" 2>/dev/null | awk '{ printf "%.0f MB resident", $1 / 1024 }' || true)
 gw=$(sed -n 's/^GATEWAY=//p' /etc/beacon-probe/agent.env)
 echo "$(hostname): beacon-probe $(/opt/beacon-probe/bin/beacon-probe version 2>/dev/null | head -n 1)${changed:+; installed:$changed}; ${rss:-running}"
-if [ $ok = 1 ]; then
+if [ $ok = 1 ] && [ -n "$machine" ]; then
+  echo "the gateway at $gw accepted the first push; what the collector collects and how often is set in Beacon"
+elif [ $ok = 1 ]; then
   echo "the gateway at $gw accepted the first push; the location's results arrive every minute"
 else
   die "no push accepted by $gw within 150 seconds: journalctl -u beacon-probe -n 50"

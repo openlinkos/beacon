@@ -14,17 +14,16 @@ User=beacon-probe
 Group=beacon-probe
 # GATEWAY=https://beacon.example.com
 EnvironmentFile=/etc/beacon-probe/agent.env
-Environment=GOMEMLIMIT=24MiB GOGC=50
+Environment=GOGC=50
 StateDirectory=beacon-probe/state
 ExecStart=/opt/beacon-probe/bin/beacon-probe agent -gateway ${GATEWAY} -token-file /etc/beacon-probe/token \
   -state /var/lib/beacon-probe/state -textfile /var/lib/beacon-probe/textfile -listen 127.0.0.1:17009
 Restart=always
 RestartSec=10
 # Probes often live on small machines beside what they serve: when memory runs short, the agent goes first.
-# About 15 to 20 MB resident; GOMEMLIMIT is the Go heap's soft limit, MemoryMax the hard one.
+# It has no memory limit of its own: what it uses follows what Beacon has it check and collect. GOGC=50
+# trades a little CPU for a smaller heap.
 OOMScoreAdjust=500
-MemoryHigh=40M
-MemoryMax=64M
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 ProtectSystem=strict
 # read-only rather than hidden: the host metrics read every mount's capacity
