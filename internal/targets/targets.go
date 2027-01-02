@@ -61,6 +61,9 @@ type Settings struct {
 	Exercise     *exercise.Challenge `json:"exercise,omitempty"` // optional request for the active built-in drill
 	// Seen asks for what a failed check saw (SeenMetric), which a gateway older than it would store.
 	Seen bool `json:"seen,omitempty"`
+	// Collection is the machine's collection configuration (collection.go), added with probe protocol
+	// 8. Without it a collector reads the first host metrics once a probing cycle, as it always did.
+	Collection *Collection `json:"collection,omitempty"`
 }
 
 // SeenMetric is the line that says, beside a failed check's samples, what it compared and did not take, in

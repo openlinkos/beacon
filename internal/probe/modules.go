@@ -68,8 +68,10 @@ var SixthProbers = []string{"browser"}
 var SeventhProbers = []string{"tailscale"}
 
 // Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
-// and targets with ?protocol=Protocol.
-const Protocol = 7
+// and targets with ?protocol=Protocol. The eighth has no module of its own: it is the collection
+// configuration in the settings (targets.Collection) and the route for security events
+// (targets.EventsPath), which a machine's token may use besides a probe location's.
+const Protocol = 8
 
 // Modules are the named ways to probe a target.
 type Modules struct {
