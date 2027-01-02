@@ -316,7 +316,7 @@ seen_event() { # seen_event KIND JQ-CONDITION: the first such event, as JSON
 kinds=(login process port file)
 conditions=(
   ".result == \"accepted\" and .source == \"$visitor\""
-  '(.exe // "") + " " + (.cmdline // "") | contains("/tmp/trial-tool")'
+  '.exe == "/tmp/trial-tool"'
   '.port == 18080 and .change == "opened"'
   '.path == "/etc/passwd"'
 )
@@ -338,8 +338,9 @@ for i in "${!kinds[@]}"; do
     fi
     sleep 2
   done
-  echo "    $(since "$happened") s: $(jq -c "$show" <<<"$event")"
+  echo "    seen $(since "$happened") s after the visit began: $(jq -c "$show" <<<"$event")"
 done
+echo '    (the visit lasts 12 s, the time its program runs; the port and the file follow it)'
 passed 'The login, the program from /tmp, the listening port and the changed file arrived as security events'
 sleep 5
 api GET '/alerts?state=all&machine=box' | jq -c '[.alerts[] | {alert: .labels.alertname, severity, status}] | unique' > "$work/alerts.json"
