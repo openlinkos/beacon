@@ -38,7 +38,7 @@ The installation (`deploy/compose.yaml`) is two containers on the centre, and tw
 | Caddy, for TLS (`COMPOSE_PROFILES=https`) | 128 MB |
 | vmalert, for rules of your own (`compose.vmalert.yaml`) | 256 MB |
 
-The whole installation uses about 200 MB when idle. Each probe machine runs one `beacon-probe`, about 15 to 20 MB resident, under a systemd limit of 64 MB.
+The whole installation uses about 200 MB when idle. Each probe machine runs one `beacon-probe`, about 15 to 20 MB resident; when memory runs short, systemd ends it before what the machine serves.
 
 ## One process, three ports
 

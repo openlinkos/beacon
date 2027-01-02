@@ -100,6 +100,52 @@ import "../../.vitepress/reference/ref.css"
 | `beacon_probe_queue_bytes` |  | 等待上报的大小 |
 | `beacon_probe_push_errors_total` |  | 上报失败的次数 |
 | `beacon_probe_last_push_timestamp_seconds` |  | 最近一次上报的时间 |
+| `beacon_probe_collection_interval_seconds` |  | 生效的采集频率，Beacon 下发采集配置后才有 |
+| `beacon_probe_security_collecting` | `kind`、`source` | 正在采集这类安全事件为 1，无法采集为 0。`source` 是采集方式 |
+| `beacon_probe_events_dropped_total` |  | 因产生过快而丢弃的安全事件数 |
+
+## 采集器 {#collector}
+
+机器上的 beacon-probe，用 `beacon enroll host NAME` 的令牌启动。采集配置由 Beacon 下发：采集频率（5 到 300 秒）、采集插件和安全事件。修改后一分钟内生效。没有采集配置时，每分钟上报前七个插件的主机指标。
+
+| 采集插件 | 指标 |
+| --- | --- |
+| `cpu` | `node_cpu_seconds_total`、`node_cpu_online`、`node_load1`、`node_load5`、`node_load15` |
+| `memory` | `node_memory_*_bytes`，`/proc/meminfo` 的 20 个字段 |
+| `filesystem` | `node_filesystem_size_bytes`、`_free_bytes`、`_avail_bytes`、`_files`、`_files_free`、`_readonly`、`_device_error` |
+| `disk` | `node_disk_*`，只含整块磁盘 |
+| `network` | `node_network_*_total`，不含 `lo` 和 `veth*` |
+| `pressure` | `node_pressure_*_seconds_total` |
+| `time` | `node_time_seconds`、`node_boot_time_seconds`、`node_timex_sync_status`、`node_timex_offset_seconds` |
+| `filefd` | `node_filefd_allocated`、`node_filefd_maximum` |
+| `vmstat` | `node_vmstat_oom_kill`、`_pgmajfault`、`_pgfault`、`_pswpin`、`_pswpout`、`_pgpgin`、`_pgpgout` |
+| `netstat` | `node_netstat_Tcp_*`、`node_netstat_Udp_*`、`node_netstat_TcpExt_*`，共 15 个字段 |
+| `sockstat` | `node_sockstat_sockets_used`、`node_sockstat_TCP_*`、`node_sockstat_UDP_inuse` |
+| `conntrack` | `node_nf_conntrack_entries`、`node_nf_conntrack_entries_limit` |
+| `stat` | `node_procs_running`、`node_procs_blocked`、`node_context_switches_total`、`node_forks_total`、`node_intr_total` |
+| `processes` | `node_processes_state`、`_pids`、`_threads`，以及带 `groupname` 的 `namedprocess_namegroup_*` |
+| `systemd` | 按 `state` 统计的 `node_systemd_units`，每个失败的单元一条 `state="failed"` 的 `node_systemd_unit_state`。默认关闭 |
+
+采集配置里指定的每个进程在 `namedprocess_namegroup_*` 中各有一组，最多 50 组，进程未运行时也有。另有 15 组按程序名划分：本周期占用 CPU 最多或内存最多的程序。每台机器的指标最多包含 64 个网卡、64 块磁盘、64 个文件系统和 50 个失败的单元。
+
+### 安全事件 {#security-collection}
+
+| 类型 | 来源 | 备用方式 | 备用方式会漏掉 |
+| --- | --- | --- | --- |
+| `logins` | journal 文件 | 认证日志 `/var/log/auth.log` 或 `/var/log/secure` | 无。两者都没有时不采集登录 |
+| `processes` | 内核的 proc connector | 每个采集周期读取一次 `/proc` | 在一个周期内启动并结束的进程，以及替换了运行中进程的程序 |
+| `ports` | 每个采集周期读取一次 `/proc/net` | | 在一个周期内打开又关闭的端口。出站端口范围内的 UDP 端口不计入 |
+| `files` | inotify，另外每 5 分钟重新读取全部文件 | 每分钟重新读取全部文件 | 两次读取之间改动后又改回的内容 |
+
+命令行最多发送 512 字节。被监控的文件只发送 SHA-256、权限和属主。最多监控 2,000 个文件，每秒最多发送 50 个进程启动事件。
+
+单元 `beacon-probe-machine.service` 以采集器自己的账号运行，带三项能力。
+
+| 能力 | 用途 |
+| --- | --- |
+| `CAP_DAC_READ_SEARCH` | journal、认证日志和只有 root 能读的被监控文件 |
+| `CAP_SYS_PTRACE` | 其他账号进程的程序路径，以及监听端口对应的进程 |
+| `CAP_NET_ADMIN` | 内核的 proc connector |
 
 ## 告警 {#alert-rules}
 
