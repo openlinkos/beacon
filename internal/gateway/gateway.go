@@ -32,6 +32,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/collectors"
 	"github.com/openlinkos/beacon/internal/exercise"
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/monitor"
@@ -81,6 +82,10 @@ type Deps struct {
 	// Screenshots keeps a probe's screenshot of a page (screenshots.go), refusing one of a monitor the
 	// location does not check in a browser with ErrNotChecked; nil answers 404, as an older gateway.
 	Screenshots func(store.Screenshot) error
+	// Collectors keeps what each machine's collector last said, read from what host tokens push
+	// (collectors.go); nil keeps nothing. HeardMachine is told that a host token's machine wrote; nil drops it.
+	Collectors   *collectors.Tracker
+	HeardMachine func(machine string, at time.Time)
 }
 
 // MaxBody is the largest request body accepted (a remote-write batch is compressed and far smaller).
@@ -432,6 +437,7 @@ func (g *gateway) write(w http.ResponseWriter, r *http.Request, t store.Token) {
 	}
 	r.URL.Path, r.URL.RawQuery = "/api/v1/write", q.Encode()
 	g.wrote(t)
+	g.hostWrote(t)
 	if g.Heard != nil && t.Has("probe:write") {
 		g.Heard(t.Subject, g.Now())
 	}
@@ -576,6 +582,13 @@ func (g *gateway) importText(w http.ResponseWriter, r *http.Request, t store.Tok
 	}
 	judge := lim
 	judge.observe, judge.drop = results.observe, g.dropped(t)
+	said := g.hostPush(t) // what a machine's collector says of itself (collectors.go); nil for any other token
+	if said != nil {
+		judge.observe = func(s textSample) {
+			results.observe(s)
+			said.Observe(s.name, s.label, s.value, s.ts)
+		}
+	}
 	r.Body = io.NopCloser(bytes.NewReader(sent))
 	body, err := importBody(r, judge)
 	if err == nil {
@@ -584,6 +597,7 @@ func (g *gateway) importText(w http.ResponseWriter, r *http.Request, t store.Tok
 	if lim.refuse == nil {
 		g.wrote(t)
 	}
+	said.End()
 	if g.Heard != nil && !results.heard.IsZero() {
 		g.Heard(results.location, results.heard)
 	}

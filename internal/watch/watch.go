@@ -80,6 +80,8 @@ type Deps struct {
 	Log     *slog.Logger
 	// Off are the alerts of records.go that the settings switch off (config.OwnAlerts); nil: none.
 	Off func() []string
+	// Machines are the machines whose collectors are judged (machines.go); nil: none.
+	Machines func() []Collected
 }
 
 // location is what is known of a probe location: when it was first expected, and when it last reported.
@@ -105,7 +107,8 @@ type raised struct {
 type state struct {
 	At        time.Time            `json:"at"` // when Beacon last listened
 	Locations map[string]*location `json:"locations"`
-	Alerts    map[string]*raised   `json:"alerts"` // by key
+	Machines  map[string]*machine  `json:"machines,omitempty"` // by name (machines.go)
+	Alerts    map[string]*raised   `json:"alerts"`             // by key
 	Records   recordState          `json:"records"`
 }
 
@@ -181,6 +184,7 @@ func (w *Watch) load() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	heard := w.s.Locations // since the gateway opened, before this
+	machines := w.s.Machines
 	w.counted = counts{}
 	w.s, w.from, w.saved = state{At: now, Locations: map[string]*location{}, Alerts: map[string]*raised{}}, now, now
 	if w.d.Store != nil {
@@ -203,6 +207,9 @@ func (w *Watch) load() {
 				w.s.Alerts = s.Alerts
 			}
 			w.s.Records = s.Records
+			if s.Machines != nil {
+				w.s.Machines = s.Machines
+			}
 			w.absent(now.Sub(s.At))
 		}
 	}
@@ -214,6 +221,22 @@ func (w *Watch) load() {
 			w.s.Locations[id] = l
 		}
 	}
+	for name, m := range machines {
+		had := w.s.Machines[name]
+		if had == nil {
+			if w.s.Machines == nil {
+				w.s.Machines = map[string]*machine{}
+			}
+			w.s.Machines[name] = m
+			continue
+		}
+		if m.Seen.After(had.Seen) {
+			had.Seen = m.Seen
+		}
+		if m.Heard.After(had.Heard) {
+			had.Heard = m.Heard
+		}
+	}
 }
 
 // absent takes the time Beacon heard nobody out of every location's silence; w.mu is held. A location that
@@ -222,6 +245,7 @@ func (w *Watch) absent(gap time.Duration) {
 	if gap <= 0 {
 		return
 	}
+	w.absentMachines(gap)
 	for id, l := range w.s.Locations {
 		if w.s.Alerts[key(AlertLocation, id, "")] != nil {
 			continue
@@ -421,6 +445,7 @@ func (w *Watch) Tick() {
 		}
 		want[key(AlertResource, r.Name+"\x00"+r.Kind, severity)] = w.resourceExpiring(r, severity)
 	}
+	w.judgeMachines(now, want)
 	if w.d.Store != nil {
 		w.judgeRecords(records, now, want)
 	}

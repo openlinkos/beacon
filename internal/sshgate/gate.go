@@ -81,6 +81,9 @@ type Gate struct {
 	// testSetupScript stands in for what a setup runs as root (setup.go), so that tests never touch the
 	// machine they run on.
 	testSetupScript func(store.Machine) string
+	// testCollector stands in for the commands a collector's installation runs on a machine (collector.go),
+	// for the same reason.
+	testCollector func(step string, args []string) string
 
 	mu   sync.Mutex
 	open map[uint64]tracked // what is open on the channel: agent connections, tool calls
@@ -94,7 +97,9 @@ type Gate struct {
 	connectors *connectorSet // machines behind NAT connected out to the channel (connector.go)
 	live       liveSet       // the sessions open now, for watchers (live.go)
 	jobs       jobSet        // the jobs running now (jobs.go)
-	savedRuns  sync.Mutex    // starts one run of a saved job at a time (schedules.go, alertjobs.go)
+	// coll is what the machines' collectors need (collector.go); nil until SetCollectors.
+	coll      atomic.Pointer[CollectorDeps]
+	savedRuns sync.Mutex // starts one run of a saved job at a time (schedules.go, alertjobs.go)
 	// itemNames are the names of the vault's items a reader sees (SetItemNames).
 	itemNames atomic.Pointer[func(store.Principal) map[string]string]
 	// vault is where kept logins may come from (login_links.go).

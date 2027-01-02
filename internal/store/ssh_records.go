@@ -569,12 +569,15 @@ type Job struct {
 	// Trigger is the alert it ran for, when it ran for one.
 	Trigger *JobTrigger `json:"trigger,omitempty"`
 	// File is a file sent to the machines (kind file) instead of a command.
-	File      *JobFile    `json:"file,omitempty"`
-	State     string      `json:"state"` // running, done, stopped, interrupted
-	Created   time.Time   `json:"created"`
-	Ended     time.Time   `json:"ended,omitzero"`
-	StoppedBy string      `json:"stopped_by,omitempty"`
-	Results   []JobResult `json:"results"`
+	File *JobFile `json:"file,omitempty"`
+	// Collector is the installation or the removal of the machines' collectors (kind collector) instead of
+	// a command.
+	Collector *JobCollector `json:"collector,omitempty"`
+	State     string        `json:"state"` // running, done, stopped, interrupted
+	Created   time.Time     `json:"created"`
+	Ended     time.Time     `json:"ended,omitzero"`
+	StoppedBy string        `json:"stopped_by,omitempty"`
+	Results   []JobResult   `json:"results"`
 }
 
 // JobTrigger is the alert group a job ran for: the incident of it (Episode), the healing rule that started it
@@ -585,6 +588,14 @@ type JobTrigger struct {
 	Rule     string `json:"rule,omitempty"`      // the healing rule's ID
 	RuleName string `json:"rule_name,omitempty"` // what it was called then, when that is not its ID
 	Delivery string `json:"delivery"`
+}
+
+// JobCollector is what a job does to its machines' collectors: it installs (or upgrades) or removes them.
+// Gateway is the address an installed collector was given; Forget a removal that did not touch the machines.
+type JobCollector struct {
+	Action  string `json:"action"`
+	Gateway string `json:"gateway,omitempty"`
+	Forget  bool   `json:"forget,omitempty"`
 }
 
 // JobFile is a file a job sends to its machines: its name, size and SHA-256, and the path it goes to.

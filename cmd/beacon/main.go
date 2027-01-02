@@ -48,6 +48,7 @@ import (
 	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/clientip"
+	"github.com/openlinkos/beacon/internal/collectors"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/ctl"
 	"github.com/openlinkos/beacon/internal/exercise"
@@ -531,9 +532,15 @@ func serve(args []string, stderr io.Writer) int {
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
+	// what the machines' collectors last said, read by the gateway from their pushes (package collectors)
+	said := collectors.NewTracker()
+	judged := collectors.Judged(st)
 	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log, Off: func() []string {
 		c, _ := mgr.Current()
 		return c.OwnAlertsOff
+	}, Machines: func() []watch.Collected {
+		collectors.KeepHosts(said, st) // a host token that is gone takes what was said with it
+		return judged()
 	}})
 	evaluator := newEvaluator(cdb, st, rt, watcher.Reporting, log)
 	evaluator.Metrics(m)
@@ -705,6 +712,7 @@ func serve(args []string, stderr io.Writer) int {
 	br.SetVault(vlt.MayRead) // without a vault too
 	br.SetItemNames(vlt.ItemNames)
 	gate.SetItemNames(vlt.ItemNames)
+	setCollectors(gate, mgr, said, watcher.MachineSeen)
 	br.SetJobs(gate.MayReadJobs)
 
 	notifyChannels, err := newChannels(st, br, masterKey, cdb, mgr, log)
@@ -1117,12 +1125,17 @@ func serve(args []string, stderr io.Writer) int {
 		Exercise:       drillProof,
 		Results:        evaluator.Observe,
 		Heard:          watcher.Heard,
+		Collectors:     said,
+		HeardMachine:   watcher.HeardMachine,
 		Screenshots:    screenshotSink(cdb, st),
 		ExerciseTarget: cfg.Gateway.ExerciseTarget,
 	}
 	if lease != nil {
 		gdeps.Leader = lease.Leader
 	}
+	// COLLECTION: the collector's change adds gateway.Deps.Collection (func(subject string) *targets.Collection),
+	// which answers a collector its collection configuration with its settings. Once the field is there:
+	//	gdeps.Collection = collectionInForce(st)
 	gw, gwHandler := gateway.New(gdeps)
 	gwRuntime.Store(gw)
 	sd.Machines, sd.MachineRoutes = gwHandler, gateway.MachineRoutes // the one address answers machines too

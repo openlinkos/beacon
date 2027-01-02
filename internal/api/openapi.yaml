@@ -93,7 +93,7 @@ components:
             auth.code_expired, two_factor.email_off, two_factor.email_on, two_factor.email_unavailable, two_factor.email_too_soon,
             two_factor.email_limit,
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.forbidden, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, alert.acknowledged, alert.silenced, alert.not_raised, alert.sender_full, alerts.rate_limited, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
-            ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, ssh.no_public_address, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
+            ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, ssh.no_public_address, collector.no_address, collector.no_root, collector.unsupported, collector.probe_location, collector.busy, collector.binary, collector.failed, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
             database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable, database.check_unavailable,
             kube.no_cluster, kube.forbidden, kube.plugin, kube.exists, kube.changed, kube.unavailable, kube.paused, kube.credential, kube.spdy, kube.upgrade, kube.unreachable,
@@ -1412,6 +1412,7 @@ components:
         connector: {type: boolean, description: The machine connects out to the channel (ssh -R) rather than being dialled; only on such machines}
         connected: {type: boolean, description: Whether the connector is connected right now; only on connector machines}
         connected_since: {type: string, format: date-time}
+        collector: {$ref: "#/components/schemas/Collector", description: "Its collector; left out for a Telnet device"}
         connectivity:
           $ref: "#/components/schemas/Connectivity"
           description: "Its last check of SSH (a Telnet device's: whether it answered), by Beacon every five minutes or so, or by someone's Check SSH: its default account's, or its latest of any account until the default is checked; left out until it is first checked. Opens no session"
@@ -1421,6 +1422,74 @@ components:
         status: {type: string, description: "ready, or where the check stopped, as POST /machines/{name}/check answers"}
         checked_at: {type: string, format: date-time}
         account: {type: string, description: The account the check signed in as}
+    Collector:
+      type: object
+      description: "A machine's collector (beacon-probe): its state and what it last said, which Beacon reads from the collector's own pushes as they arrive, not from VictoriaMetrics, and keeps in memory"
+      properties:
+        state: {type: string, enum: [none, installing, reporting, silent], description: "none: no collector installed by Beacon, and nothing written with the machine's host token. installing: being installed or upgraded now, or installed and not heard yet within the time it has. reporting: heard within three collection intervals, and at least a minute. silent: nothing for that long, which raises the alert MachineDown for a collector Beacon installed"}
+        version: {type: string, description: "What the collector says it is; until it reports, the version installed"}
+        last_seen: {type: string, format: date-time, nullable: true, description: "When it last wrote; null when it never did since it was installed"}
+        cpu: {type: number, nullable: true, description: "Percent of all CPUs' time not idle between its last two pushes: null until it has pushed twice, and while it is not reporting"}
+        memory: {type: number, nullable: true, description: "Percent of memory not available (1 - MemAvailable / MemTotal); null while it is not reporting"}
+        load1: {type: number, nullable: true, description: "The load average over one minute; null while it is not reporting"}
+        disk: {type: number, nullable: true, description: "Percent of the root filesystem used (1 - available / size); null while it is not reporting"}
+        installed: {type: string, format: date-time, description: "When Beacon last installed or upgraded it; absent for one Beacon did not install"}
+        pending: {type: string, enum: [install, remove], description: "The installation or removal that runs now"}
+        job: {type: string, description: "The job that last installed it, or works on it now (GET /jobs/{id})"}
+        interval_seconds: {type: integer, description: The collection interval in force for the machine}
+    Collection:
+      type: object
+      description: "A collection configuration: what a machine's collector collects and how often"
+      required: [interval_seconds]
+      properties:
+        interval_seconds: {type: integer, minimum: 5, maximum: 300, description: "The collection interval; 15 in the built-in default"}
+        plugins:
+          type: object
+          additionalProperties: {type: boolean}
+          description: "Which collector plugins run: cpu, memory, filesystem, disk, network, pressure, time, filefd, vmstat, netstat, sockstat, conntrack, stat, processes (on in the built-in default) and systemd (off). One left out is as the built-in default has it"
+        processes:
+          type: array
+          maxItems: 50
+          description: "The processes followed by name"
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: {type: string, description: "The group's name in the metrics (groupname): 1 to 64 letters, digits, dots, dashes and underscores, each its own"}
+              comm: {type: string, description: "The name of the executable as the kernel has it; comm or cmdline is needed"}
+              cmdline: {type: string, description: "A part of the command line"}
+        security:
+          type: object
+          description: "What the collector reports as security events"
+          properties:
+            logins: {type: boolean}
+            processes: {type: boolean}
+            ports: {type: boolean}
+            files: {type: array, maxItems: 100, items: {type: string}, description: "The files and directories watched, by absolute path; their content is never sent"}
+    CollectionView:
+      type: object
+      properties:
+        scope: {type: string, enum: [default, group, machine]}
+        name: {type: string, description: "The group's ID or the machine's name; absent for the default"}
+        override: {$ref: "#/components/schemas/Collection", nullable: true, description: "What is set for this scope; null for a group or a machine that has none. For the default, what is set or else the built-in one"}
+        in_force:
+          type: object
+          description: "What a collector there is given"
+          properties:
+            collection: {$ref: "#/components/schemas/Collection"}
+            scope: {type: string, enum: [default, group, machine], description: Where it comes from}
+            name: {type: string, description: "The ID of the group or the name of the machine it comes from"}
+    CollectionChange:
+      type: object
+      properties:
+        version: {type: integer}
+        time: {type: string, format: date-time}
+        actor: {type: string}
+        via: {type: string}
+        scope: {type: string, enum: [default, group, machine]}
+        name: {type: string}
+        before: {$ref: "#/components/schemas/Collection", description: "Absent when nothing was set"}
+        after: {$ref: "#/components/schemas/Collection", description: "Absent when it was removed"}
     ConnectivityRun:
       type: object
       description: Checks of one account in a row with the same outcome
@@ -1752,6 +1821,13 @@ components:
             size: {type: integer}
             sha256: {type: string}
             path: {type: string}
+        collector:
+          type: object
+          description: "The installation or the removal of the machines' collectors (POST /machines/collectors) instead of a command; command then says which"
+          properties:
+            action: {type: string, enum: [install, remove]}
+            gateway: {type: string, description: "The address the collectors installed were given"}
+            forget: {type: boolean, description: "A removal that did not touch the machines"}
         state: {type: string, enum: [running, done, stopped, interrupted]}
         created: {type: string, format: date-time}
         ended: {type: string, format: date-time}
@@ -6665,6 +6741,252 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/RunResult"}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/collectors:
+    post:
+      tags: [Machines & SSH]
+      summary: Install or remove the collectors of several machines
+      description: "Scope: machines:write, with machines:ssh; on each machine as the access rules give it, like a job's command. action install puts Beacon's collector (beacon-probe, of Beacon's own version) on each machine as the systemd service beacon-probe, or upgrades the one there; remove takes it off. It needs root on the machine: the account is root, or runs sudo without a password. That is looked at first, and a machine where it does not hold is left as it was (collector.no_root). Each machine is sent the binary over SFTP, checks its SHA-256 on a copy only root can write, asks Beacon's address from there with the collector's token, and only then puts the files in place; a step that fails puts back what was there. The collector runs as the account beacon-probe with a host token of the machine's name, written to /etc/beacon-probe/token with mode 0600; a machine whose token still works keeps it, so that an upgrade makes none, and the token a new one replaces is revoked. The token is in no command line, output or record. Beacon's address is gateway.public_url, or else public_url (collector.no_address, 409, while neither is set). A job of its own (its collector says what it did): answers 202 at once; GET /jobs/{id} follows each machine's outcome, whose code says why one was refused (collector.no_root, collector.unsupported, collector.probe_location, collector.busy, collector.binary, collector.failed, or a machine's error). Linux on x86_64 and aarch64 with systemd; at most 100 machines"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action]
+              properties:
+                action: {type: string, enum: [install, remove], description: "install also upgrades"}
+                machines: {type: array, items: {type: string}}
+                groups: {type: array, items: {type: string}, description: "Machine group IDs: every machine in them, and in the groups under them, that the caller reaches; Telnet devices left out"}
+                account: {type: string, description: "The machine's account to work as; left out, the default one the access rules give"}
+                forget: {type: boolean, description: "With remove: do not touch the machines. Beacon revokes each collector's token and drops its record, for a machine that is gone"}
+      responses:
+        "202":
+          description: The job as it starts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/collector:
+    post:
+      tags: [Machines & SSH]
+      summary: Install or upgrade a machine's collector
+      description: "Scope: machines:write, with machines:ssh. POST /machines/collectors with action install for this machine: a job of one machine, answered 202 as it starts"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}, description: "The machine's account to work as: root, or one that runs sudo without a password"}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                account: {type: string, description: As the query's}
+      responses:
+        "202":
+          description: The job as it starts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove a machine's collector
+      description: "Scope: machines:write, with machines:ssh. Stops the service, deletes its unit, its files and its account on the machine, then revokes its token and drops its record; the machine's alert MachineDown ends. A job of one machine, answered 202 as it starts. With forget=true the machine is not touched"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}}
+        - {name: forget, in: query, schema: {type: boolean}, description: "Revoke the token and drop the record without the machine, which is gone"}
+      responses:
+        "202":
+          description: The job as it starts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+        default: {$ref: "#/components/responses/Error"}
+  /collection:
+    get:
+      tags: [Machines & SSH]
+      summary: The collection configuration of all machines
+      description: "Scope: status:read or machines:ssh. The default: what a machine's collector is given when neither the machine nor a group above it has a configuration of its own. The narrowest wins: a machine's own; else that of its group or the nearest group above it that has one (of several groups, the deepest); else this"
+      responses:
+        "200":
+          description: The configuration
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Machines & SSH]
+      summary: Set the collection configuration of all machines
+      description: "Scope: machines:write, with access to all machines. The whole object; a plugin left out is as the built-in default has it. A collector takes it with its settings, within a minute. Kept with its version (history)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Collection"}
+      responses:
+        "200":
+          description: The configuration as it is now
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove the collection configuration of all machines
+      description: "Scope: machines:write, with access to all machines. Puts the default back to the built-in one"
+      responses:
+        "200":
+          description: The configuration as it is now
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+  /collection/history:
+    get:
+      tags: [Machines & SSH]
+      summary: Changes to the collection configuration of all machines
+      description: "Scope: status:read or machines:ssh. The newest first, each with what was set before and after; setting an earlier one again (PUT) goes back to it"
+      parameters:
+        - {name: limit, in: query, schema: {type: integer}, description: "At most 200; 50 when left out"}
+      responses:
+        "200":
+          description: The changes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes: {type: array, items: {$ref: "#/components/schemas/CollectionChange"}}
+        default: {$ref: "#/components/responses/Error"}
+  /machine-groups/{id}/collection:
+    get:
+      tags: [Machines & SSH]
+      summary: The collection configuration of a machine group
+      description: "Scope: status:read or machines:ssh. override is the group's own (null: none), in_force what a machine in the group is given and where that comes from"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The configuration
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Machines & SSH]
+      summary: Set the collection configuration of a machine group
+      description: "Scope: machines:write, with access to all machines. The whole object; a plugin left out is as the built-in default has it. A collector takes it with its settings, within a minute. Kept with its version (history)"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Collection"}
+      responses:
+        "200":
+          description: The configuration as it is now
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove the collection configuration of a machine group
+      description: "Scope: machines:write, with access to all machines. Removes the override: a machine group takes what is in force above it"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The configuration as it is now
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+  /machine-groups/{id}/collection/history:
+    get:
+      tags: [Machines & SSH]
+      summary: Changes to the collection configuration of a machine group
+      description: "Scope: status:read or machines:ssh. The newest first, each with what was set before and after; setting an earlier one again (PUT) goes back to it"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer}, description: "At most 200; 50 when left out"}
+      responses:
+        "200":
+          description: The changes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes: {type: array, items: {$ref: "#/components/schemas/CollectionChange"}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/collection:
+    get:
+      tags: [Machines & SSH]
+      summary: The collection configuration of a machine
+      description: "Scope: status:read or machines:ssh. override is the machine's own (null: none), in_force what its collector is given and where that comes from"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The configuration
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Machines & SSH]
+      summary: Set the collection configuration of a machine
+      description: "Scope: machines:write, with access to all machines. The whole object; a plugin left out is as the built-in default has it. A collector takes it with its settings, within a minute. Kept with its version (history)"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Collection"}
+      responses:
+        "200":
+          description: The configuration as it is now
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove the collection configuration of a machine
+      description: "Scope: machines:write, with access to all machines. Removes the override: a machine takes what is in force above it"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The configuration as it is now
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CollectionView"}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/collection/history:
+    get:
+      tags: [Machines & SSH]
+      summary: Changes to the collection configuration of a machine
+      description: "Scope: status:read or machines:ssh. The newest first, each with what was set before and after; setting an earlier one again (PUT) goes back to it"
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer}, description: "At most 200; 50 when left out"}
+      responses:
+        "200":
+          description: The changes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes: {type: array, items: {$ref: "#/components/schemas/CollectionChange"}}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/check:
     post:

@@ -75,6 +75,12 @@ var ownAlerts = map[string]ownAlert{
 		title:     msg("Probe location {location} stopped reporting"),
 		todo:      msg("Check the machine, beacon-probe and its network to Beacon."),
 	},
+	"MachineDown": {
+		summaries: []string{"Machine {machine} stopped reporting"},
+		service:   "{machine}",
+		title:     msg("Machine {machine} stopped reporting"),
+		todo:      msg("Check the machine, its collector and its network to Beacon."),
+	},
 	"OwnerRoleGiven": {
 		summaries: []string{"{name} was given the owner role"},
 		service:   "beacon",

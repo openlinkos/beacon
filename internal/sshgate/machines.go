@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openlinkos/beacon/internal/collectors"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
@@ -71,6 +72,9 @@ type MachineView struct {
 	// account's, or its latest until the default is checked; left out until it is first checked. Each
 	// account has its own.
 	Connectivity *Connectivity `json:"connectivity,omitempty"`
+	// Collector is the machine's collector: its state and what it last said (collector.go); left out for a
+	// Telnet device, which has none.
+	Collector *collectors.View `json:"collector,omitempty"`
 }
 
 // AccountView is a machine's account as the API shows it. On a Telnet device, LoginSet says that Beacon
@@ -192,8 +196,10 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 	host, port, _ := net.SplitHostPort(address)
 	checks := g.d.Store.MachineConnectivity()
 	links := g.linksFor(who, PlaceTelnet)
+	collector := g.collectorViews()
 	for _, m := range ms {
 		v := g.view(m, t, links)
+		collector(&v)
 		v.GatewayFor = users[m.Name]
 		c, checked := checks[m.Name]
 		withConnectivity(&v, c, checked, false)
@@ -241,6 +247,7 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 	d.Machine.GatewayFor = g.d.Store.GatewayUsers(m.Name)
 	c, checked := g.d.Store.MachineConnectivity()[m.Name]
 	withConnectivity(&d.Machine, c, checked, true)
+	g.collectorViews()(&d.Machine)
 	if len(d.Machine.GatewayFor) > 0 { // what its sshd must allow, said with what it needs
 		note := g.gatewaySetupNote(m, d.Machine.GatewayFor)
 		d.Setup = note + d.Setup
@@ -638,6 +645,7 @@ func (g *Gate) remove(ctx context.Context, who Actor, name string) error {
 // caller closes what was open on it (Recheck) and tells the chat.
 func (g *Gate) forget(who Actor, name string) error {
 	check := func(m store.Machine) error { return g.mayChange(who, machineChange{critical: m.Critical}) }
+	collector, _ := g.d.Store.MachineCollector(name) // its token goes with the machine
 	if err := g.d.Store.DeleteMachineIf(name, check); err != nil {
 		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrGatewayInUse) || errors.Is(err, store.ErrConflict) {
 			return machineVersionError(name, err)
@@ -646,6 +654,7 @@ func (g *Gate) forget(who Actor, name string) error {
 	}
 	g.connectors.close(name)
 	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_remove", Target: name})
+	g.dropCollector(who, name, collector)
 	return nil
 }
 
