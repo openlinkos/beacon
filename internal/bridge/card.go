@@ -299,8 +299,9 @@ func (b *Bridge) handleList(g *store.Group, now time.Time) map[string]any {
 		options = append(options, [2]string{b.t("Acknowledge"), "ack"})
 	}
 	if !g.Silence.Pauses(now) {
-		options = append(options, [2]string{b.t("Silence 1 hour"), "1h"}, [2]string{b.t("Silence 4 hours"), "4h"}, [2]string{b.t("Silence 24 hours"), "24h"},
-			[2]string{b.t("Silence until resolved"), resolvedWord})
+		// Until it resolves comes first: it is what silencing an alert means, and a set time is the exception.
+		options = append(options, [2]string{b.t("Silence until resolved"), resolvedWord},
+			[2]string{b.t("Silence 1 hour"), "1h"}, [2]string{b.t("Silence 4 hours"), "4h"}, [2]string{b.t("Silence 24 hours"), "24h"})
 	}
 	if len(options) == 0 {
 		return nil
@@ -337,11 +338,11 @@ func (b *Bridge) cardFacts(ctx context.Context, g *store.Group, now time.Time) [
 	}
 	if s := g.Silence; firing && s.Pauses(now) {
 		by := mdEscape(cleanLine(b.d.Store.Called(s.By)))
+		until := b.t("%s by %s", b.hour(s.Until), by)
 		if s.UntilResolved {
-			narrow = append(narrow, [2]string{b.t("Silenced by"), b.t("%s, until resolved", by)})
-		} else {
-			narrow = append(narrow, [2]string{b.t("Silenced until"), b.t("%s by %s", b.hour(s.Until), by)})
+			until = b.t("resolved (%s)", by)
 		}
+		narrow = append(narrow, [2]string{b.t("Silenced until"), until})
 	}
 	if by := b.d.Store.Called(raisedBy(g)); by != "" {
 		narrow = append(narrow, [2]string{b.t("Raised by"), mdEscape(by)})

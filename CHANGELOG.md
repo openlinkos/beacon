@@ -8,7 +8,7 @@
 
 #### New
 
-- A silence until resolved has a shorter name in Chinese, and a Feishu card shows who made it under **Silenced by**.
+- **Silence until resolved** comes first among the silences on a card, in a chat and in the console, where it is the default.
 
 #### Before you upgrade
 
