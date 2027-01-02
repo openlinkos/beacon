@@ -80,7 +80,7 @@ api() {
   curl -fsS --max-time 30 -X "$method" -H "Authorization: Bearer $(cat "$work/agent-token")" \
     -H 'Content-Type: application/json' "$@" "$url/api/v1$path"
 }
-api GET /me | jq -c '{actor, role, scopes: (.scopes | length)}' | sed 's/^/    /'
+api GET /me | jq -c '{name, role, machine_access}' | sed 's/^/    /'
 passed 'The first account is an owner, and its agent has a token'
 
 # 3. The machine: a container that runs systemd and sshd, with an account that runs sudo without a password (ops)
@@ -113,7 +113,7 @@ if ! wait_for 'systemd runs in the machine' 90 systemd_runs; then
 fi
 sshd_runs() { on_machine systemctl is-active --quiet ssh.service; }
 wait_for 'sshd runs in the machine' 60 sshd_runs
-address=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' "$machine")
+address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$machine")
 "$work/bin/beacon" machine add box "$address:22" -user ops -accounts plain >/dev/null
 "$work/bin/beacon" access add -name 'Trial' -subjects everyone -machines box -accounts ops,plain >/dev/null
 api POST /machines/box/run --data '{"command": "id -un"}' | jq -e '.exit_code == 0 and .stdout == "ops\n"' >/dev/null
