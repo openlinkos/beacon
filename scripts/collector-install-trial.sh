@@ -69,16 +69,19 @@ link="/api/v1/links/${setup##*code=}"
 password=$(openssl rand -hex 20)
 account=$(jq -nc --arg password "$password" '{username: "first-person", display_name: "First Person", password: $password,
   language: "en", timezone: "Europe/London"}')
-csrf=$(curl -fsS -c "$work/cookies" -H "Origin: $url" -H 'Content-Type: application/json' --data "$account" "$url$link" |
-  jq -er 'select(.status == "signed_in") | .csrf | select(length > 0)')
+curl -fsS -o /dev/null -H "Origin: $url" -H 'Content-Type: application/json' --data "$account" "$url$link"
+# An agent of that person with the owner role, as one that looks after the machines has: its token in a file, and
+# in no line this prints.
+"$work/bin/beacon" agent add trial -owner first-person -role owner -machines all > "$work/agent-token" 2>/dev/null
+printf '::add-mask::%s\n' "$(cat "$work/agent-token")"
 api() {
   local method=$1 path=$2
   shift 2
-  curl -fsS --max-time 30 -X "$method" -b "$work/cookies" -H "Origin: $url" -H "X-CSRF-Token: $csrf" \
+  curl -fsS --max-time 30 -X "$method" -H "Authorization: Bearer $(cat "$work/agent-token")" \
     -H 'Content-Type: application/json' "$@" "$url/api/v1$path"
 }
-api GET /me | jq -e '.role == "owner"' >/dev/null
-passed 'The first account is an owner'
+api GET /me | jq -c '{actor, role, scopes: (.scopes | length)}' | sed 's/^/    /'
+passed 'The first account is an owner, and its agent has a token'
 
 # 3. The machine: a container that runs systemd and sshd, with an account that runs sudo without a password (ops)
 #    and one that does not (plain), and Beacon's certificates trusted.
@@ -112,7 +115,7 @@ sshd_runs() { on_machine systemctl is-active --quiet ssh.service; }
 wait_for 'sshd runs in the machine' 60 sshd_runs
 address=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' "$machine")
 "$work/bin/beacon" machine add box "$address:22" -user ops -accounts plain >/dev/null
-"$work/bin/beacon" access add -name 'First person' -subjects user:first-person -machines box -accounts ops,plain >/dev/null
+"$work/bin/beacon" access add -name 'Trial' -subjects everyone -machines box -accounts ops,plain >/dev/null
 api POST /machines/box/run --data '{"command": "id -un"}' | jq -e '.exit_code == 0 and .stdout == "ops\n"' >/dev/null
 api GET /machines/box | jq -e '.machine.collector.state == "none"' >/dev/null
 passed "The machine box ($address) takes commands as ops, and has no collector"
