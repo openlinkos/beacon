@@ -19,7 +19,9 @@ func TestSecurityEventAlertsAreKnown(t *testing.T) {
 	now := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
 	fired := map[string]router.Postable{}
 	s := secevents.New(secevents.Deps{Store: e.st, Now: func() time.Time { return now },
-		Settings: func() secevents.Settings { return secevents.Settings{SourceAddresses: []string{"203.0.113.7/32"}} },
+		Settings: func() secevents.Settings {
+			return secevents.Settings{SourceAddresses: []string{"203.0.113.7/32"}, TrustedSources: []string{"198.51.100.0/24"}}
+		},
 		Post: func(_ string, alerts []router.Postable) error {
 			for _, a := range alerts {
 				fired[a.Labels["alertname"]+" "+a.Labels["severity"]+" "+a.Annotations["why"]+a.Annotations["change"]+a.Annotations["hint"]] = a
@@ -41,9 +43,12 @@ func TestSecurityEventAlertsAreKnown(t *testing.T) {
 	s.Seen("web-1", now.Add(-48*time.Hour))
 	send("web-1", targets.Event{Kind: "login", Result: "accepted", User: "deploy", Source: "192.0.2.50", Method: "publickey", Service: "sshd"})
 	send("inner", targets.Event{Kind: "login", Result: "accepted", User: "root", Source: "10.0.0.1", Method: "password", Service: "sshd"})
-	for range 10 {
-		send("web-1", targets.Event{Kind: "login", Result: "failed", User: "admin", Source: "192.0.2.66", Method: "password", Service: "sshd"})
+	for i := range 10 {
+		at := now.Add(time.Duration(i) * time.Second)
+		send("web-1", targets.Event{At: at, Kind: "login", Result: "failed", User: "admin", Source: "192.0.2.66", Method: "password", Service: "sshd"})
+		send("web-4", targets.Event{At: at, Kind: "login", Result: "failed", User: "root", Source: "198.51.100.9", Method: "password", Service: "sshd"})
 	}
+	send("web-4", targets.Event{At: now.Add(time.Minute), Kind: "login", Result: "accepted", User: "root", Source: "198.51.100.9", Method: "password", Service: "sshd"})
 	send("web-1", targets.Event{Kind: "process", Exe: "/tmp/.x/miner", Comm: "miner", User: "www-data", Parent: "bash"})
 	send("web-2", targets.Event{Kind: "process", Exe: "/usr/bin/x", Comm: "x", User: "root", DeletedExe: true})
 	send("web-3", targets.Event{Kind: "process", Exe: "/bin/dash", Comm: "sh", User: "www-data", Parent: "nginx"})
@@ -56,7 +61,8 @@ func TestSecurityEventAlertsAreKnown(t *testing.T) {
 	want := map[string][]string{ // what each says to do, in English
 		"UnexpectedLogin critical ":            {"deploy", "192.0.2.50", "security.trusted_sources"},
 		"UnexpectedLogin critical gateway":     {"root", "10.0.0.1", "gateway", "security.trusted_sources"},
-		"LoginBruteForce warning ":             {"192.0.2.66"},
+		"UnexpectedLogin critical failures":    {"root", "198.51.100.9", "10"},
+		"LoginBruteForce info ":                {"192.0.2.66"},
 		"SuspiciousProcess critical tmp":       {"/tmp/.x/miner", "www-data", "security.ignore_processes"},
 		"SuspiciousProcess critical deleted":   {"/usr/bin/x", "root", "deleted", "security.ignore_processes"},
 		"SuspiciousProcess critical shell":     {"nginx", "/bin/dash", "www-data", "security.ignore_processes"},

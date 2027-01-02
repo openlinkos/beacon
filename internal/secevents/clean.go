@@ -1,6 +1,8 @@
 package secevents
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/netip"
 	"regexp"
 	"strings"
@@ -39,16 +41,30 @@ const secretMark = "[secret]"
 // cleaned is an event as it is kept, and the address a login came from when it is one.
 type cleaned struct {
 	targets.Event
-	addr netip.Addr // of Source, when it parses
+	addr  netip.Addr // of Source, when it parses
+	clock bool       // its time is Beacon's, the machine's being none or ahead
 }
+
+// idOf is an event's id as it is kept: itself when it is at most 64 letters, digits and . _ : + / = -, and
+// else a digest of it, so that whatever a machine sends as one is a short word that means nothing to whoever
+// reads or searches it.
+func idOf(id string) string {
+	if id == "" || idRe.MatchString(id) {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:16])
+}
+
+var idRe = regexp.MustCompile(`^[A-Za-z0-9._:+/=-]{1,64}$`)
 
 // clean makes e what is kept, or says why it is not: "invalid" for what is no event of a known kind, "old"
 // for one from before what is kept.
 func clean(e targets.Event, now time.Time, keep time.Duration, masks *mask.Masker) (cleaned, string) {
 	text := func(s string, limit int) string { return store.CleanText(shapes(masks.String(s)), limit, false) }
-	out := cleaned{Event: targets.Event{Kind: e.Kind, At: e.At.UTC().Round(0)}}
+	out := cleaned{Event: targets.Event{Kind: e.Kind, At: e.At.UTC().Round(0), ID: idOf(e.ID)}}
 	if e.At.IsZero() || e.At.After(now.Add(future)) {
-		out.At = now.UTC()
+		out.At, out.clock = now.UTC(), true
 	}
 	if keep > 0 && out.At.Before(now.Add(-keep)) {
 		return out, "old"
@@ -78,6 +94,7 @@ func clean(e targets.Event, now time.Time, keep time.Duration, masks *mask.Maske
 			return out, "invalid"
 		}
 		out.Change, out.Protocol, out.Port, out.Process = e.Change, e.Protocol, e.Port, text(e.Process, maxName)
+		out.Initial = e.Initial && e.Change == "opened"
 		if a, ok := address(e.Address); ok {
 			out.addr, out.Address = a, a.String()
 		} else {

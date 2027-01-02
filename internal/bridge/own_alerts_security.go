@@ -22,15 +22,17 @@ func init() {
 				todo = msg("{user} signed in from {source}. If that is the gateway, add it to security.trusted_sources.")
 			case "unknown":
 				todo = msg("{user} signed in from {source}. If that is Beacon, set ssh.source_addresses.")
+			case "failures":
+				todo = msg("{user} signed in from {source} after {failures} failed logins from there. Check that it was expected.")
 			}
-			return say(l, msg("Unexpected login on {machine}"), f.values), say(l, todo, reported(f, "user", "source"))
+			return say(l, msg("Unexpected login on {machine}"), f.values), say(l, todo, reported(f, "user", "source", "failures"))
 		},
 	}
 	ownAlerts[secevents.AlertBrute] = ownAlert{
 		summaries: []string{"Login brute force on {machine}"}, service: "{machine}",
 		words: func(_ *Bridge, l i18n.Lang, f ownFacts) (string, string) {
 			return say(l, msg("Login brute force on {machine}"), f.values),
-				say(l, msg("At least 10 logins failed within 5 minutes, the latest from {source}. Look for one that succeeded."), reported(f, "source"))
+				say(l, msg("At least 10 logins from {source} failed within 5 minutes. One that succeeds raises Unexpected login."), reported(f, "source"))
 		},
 	}
 	ownAlerts[secevents.AlertProcess] = ownAlert{

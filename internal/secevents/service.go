@@ -37,6 +37,7 @@ import (
 type Store interface {
 	RecordSecurityEvents(rows []store.SecurityEvent) error
 	SecurityEvents(f store.SecurityEventFilter, scope *store.RecordScope) ([]store.SecurityEvent, int, error)
+	SecurityEventKept(machine, kind, id string, at time.Time, within time.Duration) (bool, error)
 	SecurityEventsState() ([]byte, error)
 	PutSecurityEventsState([]byte) error
 	Machine(name string) (store.Machine, bool)
@@ -74,8 +75,10 @@ type Deps struct {
 	// Dropped is told of each event that was not kept, with why: its kind when the machine sent too many,
 	// invalid, or old.
 	Dropped func(why string)
-	Now     func() time.Time
-	Log     *slog.Logger
+	// Duplicate is told of each event that was not kept again, having the id of one the machine sent before.
+	Duplicate func()
+	Now       func() time.Time
+	Log       *slog.Logger
 }
 
 const (
@@ -95,9 +98,11 @@ type host struct {
 	Heard    time.Time            `json:"heard"`
 	Known    map[string]bool      `json:"known,omitempty"`   // its listening ports (tcp/80)
 	Strange  map[string]time.Time `json:"strange,omitempty"` // those that opened later and are still open
-	Fails    times                `json:"fails"`
+	Sources  map[string]*failing  `json:"sources,omitempty"` // the addresses logins failed from, lately
 	Standing map[string]*standing `json:"standing,omitempty"`
 	Dropped  map[string]*Dropped  `json:"dropped,omitempty"` // by why
+	// Duplicates counts the events that came again with the id of one before, and were not kept twice.
+	Duplicates *Dropped `json:"duplicates,omitempty"`
 
 	budget         budget
 	began, changed bool
@@ -129,6 +134,8 @@ type Service struct {
 
 	names names
 
+	recent map[string]*recent // by machine; whoever holds posting reads and writes it
+
 	lentMu sync.Mutex
 	lent   map[string][]lentSecret
 }
@@ -155,7 +162,8 @@ func New(d Deps) *Service {
 		}
 	}
 	return &Service{d: d, st: state{Hosts: map[string]*host{}, Alerts: map[string]*raised{}},
-		names: names{resolved: map[string]resolved{}, dialled: map[string]map[netip.Addr]bool{}}, lent: map[string][]lentSecret{}}
+		names: names{resolved: map[string]resolved{}, dialled: map[string]map[netip.Addr]bool{}}, lent: map[string][]lentSecret{},
+		recent: map[string]*recent{}}
 }
 
 func (s *Service) now() time.Time { return s.d.Now().Round(0) }
@@ -243,8 +251,9 @@ func (s *Service) Seen(machine string, at time.Time) {
 }
 
 // Receive takes the events a machine's collector sent (gateway.Deps.Events), the machine named by its token:
-// it cleans and masks them, judges them, keeps as many as the machine's budget allows, and posts the alerts
-// that begin or go on. An error means that nothing was kept, and the collector sends them again.
+// it cleans and masks them, leaves out those it has had before (by their ids), judges the others, keeps as
+// many as the machine's budget allows, and posts the alerts that begin or go on. An error means that nothing
+// was kept, and the collector sends them again: they are then kept, and not judged a second time.
 func (s *Service) Receive(machine string, in []targets.Event) error {
 	if machine == "" || len(in) == 0 {
 		return nil
@@ -256,28 +265,95 @@ func (s *Service) Receive(machine string, in []targets.Event) error {
 	s.posting.Lock()
 	defer s.posting.Unlock()
 	s.mu.Lock()
+	known := s.hostOf(machine, now) != nil
+	s.mu.Unlock()
+	if !known {
+		s.d.Log.Warn("security events refused: too many machines send them", "machine", machine)
+		return nil
+	}
+
+	// what each event is, and whether the machine sent it before: without the state's lock, since the list
+	// is asked
+	type taken struct {
+		c         cleaned
+		why       string // why it is not an event
+		duplicate bool
+		judged    *verdict // of one that was judged before and not kept
+	}
+	had := s.recent[machine]
+	if had == nil {
+		had = &recent{}
+		s.recent[machine] = had
+	}
+	events := make([]taken, len(in))
+	inCall := map[string]bool{}
+	for i, e := range in {
+		t := &events[i]
+		if t.c, t.why = clean(e, now, set.Retention, masks); t.why != "" || t.c.ID == "" {
+			continue
+		}
+		id := t.c.ID
+		v, before := had.of[id]
+		if t.duplicate = inCall[id] || before && v.kept; t.duplicate {
+			continue
+		}
+		inCall[id] = true
+		if before { // judged, and not kept: the list could not be written then
+			t.judged = &v
+			continue
+		}
+		within := time.Duration(0)
+		if t.c.clock { // it has the time it was received at, which was another the time before
+			within = 24 * time.Hour
+		}
+		kept, err := s.d.Store.SecurityEventKept(machine, t.c.Kind, id, t.c.At, within)
+		if err != nil {
+			s.d.Log.Error("security events could not be looked up", "machine", machine, "err", err)
+			return err
+		}
+		if t.duplicate = kept; kept {
+			had.put(id, verdict{kept: true})
+		}
+	}
+
+	s.mu.Lock()
 	h := s.hostOf(machine, now)
 	if h == nil {
 		s.mu.Unlock()
-		s.d.Log.Warn("security events refused: too many machines send them", "machine", machine)
 		return nil
 	}
 	if now.After(h.Heard) {
 		h.Heard = now
 	}
 	rows := make([]store.SecurityEvent, 0, min(len(in), maxPerCall))
-	for i, e := range in {
-		c, why := clean(e, now, set.Retention, masks)
-		if why != "" {
-			s.drop(h, why, now)
+	var ids []string // of rows
+	for i, t := range events {
+		c := t.c
+		switch {
+		case t.why != "":
+			s.drop(h, t.why, now)
+			continue
+		case t.duplicate:
+			s.duplicate(h, now)
 			continue
 		}
-		alert, severity := h.judge(machine, c, now, r, o)
-		if i >= maxPerCall || !h.budget.take(alert != "", now) {
+		var v verdict
+		if t.judged != nil {
+			v = *t.judged
+		} else {
+			v.alert, v.severity = h.judge(machine, c, now, r, o)
+			if c.ID != "" {
+				had.put(c.ID, v)
+			}
+		}
+		if i >= maxPerCall || !h.budget.take(v.alert != "", c.Initial, now) {
 			s.drop(h, c.Kind, now)
 			continue
 		}
-		rows = append(rows, rowOf(machine, c, now, alert, severity))
+		rows = append(rows, rowOf(machine, c, now, v.alert, v.severity))
+		if c.ID != "" {
+			ids = append(ids, c.ID)
+		}
 	}
 	began := h.began
 	if h.changed {
@@ -291,12 +367,32 @@ func (s *Service) Receive(machine string, in []targets.Event) error {
 	err := s.d.Store.RecordSecurityEvents(rows)
 	if err != nil {
 		s.d.Log.Error("security events could not be kept", "machine", machine, "events", len(rows), "err", err)
+	} else {
+		for _, id := range ids {
+			if v, ok := had.of[id]; ok {
+				v.kept = true
+				had.of[id] = v
+			}
+		}
 	}
 	s.post(out)
 	if due {
 		s.save()
 	}
 	return err
+}
+
+// duplicate counts an event of h that came again and is not kept twice; s.mu is held.
+func (s *Service) duplicate(h *host, now time.Time) {
+	if h.Duplicates == nil {
+		h.Duplicates = &Dropped{Since: now}
+	}
+	h.Duplicates.Count++
+	h.Duplicates.Last = now
+	s.dirty = true
+	if s.d.Duplicate != nil {
+		s.d.Duplicate()
+	}
 }
 
 // drop counts an event of h that is not kept; s.mu is held.
@@ -347,7 +443,11 @@ func rowOf(machine string, c cleaned, now time.Time, alert, severity string) sto
 		row.Text = strings.Join(fields(c.Exe, c.Cmdline, c.Comm, c.Parent), " ")
 	case targets.EventPort:
 		row.User = ""
-		row.Text = strings.Join(fields(c.Change, c.Protocol, net.JoinHostPort(c.Address, strconv.Itoa(c.Port)), c.Process), " ")
+		initial := ""
+		if c.Initial {
+			initial = "initial"
+		}
+		row.Text = strings.Join(fields(c.Change, initial, c.Protocol, net.JoinHostPort(c.Address, strconv.Itoa(c.Port)), c.Process), " ")
 	case targets.EventFile:
 		row.User = c.Owner
 		row.Text = strings.Join(fields(c.Change, c.Path), " ")
@@ -467,8 +567,8 @@ func (s *Service) post(out []router.Postable) {
 	}
 }
 
-// sweep forgets the machines that sent nothing for a long time, and the counts of what was left out from
-// before what is kept; s.mu is held.
+// sweep forgets the machines that sent nothing for a long time, the addresses whose failed logins are long
+// over, and the counts of what was left out from before what is kept; s.mu and posting are held.
 func (s *Service) sweep(now time.Time, keep time.Duration) {
 	if keep <= 0 {
 		keep = config.DefaultSecurityEventRetention
@@ -476,8 +576,18 @@ func (s *Service) sweep(now time.Time, keep time.Duration) {
 	for name, h := range s.st.Hosts {
 		if len(h.Standing) == 0 && now.Sub(h.Heard) >= forgetHost {
 			delete(s.st.Hosts, name)
+			delete(s.recent, name)
 			s.dirty = true
 			continue
+		}
+		for key, f := range h.Sources {
+			if now.Unix()-f.Last >= int64(2*bruteMemory/time.Second) {
+				delete(h.Sources, key)
+				s.dirty = true
+			}
+		}
+		if d := h.Duplicates; d != nil && now.Sub(d.Last) >= keep {
+			h.Duplicates, s.dirty = nil, true
 		}
 		for why, d := range h.Dropped {
 			if now.Sub(d.Last) >= keep {

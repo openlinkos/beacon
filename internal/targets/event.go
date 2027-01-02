@@ -19,6 +19,9 @@ const (
 type Event struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind"`
+	// ID names the event, unique among its machine's and the same each time the collector sends the batch
+	// again: Beacon keeps an event once for a machine and an id. One without an id is kept each time.
+	ID string `json:"id,omitempty"`
 
 	// A login: Result is accepted or failed; Source the address it came from, empty for su, sudo and a
 	// console; Method publickey, password and the like; Service sshd, su or sudo.
@@ -28,8 +31,8 @@ type Event struct {
 	Method  string `json:"method,omitempty"`
 	Service string `json:"service,omitempty"`
 	// CertCA, of a login by certificate, is the fingerprint of the authority that signed it, as sshd logs it
-	// (SHA256:…). It is not among the fields the collector sends today: with it Beacon knows its own logins
-	// whatever address they come from. See secevents' sources.go.
+	// (SHA256:…): with it Beacon knows its own logins whatever address they come from. See secevents'
+	// sources.go.
 	CertCA string `json:"cert_ca,omitempty"`
 
 	// A process that started: Exe is its executable's path, Comm its name and Parent its parent's, Cmdline
@@ -44,7 +47,10 @@ type Event struct {
 
 	// A listening port: Change is opened or closed (also created, modified or deleted, of a file), Protocol
 	// tcp or udp, Address what it listens on, Process the name of what listens.
+	// Initial marks a port that was listening when the collector started: it sends them all then, once, as
+	// opened.
 	Change   string `json:"change,omitempty"`
+	Initial  bool   `json:"initial,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
 	Address  string `json:"address,omitempty"`
 	Port     int    `json:"port,omitempty"`

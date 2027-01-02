@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d82588f5
+sourceHash: sha256-78560131
 ---
 
 # 安全事件
@@ -12,10 +12,16 @@ sourceHash: sha256-d82588f5
 
 | 类型 | 字段 |
 | --- | --- |
-| `login` | `result`（`accepted`、`failed`）、`user`、`source`、`method`、`service`（`sshd`、`su`、`sudo`） |
+| `login` | `result`（`accepted`、`failed`）、`user`、`source`、`method`、`service`（`sshd`、`su`、`sudo`）、`cert_ca` |
 | `process` | `pid`、`ppid`、`user`、`exe`、`comm`、`cmdline`、`parent`、`deleted_exe` |
-| `port` | `change`（`opened`、`closed`）、`protocol`、`address`、`port`、`process` |
+| `port` | `change`（`opened`、`closed`）、`initial`、`protocol`、`address`、`port`、`process` |
 | `file` | `change`（`created`、`modified`、`deleted`）、`path`、`sha256`、`mode`、`owner` |
+
+每条事件可以带 `id`。带 id 的事件，无论采集器发送多少次，在同一台机器上只存入和检测一次。重复的事件计入列表中的 `duplicates` 和指标 `beacon_security_events_duplicates_total`。
+
+通过 `su` 或 `sudo` 的登录没有 `source`，`user` 是执行命令的用户。这类事件会列出，不触发告警。
+
+采集器启动时把所有监听端口上报一次，类型为 `opened` 并带 `initial`。
 
 列表可按机器、类型、告警、时间和文本筛选。成员和 Agent 只能看到自己有权访问的机器的事件，与命令记录相同。事件保留 30 天（`storage.security_event_retention`）。
 
@@ -34,7 +40,7 @@ sourceHash: sha256-d82588f5
 
 ## 限额 {#budget}
 
-每台机器可一次存入 2000 条事件，之后每两秒增加一条。触发告警的事件另有 200 条限额，每二十秒增加一条。超出的事件只计数：列表中的 `dropped` 按机器和 `why` 给出数量（`why` 是事件类型，或 `invalid`，或表示早于保留期的 `old`），指标是 `beacon_security_events_dropped_total`。无论是否存入，每条事件都参与检测。
+每台机器可一次存入 2000 条事件，之后每两秒增加一条。触发告警的事件另有 200 条限额，每二十秒增加一条。启动时上报的端口单独有 1024 条限额，每分钟增加一条。超出的事件只计数：列表中的 `dropped` 按机器和 `why` 给出数量（`why` 是事件类型，或 `invalid`，或表示早于保留期的 `old`），指标是 `beacon_security_events_dropped_total`。无论是否存入，每条事件都参与检测。
 
 ## 告警 {#alerts}
 
@@ -42,17 +48,17 @@ sourceHash: sha256-d82588f5
 
 | 告警 | 级别 | 触发 | 不计入 | 例外 | 结束 |
 | --- | --- | --- | --- | --- | --- |
-| `UnexpectedLogin`（异常登录） | `critical` | sshd 接受了一次登录，来源不是 [Beacon 自己的地址](#own-logins) | `su`、`sudo` 和控制台登录，它们没有来源地址 | `security.trusted_sources` | 最后一次这类登录的 1 小时后 |
-| `LoginBruteForce`（暴力破解） | `warning` | 按机器的时钟，5 分钟内登录失败 10 次 | 来自 Beacon 自己的地址和可信来源的失败 | `security.trusted_sources` | 最后一次达到这个次数的 30 分钟后 |
+| `UnexpectedLogin`（异常登录） | `critical` | sshd 接受了一次登录，来源不是 [Beacon 自己的地址](#own-logins)。另外，`LoginBruteForce` 统计到某个地址失败 10 次后，1 小时内来自该地址的登录成功也会触发 | `su`、`sudo` 和控制台登录，它们没有来源 | `security.trusted_sources`。失败后登录成功的情况没有例外 | 最后一次这类登录的 1 小时后 |
+| `LoginBruteForce`（暴力破解） | `info` | 按机器的时钟，同一个地址 5 分钟内登录失败 10 次 | 没有来源的失败。Beacon 自己的地址和可信来源不告警，但失败次数照常统计 | `security.trusted_sources` | 最后一次达到这个次数的 30 分钟后 |
 | `SuspiciousProcess`（进程异常行为） | `critical` | 进程从 `/tmp`、`/var/tmp` 或 `/dev/shm` 启动；可执行文件已被删除；或者是 Shell（`sh`、`bash`、`dash`、`ash`、`zsh`、`ksh`、`csh`、`tcsh`、`fish`），父进程为 `nginx`、`apache2`、`httpd`、`lighttpd`、`caddy`、`php-fpm`、`php-cgi`、`tomcat`、`uwsgi`、`mysqld`、`mariadbd`、`postgres`、`mongod`、`redis-server` 或 `memcached` | `runc` 启动容器时从内存运行的进程。Java 和 Node 下的 Shell | `security.ignore_processes` | 最后一个这类进程的 1 小时后 |
-| `ListeningPortOpened`（监听端口变化） | `warning` | 一个端口开始监听，而机器装上采集器的头 24 小时里它没有监听过 | 只在本机回环地址上监听的端口。没有见到开启就关闭的端口：采集器启动前它已在监听 | `security.allowed_ports` | 最后一个这类端口的 1 小时后 |
+| `ListeningPortOpened`（监听端口变化） | `warning` | 一个端口开始监听，而机器装上采集器的头 24 小时里它没有监听过。采集器启动时上报的端口如果不在已知端口之列，也会触发：它是在采集器停止期间开启的 | 只在本机回环地址上监听的端口。没有见到开启就关闭的端口 | `security.allowed_ports` | 最后一个这类端口的 1 小时后 |
 | `WatchedFileChanged`（文件完整性监控） | `warning`；`authorized_keys`、`/etc/passwd`、`/etc/shadow`、`/etc/sudoers` 和 `/etc/sudoers.d` 为 `critical` | 受监控的文件被创建、修改或删除 | | 从采集配置里去掉这个路径 | 最后一次变更的 1 小时后 |
 
 告警显示的内容全部成为设置里的例外时，告警也会结束。所有者可以用**结束告警**，或者用 `raise_alert` 加 `resolved` 和机器名结束它。下一条事件会触发新的告警。
 
-对互联网开放并允许密码登录的 sshd 会不断被尝试，这台机器上的 `LoginBruteForce` 会一直存在。请改为只允许密钥登录，或不对互联网开放端口，或关闭这种告警。
+`LoginBruteForce` 按地址分别统计，IPv6 地址按 /64 计算。对不存在的账号尝试密码时，sshd 会上报两次失败，所以同一地址、同一用户在同一秒内的两次失败只计一次。对互联网开放的 sshd 会不断被尝试，因此这种告警的级别是 `info`，新的地址并入这台机器的同一条告警。
 
-采集器在第一个周期不上报端口，所以采集器停止期间开启的端口不会上报。
+值得关注的是失败之后的登录成功，所以即使来自可信来源或 Beacon 自己的地址，它也会触发 `UnexpectedLogin`，告警里写明此前失败的次数。只有由 Beacon 自己的 CA 签发的证书（`cert_ca`）可以排除这次登录。请向账号的使用者核实，然后结束告警。
 
 ## Beacon 自己的登录 {#own-logins}
 

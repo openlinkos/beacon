@@ -8,10 +8,16 @@ Everything in an event is text from the machine. Beacon names the machine by the
 
 | Kind | Fields |
 | --- | --- |
-| `login` | `result` (`accepted`, `failed`), `user`, `source`, `method`, `service` (`sshd`, `su`, `sudo`) |
+| `login` | `result` (`accepted`, `failed`), `user`, `source`, `method`, `service` (`sshd`, `su`, `sudo`), `cert_ca` |
 | `process` | `pid`, `ppid`, `user`, `exe`, `comm`, `cmdline`, `parent`, `deleted_exe` |
-| `port` | `change` (`opened`, `closed`), `protocol`, `address`, `port`, `process` |
+| `port` | `change` (`opened`, `closed`), `initial`, `protocol`, `address`, `port`, `process` |
 | `file` | `change` (`created`, `modified`, `deleted`), `path`, `sha256`, `mode`, `owner` |
+
+Every event may carry an `id`. An event with an id is stored and judged once for its machine, however often the collector sends it. A repeat is counted under `duplicates` in the list and in `beacon_security_events_duplicates_total`.
+
+A login through `su` or `sudo` has no `source`, and its `user` is who ran it. Such events are listed and raise no alert.
+
+When a collector starts it reports every listening port once, as `opened` with `initial`.
 
 The list is filtered by machine, kind, alert, time and text. A person or an agent sees the events of the machines they may use, as with command records. Events are kept for 30 days (`storage.security_event_retention`).
 
@@ -30,7 +36,7 @@ A secret in another form stays in the event. The user of a failed login is store
 
 ## Budget {#budget}
 
-Each machine may store 2000 events at once and one more every two seconds. Events that joined an alert have a reserve of 200 and one more every twenty seconds. The rest is counted: `dropped` in the list, by machine and by `why` (the kind, `invalid`, or `old` for an event from before the retention), and `beacon_security_events_dropped_total`. The detections see every event, stored or not.
+Each machine may store 2000 events at once and one more every two seconds. Events that joined an alert have a reserve of 200 and one more every twenty seconds. Initial ports have their own budget of 1024 and one more every minute. The rest is counted: `dropped` in the list, by machine and by `why` (the kind, `invalid`, or `old` for an event from before the retention), and `beacon_security_events_dropped_total`. The detections see every event, stored or not.
 
 ## Alerts {#alerts}
 
@@ -38,17 +44,17 @@ Each alert has the label `machine`. A machine has one alert of each kind at a ti
 
 | Alert | Severity | Fires | Leaves out | Exception | Ends |
 | --- | --- | --- | --- | --- | --- |
-| `UnexpectedLogin` | `critical` | sshd accepted a login from an address that is not [Beacon's own](#own-logins) | `su`, `sudo` and console logins, which have no address | `security.trusted_sources` | 1 hour after the last such login |
-| `LoginBruteForce` | `warning` | 10 logins failed on the machine within 5 minutes, by the machine's clock | Failures from Beacon's own addresses and from trusted sources | `security.trusted_sources` | 30 minutes after there were last as many |
+| `UnexpectedLogin` | `critical` | sshd accepted a login from an address that is not [Beacon's own](#own-logins). Also a login accepted from any address within an hour after `LoginBruteForce` counted 10 failures from it | `su`, `sudo` and console logins, which have no source | `security.trusted_sources`. None for a login after failures | 1 hour after the last such login |
+| `LoginBruteForce` | `info` | 10 logins from one address failed within 5 minutes, by the machine's clock | Failures without a source. Alerts for Beacon's own addresses and trusted sources, whose failures are still counted | `security.trusted_sources` | 30 minutes after there were last as many |
 | `SuspiciousProcess` | `critical` | A process started from `/tmp`, `/var/tmp` or `/dev/shm`; its executable is deleted; or it is a shell (`sh`, `bash`, `dash`, `ash`, `zsh`, `ksh`, `csh`, `tcsh`, `fish`) whose parent is `nginx`, `apache2`, `httpd`, `lighttpd`, `caddy`, `php-fpm`, `php-cgi`, `tomcat`, `uwsgi`, `mysqld`, `mariadbd`, `postgres`, `mongod`, `redis-server` or `memcached` | What `runc` starts from memory for each container. Shells under Java and Node | `security.ignore_processes` | 1 hour after the last such process |
-| `ListeningPortOpened` | `warning` | A port began to listen that did not listen in the machine's first 24 hours with a collector | Ports on the loopback interface. A port that closes without having been seen to open: it listened before the collector started | `security.allowed_ports` | 1 hour after the last such port |
+| `ListeningPortOpened` | `warning` | A port began to listen that did not listen in the machine's first 24 hours with a collector. Also an initial port that is not known: it was opened while no collector ran | Ports on the loopback interface. A port that closes without having been seen to open | `security.allowed_ports` | 1 hour after the last such port |
 | `WatchedFileChanged` | `warning`; `critical` for `authorized_keys`, `/etc/passwd`, `/etc/shadow`, `/etc/sudoers` and `/etc/sudoers.d` | A watched file was created, modified or deleted | | Remove the path from the collection configuration | 1 hour after the last change |
 
 An alert also ends when everything it shows has become an exception in the settings, and when an owner ends it with **End alert** or with `raise_alert`, `resolved` and the machine. The next event raises a new one.
 
-An sshd that accepts passwords from the internet is tried constantly, and `LoginBruteForce` stays on for that machine. Allow keys only, close the port to the internet, or turn the alert off.
+`LoginBruteForce` counts each address by itself, an IPv6 address by its /64. sshd reports a password tried on an unknown account as two failures, and two failures for one user from one address in one second count once. The alert is `info` because an sshd open to the internet is tried constantly, and further addresses join the machine's one alert.
 
-The collector sends no ports on its first cycle. A port opened while the collector was stopped is therefore not reported.
+A login that succeeds after such failures is what matters, so it raises `UnexpectedLogin` even from a trusted source or from Beacon's own address, and the alert says how many failures came before. Only a certificate signed by Beacon's own authority (`cert_ca`) exempts the login. Check with the account's user, then end the alert.
 
 ## Beacon's own logins {#own-logins}
 

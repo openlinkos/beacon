@@ -3,12 +3,13 @@ package i18n
 // zhSecurity holds the Chinese for machines' security events and their alerts.
 var zhSecurity = map[string]string{
 	"Unexpected login on {machine}": "{machine} 异常登录",
-	"{user} signed in from {source}. If the address is yours, add it to security.trusted_sources.": "{user} 从 {source} 登录。确认地址可信后，加入 security.trusted_sources。",
-	"{user} signed in from {source}. If that is the gateway, add it to security.trusted_sources.":  "{user} 从 {source} 登录。如果是网关的地址，加入 security.trusted_sources。",
-	"{user} signed in from {source}. If that is Beacon, set ssh.source_addresses.":                 "{user} 从 {source} 登录。如果是 Beacon 的地址，填入 ssh.source_addresses。",
+	"{user} signed in from {source}. If the address is yours, add it to security.trusted_sources.":          "{user} 从 {source} 登录。确认地址可信后，加入 security.trusted_sources。",
+	"{user} signed in from {source}. If that is the gateway, add it to security.trusted_sources.":           "{user} 从 {source} 登录。如果是网关的地址，加入 security.trusted_sources。",
+	"{user} signed in from {source}. If that is Beacon, set ssh.source_addresses.":                          "{user} 从 {source} 登录。如果是 Beacon 的地址，填入 ssh.source_addresses。",
+	"{user} signed in from {source} after {failures} failed logins from there. Check that it was expected.": "{user} 从 {source} 登录，此前该地址已有 {failures} 次登录失败。请核实这次登录。",
 
 	"Login brute force on {machine}": "{machine} 暴力破解",
-	"At least 10 logins failed within 5 minutes, the latest from {source}. Look for one that succeeded.": "5 分钟内至少 10 次登录失败，最近一次来自 {source}。请查看之后有无登录成功。",
+	"At least 10 logins from {source} failed within 5 minutes. One that succeeds raises Unexpected login.": "来自 {source} 的登录 5 分钟内失败至少 10 次。此后如有登录成功，会触发异常登录告警。",
 
 	"Suspicious process on {machine}": "{machine} 进程异常行为",
 	"{process} started from a temporary directory as {user}. If expected, add it to security.ignore_processes.": "{process} 以 {user} 从临时目录启动。属于正常业务时，加入 security.ignore_processes。",

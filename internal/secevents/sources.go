@@ -28,7 +28,7 @@ import (
 //
 // The address is what sshd logs for every login alike. What tells Beacon's logins apart for certain is the
 // authority that signed the certificate, which sshd logs too: an event that names it (targets.Event.CertCA)
-// and names Beacon's is Beacon's own, from whatever address. The collector does not send it today.
+// and names Beacon's is Beacon's own, from whatever address.
 //
 // When none of this says that a login is Beacon's, the alert fires, with the source and the user in its text
 // and the setting to change: one alert for a machine, which ends when the address is added.

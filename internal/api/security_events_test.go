@@ -38,6 +38,9 @@ func TestSecurityEventsList(t *testing.T) {
 		targets.Event{Kind: "process", Exe: "/usr/bin/mysql", Comm: "mysql", Cmdline: "mysql -uroot -pTopSecret1"}, targets.Event{Kind: "rootkit"})
 	send("web-2", targets.Event{Kind: "file", Change: "modified", Path: "/etc/passwd"}, targets.Event{Kind: "rootkit"})
 	send("unknown-host", targets.Event{Kind: "file", Change: "modified", Path: "/etc/shadow"})
+	again := targets.Event{ID: "boot1-7", At: time.Now(), Kind: "port", Change: "opened", Initial: true, Protocol: "tcp", Address: "0.0.0.0", Port: 443, Process: "nginx"}
+	send("web-2", again)
+	send("web-2", again)
 
 	mux := http.NewServeMux()
 	(&Server{Bridge: e.Bridge, Auth: &Auth{Store: st}, Log: slog.Default(), Security: sec}).Register(mux)
@@ -76,14 +79,20 @@ func TestSecurityEventsList(t *testing.T) {
 		t.Errorf("without the scope: %d %v", code, out)
 	}
 	events, total, out := list(every, "")
-	if n := machines(events); total != 4 || n["web-1"] != 2 || n["web-2"] != 1 || n["unknown-host"] != 1 {
+	if n := machines(events); total != 5 || n["web-1"] != 2 || n["web-2"] != 2 || n["unknown-host"] != 1 {
 		t.Errorf("an auditor reads %d events: %v", total, n)
+	}
+	if twice := out["duplicates"].([]any); len(twice) != 1 || twice[0].(map[string]any)["machine"] != "web-2" || twice[0].(map[string]any)["count"] != float64(1) {
+		t.Errorf("duplicates = %v", twice)
+	}
+	if ports, _, _ := list(every, "?kind=port"); len(ports) != 1 || ports[0]["id"] != "boot1-7" || ports[0]["initial"] != true {
+		t.Errorf("the initial port: %v", ports)
 	}
 	if fields := out["untrusted"].(map[string]any)["fields"].([]any); len(fields) != len(secevents.UntrustedFields) || len(out["dropped"].([]any)) != 2 {
 		t.Errorf("untrusted = %v, dropped = %v", fields, out["dropped"])
 	}
 	events, total, _ = list(all, "")
-	if n := machines(events); total != 3 || n["web-1"] != 2 || n["web-2"] != 1 {
+	if n := machines(events); total != 4 || n["web-1"] != 2 || n["web-2"] != 2 {
 		t.Errorf("who covers every machine reads %d events: %v", total, n)
 	}
 	events, total, out = list(one, "")
@@ -92,6 +101,9 @@ func TestSecurityEventsList(t *testing.T) {
 	}
 	if dropped := out["dropped"].([]any); len(dropped) != 1 || dropped[0].(map[string]any)["machine"] != "web-1" || dropped[0].(map[string]any)["why"] != "invalid" {
 		t.Errorf("who covers web-1 is shown what was left out of %v", dropped)
+	}
+	if twice := out["duplicates"].([]any); len(twice) != 0 {
+		t.Errorf("who covers web-1 is shown what another machine sent twice: %v", twice)
 	}
 	for _, query := range []string{"?machine=web-2", "?q=passwd", "?kind=file", "?alert=WatchedFileChanged"} {
 		if events, total, out := list(one, query); total != 0 || len(events) != 0 || query == "?machine=web-2" && len(out["dropped"].([]any)) != 0 {

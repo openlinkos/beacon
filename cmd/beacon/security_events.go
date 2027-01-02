@@ -45,6 +45,9 @@ func newSecurityEvents(st *store.Store, mgr *config.Manager, post func(sender st
 			m.Inc("beacon_security_events_dropped_total", "Security events of machines that were not kept, by why: the kind of an event over the machine's budget, invalid or old",
 				metrics.Labels("why", why))
 		},
+		Duplicate: func() {
+			m.Inc("beacon_security_events_duplicates_total", "Security events of machines that came again with the id of one before, and were kept once", "")
+		},
 		Log: log,
 	})
 	// In a container Beacon's own addresses are the container's, which no machine elsewhere sees.

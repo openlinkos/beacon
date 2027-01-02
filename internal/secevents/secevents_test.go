@@ -279,29 +279,44 @@ func TestLoginBruteForce(t *testing.T) {
 		e.send("web-1", login("failed", "hunter2", source))
 	}
 	for range 30 {
-		fail("198.51.100.9") // a trusted source's failures do not count
+		fail("198.51.100.9") // a trusted source's failures raise nothing
 	}
-	for i := range brute - 1 {
-		fail(fmt.Sprintf("192.0.2.%d", 1+i%3))
+	// Failures are counted for each address: nine from each of three are no burst of any.
+	for i := range 3 * (brute - 1) {
+		e.now = e.now.Add(5 * time.Second)
+		e.send("web-1", login("failed", "hunter2", fmt.Sprintf("192.0.2.%d", 1+i%3)))
+	}
+	if e.fires(AlertBrute, "web-1") {
+		t.Fatal("LoginBruteForce fired for addresses that are each below the threshold")
+	}
+	for range brute - 1 {
+		fail("192.0.2.200")
 	}
 	if e.fires(AlertBrute, "web-1") {
 		t.Fatal("LoginBruteForce fired below its threshold")
 	}
 	fail("192.0.2.200")
-	a, ok := e.firing(AlertBrute)["web-1/warning"]
+	a, ok := e.firing(AlertBrute)["web-1/info"]
 	if !ok {
-		t.Fatal("LoginBruteForce did not fire at 10 failures within 5 minutes")
+		t.Fatalf("LoginBruteForce did not fire as info at 10 failures from one address within 5 minutes: %v", e.firing(AlertBrute))
 	}
 	for k, v := range a.Annotations {
 		if strings.Contains(v, "hunter2") {
 			t.Errorf("the alert's %s names a user of a failed login, which may be a password: %q", k, v)
 		}
 	}
-	// Further failures join it: it says the latest address, lists the others once and counts them all.
-	fail("192.0.2.201")
+	// A further address joins the same alert: it says the latest address, lists the others once and counts.
+	for range brute {
+		e.now = e.now.Add(time.Second)
+		e.send("web-1", login("failed", "hunter2", "2001:db8:1::"+fmt.Sprint(1+e.now.Second()%7))) // one /64
+	}
 	fail("192.0.2.200")
-	a = e.firing(AlertBrute)["web-1/warning"]
-	if a.Annotations["source"] != "192.0.2.200" || a.Annotations["sources"] != "192.0.2.201, 192.0.2.200" || a.Annotations["count"] != "3" {
+	if n := len(e.firing(AlertBrute)); n != 1 {
+		t.Fatalf("%d alerts for one machine", n)
+	}
+	a = e.firing(AlertBrute)["web-1/info"]
+	if a.Annotations["source"] != "192.0.2.200" || !strings.HasPrefix(a.Annotations["sources"], "2001:db8:1::") ||
+		!strings.HasSuffix(a.Annotations["sources"], ", 192.0.2.200") || a.Annotations["count"] != "3" {
 		t.Errorf("annotations = %v", a.Annotations)
 	}
 	// It stands for 30 minutes after there were last as many.
@@ -323,6 +338,176 @@ func TestLoginBruteForce(t *testing.T) {
 	if e.fires(AlertBrute, "web-2") {
 		t.Error("LoginBruteForce fired for one failure a minute")
 	}
+	// The addresses remembered of one machine are bounded.
+	for i := range 3 * maxSources {
+		e.send("web-3", login("failed", "root", fmt.Sprintf("10.%d.%d.1", i/250, i%250)))
+	}
+	e.s.mu.Lock()
+	n := len(e.s.st.Hosts["web-3"].Sources)
+	e.s.mu.Unlock()
+	if n > maxSources {
+		t.Errorf("%d addresses remembered of one machine", n)
+	}
+}
+
+// A login accepted from an address after that many failed from it is unexpected, whoever the address is.
+func TestLoginAfterFailures(t *testing.T) {
+	e := newEnv(t)
+	e.set.TrustedSources = []string{"198.51.100.0/24"}
+	burst := func(machine, source string) {
+		for range brute + 2 {
+			e.now = e.now.Add(3 * time.Second)
+			e.send(machine, login("failed", "root", source))
+		}
+	}
+	// a trusted source: no LoginBruteForce, and then the login that succeeds
+	burst("web-1", "198.51.100.9")
+	if e.fires(AlertBrute, "web-1") {
+		t.Fatal("LoginBruteForce fired for a trusted source")
+	}
+	e.now = e.now.Add(10 * time.Minute)
+	e.send("web-1", login("accepted", "root", "198.51.100.9"))
+	a, ok := e.firing(AlertLogin)["web-1/critical"]
+	if !ok {
+		t.Fatal("a login accepted from a trusted source after 12 failures raised nothing")
+	}
+	if a.Annotations["failures"] != "12" || a.Annotations["hint"] != hintFailures || a.Annotations["source"] != "198.51.100.9" ||
+		a.Annotations["user"] != "root" || !strings.Contains(a.Annotations["description"], "after 12 logins from that address failed") {
+		t.Errorf("annotations = %v", a.Annotations)
+	}
+	// being trusted does not end it
+	e.now = e.now.Add(time.Minute)
+	e.s.Tick()
+	if !e.fires(AlertLogin, "web-1") {
+		t.Fatal("the alert ended because its source is trusted")
+	}
+	if p := e.list(Filter{Machine: "web-1", Alert: AlertLogin}); p.Total != 1 || p.Events[0].Result != "accepted" {
+		t.Errorf("the events of the alert: %+v", p.Events)
+	}
+
+	// Beacon's own address too, unless the certificate says that it was Beacon
+	burst("web-2", "203.0.113.7")
+	own := login("accepted", "root", "203.0.113.7")
+	own.CertCA = "SHA256:beaconca"
+	e.send("web-2", own)
+	if e.fires(AlertLogin, "web-2") {
+		t.Fatal("a login with Beacon's certificate raised UnexpectedLogin")
+	}
+	e.send("web-2", login("accepted", "root", "203.0.113.7"))
+	if !e.fires(AlertLogin, "web-2") {
+		t.Fatal("a login from Beacon's address after failures from it raised nothing")
+	}
+
+	// an untrusted one: both alerts, and the login's says the failures
+	burst("web-3", "192.0.2.66")
+	e.send("web-3", login("accepted", "admin", "192.0.2.66"))
+	if !e.fires(AlertBrute, "web-3") || e.firing(AlertLogin)["web-3/critical"].Annotations["failures"] != "12" {
+		t.Errorf("web-3: %v, %v", e.firing(AlertBrute), e.firing(AlertLogin))
+	}
+
+	// below the threshold, from another address, or an hour later: as any login of a trusted source
+	for range brute - 1 {
+		e.now = e.now.Add(3 * time.Second)
+		e.send("web-4", login("failed", "root", "198.51.100.9"))
+	}
+	e.send("web-4", login("accepted", "root", "198.51.100.9"))
+	burst("web-4", "198.51.100.10")
+	e.send("web-4", login("accepted", "root", "198.51.100.11"))
+	e.now = e.now.Add(bruteMemory + time.Minute)
+	e.send("web-4", login("accepted", "root", "198.51.100.10"))
+	if e.fires(AlertLogin, "web-4") {
+		t.Errorf("web-4: %v", e.firing(AlertLogin))
+	}
+
+	// switched off, nothing is raised
+	e.set.Off = []string{AlertLogin}
+	burst("web-5", "198.51.100.9")
+	e.send("web-5", login("accepted", "root", "198.51.100.9"))
+	if e.fires(AlertLogin, "web-5") {
+		t.Error("UnexpectedLogin fired while switched off")
+	}
+}
+
+// su and sudo have no source, and their user is who ran them: they are kept and raise nothing.
+func TestLocalLoginsRaiseNothing(t *testing.T) {
+	e := newEnv(t)
+	local := func(result, service, source string) targets.Event {
+		return targets.Event{Kind: targets.EventLogin, Result: result, User: "deploy", Service: service, Source: source}
+	}
+	e.send("web-1", local("accepted", "su", ""), local("accepted", "sudo", ""), local("accepted", "sudo", "pts/0"),
+		local("accepted", "su", "192.0.2.50"), local("accepted", "sshd", ""), local("accepted", "login", "tty1"))
+	for range 3 * brute {
+		e.now = e.now.Add(time.Second)
+		e.send("web-1", local("failed", "su", ""), local("failed", "sudo", ""), local("failed", "sudo", "pts/0"))
+	}
+	e.send("web-1", local("accepted", "su", ""), local("accepted", "sudo", "pts/0"))
+	if e.fires(AlertLogin, "web-1") || e.fires(AlertBrute, "web-1") {
+		t.Fatalf("su and sudo raised %v %v", e.firing(AlertLogin), e.firing(AlertBrute))
+	}
+	e.s.mu.Lock()
+	n := len(e.s.st.Hosts["web-1"].Sources)
+	e.s.mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d sources counted of logins that have none", n)
+	}
+	p := e.list(Filter{Machine: "web-1", Kind: "login", Limit: 1000})
+	if p.Total != 8+9*brute {
+		t.Errorf("%d events kept", p.Total)
+	}
+	for _, v := range p.Events {
+		if v.Alert != nil {
+			t.Fatalf("an event of su or sudo joined an alert: %+v", v)
+		}
+	}
+	// a remote login beside them is judged as ever
+	e.send("web-1", local("accepted", "sshd", "192.0.2.50"))
+	if !e.fires(AlertLogin, "web-1") {
+		t.Error("a remote login from an unknown address raised nothing")
+	}
+}
+
+// sshd says a password tried on an account that does not exist twice: it is one attempt.
+func TestPairedFailureCountedOnce(t *testing.T) {
+	e := newEnv(t)
+	attempt := func(machine, user string) {
+		e.now = e.now.Add(2 * time.Second)
+		none := login("failed", user, "192.0.2.9")
+		none.Method = "none"
+		pass := login("failed", user, "192.0.2.9")
+		pass.Method = "password"
+		e.send(machine, none, pass)
+	}
+	for range brute - 1 {
+		attempt("web-1", "oracle")
+	}
+	if e.fires(AlertBrute, "web-1") {
+		t.Fatal("9 attempts, each reported twice, were counted as 18")
+	}
+	attempt("web-1", "oracle")
+	if !e.fires(AlertBrute, "web-1") {
+		t.Fatal("10 attempts did not fire")
+	}
+	e.send("web-1", login("accepted", "oracle", "192.0.2.9"))
+	if got := e.firing(AlertLogin)["web-1/critical"].Annotations["failures"]; got != "10" {
+		t.Errorf("failures = %q", got)
+	}
+	if p := e.list(Filter{Machine: "web-1", Kind: "login"}); p.Total != 2*brute+1 {
+		t.Errorf("%d events kept: both halves of each attempt are", p.Total)
+	}
+	// two users in one second are two attempts, and so is one user in two seconds
+	for i := range brute / 2 {
+		e.now = e.now.Add(2 * time.Second)
+		e.send("web-2", login("failed", fmt.Sprint("a", i), "192.0.2.9"), login("failed", fmt.Sprint("b", i), "192.0.2.9"))
+	}
+	if !e.fires(AlertBrute, "web-2") {
+		t.Error("10 attempts for 10 users in 5 seconds did not fire")
+	}
+	e.s.mu.Lock()
+	raw := fmt.Sprintf("%+v", *e.s.st.Hosts["web-1"].Sources["192.0.2.9"])
+	e.s.mu.Unlock()
+	if strings.Contains(raw, "oracle") {
+		t.Errorf("the user of a failed login is kept in the state: %s", raw)
+	}
 }
 
 // A burst that a restart falls into is counted on.
@@ -334,6 +519,7 @@ func TestRestartInABurst(t *testing.T) {
 	}
 	e.send("web-1", login("accepted", "root", "192.0.2.50"))
 	started := e.firing(AlertLogin)["web-1/critical"].StartsAt
+	e.s.save()
 
 	e.s, e.posted = e.service(), nil // Beacon starts again
 	for range 3 {
@@ -351,6 +537,180 @@ func TestRestartInABurst(t *testing.T) {
 	// The alert that fired before the restart is the same one after it.
 	if a, ok := e.firing(AlertLogin)["web-1/critical"]; !ok || !a.StartsAt.Equal(started) {
 		t.Errorf("the alert from before the restart = %+v, %v", a, ok)
+	}
+	// and the address is still known to have failed when a login from it is accepted after another restart
+	e.s.save()
+	e.s = e.service()
+	e.send("web-1", login("accepted", "root", "192.0.2.1"))
+	if got := e.firing(AlertLogin)["web-1/critical"].Annotations["failures"]; got != "10" {
+		t.Errorf("failures after a restart = %q", got)
+	}
+}
+
+// broken is a store whose list cannot be written for a while.
+type broken struct {
+	*store.Store
+	fail bool
+}
+
+func (b *broken) RecordSecurityEvents(rows []store.SecurityEvent) error {
+	if b.fail {
+		return errors.New("the database is away")
+	}
+	return b.Store.RecordSecurityEvents(rows)
+}
+
+// An event with an id is kept and judged once for a machine, however often the collector sends it.
+func TestEventKeptOnce(t *testing.T) {
+	e := newEnv(t)
+	named := func(id string, ev targets.Event) targets.Event {
+		ev.ID, ev.At = id, e.now
+		return ev
+	}
+	batch := []targets.Event{named("boot1-1", file("/etc/hosts")), named("boot1-2", login("failed", "root", "192.0.2.1")),
+		named("boot1-2", login("failed", "root", "192.0.2.1")), // twice in one batch
+		file("/etc/motd")} // without an id: kept each time
+	e.send("web-1", batch...)
+	e.send("web-1", batch...) // the answer was lost, and the collector sends it again
+	e.send("web-2", batch[0]) // another machine's event of the same id is its own
+	count := func(machine string) (events int, duplicates uint64) {
+		p := e.list(Filter{Machine: machine})
+		if len(p.Duplicates) == 1 && p.Duplicates[0].Machine == machine {
+			duplicates = p.Duplicates[0].Count
+		}
+		if len(p.Dropped) != 0 {
+			t.Errorf("duplicates counted as dropped: %+v", p.Dropped)
+		}
+		return p.Total, duplicates
+	}
+	if n, twice := count("web-1"); n != 4 || twice != 4 {
+		t.Fatalf("web-1: %d events, %d duplicates; want 4 (two of them without an id) and 4", n, twice)
+	}
+	if n, twice := count("web-2"); n != 1 || twice != 0 {
+		t.Errorf("web-2: %d events, %d duplicates", n, twice)
+	}
+	if got := e.firing(AlertFile)["web-1/warning"].Annotations["count"]; got != "3" { // hosts once, motd twice
+		t.Errorf("the alert counts %s events", got)
+	}
+	if v := e.list(Filter{Machine: "web-1", Text: "/etc/hosts"}).Events; len(v) != 1 || v[0].ID != "boot1-1" {
+		t.Errorf("the event and its id: %+v", v)
+	}
+
+	// after a restart the list says what was kept
+	e.s.save()
+	e.s = e.service()
+	e.send("web-1", batch[:3]...)
+	if n, twice := count("web-1"); n != 4 || twice != 7 {
+		t.Errorf("after a restart: %d events, %d duplicates", n, twice)
+	}
+	// an event without a time takes the one it was received at, and is known again all the same
+	late := targets.Event{ID: "boot1-9", Kind: targets.EventFile, Path: "/etc/crontab", Change: "modified"}
+	for range 2 {
+		if err := e.s.Receive("web-1", []targets.Event{late}); err != nil {
+			t.Fatal(err)
+		}
+		e.s.save()
+		e.s = e.service()
+		e.now = e.now.Add(time.Minute)
+	}
+	if n := e.list(Filter{Machine: "web-1", Text: "/etc/crontab"}).Total; n != 1 {
+		t.Errorf("an event without a time was kept %d times", n)
+	}
+	// an id of any form is one: long ones and strange ones by their digest
+	odd := []targets.Event{named(strings.Repeat("x", 300), file("/etc/odd-a")), named(`"id":"boot1-1"`, file("/etc/odd-b")), named("boot1-1\n", file("/etc/odd-c"))}
+	e.send("web-1", odd...)
+	e.send("web-1", odd...)
+	for _, v := range e.list(Filter{Machine: "web-1", Text: "/etc/", Limit: 100}).Events {
+		if len(v.ID) > 64 || strings.ContainsAny(v.ID, "\"\\\n") {
+			t.Errorf("an id kept as %q", v.ID)
+		}
+	}
+	if n := e.list(Filter{Machine: "web-1", Text: "/etc/odd-a"}).Total + e.list(Filter{Machine: "web-1", Text: "/etc/odd-b"}).Total +
+		e.list(Filter{Machine: "web-1", Text: "/etc/odd-c"}).Total; n != 3 {
+		t.Errorf("%d events of three ids sent twice", n)
+	}
+
+	// when the list could not be written, the collector sends the batch again: kept then, and judged once
+	b := &broken{Store: e.st, fail: true}
+	e.s = New(Deps{Store: b, Now: func() time.Time { return e.now }, Settings: func() Settings { return e.set }})
+	var fails []targets.Event
+	for i := range brute - 1 {
+		fails = append(fails, named(fmt.Sprint("boot2-", i), login("failed", "root", "192.0.2.77")))
+		fails[i].At = e.now.Add(time.Duration(i) * time.Second)
+	}
+	if err := e.s.Receive("web-9", fails); err == nil {
+		t.Fatal("no error though nothing was kept")
+	}
+	b.fail = false
+	if err := e.s.Receive("web-9", fails); err != nil {
+		t.Fatal(err)
+	}
+	e.s.mu.Lock()
+	f := *e.s.st.Hosts["web-9"].Sources["192.0.2.77"]
+	e.s.mu.Unlock()
+	if n := e.list(Filter{Machine: "web-9"}).Total; n != brute-1 || f.Count != brute-1 {
+		t.Errorf("%d events kept and %d failures counted of %d sent twice", n, f.Count, brute-1)
+	}
+}
+
+// The ports that listen when a collector starts teach the machine's ports in its first day, and are new
+// ports after it unless they are known; they have a budget of their own.
+func TestInitialPorts(t *testing.T) {
+	e := newEnv(t)
+	initial := func(n int) targets.Event {
+		p := port("opened", "0.0.0.0", n)
+		p.Initial = true
+		return p
+	}
+	e.send("web-1", initial(22), initial(443))
+	if e.fires(AlertPort, "web-1") {
+		t.Fatal("the ports of the first day raised an alert")
+	}
+	e.now = e.now.Add(learning + time.Hour)
+	// the collector starts again: what is known raises nothing, and is kept
+	e.set.AllowedPorts = map[string][]string{"web-1": {"tcp/9100"}}
+	e.send("web-1", initial(22), initial(443), initial(9100))
+	if e.fires(AlertPort, "web-1") {
+		t.Fatalf("known and allowed ports raised an alert: %v", e.firing(AlertPort))
+	}
+	if p := e.list(Filter{Machine: "web-1", Kind: "port", Text: "initial"}); p.Total != 5 || !p.Events[0].Initial || p.Events[0].Alert != nil {
+		t.Errorf("the initial ports kept: %d, %+v", p.Total, p.Events)
+	}
+	// and one that is neither was opened while no collector ran
+	e.send("web-1", initial(22), initial(443), initial(4444))
+	a, ok := e.firing(AlertPort)["web-1/warning"]
+	if !ok {
+		t.Fatal("a port that listens at the collector's start and is not known raised nothing")
+	}
+	if a.Annotations["port"] != "tcp/4444" || a.Annotations["initial"] != "true" || a.Annotations["count"] != "1" ||
+		!strings.Contains(a.Annotations["description"], "while no collector ran") {
+		t.Errorf("annotations = %v", a.Annotations)
+	}
+	// a flag on anything but a port that opened means nothing
+	closed := port("closed", "0.0.0.0", 4444)
+	closed.Initial = true
+	e.send("web-1", closed)
+	if v := e.list(Filter{Machine: "web-1", Kind: "port", Limit: 1}).Events[0]; v.Change != "closed" || v.Initial {
+		t.Errorf("a closed port kept as %+v", v)
+	}
+
+	// A whole set at once does not spend what the machine's other events have, and is bounded by itself.
+	var set []targets.Event
+	for n := range initialBurst + 300 {
+		set = append(set, initial(10000+n))
+	}
+	e.send("web-2", set...)
+	var rest []targets.Event
+	for n := range ordinaryBurst {
+		rest = append(rest, port("opened", "0.0.0.0", 20000+n))
+	}
+	e.send("web-2", rest...)
+	p := e.list(Filter{Machine: "web-2"})
+	if p.Total != initialBurst+ordinaryBurst {
+		t.Errorf("%d events kept, want %d initial and %d others", p.Total, initialBurst, ordinaryBurst)
+	}
+	if len(p.Dropped) != 1 || p.Dropped[0].Why != "port" || p.Dropped[0].Count != 300 {
+		t.Errorf("dropped = %+v", p.Dropped)
 	}
 }
 

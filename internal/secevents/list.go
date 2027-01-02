@@ -34,6 +34,7 @@ type View struct {
 	Received time.Time `json:"received,omitzero"`
 	Machine  string    `json:"machine"`
 	Kind     string    `json:"kind"`
+	ID       string    `json:"id,omitempty"` // the collector's, by which an event is kept once
 	Alert    *AlertOf  `json:"alert,omitempty"`
 
 	Result  string `json:"result,omitempty"`
@@ -51,6 +52,7 @@ type View struct {
 	DeletedExe bool   `json:"deleted_exe,omitempty"`
 
 	Change   string `json:"change,omitempty"`
+	Initial  bool   `json:"initial,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
 	Address  string `json:"address,omitempty"`
 	Port     int    `json:"port,omitempty"`
@@ -69,16 +71,23 @@ type DroppedOf struct {
 	Dropped
 }
 
+// DuplicatesOf says how many events of a machine came again with the id of one before, and were kept once.
+type DuplicatesOf struct {
+	Machine string `json:"machine"`
+	Dropped
+}
+
 // Page is a page of the list, newest first, how many events match in all, and what was left out of the
-// machines it is about.
+// machines it is about: over their budgets or no events (Dropped), and sent twice (Duplicates).
 type Page struct {
-	Events  []View      `json:"events"`
-	Total   int         `json:"total"`
-	Dropped []DroppedOf `json:"dropped"`
+	Events     []View         `json:"events"`
+	Total      int            `json:"total"`
+	Dropped    []DroppedOf    `json:"dropped"`
+	Duplicates []DuplicatesOf `json:"duplicates"`
 }
 
 // UntrustedFields are the fields of a Page that hold what machines said.
-var UntrustedFields = []string{"events[].user", "events[].source", "events[].method", "events[].service", "events[].exe", "events[].comm",
+var UntrustedFields = []string{"events[].id", "events[].user", "events[].source", "events[].method", "events[].service", "events[].exe", "events[].comm",
 	"events[].cmdline", "events[].parent", "events[].address", "events[].process", "events[].path", "events[].mode", "events[].owner"}
 
 // List is a page of the security events of the machines in scope (store.RecordScope: nil for every machine).
@@ -91,14 +100,15 @@ func (s *Service) List(scope *store.RecordScope, f Filter) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	out := Page{Events: make([]View, 0, len(rows)), Total: total, Dropped: s.dropped(scope, f.Machine)}
+	out := Page{Events: make([]View, 0, len(rows)), Total: total}
+	out.Dropped, out.Duplicates = s.dropped(scope, f.Machine)
 	var firing map[string]store.Alert
 	ids := map[string]string{}
 	for _, r := range rows {
 		var k kept
 		_ = json.Unmarshal([]byte(r.Data), &k)
 		e := k.Event
-		v := View{Seq: r.Seq, Time: r.Time, Received: k.Received, Machine: r.Machine, Kind: r.Kind,
+		v := View{Seq: r.Seq, Time: r.Time, Received: k.Received, Machine: r.Machine, Kind: r.Kind, ID: e.ID, Initial: e.Initial,
 			Result: e.Result, User: e.User, Source: e.Source, Method: e.Method, Service: e.Service,
 			PID: e.PID, PPID: e.PPID, Exe: e.Exe, Comm: e.Comm, Cmdline: e.Cmdline, Parent: e.Parent, DeletedExe: e.DeletedExe,
 			Change: e.Change, Protocol: e.Protocol, Address: e.Address, Port: e.Port, Process: e.Process,
@@ -138,9 +148,9 @@ func (s *Service) firing(ids map[string]string) map[string]store.Alert {
 	return out
 }
 
-// dropped is what was left out of the machines in scope, or of one of them.
-func (s *Service) dropped(scope *store.RecordScope, machine string) []DroppedOf {
-	out := []DroppedOf{}
+// dropped is what was left out of the machines in scope, or of one of them, and what they sent twice.
+func (s *Service) dropped(scope *store.RecordScope, machine string) ([]DroppedOf, []DuplicatesOf) {
+	out, twice := []DroppedOf{}, []DuplicatesOf{}
 	s.mu.Lock()
 	hosts := s.st.Hosts
 	if !s.loaded { // an instance that does not lead reads what the leading one kept
@@ -161,8 +171,12 @@ func (s *Service) dropped(scope *store.RecordScope, machine string) []DroppedOf 
 				out = append(out, DroppedOf{Machine: name, Why: why, Dropped: *d})
 			}
 		}
+		if d := h.Duplicates; d != nil && scope.Holds(name, d.Last) {
+			twice = append(twice, DuplicatesOf{Machine: name, Dropped: *d})
+		}
 	}
 	s.mu.Unlock()
 	slices.SortFunc(out, func(a, b DroppedOf) int { return cmp.Or(cmp.Compare(a.Machine, b.Machine), cmp.Compare(a.Why, b.Why)) })
-	return out
+	slices.SortFunc(twice, func(a, b DuplicatesOf) int { return cmp.Compare(a.Machine, b.Machine) })
+	return out, twice
 }

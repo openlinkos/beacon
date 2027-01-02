@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/events"
@@ -69,6 +70,19 @@ func (s *Store) SecurityEvents(f SecurityEventFilter, scope *RecordScope) ([]Sec
 			Text: e.Detail, Alert: e.Reason, Data: e.Context})
 	}
 	return out, total, nil
+}
+
+// SecurityEventKept reports whether the list has an event of a machine with this kind, time and id (the id as
+// package secevents keeps it in Data). With within, the time is any of the last within before at: for an
+// event that had no time of its own and took the one it was received at.
+func (s *Store) SecurityEventKept(machine, kind, id string, at time.Time, within time.Duration) (bool, error) {
+	mark, err := json.Marshal(id)
+	if err != nil || id == "" {
+		return false, err
+	}
+	got, _, err := s.securityEvents.Query(events.Filter{Object: machine, Action: kind, From: at.Add(-within), To: at,
+		ContextHolds: []string{`"id":` + string(mark)}, Limit: 1, Uncounted: true})
+	return len(got) > 0, err
 }
 
 // PruneSecurityEvents removes the events older than retention, keeping the chain verifiable.
