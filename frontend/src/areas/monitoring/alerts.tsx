@@ -269,7 +269,7 @@ export function AlertsPage({ query, selected, episode, silence }: {
       key: 'silence', header: t('Silenced until'), width: '220px', searchable: false, value: a => activeSilence(a)?.until,
       render: a => {
         const s = activeSilence(a)
-        return s && <span className="mon-who alert-until"><Icon name="timer" size="xs" /><Who name={s.by} kind={whoKind(s.kind)} /><small>{s.until_resolved ? t('resolved') : format.dateTime(s.until)}</small></span>
+        return s && <span className="mon-who alert-until"><Icon name="timer" size="xs" /><Who name={s.by} kind={whoKind(s.kind)} /><small>{s.until_resolved ? t('until resolved') : format.dateTime(s.until)}</small></span>
       },
     },
     {
@@ -1081,7 +1081,7 @@ function SilenceForm({ count = 1, current, replaces = false, onClose, onSave }: 
         <Field label={t('For')} htmlFor="silence-for">
           <select id="silence-for" value={duration} onChange={e => setDuration(e.target.value)}>
             {([['30m', 30], ['1h', 60], ['2h', 120], ['4h', 240], ['8h', 480], ['24h', 1440]] as const).map(([x, minutes]) => <option key={x} value={x}>{minutes === 1440 ? t('24 hours') : format.duration(minutes * 60_000)}</option>)}
-            <option value="resolved">{t('Silence until resolved')}</option>
+            <option value="resolved">{t('Until resolved')}</option>
           </select>
         </Field>
         <Field label={t('Why')} htmlFor="silence-why" help={count > 1 ? t('It also acknowledges them, and people are not notified until it ends.') : t('It also acknowledges the alert, and people are not notified until it ends.')}>

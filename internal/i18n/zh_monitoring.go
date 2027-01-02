@@ -686,6 +686,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Unexpected reply":                                                       "应答不符",
 	"until {when}":                                                           "至 {when}",
 	"until resolved":                                                         "抑制",
+	"Until resolved":                                                         "直到恢复（抑制）",
 	"Until ended":                                                            "直到手动结束",
 	"Upside down: up when the check fails":                                   "反转：检测失败时视为正常",
 	"Upside down: the check passed":                                          "反转：检测通过",
