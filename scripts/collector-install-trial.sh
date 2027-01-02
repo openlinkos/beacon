@@ -350,8 +350,8 @@ done
 jq -e 'any(.[]; .alert == "ListeningPortOpened")' "$work/alerts.json" >/dev/null ||
   echo '    ListeningPortOpened was not raised: the ports of a machine'"'"'s first 24 hours with a collector are learnt as its own'
 # Beacon's own logins (the installation, the commands above) are events, and joined no UnexpectedLogin.
-events 'kind=login' | jq -c --arg visitor "$visitor" '[.events[] | select(.result == "accepted" and .service == "sshd")] | {from_visitor: map(select(.source == $visitor)) | length, from_beacon: map(select(.source != $visitor)) | length, beacon_sources: (map(select(.source != $visitor) | .source) | unique)}' > "$work/logins.json"
-events 'alert=UnexpectedLogin' | jq -c '[.events[] | .source] | unique' > "$work/unexpected.json"
+api GET '/security-events?machine=box&kind=login&limit=200' | jq -c --arg visitor "$visitor" '[.events[] | select(.result == "accepted" and .service == "sshd")] | {from_visitor: map(select(.source == $visitor)) | length, from_beacon: map(select(.source != $visitor)) | length, beacon_sources: (map(select(.source != $visitor) | .source) | unique), beacon_methods: (map(select(.source != $visitor) | .method) | unique)}' > "$work/logins.json"
+api GET '/security-events?machine=box&alert=UnexpectedLogin&limit=200' | jq -c '[.events[] | .source] | unique' > "$work/unexpected.json"
 echo "    accepted logins: $(cat "$work/logins.json"); UnexpectedLogin joined by logins from: $(cat "$work/unexpected.json")"
 jq -e '.from_beacon > 0 and .from_visitor > 0' "$work/logins.json" >/dev/null
 jq -e --arg visitor "$visitor" '. == [$visitor]' "$work/unexpected.json" >/dev/null
