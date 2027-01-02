@@ -4,9 +4,9 @@ import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 import { useI18n } from '../lib/i18n'
 import { useThemeVersion } from '../lib/theme-version'
-import type { ChartProps } from './Chart'
+import { seriesColours as palette } from './Chart'
+import type { ChartProps, ChartSeries } from './Chart'
 
-const palette = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6']
 const day = 86_400
 
 function resolve(color: string, css: CSSStyleDeclaration): string {
@@ -22,6 +22,23 @@ function node(tag: string, className: string, text = ''): HTMLElement {
   return el
 }
 
+// faint is a colour at a share of its strength, for what is filled under a line.
+function faint(colour: string, share: number): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(colour)
+  if (!hex) return `color-mix(in srgb, ${colour} ${Math.round(share * 100)}%, transparent)`
+  const n = parseInt(hex[1], 16)
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${share})`
+}
+
+// drawn are the values uPlot draws: as they are, or each series added to those before it where they are stacked.
+// A time at which no series has a value stays a gap.
+function drawn(times: number[], series: ChartSeries[], stacked?: boolean): uPlot.AlignedData {
+  if (!stacked) return [times, ...series.map(s => s.values)] as uPlot.AlignedData
+  const sum = times.map(() => 0)
+  const any = times.map((_, i) => series.some(s => s.values[i] !== null && s.values[i] !== undefined))
+  return [times, ...series.map(s => times.map((_, i) => (any[i] ? (sum[i] += s.values[i] ?? 0) : null)))] as uPlot.AlignedData
+}
+
 export default function UPlotChart({ height = 220, ...props }: ChartProps) {
   const box = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -29,9 +46,9 @@ export default function UPlotChart({ height = 220, ...props }: ChartProps) {
   latest.current = props
   const { format: fmt, language } = useI18n()
   const theme = useThemeVersion()
-  const { label, times, series, outages } = props
+  const { label, times, series, outages, area, stacked, max, range, sync } = props
   // The chart is made anew for other series, and otherwise takes the new values in its place.
-  const shape = series.map(s => s.label + ' ' + (s.color ?? '')).join('\n')
+  const shape = series.map(s => s.label + ' ' + (s.color ?? '')).join('\n') + [area, stacked, max, sync].join(' ')
 
   useEffect(() => {
     const el = box.current
@@ -51,8 +68,16 @@ export default function UPlotChart({ height = 220, ...props }: ChartProps) {
       height,
       padding: [8, 10, 0, 0],
       legend: { show: false },
-      cursor: { points: { size: 9, width: 2, stroke: v('--surface'), fill: (_u, i) => colours[i - 1] }, drag: { x: false, y: false } },
-      scales: { x: { time: true }, y: { range: (_u, _min, max) => [0, max > 0 ? max * 1.06 : 1] } },
+      cursor: {
+        points: { size: 9, width: 2, stroke: v('--surface'), fill: (_u, i) => colours[i - 1] }, drag: { x: false, y: false },
+        ...(sync ? { sync: { key: sync, scales: ['x', null] as [string, null] } } : {}),
+      },
+      scales: {
+        x: { time: true, ...(latest.current.range ? { range: () => latest.current.range! } : {}) },
+        y: { range: (_u, _min, top) => [0, max ?? (top > 0 ? top * 1.06 : 1)] },
+      },
+      // a stacked series is filled down to the one under it
+      bands: stacked ? latest.current.series.slice(1).map((_, i) => ({ series: [i + 2, i + 1] as [number, number] })) : undefined,
       axes: [
         {
           stroke: v('--muted'), font, size: 26, gap: 9, space: 92, grid: { show: false }, ticks: { show: false },
@@ -71,7 +96,10 @@ export default function UPlotChart({ height = 220, ...props }: ChartProps) {
       ],
       series: [
         {},
-        ...latest.current.series.map((s, i) => ({ label: s.label, stroke: colours[i], width: 1.5, points: { show: false }, spanGaps: false })),
+        ...latest.current.series.map((s, i) => ({
+          label: s.label, stroke: colours[i], width: stacked ? 1 : 1.5, points: { show: false }, spanGaps: false,
+          ...(stacked || area ? { fill: faint(colours[i], stacked ? 0.55 : 0.1) } : {}),
+        })),
       ],
       hooks: {
         init: [u => { u.over.appendChild(tip) }],
@@ -99,7 +127,9 @@ export default function UPlotChart({ height = 220, ...props }: ChartProps) {
         setCursor: [u => {
           const i = u.cursor.idx
           const { times, series } = latest.current
-          if (i === null || i === undefined || times[i] === undefined || u.cursor.left === undefined || u.cursor.left < 0) {
+          // of the charts that share a cursor, the one under the pointer or with the keys says the values
+          const here = !sync || el.matches(':hover') || el === document.activeElement
+          if (!here || i === null || i === undefined || times[i] === undefined || u.cursor.left === undefined || u.cursor.left < 0) {
             tip.style.display = 'none'
             return
           }
@@ -120,7 +150,7 @@ export default function UPlotChart({ height = 220, ...props }: ChartProps) {
         }],
       },
     }
-    const made = new uPlot(opts, [latest.current.times, ...latest.current.series.map(s => s.values)] as uPlot.AlignedData, el)
+    const made = new uPlot(opts, drawn(latest.current.times, latest.current.series, stacked), el)
     plot.current = made
     const observer = new ResizeObserver(([entry]) => made.setSize({ width: Math.floor(entry.contentRect.width), height }))
     observer.observe(el)
@@ -131,12 +161,12 @@ export default function UPlotChart({ height = 220, ...props }: ChartProps) {
     }
   }, [shape, height, fmt, language, theme])
 
-  const drawn = useRef<unknown[]>([])
+  const shown = useRef<unknown[]>([])
   useEffect(() => {
-    const now = [times, series, outages]
-    if (drawn.current.length && drawn.current.some((x, i) => x !== now[i])) plot.current?.setData([times, ...series.map(s => s.values)] as uPlot.AlignedData)
-    drawn.current = now
-  }, [times, series, outages])
+    const now = [times, series, outages, range?.[0], range?.[1]]
+    if (shown.current.length && shown.current.some((x, i) => x !== now[i])) plot.current?.setData(drawn(times, series, stacked))
+    shown.current = now
+  }, [times, series, outages, stacked, range?.[0], range?.[1]])
 
   const move = (to: number | null) => {
     const u = plot.current

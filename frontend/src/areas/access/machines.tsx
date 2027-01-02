@@ -22,6 +22,8 @@ import { Card, DataTable, Dialog, EmptyState, Field, Fold, FormProblem, Heartbea
 import type { Beat, Column, Labels, MenuItem, TreeNode } from '../../ui'
 import { placeAddress } from '../platform/entries'
 import { VaultSource, linkError, useVaultSource } from '../vault/link'
+import { MachineMetrics } from '../monitoring/machine-metrics'
+import { CollectionDialog, CollectorState, Share, collectorWord, useCollectorActions } from './collector'
 import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
 import { LoginKept } from './login'
@@ -314,6 +316,9 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
       value: m => { const c = checks[m.name] ?? m.connectivity; return typeof c === 'object' ? c.status : c ?? '' },
       render: m => <Connectivity m={m} check={checks[m.name]} />,
     },
+    { key: 'collector', header: t('Collector'), searchable: false, value: m => (isTelnet(m) ? '' : collectorWord(t, m.collector)), render: m => !isTelnet(m) && <CollectorState c={m.collector} version /> },
+    { key: 'cpu', header: 'CPU', phone: false, searchable: false, align: 'end', value: m => m.collector?.cpu ?? -1, render: m => !isTelnet(m) && <Share value={m.collector?.cpu} /> },
+    { key: 'memory', header: t('Memory'), phone: false, searchable: false, align: 'end', value: m => m.collector?.memory ?? -1, render: m => !isTelnet(m) && <Share value={m.collector?.memory} /> },
     {
       key: 'last', header: t('Last session'), phone: false, className: 'col-last-session',
       value: m => m.last_session?.started ?? '',
@@ -328,7 +333,10 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
   // SSH. For who does not look after the machines the list is for signing in: what the machine is, and Connect.
   const routed = machines.some(m => m.connector || m.gateway || isTelnet(m))
   const labelled = machines.some(m => Object.keys(m.labels).length > 0)
-  const shown = columns.filter(c => (c.key !== 'labels' || labelled) && (manage ? c.key !== 'connection' || routed : !['connection', 'connectivity'].includes(c.key)))
+  // CPU and memory only once a collector reports somewhere
+  const collected = machines.some(m => m.collector && m.collector.state !== 'none')
+  const shown = columns.filter(c => (c.key !== 'labels' || labelled) && (collected || !['cpu', 'memory'].includes(c.key)) && (manage ? c.key !== 'connection' || routed : !['connection', 'connectivity'].includes(c.key)))
+  const collectors = useCollectorActions(confirm, () => list.reload())
   // checkAll runs Check SSH on the machines chosen, five at a time, each result in its row as it comes;
   // Beacon keeps each as the machine's connectivity, which the list then shows.
   async function checkAll(chosen: Machine[]) {
@@ -433,6 +441,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
             {writer && current && (
               <Menu label={t('Actions for {name}', { name: current.name })} items={[
                 { label: t('Edit'), icon: 'edit', onSelect: () => toggleForm('group:' + current.id) },
+                { label: t('Collection configuration'), icon: 'sliders', onSelect: () => toggleForm('collection:' + current.id) },
                 { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => removeGroup(current) },
               ]} />
             )}
@@ -448,6 +457,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
       <PageHeader
         title={t('Machines')}
         meta={[!tree && (group === FAV ? t('Favourites') : current?.path), barred && (barred === 'role' ? t('Your role cannot connect') : t('No access rule lets you connect'))].filter(Boolean).join(' · ') || undefined}
+        menu={writer ? [{ label: t('Collection configuration'), icon: 'sliders', onSelect: () => toggleForm('collection:') }] : undefined}
         actions={writer && (
           <>
             {addMachine}
@@ -498,6 +508,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
               { label: t('Note'), icon: 'edit', onSelect: () => change('note', chosen, clear) },
               { label: t('Remove'), icon: 'trash', danger: true, onSelect: () => removeAll(chosen, clear) },
             ]} />}
+            {writer && ssh && <Menu named label={t('Collector')} items={collectors.items(chosen, clear)} />}
             {Object.keys(checks).length > 0 && <button type="button" className="button btn-sm" onClick={() => setChecks({})}>{t('Clear the checks')}</button>}
           </>}
           defaultSort={{ key: 'name', dir: 'asc' }}
@@ -547,6 +558,9 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
         // what is left to do on it
         openRow('open', () => navigate(href('/machines/' + enc(m.name)) + '?tab=' + (isTelnet(m) ? 'accounts' : 'setup')))
       }} />}
+      {form?.startsWith('collection:') && (
+        <CollectionDialog key={form} scope={form.length > 11 ? 'group' : 'default'} name={form.slice(11) || undefined} of={paths.get(form.slice(11))} editable={writer} onClose={closeForm} />
+      )}
       {form === 'import' && <ImportMachines groups={allGroups} onClose={closeForm} onDone={() => void list.reload()} />}
       {form?.startsWith('change:') && <ChangeMachines key={form} kind={form.slice(7) as BulkKind} names={chosen.names} groups={allGroups} onClose={closeForm} onGroup={groups.reload}
         onDone={async results => { closeForm(); reportChange(t, results); chosen.done(); await list.reload() }} />}
@@ -858,6 +872,8 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
   // what is being checked: '' the default account, '*' each account, or the account named
   const [checking, setChecking] = useState<string | null>(null)
   const [confirm, confirmDialog] = useConfirm()
+  const metrics = useCan('metrics:read|status:read')
+  const collectors = useCollectorActions(confirm, async () => { await Promise.all([detail.reload(), onChanged()]) })
 
   if (detail.error?.code === 'machine.not_found') {
     return (
@@ -959,11 +975,18 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
     ),
   ].filter(Boolean)
   const login = form?.startsWith('login:') ? m?.accounts.find(a => a.name === form.slice(6)) : undefined
+  const installs = writer && ssh
+  const hasCollector = !!m?.collector && m.collector.state !== 'none'
+  const configure = { label: t('Collection configuration'), icon: 'sliders', onSelect: () => toggleForm('collection') }
   return (
     <ObjectPage title={name} at={path} onClose={onClose} mark={m && <MachineMark m={m} size="lg" />}
       status={m && <>{m.critical && <span title={t('Core machine: only an owner changes it')}><Tag name={t('Core')} /></span>}<Connectivity m={m} /></>}
       meta={m?.note}
-      menu={m && writer ? [{ label: t('Remove'), icon: 'trash', danger: true, onSelect: remove }] : undefined}
+      menu={m && writer ? [
+        ...(telnet ? [] : [configure]),
+        ...(installs && !telnet ? collectors.items([m]).filter((_, i) => (hasCollector ? i > 0 : i === 0)) : []),
+        { label: t('Remove'), icon: 'trash', danger: true, onSelect: remove },
+      ] : undefined}
       actions={m && <>
         {m.reachable && <button type="button" className="button" onClick={() => void runCheck()} disabled={checking !== null}><Icon name="shield-check" size="xs" /><span>{checking === '' ? t('Checking…') : telnet ? t('Check connection') : t('Check SSH')}</span></button>}
         {shell && <button type="button" className="button" aria-expanded={form === 'token'} onClick={() => toggleForm('token')}><Icon name="key-round" size="xs" /><span>{t('Get connection token')}</span></button>}
@@ -973,6 +996,11 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
       </>}
       tabs={m && [
         { key: 'basic', label: t('Basic'), render: () => basic },
+        { key: 'metrics', label: t('Monitoring'), hidden: telnet || !metrics, render: () => (
+          <MachineMetrics host={name} collector={m.collector} state={<CollectorState c={m.collector} />}
+            install={installs && <button type="button" className="button primary" onClick={() => collectors.run('install', [m])}><Icon name="download" size="xs" /><span>{t('Install collector')}</span></button>}
+            configure={writer && <button type="button" className="button" aria-expanded={form === 'collection'} onClick={() => toggleForm('collection')}><Icon name="sliders" size="xs" /><span>{t('Collection configuration')}</span></button>} />
+        ) },
         { key: 'accounts', label: t('Accounts'), count: m.accounts.length, render: () => (telnet
           ? <DeviceAccounts m={m} editable={writer && me.kind === 'person'} onLogin={a => toggleForm('login:' + a)} onChanged={changed} />
           : <Accounts m={m} editable={writer && me.kind === 'person'} connects={!!shell} checking={checking} onCheck={a => void runCheck(a)}
@@ -991,6 +1019,7 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
       {form === 'discover' && m && <DiscoverAccounts name={m.name} canAdd={writer && me.kind === 'person'} onClose={closeForm} onAdded={changed} />}
       {form?.startsWith('account:') && m && <AccountForm key={form} m={m} account={m.accounts.find(a => a.name === form.slice(8))} onClose={closeForm} onSaved={async () => { closeForm(); await changed() }} />}
       {login && m && <DeviceLogin machine={m} account={login} onClose={closeForm} onSaved={async () => { closeForm(); await changed() }} />}
+      {form === 'collection' && m && <CollectionDialog scope="machine" name={m.name} editable={writer} onClose={closeForm} />}
       {form === 'edit' && m && <EditMachine machine={m} groups={groups} machines={machines} onClose={closeForm} onSaved={async () => { closeForm(); await changed() }} />}
       {confirmDialog}
     </ObjectPage>

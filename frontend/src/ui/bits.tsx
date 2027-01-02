@@ -127,7 +127,7 @@ export function SecretInput({ id, value, required, placeholder, mono, label, onC
 export type MenuItem = { label: string; icon?: string; danger?: boolean; disabled?: boolean; onSelect: () => void }
 
 // Menu is the "…" button holding the less frequent actions.
-export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
+export function Menu({ items, label, named }: { items: MenuItem[]; label?: string; named?: boolean }) { // named: the button says its label
   const t = useT()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -173,14 +173,14 @@ export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
     <div className="menu" ref={root}>
       <button
         type="button"
-        className="button icon-only"
+        className={named ? 'button btn-sm' : 'button icon-only'}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}
-        aria-label={label ?? t('More actions')}
+        aria-label={named ? undefined : label ?? t('More actions')}
         onClick={() => setOpen(o => !o)}
       >
-        <Icon name="more-horizontal" size="sm" />
+        {named ? <><span>{label}</span><Icon name="chevron-down" size="xs" /></> : <Icon name="more-horizontal" size="sm" />}
       </button>
       {open && (
         <div className="menu-list" role="menu" id={id} popover="manual" onKeyDown={move}>
