@@ -7,9 +7,11 @@ import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
 import { AlertsPage } from './alerts'
 import type { Alert } from './alerts'
+import { DashboardsPage } from './dashboards'
 import { DockerHostsPage } from './docker-hosts'
 import { LocationsPage } from './locations'
 import { MaintenancePage } from './maintenance'
+import { MetricsQueryPage } from './metrics-query'
 import { MonitorsPage } from './monitors'
 import { NotificationRulesPage } from './notification-rules'
 import { NotificationsPage } from './notifications'
@@ -25,10 +27,15 @@ function AlertsCount() {
   return n ? <span className="nav-count" data-tone="danger">{n}</span> : null
 }
 
+// the metrics of machines: who may query them (GET /api/v1/metrics/query)
+const metrics = 'metrics:read|status:read'
+
 export const monitoring: Area = {
   id: 'monitoring',
   nav: [
     { key: 'monitors', label: msg('Monitors'), path: '/monitors', icon: 'activity', scope: 'status:read|config:write' },
+    { key: 'dashboards', label: msg('Dashboards'), path: '/dashboards', icon: 'layout-dashboard', scope: metrics },
+    { key: 'metrics-query', label: msg('Instant query'), path: '/metrics-query', icon: 'braces', scope: metrics },
     { key: 'alerts', label: msg('Alerts'), path: '/alerts', icon: 'triangle-alert', scope: 'status:read', badge: AlertsCount },
     { key: 'status-pages', label: msg('Status pages'), path: '/status-pages', icon: 'globe', scope: 'status:read|config:write' },
     { key: 'maintenance', label: msg('Maintenance'), path: '/maintenance', icon: 'wrench', scope: 'status:read' },
@@ -44,6 +51,8 @@ export const monitoring: Area = {
     { path: '/monitors/new', scope: 'config:write', render: ({ query }) => <MonitorsPage form query={query} /> },
     { path: '/monitors/:id/edit', scope: 'config:write', render: ({ params, query }) => <MonitorsPage form selected={params.id} query={query} /> },
     { path: '/monitors/:id', scope: 'status:read|config:write', render: ({ params, query }) => <MonitorsPage selected={params.id} query={query} /> },
+    { path: '/dashboards', scope: metrics, render: () => <DashboardsPage /> },
+    { path: '/metrics-query', scope: metrics, render: () => <MetricsQueryPage /> },
     { path: '/alerts', scope: 'status:read', render: ({ query }) => <AlertsPage query={query} /> },
     { path: '/alerts/silences/:silence', scope: 'status:read', render: ({ params, query }) => <AlertsPage query={query} silence={params.silence} /> },
     { path: '/alerts/:id/episodes/:episode', scope: 'status:read', render: ({ params, query }) => <AlertsPage query={query} selected={params.id} episode={params.episode} /> },

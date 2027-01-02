@@ -39,6 +39,7 @@ export function scopeText(t: T, scope: string): string {
 const refusedPages: Record<string, string> = {
   'status:read': msg('Your role cannot see alerts and history'),
   'status:read|config:write': msg('Your role cannot see monitors'),
+  'metrics:read|status:read': msg('Your role cannot see metrics'),
   'config:write': msg('Your role cannot change monitors'),
   'config:write|accounts:write': msg('Your role cannot change settings'),
   'accounts:write': msg('Your role cannot manage people and settings'),

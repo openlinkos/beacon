@@ -304,6 +304,7 @@ var hanExempt = []string{
 	"internal/i18n/zh_security.go",
 	"internal/i18n/zh_refusals.go",
 	"internal/i18n/zh_collectors.go",
+	"internal/i18n/zh_dashboards.go",
 	"internal/i18n/zh_alerting.go",
 	"internal/i18n/zh_security_console.go",
 	"internal/i18n/zh_builtin_rules.go",

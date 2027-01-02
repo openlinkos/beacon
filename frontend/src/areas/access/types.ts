@@ -125,8 +125,24 @@ export type ForwardDatabase = { kind: string; user?: string; name?: string; stat
 
 type LastSession = { id: string; started: string; actor: string; kind: string; live: boolean }
 
+// Collector is a machine's collector (beacon-probe): its state and what it last said of the machine.
+export type Collector = {
+  state: 'none' | 'installing' | 'reporting' | 'silent'
+  version?: string
+  last_seen?: string | null
+  cpu?: number | null
+  memory?: number | null
+  load1?: number | null
+  disk?: number | null
+  installed?: string
+  pending?: 'install' | 'remove'
+  job?: string
+  interval_seconds?: number
+}
+
 export type Machine = {
   name: string
+  collector?: Collector // left out for a Telnet device
   metadata_version: number
   address: string // where its gateway connects to, for a machine behind one
   gateway?: string // the machine Beacon reaches it through
