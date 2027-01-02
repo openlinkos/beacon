@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -321,6 +322,44 @@ var diskRe = regexp.MustCompile(`^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcbl
 // fsTypes are the filesystems worth watching (no tmpfs, overlay, proc …).
 var fsTypes = map[string]bool{"ext2": true, "ext3": true, "ext4": true, "xfs": true, "btrfs": true, "zfs": true, "f2fs": true, "vfat": true}
 
+// mountPoint is a mount point as the kernel writes it in a mount table, its escapes undone.
+func mountPoint(field string) string {
+	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(field)
+}
+
+// machineReadOnly says of each mount point of the machine's own mount table, which is that of its first
+// process (/proc/1/mounts), whether it is mounted read-only; nil when the collector may not read the table.
+// The collector's own table does not say: systemd's ProtectSystem and ProtectHome remount what the service
+// sees read-only, so that from inside every filesystem of a healthy machine looks as one the kernel
+// remounted after errors. The Node Exporter reads the first process's table for the same reason.
+func (c *Collector) machineReadOnly() map[string]bool {
+	b := c.read("1/mounts")
+	if b == nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, l := range lines(b) {
+		if f := strings.Fields(l); len(f) >= 4 {
+			out[mountPoint(f[1])] = slices.Contains(strings.Split(f[3], ","), "ro") // the last mount on a point is the one seen
+		}
+	}
+	return out
+}
+
+// readOnly says whether the filesystem at point is read-only on the machine, and whether that is known:
+// by the machine's table where it has the mount point, else by what the collector sees itself (own), which
+// is believed when it says writable, and when the table was read and has no such mount (a collector in a
+// container). A collector that sees it read-only and may not read the machine's table does not know.
+func readOnly(machine map[string]bool, point string, own bool) (ro, known bool) {
+	if ro, ok := machine[point]; ok {
+		return ro, true
+	}
+	if machine == nil && own {
+		return false, false
+	}
+	return own, true
+}
+
 // Mount is a mounted filesystem from /proc/self/mounts.
 type Mount struct{ Device, Point, Type string }
 
@@ -333,7 +372,7 @@ func (c *Collector) mounts() []Mount {
 		if len(f) < 3 || !fsTypes[f[2]] {
 			continue
 		}
-		point := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(f[1])
+		point := mountPoint(f[1])
 		if seen[point] {
 			continue
 		}

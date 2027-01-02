@@ -15,6 +15,10 @@ import (
 // device fails has node_filesystem_device_error 1 and no other series, as the Node Exporter has it.
 func (c *Collector) filesystems(full bool) []probe.Sample {
 	var out []probe.Sample
+	var machine map[string]bool
+	if full {
+		machine = c.machineReadOnly()
+	}
 	for i, m := range c.mounts() {
 		if i == maxDevices {
 			break
@@ -36,15 +40,18 @@ func (c *Collector) filesystems(full bool) []probe.Sample {
 		if !full {
 			continue
 		}
-		readonly := 0.0
-		if st.Flags&unix.ST_RDONLY != 0 {
-			readonly = 1
-		}
 		out = append(out,
 			probe.Sample{Name: "node_filesystem_files", Help: "Filesystem total file nodes", Labels: l, Value: float64(st.Files)},
 			probe.Sample{Name: "node_filesystem_files_free", Help: "Filesystem total free file nodes", Labels: l, Value: float64(st.Ffree)},
-			probe.Sample{Name: "node_filesystem_readonly", Help: "Filesystem read-only status", Labels: l, Value: readonly},
 			probe.Sample{Name: "node_filesystem_device_error", Help: "Whether an error occurred while getting statistics for the given device", Labels: l, Value: 0})
+		// Read-only on the machine, not in the service's sandbox (machineReadOnly); left out when that is not known.
+		if ro, known := readOnly(machine, m.Point, st.Flags&unix.ST_RDONLY != 0); known {
+			readonly := 0.0
+			if ro {
+				readonly = 1
+			}
+			out = append(out, probe.Sample{Name: "node_filesystem_readonly", Help: "Filesystem read-only status", Labels: l, Value: readonly})
+		}
 	}
 	return out
 }

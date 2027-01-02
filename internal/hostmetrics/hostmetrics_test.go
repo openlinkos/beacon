@@ -145,3 +145,41 @@ backup_last_size_bytes 1024
 		t.Fatalf("textfile %q, want %q", got, want)
 	}
 }
+
+// TestReadOnlyIsTheMachines: a collector whose unit protects the system sees every filesystem read-only
+// (ProtectSystem=strict), and says what the machine's own mount table says, so that HostFilesystemReadOnly
+// does not fire on every machine with a collector.
+func TestReadOnlyIsTheMachines(t *testing.T) {
+	root := fake(t, map[string]string{
+		"self/mounts": "/dev/vda3 / ext4 ro,relatime 0 0\n/dev/sdb /data\\040disk xfs ro,noatime 0 0\n/dev/sdc /broken ext4 ro,relatime 0 0\n",
+		"1/mounts": "/dev/vda3 / ext4 rw,relatime 0 0\n/dev/sdb /data\\040disk xfs rw,noatime 0 0\n" +
+			"/dev/sdc /broken ext4 rw,relatime 0 0\n/dev/sdc /broken ext4 ro,relatime,errors=remount-ro 0 0\n",
+	})
+	machine := (&Collector{ProcRoot: root}).machineReadOnly()
+	for _, c := range []struct {
+		point     string
+		own       bool
+		ro, known bool
+	}{
+		{"/", true, false, true},           // read-only in the sandbox only
+		{"/data disk", true, false, true},  // the mount point's escapes undone
+		{"/broken", true, true, true},      // remounted after errors: the last mount on the point
+		{"/elsewhere", true, true, true},   // not in the machine's table: what the collector sees
+		{"/elsewhere", false, false, true}, //
+	} {
+		if ro, known := readOnly(machine, c.point, c.own); ro != c.ro || known != c.known {
+			t.Errorf("readOnly(%q, own %v) = %v, %v; want %v, %v", c.point, c.own, ro, known, c.ro, c.known)
+		}
+	}
+	// The machine's table may not be read (no CAP_SYS_PTRACE): read-only in the collector's eyes is not known.
+	none := (&Collector{ProcRoot: t.TempDir()}).machineReadOnly()
+	if none != nil {
+		t.Fatalf("machineReadOnly without the table = %v, want nil", none)
+	}
+	if _, known := readOnly(none, "/", true); known {
+		t.Error("read-only in a sandbox without the machine's table is taken as known")
+	}
+	if ro, known := readOnly(none, "/", false); ro || !known {
+		t.Errorf("writable without the machine's table = %v, %v; want false, true", ro, known)
+	}
+}
