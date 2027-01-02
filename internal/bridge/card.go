@@ -299,8 +299,9 @@ func (b *Bridge) handleList(g *store.Group, now time.Time) map[string]any {
 		options = append(options, [2]string{b.t("Acknowledge"), "ack"})
 	}
 	if !g.Silence.Pauses(now) {
-		options = append(options, [2]string{b.t("Silence 1 hour"), "1h"}, [2]string{b.t("Silence 4 hours"), "4h"}, [2]string{b.t("Silence 24 hours"), "24h"},
-			[2]string{b.t("Silence until resolved"), resolvedWord})
+		// Until it resolves comes first: it is what silencing an alert means, and a set time is the exception.
+		options = append(options, [2]string{b.t("Silence until resolved"), resolvedWord},
+			[2]string{b.t("Silence 1 hour"), "1h"}, [2]string{b.t("Silence 4 hours"), "4h"}, [2]string{b.t("Silence 24 hours"), "24h"})
 	}
 	if len(options) == 0 {
 		return nil

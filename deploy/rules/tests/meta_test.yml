@@ -16,7 +16,6 @@ tests:
             exp_annotations:
               summary: Watchdog - always firing while the alerting pipeline works
               description: "Beacon counts this towards its readiness and pings healthchecks.io every minute while it arrives and alerts can be delivered (a dead man's switch). If it stops arriving, the rule engine or the metrics store is down."
-              runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/Watchdog.md
 
   - name: server errors of the gateway, but not refused tokens
     interval: 1m
@@ -43,7 +42,6 @@ tests:
             exp_annotations:
               summary: "The gateway fails import requests"
               description: "The gateway answers import requests with a server error, usually because VictoriaMetrics refuses writes. Probes keep their results queued on disk meanwhile."
-              runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/GatewayErrors.md
 
   - name: a probe whose queue keeps growing
     interval: 1m
@@ -72,7 +70,6 @@ tests:
             exp_annotations:
               summary: "beacon-probe on cn-1 falls behind with its results"
               description: "More than 8 MB wait to be pushed. The agent keeps queueing instead of pushing to the gateway; at 64 MB it drops the oldest batches. Some pushes get through, or this could not be reported at all."
-              runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeQueueBacklog.md
           - exp_labels:
               host: worker-1
               severity: warning
@@ -81,4 +78,3 @@ tests:
             exp_annotations:
               summary: "beacon-probe on worker-1 falls behind with its results"
               description: "More than 8 MB wait to be pushed. The agent keeps queueing instead of pushing to the gateway; at 64 MB it drops the oldest batches. Some pushes get through, or this could not be reported at all."
-              runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeQueueBacklog.md

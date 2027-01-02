@@ -16,7 +16,6 @@ groups:
         annotations:
           summary: Watchdog - always firing while the alerting pipeline works
           description: "Beacon counts this towards its readiness and pings healthchecks.io every minute while it arrives and alerts can be delivered (a dead man's switch). If it stops arriving, the rule engine or the metrics store is down."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/Watchdog.md
 
       - alert: VMAlertRuleErrors
         expr: sum by (group) (increase(vmalert_execution_errors_total{job="vmalert"}[10m])) > 0
@@ -28,7 +27,6 @@ groups:
         annotations:
           summary: "vmalert fails to evaluate rule group {{ $labels.group }}"
           description: "Rule evaluation errors in group {{ $labels.group }}: alerts in it may not fire. See the log of vmalert."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/VMAlertRuleErrors.md
 
       - alert: VictoriaMetricsDiskLow
         expr: vm_free_disk_space_bytes{job="victoriametrics"} < 5e9
@@ -40,7 +38,6 @@ groups:
         annotations:
           summary: "VictoriaMetrics is running out of disk"
           description: "Free space on the VictoriaMetrics data volume is below 5 GB. Below its minimum it stops accepting data, and the gateway starts failing writes."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/VictoriaMetricsDiskLow.md
 
       # the gateway's own errors (5xx), mostly VictoriaMetrics refusing writes; a wrong token or an expired
       # machine (4xx) is the sender's problem and does not count
@@ -54,7 +51,6 @@ groups:
         annotations:
           summary: "The gateway fails {{ $labels.route }} requests"
           description: "The gateway answers {{ $labels.route }} requests with a server error, usually because VictoriaMetrics refuses writes. Probes keep their results queued on disk meanwhile."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/GatewayErrors.md
 
       # a probe whose pushes get through only now and then: its queue never empties (a probe that cannot push
       # at all is ProbeLocationDown; its queue is not visible from here)
@@ -68,4 +64,3 @@ groups:
         annotations:
           summary: "beacon-probe on {{ $labels.host }} falls behind with its results"
           description: "More than 8 MB wait to be pushed. The agent keeps queueing instead of pushing to the gateway; at 64 MB it drops the oldest batches. Some pushes get through, or this could not be reported at all."
-          runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeQueueBacklog.md

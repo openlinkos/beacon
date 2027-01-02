@@ -110,10 +110,10 @@ func (b *Bridge) chatButtons(g *store.Group) []ChatButton {
 	}
 	if !g.Silence.Pauses(b.now()) {
 		out = append(out,
+			ChatButton{Label: b.t("Silence until resolved"), Action: "silence", For: UntilResolved},
 			ChatButton{Label: b.t("Silence 1h"), Action: "silence", For: time.Hour},
 			ChatButton{Label: b.t("Silence 4h"), Action: "silence", For: 4 * time.Hour},
-			ChatButton{Label: b.t("Silence 24h"), Action: "silence", For: 24 * time.Hour},
-			ChatButton{Label: b.t("Silence until resolved"), Action: "silence", For: UntilResolved})
+			ChatButton{Label: b.t("Silence 24h"), Action: "silence", For: 24 * time.Hour})
 	}
 	return out
 }

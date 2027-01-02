@@ -4,6 +4,16 @@
 
 ## 0.3.0
 
+### rc.83 (2027-01-02)
+
+#### New
+
+- **Silence until resolved** comes first among the silences on a card, in a chat and in the console, where it is the default.
+
+#### Before you upgrade
+
+- The runbook pages in `deploy/runbooks/` are gone, and the shipped vmalert rules no longer name them. Rules of your own that link there need another address.
+
 ### rc.82 (2026-12-31)
 
 #### New

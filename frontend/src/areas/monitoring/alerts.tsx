@@ -1048,7 +1048,7 @@ function SilenceForm({ count = 1, current, replaces = false, onClose, onSave }: 
 }) {
   const { t, format } = useI18n()
   const called = useCalled()
-  const [duration, setDuration] = useState('1h')
+  const [duration, setDuration] = useState('resolved')
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -1080,8 +1080,8 @@ function SilenceForm({ count = 1, current, replaces = false, onClose, onSave }: 
         )}
         <Field label={t('For')} htmlFor="silence-for">
           <select id="silence-for" value={duration} onChange={e => setDuration(e.target.value)}>
+            <option value="resolved">{t('Until resolved')}</option>
             {([['30m', 30], ['1h', 60], ['2h', 120], ['4h', 240], ['8h', 480], ['24h', 1440]] as const).map(([x, minutes]) => <option key={x} value={x}>{minutes === 1440 ? t('24 hours') : format.duration(minutes * 60_000)}</option>)}
-            <option value="resolved">{t('Silence until resolved')}</option>
           </select>
         </Field>
         <Field label={t('Why')} htmlFor="silence-why" help={count > 1 ? t('It also acknowledges them, and people are not notified until it ends.') : t('It also acknowledges the alert, and people are not notified until it ends.')}>

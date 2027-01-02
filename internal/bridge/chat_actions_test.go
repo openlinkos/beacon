@@ -45,7 +45,7 @@ func chatEnv(t *testing.T) (*env, store.Group) {
 func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 	e, g := chatEnv(t)
 	ctx := context.Background()
-	if got := e.b.ChatButtons(g.ID, g.Episode); len(got) != 5 || got[0].Action != "ack" || got[3].For != 24*time.Hour || got[4].For != UntilResolved {
+	if got := e.b.ChatButtons(g.ID, g.Episode); len(got) != 5 || got[0].Action != "ack" || got[1].For != UntilResolved || got[4].For != 24*time.Hour {
 		t.Fatalf("a firing alert's buttons: %+v", got)
 	}
 	if got := e.b.ChatButtons(g.ID, "earlier"); got != nil {
