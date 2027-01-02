@@ -390,7 +390,10 @@ jq -e '.state == "ok" and (.output | contains("collector: removed"))' <<<"$resul
 on_machine sh -c '! systemctl is-active --quiet beacon-probe.service && ! test -e /etc/systemd/system/beacon-probe.service &&
   ! test -e /opt/beacon-probe && ! test -e /etc/beacon-probe && ! test -e /var/lib/beacon-probe && ! id beacon-probe >/dev/null 2>&1'
 test "$(host_tokens)" = 0
-collector | jq -e '.state == "none"' >/dev/null
+collector | jq -e '.state == "none" and .last_seen == null' >/dev/null || {
+  echo "A removed collector is still in the machines' list: $(collector)" >&2
+  exit 1
+}
 test "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "http://$host:17001/api/v1/agent")" = 401
 sleep 90
 if machine_down; then
