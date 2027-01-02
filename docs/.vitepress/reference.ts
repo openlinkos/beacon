@@ -73,7 +73,7 @@ const metricNames = (): string[] => {
 
 /** The alerts that Beacon judges itself, and those of the rules that it ships. */
 const alertNames = (): string[] => [
-  ...['internal/monitor/eval.go', 'internal/watch/watch.go'].flatMap((f) => [...read(f).matchAll(/^\tAlert\w+ *= "(\w+)"$/gm)].map((m) => m[1])),
+  ...['internal/monitor/eval.go', 'internal/watch/watch.go', 'internal/watch/machines.go', 'internal/secevents/detect.go'].flatMap((f) => [...read(f).matchAll(/^(?:\t|const )Alert\w+ *= "(\w+)"$/gm)].map((m) => m[1])),
   ...readdirSync(new URL('../../deploy/rules', import.meta.url))
     .filter((f) => f.endsWith('.yml'))
     .flatMap((f) => [...read(`deploy/rules/${f}`).matchAll(/- alert: (\w+)/g)].map((m) => m[1])),

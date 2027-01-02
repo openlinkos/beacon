@@ -3167,7 +3167,7 @@ components:
       description: "An alert rule: a Prometheus expression Beacon evaluates on the rule's interval. Each series it returns is an alert, pending until it has been returned for the rule's for, then firing"
       required: [name, expr]
       properties:
-        id: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", description: "Lower-case letters, digits and dashes; from the name when a new rule has none. The alerts' rule label"}
+        id: {type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,99}$", description: "Lower-case letters, digits, dots, underscores and dashes; from the name when a new rule has none. The alerts' rule label"}
         name: {type: string, description: "The alert's name (the alertname label), such as HostOutOfMemory. Two rules of one name, a warning and a critical, are one alert at two thresholds: the critical one mutes the warning of the same machine"}
         enabled: {type: boolean, default: true, description: "false switches the rule off: its alerts resolve"}
         expr: {type: string, description: "A PromQL or MetricsQL expression that gives an instant vector, such as node_load1 > 4. VictoriaMetrics evaluates it with the samples it has now"}
