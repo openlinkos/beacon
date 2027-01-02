@@ -26,7 +26,7 @@ An import replaces everything: anything that is not in the files is removed. `-d
 | File | Holds |
 | --- | --- |
 | `catalog/*.yaml` | [Locations](#locations), [resources](#resources), [status pages](#status-pages), [Docker hosts](#docker-hosts) |
-| `monitors/*.yaml` | [Monitors](#monitors) and the colours of tags |
+| `monitors/*.yaml` | [Monitors](#monitors), the colours of tags, and the [alert rules](alert-rules.md) people added or changed (`monitors/alert_rules.yaml`) |
 
 The API takes the same fields as JSON.
 

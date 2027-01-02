@@ -9,7 +9,33 @@ import "../.vitepress/reference/ref.css"
 
 # Metrics
 
-VictoriaMetrics keeps them. Query them there, or with a `metrics:read` token at the [address for machines](api.md#the-gateway).
+VictoriaMetrics keeps them. [Query them](#queries) through Beacon, there, or with a `metrics:read` token at the [address for machines](api.md#the-gateway).
+
+## Queries {#queries}
+
+| Way | What it is |
+| --- | --- |
+| REST | `GET /api/v1/metrics/query`, `/query_range`, `/series`, `/labels` and `/label/{name}/values`: the Prometheus API with its own parameters and answers. PromQL and MetricsQL |
+| MCP | `query_metrics` with `query`, and `start`, `end` and `step` for a range. It answers at most 200 series, 2,000 points and 48 KB, and says when it cut |
+
+Both need `metrics:read` or `status:read`. [The routes](api.md#metric-queries) are in the REST API.
+
+| Caller | Reads |
+| --- | --- |
+| With access to every machine | Every machine's series |
+| With access to some machines | Those machines' series, by the label `host` |
+| With `status:read` | Also what belongs to no machine: Beacon's own metrics and the check results of the monitors |
+| With neither a machine nor `status:read` | An empty result |
+
+VictoriaMetrics applies the narrowing to every selector of a query, so no way of writing the query reads another machine's series.
+
+An answer near now is up to 30 seconds behind, because VictoriaMetrics waits that long for samples to arrive. Alert rules are evaluated with the samples it has at that moment.
+
+| Error | Status | Meaning |
+| --- | --- | --- |
+| `metrics.bad_query` | 422 | VictoriaMetrics refuses the query. `error` has its words |
+| `metrics.too_large` | 422 | The answer is over 32 MiB |
+| `metrics.unavailable` | 502, 503, 504 | VictoriaMetrics is not set up, not reached or too slow |
 
 ## Beacon {#beacon}
 
@@ -107,7 +133,7 @@ A host enrolled with `beacon enroll host` has `job="host"` and `host`. A job tha
 
 ## The collector {#collector}
 
-beacon-probe on a machine, started with the token from `beacon enroll host NAME`. Beacon sends it the collection configuration: the collection interval (5 to 300 seconds), the collector plugins and the security events. A change is in force within a minute. Without a configuration it sends the host metrics of the first seven plugins once a minute.
+beacon-probe on a machine, which [Beacon installs](collector.md). Beacon sends it the [collection configuration](collector.md#collection): the collection interval, the collector plugins and the security events. Every series carries the machine's name as `host` and `job="host"`. The names are those of node_exporter and process-exporter, so rules and dashboards written for them apply. Without a configuration the collector sends the host metrics of the first seven plugins once a minute.
 
 | Collector plugin | Metrics |
 | --- | --- |
@@ -140,17 +166,11 @@ beacon-probe on a machine, started with the token from `beacon enroll host NAME`
 
 A command line is sent up to 512 bytes. Of a watched file only the SHA-256, the mode and the owner are sent. At most 2,000 files are watched, and 50 process starts a second are sent.
 
-The unit `beacon-probe-machine.service` runs the collector as its own account with three capabilities.
-
-| Capability | Needed for |
-| --- | --- |
-| `CAP_DAC_READ_SEARCH` | The journal, the auth log, and watched files only root reads |
-| `CAP_SYS_PTRACE` | The program of another account's process, and the process behind a listening port |
-| `CAP_NET_ADMIN` | The kernel's proc connector |
+The collector runs as its own account with [three capabilities](collector.md#capabilities).
 
 ## Alerts {#alert-rules}
 
-Beacon itself judges the monitors, the probe locations and the expiring resources. The other alerts need [vmalert](deployment.md#vmalert), which evaluates the rules in `deploy/rules/`.
+Beacon judges the alerts below whose source is Beacon, and evaluates the [alert rules](alert-rules.md), which have a table of their own for the [built-in rules](alert-rules.md#builtin). The alerts from `cdn.yml` and `meta.yml` need [vmalert](deployment.md#vmalert), which evaluates the rules in `deploy/rules/`.
 
 | Alert | Severity | From | When |
 | --- | --- | --- | --- |
@@ -161,6 +181,7 @@ Beacon itself judges the monitors, the probe locations and the expiring resource
 | `DomainExpiring` | `warning`, `critical` | Beacon | The same for a domain |
 | `ProbeLocationDown` | `warning` | Beacon | A location sent nothing for 15 minutes |
 | `ResourceExpiring` | `warning`, `critical` | Beacon | A resource expires within 30 days (`warning`) or within 7 days (`critical`) |
+| `MachineDown` | `warning` | Beacon | A machine's [collector](collector.md#state) sent nothing for three collection intervals, and at least 60 seconds |
 | `OwnerRoleGiven` | `warning` | Beacon | A person or an agent was given the role **Owner** |
 | `SignInFailures` | `warning` | Beacon | Sign-ins fail repeatedly from one address or on one account |
 | `SecretReadsUnusual` | `warning` | Beacon | An agent reads many secrets |
@@ -182,7 +203,9 @@ Beacon itself judges the monitors, the probe locations and the expiring resource
 
 ### Custom rules {#own-rules}
 
-A custom rule needs the labels `severity` (`critical`, `warning` or `info`) and `service`, and the annotation `summary`. `description` is shown too.
+Write a rule of your own as an [alert rule](alert-rules.md) in Beacon, which also [imports rule files](alert-rules.md#files). The rest of this section is for rules that vmalert evaluates.
+
+Such a rule needs the labels `severity` (`critical`, `warning` or `info`) and `service`, and the annotation `summary`. `description` is shown too.
 
 ```yaml
 groups:

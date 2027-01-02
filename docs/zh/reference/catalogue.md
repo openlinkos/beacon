@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f5ab7481
+sourceHash: sha256-457a04a0
 description: "beacon config export 写出、beacon config import 读入的 YAML 文件：拨测节点、监控项、资源、状态页和 Docker 主机。"
 pageClass: rf-page rf-fields-page
 ---
@@ -27,7 +27,7 @@ docker compose exec beacon beacon config import /tmp/import
 | 文件 | 内容 |
 | --- | --- |
 | `catalog/*.yaml` | [拨测节点](#locations)、[资源](#resources)、[状态页](#status-pages)和 [Docker 主机](#docker-hosts) |
-| `monitors/*.yaml` | [监控项](#monitors)和标签的颜色 |
+| `monitors/*.yaml` | [监控项](#monitors)、标签的颜色，以及新增和修改过的[告警规则](alert-rules.md)（`monitors/alert_rules.yaml`） |
 
 API 使用相同的字段，格式是 JSON。
 
