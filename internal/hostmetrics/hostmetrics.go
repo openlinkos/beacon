@@ -1,10 +1,19 @@
-// Package hostmetrics reads a few host metrics from /proc, with the Prometheus Node Exporter's names, so
-// that a probe machine needs no node_exporter: CPU time, memory, load, filesystems, network and disk
-// traffic, pressure, time sync, and the heartbeat files of a textfile directory. It is a small subset on
-// purpose: the agent runs on CDN machines with little memory to spare.
+// Package hostmetrics reads a machine's metrics from /proc and /sys, with the Prometheus Node Exporter's
+// names, so that a machine needs no node_exporter and the standard rules and dashboards apply unchanged.
+//
+// Without a collection configuration it reads the first, small set: CPU time, memory, load, filesystems,
+// network and disk traffic, pressure, time sync, and the heartbeat files of a textfile directory. With
+// one (Configure) it runs the collector plugins the configuration switches on (targets.Plugins): those,
+// in full, and file descriptors, vmstat, netstat, sockstat, conntrack, the kernel's process counters,
+// processes by state and by name (process-exporter's namedprocess_namegroup_*), and systemd's units.
 //
 // The parsing reads files under a root directory (/proc normally), so it is tested anywhere; the few
-// system calls (filesystem sizes, time sync, uname) are in the Linux file.
+// system calls (filesystem sizes, time sync, uname) are in the Linux file. Nothing here needs cgo or
+// a library: the systemd plugin speaks D-Bus by hand (systemd.go).
+//
+// Cardinality is bounded whatever the machine holds: at most maxDevices network devices and as many
+// disks and filesystems, targets.MaxProcesses process groups by name and topGroups more for the ones
+// that use the most, and maxFailedUnits failed units by name.
 package hostmetrics
 
 import (
@@ -15,23 +24,59 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/probe"
+	"github.com/openlinkos/beacon/internal/targets"
 )
 
-// Collector reads the metrics. ProcRoot is /proc and TextfileDir the heartbeat directory ("" for none).
+// Collector reads the metrics. ProcRoot is /proc, SysRoot /sys ("" for /sys) and TextfileDir the
+// heartbeat directory ("" for none). SystemBus is the system bus's socket for the systemd plugin (""
+// for /run/dbus/system_bus_socket).
 type Collector struct {
 	ProcRoot    string
+	SysRoot     string
 	TextfileDir string
+	SystemBus   string
 	Now         func() time.Time
+
+	mu    sync.Mutex
+	cfg   *targets.Collection // nil: the first metrics only
+	procs procState           // what the processes plugin remembers between cycles (processes.go)
+	pids  int                 // processes seen in the last cycle, a hint for the next one's slices
 }
+
+// Configure sets the collection configuration; nil goes back to the first metrics.
+func (c *Collector) Configure(cfg *targets.Collection) {
+	c.mu.Lock()
+	c.cfg = cfg
+	c.mu.Unlock()
+}
+
+// first are the plugins that run without a collection configuration, with the metrics they had then.
+var first = map[string]bool{"cpu": true, "memory": true, "filesystem": true, "disk": true, "network": true, "pressure": true, "time": true}
 
 // userHZ is the kernel's clock tick for /proc/stat (100 on every Linux the agent runs on).
 const userHZ = 100
 
+// maxDevices bounds the network devices, the disks and the filesystems reported, each.
+const maxDevices = 64
+
 func (c *Collector) read(name string) []byte {
 	b, err := os.ReadFile(filepath.Join(c.ProcRoot, name)) //nolint:gosec // under /proc
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+func (c *Collector) sys(name string) []byte {
+	root := c.SysRoot
+	if root == "" {
+		root = "/sys"
+	}
+	b, err := os.ReadFile(filepath.Join(root, name)) //nolint:gosec // under /sys
 	if err != nil {
 		return nil
 	}
@@ -53,124 +98,221 @@ func num(s string) (float64, bool) {
 	return v, err == nil
 }
 
+var labelEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+
 func label(kv ...string) string {
 	var b strings.Builder
 	for i := 0; i+1 < len(kv); i += 2 {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		v := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(kv[i+1])
-		b.WriteString(kv[i] + `="` + v + `"`)
+		b.WriteString(kv[i] + `="` + labelEscaper.Replace(strings.ToValidUTF8(kv[i+1], "\uFFFD")) + `"`)
 	}
 	return b.String()
 }
 
 var cpuModes = []string{"user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal"}
 
+// memFirst are the fields of /proc/meminfo reported without a configuration, and memMore the ones the
+// memory plugin adds with one: what node-mixin's rules and the Node Exporter Full dashboard read.
+var (
+	memFirst = map[string]bool{"MemTotal": true, "MemFree": true, "MemAvailable": true, "Buffers": true, "Cached": true, "SwapTotal": true, "SwapFree": true}
+	memMore  = map[string]bool{"SwapCached": true, "Active": true, "Inactive": true, "Dirty": true, "Writeback": true, "Shmem": true, "Slab": true,
+		"SReclaimable": true, "SUnreclaim": true, "Mapped": true, "PageTables": true, "Committed_AS": true, "CommitLimit": true}
+)
+
+// virtualDevice reports a network device that comes and goes with containers: left out with a
+// configuration, so that a machine full of containers does not write a series for each.
+func virtualDevice(dev string) bool { return strings.HasPrefix(dev, "veth") }
+
+// samples gathers one cycle's samples.
+type samples struct{ out []probe.Sample }
+
+func (s *samples) add(name, typ, help, labels string, v float64) {
+	s.out = append(s.out, probe.Sample{Name: name, Type: typ, Help: help, Labels: labels, Value: v})
+}
+
 // Collect returns every metric it can read; what it cannot read is left out.
 func (c *Collector) Collect() []probe.Sample {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	now := time.Now
 	if c.Now != nil {
 		now = c.Now
 	}
-	var out []probe.Sample
-	add := func(name, typ, help, labels string, v float64) {
-		out = append(out, probe.Sample{Name: name, Type: typ, Help: help, Labels: labels, Value: v})
+	cfg := c.cfg
+	on := func(name string) bool {
+		if cfg == nil {
+			return first[name]
+		}
+		return cfg.Plugin(name)
 	}
-	add("node_time_seconds", "gauge", "System time in seconds since the epoch", "", float64(now().UnixNano())/1e9)
+	full := cfg != nil
+	s := &samples{out: make([]probe.Sample, 0, 256)}
+	add := s.add
+	if on("time") {
+		add("node_time_seconds", "gauge", "System time in seconds since the epoch", "", float64(now().UnixNano())/1e9)
+	}
 
+	boot := 0.0
 	for _, l := range lines(c.read("stat")) {
 		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
 		switch {
 		case len(f) > 8 && strings.HasPrefix(f[0], "cpu") && f[0] != "cpu":
+			if !on("cpu") {
+				continue
+			}
 			for i, mode := range cpuModes {
 				if v, ok := num(f[i+1]); ok {
 					add("node_cpu_seconds_total", "counter", "Seconds the CPUs spent in each mode", label("cpu", f[0][3:], "mode", mode), v/userHZ)
 				}
 			}
-		case len(f) == 2 && f[0] == "btime":
-			if v, ok := num(f[1]); ok {
-				add("node_boot_time_seconds", "gauge", "Node boot time, in unixtime", "", v)
+			if full {
+				online := 1.0 // a CPU in /proc/stat is online; cpu0 often has no file to say so
+				if b := c.sys("devices/system/cpu/" + f[0] + "/online"); b != nil && strings.TrimSpace(string(b)) == "0" {
+					online = 0
+				}
+				add("node_cpu_online", "gauge", "CPUs that are online and can be scheduled", label("cpu", f[0][3:]), online)
 			}
+		case f[0] == "btime":
+			if v, ok := num(f[1]); ok {
+				boot = v
+				if on("time") {
+					add("node_boot_time_seconds", "gauge", "Node boot time, in unixtime", "", v)
+				}
+			}
+		case !full || !on("stat"):
+		case f[0] == "ctxt":
+			c.statLine(s, "node_context_switches_total", "counter", "Total number of context switches", f[1])
+		case f[0] == "processes":
+			c.statLine(s, "node_forks_total", "counter", "Total number of forks", f[1])
+		case f[0] == "procs_running":
+			c.statLine(s, "node_procs_running", "gauge", "Number of processes in runnable state", f[1])
+		case f[0] == "procs_blocked":
+			c.statLine(s, "node_procs_blocked", "gauge", "Number of processes blocked waiting for I/O to complete", f[1])
+		case f[0] == "intr":
+			c.statLine(s, "node_intr_total", "counter", "Total number of interrupts serviced", f[1])
 		}
 	}
 
-	for _, l := range lines(c.read("meminfo")) {
-		key, rest, ok := strings.Cut(l, ":")
-		f := strings.Fields(rest)
-		if !ok || len(f) == 0 {
-			continue
-		}
-		switch key {
-		case "MemTotal", "MemFree", "MemAvailable", "Buffers", "Cached", "SwapTotal", "SwapFree":
+	if on("memory") {
+		for _, l := range lines(c.read("meminfo")) {
+			key, rest, ok := strings.Cut(l, ":")
+			f := strings.Fields(rest)
+			if !ok || len(f) == 0 || !memFirst[key] && (!full || !memMore[key]) {
+				continue
+			}
 			if v, ok := num(f[0]); ok {
 				add("node_memory_"+key+"_bytes", "gauge", "Memory information field "+key+"_bytes", "", v*1024)
 			}
 		}
 	}
 
-	if f := strings.Fields(string(c.read("loadavg"))); len(f) >= 3 {
-		for i, n := range []string{"node_load1", "node_load5", "node_load15"} {
-			if v, ok := num(f[i]); ok {
-				add(n, "gauge", strings.Replace(n, "node_load", "Load average over ", 1)+" minutes", "", v)
+	if on("cpu") {
+		if f := strings.Fields(string(c.read("loadavg"))); len(f) >= 3 {
+			for i, n := range []string{"node_load1", "node_load5", "node_load15"} {
+				if v, ok := num(f[i]); ok {
+					add(n, "gauge", strings.Replace(n, "node_load", "Load average over ", 1)+" minutes", "", v)
+				}
 			}
 		}
 	}
 
-	for _, l := range lines(c.read("net/dev")) {
-		dev, rest, ok := strings.Cut(l, ":")
-		dev = strings.TrimSpace(dev)
-		f := strings.Fields(rest)
-		if !ok || len(f) < 16 || dev == "lo" {
-			continue
-		}
-		for _, x := range []struct {
-			name string
-			i    int
-		}{{"receive_bytes", 0}, {"receive_packets", 1}, {"receive_errs", 2}, {"receive_drop", 3}, {"transmit_bytes", 8}, {"transmit_packets", 9}, {"transmit_errs", 10}, {"transmit_drop", 11}} {
-			if v, ok := num(f[x.i]); ok {
-				add("node_network_"+x.name+"_total", "counter", "Network device statistic "+x.name, label("device", dev), v)
+	if on("network") {
+		devices := 0
+		for _, l := range lines(c.read("net/dev")) {
+			dev, rest, ok := strings.Cut(l, ":")
+			dev = strings.TrimSpace(dev)
+			f := strings.Fields(rest)
+			if !ok || len(f) < 16 || dev == "lo" || full && virtualDevice(dev) {
+				continue
+			}
+			if devices++; devices > maxDevices {
+				break
+			}
+			for _, x := range []struct {
+				name string
+				i    int
+			}{{"receive_bytes", 0}, {"receive_packets", 1}, {"receive_errs", 2}, {"receive_drop", 3}, {"transmit_bytes", 8}, {"transmit_packets", 9}, {"transmit_errs", 10}, {"transmit_drop", 11}} {
+				if v, ok := num(f[x.i]); ok {
+					add("node_network_"+x.name+"_total", "counter", "Network device statistic "+x.name, label("device", dev), v)
+				}
 			}
 		}
 	}
 
-	for _, l := range lines(c.read("diskstats")) {
-		f := strings.Fields(l)
-		if len(f) < 14 || !diskRe.MatchString(f[2]) {
-			continue
-		}
-		for _, x := range []struct {
-			name string
-			i    int
-			mul  float64
-		}{{"reads_completed", 3, 1}, {"read_bytes", 5, 512}, {"writes_completed", 7, 1}, {"written_bytes", 9, 512}, {"io_time_seconds", 12, 0.001}} {
-			if v, ok := num(f[x.i]); ok {
-				add("node_disk_"+x.name+"_total", "counter", "Disk statistic "+x.name, label("device", f[2]), v*x.mul)
-			}
-		}
-	}
-
-	for _, res := range []string{"cpu", "memory", "io"} {
-		for _, l := range lines(c.read("pressure/" + res)) {
+	if on("disk") {
+		disks := 0
+		for _, l := range lines(c.read("diskstats")) {
 			f := strings.Fields(l)
-			if len(f) < 5 || !strings.HasPrefix(f[4], "total=") {
+			if len(f) < 14 || !diskRe.MatchString(f[2]) {
 				continue
 			}
-			v, ok := num(strings.TrimPrefix(f[4], "total="))
-			if !ok {
-				continue
+			if disks++; disks > maxDevices {
+				break
 			}
-			name := map[string]string{"cpu": "node_pressure_cpu_waiting_seconds_total", "memory": "node_pressure_memory_waiting_seconds_total", "io": "node_pressure_io_waiting_seconds_total"}[res]
-			if f[0] == "full" {
-				name = strings.Replace(name, "waiting", "stalled", 1)
+			for _, x := range diskFields {
+				if x.more && !full {
+					continue
+				}
+				if v, ok := num(f[x.i]); ok {
+					add("node_disk_"+x.name, x.typ, "Disk statistic "+x.name, label("device", f[2]), v*x.mul)
+				}
 			}
-			add(name, "counter", "Pressure stall time ("+res+", "+f[0]+")", "", v/1e6)
 		}
 	}
 
-	out = append(out, c.filesystems()...)
-	out = append(out, c.system()...)
-	return out
+	if on("pressure") {
+		for _, res := range []string{"cpu", "memory", "io"} {
+			for _, l := range lines(c.read("pressure/" + res)) {
+				f := strings.Fields(l)
+				if len(f) < 5 || !strings.HasPrefix(f[4], "total=") {
+					continue
+				}
+				v, ok := num(strings.TrimPrefix(f[4], "total="))
+				if !ok {
+					continue
+				}
+				name := map[string]string{"cpu": "node_pressure_cpu_waiting_seconds_total", "memory": "node_pressure_memory_waiting_seconds_total", "io": "node_pressure_io_waiting_seconds_total"}[res]
+				if f[0] == "full" {
+					name = strings.Replace(name, "waiting", "stalled", 1)
+				}
+				add(name, "counter", "Pressure stall time ("+res+", "+f[0]+")", "", v/1e6)
+			}
+		}
+	}
+
+	if on("filesystem") {
+		s.out = append(s.out, c.filesystems(full)...)
+	}
+	s.out = append(s.out, c.system(on("time"))...)
+	if full {
+		c.more(s, on, boot)
+	}
+	return s.out
+}
+
+func (c *Collector) statLine(s *samples, name, typ, help, value string) {
+	if v, ok := num(value); ok {
+		s.add(name, typ, help, "", v)
+	}
+}
+
+// diskFields are the columns of /proc/diskstats reported; more marks the ones a configuration adds.
+var diskFields = []struct {
+	name, typ string
+	i         int
+	mul       float64
+	more      bool
+}{
+	{"reads_completed_total", "counter", 3, 1, false}, {"read_bytes_total", "counter", 5, 512, false},
+	{"writes_completed_total", "counter", 7, 1, false}, {"written_bytes_total", "counter", 9, 512, false},
+	{"io_time_seconds_total", "counter", 12, 0.001, false},
+	{"read_time_seconds_total", "counter", 6, 0.001, true}, {"write_time_seconds_total", "counter", 10, 0.001, true},
+	{"io_now", "gauge", 11, 1, true}, {"io_time_weighted_seconds_total", "counter", 13, 0.001, true},
 }
 
 // diskRe matches whole disks, not partitions or virtual devices.
