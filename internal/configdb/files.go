@@ -19,13 +19,15 @@ import (
 	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/probe"
+	"github.com/openlinkos/beacon/internal/rules"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 )
 
 // Files is a configuration as files, by their path in an import or export directory, with forward
 // slashes: catalog/*.yaml (probe locations, resources, status pages and Docker hosts, which may be split
-// over several files) and monitors/*.yaml (monitors and tags, under the keys monitors and tags). An
+// over several files) and monitors/*.yaml (monitors, tags and alert rules, under the keys monitors, tags
+// and alert_rules; of the alert rules only those stored: the built-in ones nobody changed are in no file). An
 // import also reads the layout from before monitors, targets/*.yaml (target sets), targets/modules.yml
 // (the module file) and heartbeats in the catalogue, and turns it into monitors (monitor.FromLegacy).
 type Files map[string]string
@@ -35,6 +37,9 @@ const ModulesFile = "targets/modules.yml"
 
 // MonitorsFile is where an export writes the monitors and tags.
 const MonitorsFile = "monitors/monitors.yaml"
+
+// RulesFile is where an export writes the stored alert rules.
+const RulesFile = "monitors/alert_rules.yaml"
 
 var fileDirs = []string{"catalog", "monitors", "targets"}
 
@@ -58,6 +63,7 @@ func badPath(p string) error {
 type monitorFile struct {
 	Monitors []monitor.Monitor `yaml:"monitors,omitempty"`
 	Tags     []monitor.TagDef  `yaml:"tags,omitempty"`
+	Rules    []rules.Rule      `yaml:"alert_rules,omitempty"`
 }
 
 // entries checks the files, turns what they hold from before monitors into monitors, and returns what
@@ -97,6 +103,7 @@ func (f Files) entries() (map[string][]byte, error) {
 			}
 			mf.Monitors = append(mf.Monitors, part.Monitors...)
 			mf.Tags = append(mf.Tags, part.Tags...)
+			mf.Rules = append(mf.Rules, part.Rules...)
 		}
 	}
 	c, err := catalog.Parse(cat)
@@ -160,6 +167,17 @@ func (f Files) entries() (map[string][]byte, error) {
 	for _, t := range mf.Tags {
 		put(entryKey(KindTag, t.Name), t)
 	}
+	for _, r := range mf.Rules {
+		r.Normalize()
+		r.Builtin = ""
+		if _, dup := out[entryKey(KindRule, r.ID)]; dup {
+			return nil, fmt.Errorf("%w: alert rule %s is listed twice", ErrInvalid, r.ID)
+		}
+		if err := checkKey(KindRule, r.ID); err != nil {
+			return nil, err
+		}
+		put(entryKey(KindRule, r.ID), r)
+	}
 	return out, nil
 }
 
@@ -208,6 +226,9 @@ func (s *Service) Export() (Files, int64, error) {
 	}
 	if len(st.Monitors) > 0 || len(st.Tags) > 0 {
 		errs = append(errs, write(MonitorsFile, monitorFile{Monitors: st.Monitors, Tags: st.Tags}))
+	}
+	if len(st.storedRules) > 0 {
+		errs = append(errs, write(RulesFile, monitorFile{Rules: st.storedRules}))
 	}
 	return f, st.Version, errors.Join(errs...)
 }

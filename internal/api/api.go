@@ -25,11 +25,13 @@ import (
 	"github.com/openlinkos/beacon/internal/kube"
 	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/monitors"
+	"github.com/openlinkos/beacon/internal/rules"
 	"github.com/openlinkos/beacon/internal/secevents"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
+	"github.com/openlinkos/beacon/internal/vm"
 )
 
 // openAPI is the API description served at /api/v1/openapi.yaml.
@@ -57,6 +59,8 @@ type Server struct {
 	Kube            *kube.Service      // Kubernetes clusters (kubernetes.go); nil: the proxy is off
 	Feishu          *feishu.Registrar  // where the Feishu app is created (feishu_app.go); nil: at Feishu and Lark
 	Security        *secevents.Service // machines' security events (security_events.go); nil: none
+	Rules           *rules.Evaluator   // how each alert rule stands (alert_rules.go); nil: nothing evaluates them here
+	Metrics         func() *vm.Client  // the metrics store now, which a saved setting replaces (metrics.go); nil: none
 
 	deviceCodes deviceCodes  // browser extensions' approvals waiting for their exchange (devices.go)
 	shown       shownTargets // what people were shown of what input requests change (inputs_held.go)
@@ -88,6 +92,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	})
 	s.registerConfig(mux)
 	s.registerMonitors(mux)
+	s.registerAlertRules(mux) // alert_rules.go
+	s.registerMetrics(mux)    // metrics.go
 	s.registerChannels(mux)
 	s.registerSettings(mux)
 	s.registerMail(mux) // mail.go: the test email, people's addresses

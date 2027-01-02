@@ -56,6 +56,9 @@ it again.
 
 Monitors: list_monitors, get_monitor, save_monitor, delete_monitor; schedule_maintenance plans work and ends it.
 
+Metrics: query_metrics evaluates a Prometheus query over your machines' metrics and the monitors'. Alert rules over
+them are on the REST API, under /alert-rules.
+
 Machines: list_machines (with an ssh_config block for your own ssh, scp and rsync), run_command, read_file,
 write_file, edit_file and search_files; save_machine adds one.
 
@@ -360,6 +363,7 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	}
 	if o.api != nil {
 		addSetupTool(s, o.api)
+		addMetricsTool(s, o.api)
 		addAPITools(s, o.api)
 	}
 	addPrompts(s)

@@ -545,6 +545,9 @@ func serve(args []string, stderr io.Writer) int {
 	evaluator.Metrics(m)
 	var vmWrite atomic.Pointer[vm.Client] // where recordJudged writes, as the settings say
 	vmWrite.Store(vmStatus)
+	var vmRead metricsStore // what the alert rules and the metric queries read (alert_rules.go)
+	vmRead.set(vmQuery, vmStatus)
+	ruleEvaluator := newRuleEvaluator(cdb, st, rt, vmRead.quick.Load, log)
 
 	pageKey, err := st.Secret("pages")
 	if err != nil {
@@ -739,6 +742,8 @@ func serve(args []string, stderr io.Writer) int {
 		Vault:           vlt,
 		VaultConfigured: !boot.HAEnabled,
 		Security:        secEvents,
+		Rules:           ruleEvaluator,
+		Metrics:         vmRead.patient.Load,
 	}
 	if vlt != nil { // what Beacon gives to a command on a machine is masked in what the machine reports of it
 		vlt.OnLend(secEvents.Lent)
@@ -886,6 +891,7 @@ func serve(args []string, stderr io.Writer) int {
 			pagesOut.UpdateSettings(next.PublicURL, next.Location, nil)
 		}
 		vmWrite.Store(nvmStatus)
+		vmRead.set(nvmQuery, nvmStatus)
 		if vlt != nil {
 			if nbot != nil {
 				vlt.UpdateSettings(next.Credentials.AllowedHosts, next.Credentials.ExposedPasswordCheck, nextLang, nbot)
@@ -1041,6 +1047,7 @@ func serve(args []string, stderr io.Writer) int {
 	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { watcher.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { secEvents.Run(lctx, securityEventsEvery) })
+	single(ruleEvaluator.Run) // the alert rules, each on its own interval
 	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
 	single(notifyChannels.Run)
 	single(br.RunCallbacks) // what is recorded, to the agents that supervise
