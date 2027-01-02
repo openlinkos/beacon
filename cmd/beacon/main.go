@@ -1131,10 +1131,9 @@ func serve(args []string, stderr io.Writer) int {
 		Screenshots:    screenshotSink(cdb, st),
 		ExerciseTarget: cfg.Gateway.ExerciseTarget,
 	}
-	// SECURITY EVENTS: gateway.Deps gets Events for POST /api/v1/events, with the machine from the token. Then:
-	//	gdeps.Events = secEvents.Receive
-	// and what takes a host token's push calls secEvents.Seen(machine, time) too, so that a machine's first
-	// day with a collector begins with its first push and not with its first event.
+	// Security events from machines' collectors. TODO(merge): a host token's push also tells secEvents.Seen,
+	// once the gateway says when a machine pushed.
+	gdeps.Events = secEvents.Receive
 	if lease != nil {
 		gdeps.Leader = lease.Leader
 	}
