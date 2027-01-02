@@ -30,6 +30,7 @@ var wrappers = map[string]int{
 	"bridge.msg": 0, // the words for Beacon's own alerts, with {placeholders}
 	"web.t":      0, // (*Server).t, the pages
 	"api.fact":   1, // (*InputTarget).fact, what an input request changes
+	"rules.msg":  0, // the words of the built-in alert rules: templates with {{ actions }}, not format strings
 }
 
 // formats collects the literal format strings passed to this package and to the wrappers, with the
@@ -224,6 +225,15 @@ func placeholders(s string) string {
 	return strings.Join(slices.Compact(out), ",")
 }
 
+// actions are the {{ actions }} of a rule's template, sorted.
+func actions(s string) string {
+	out := templateAction.FindAllString(s, -1)
+	slices.Sort(out)
+	return strings.Join(out, " ")
+}
+
+var templateAction = regexp.MustCompile(`\{\{.*?\}\}`)
+
 func TestCatalogue(t *testing.T) {
 	inGo := formats(t)
 	inConsole := frontendTexts(t)
@@ -245,6 +255,12 @@ func TestCatalogue(t *testing.T) {
 			t.Errorf("%q: the translation has other placeholders: {%s}, want {%s}", f, placeholders(tr), placeholders(f))
 		}
 		if _, ok := inGo[f]; !ok {
+			continue
+		}
+		if strings.Contains(f, "{{") { // a rule's template: the same actions, each as it is written
+			if want, got := actions(f), actions(tr); want != got {
+				t.Errorf("%q: the translation has other actions: %s, want %s", f, got, want)
+			}
 			continue
 		}
 		ve, err1 := verbs(f)
@@ -289,6 +305,8 @@ var hanExempt = []string{
 	"internal/i18n/zh_refusals.go",
 	"internal/i18n/zh_collectors.go",
 	"internal/i18n/zh_alerting.go",
+	"internal/i18n/zh_security_console.go",
+	"internal/i18n/zh_builtin_rules.go",
 	"internal/i18n/i18n_test.go", // tests the translations
 	// the browser extension's Chinese, in the WebExtension locale file the browser reads, and its build
 	"contrib/browser-extension/_locales/zh_CN/messages.json",

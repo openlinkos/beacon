@@ -27,6 +27,7 @@ import type { HealingCall } from './alert-job'
 import type { Checked } from './checked'
 import { NotifyRecords } from './alert-notices'
 import { ExpiryModal } from './expiry'
+import { EventsOf } from './security-events'
 import { afterDoubleClick, locationName, reasonText, RowName, Screenshots, SeverityPill, severityWords, useChecked, useCheckedToast, useLocations } from './shared'
 import type { Facts, MonitorItem, MonitorList, Screenshot } from './shared'
 import { Silences, useStandingSilences } from './silences'
@@ -614,6 +615,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
               })}
               {machines.length > 0 && <div><dt>{t('Machine')}</dt><dd className="mon-names"><MachineLinks names={machines} /></dd></div>}
               {service && <div><dt>{mon.data ? t('Monitor') : t('Service')}</dt><dd>{service}</dd></div>}
+              <EventsOf alert={a.labels.alertname} machine={a.labels.machine} />
               {a.ack && (
                 <div>
                   <dt>{t('Acknowledged')}</dt>
