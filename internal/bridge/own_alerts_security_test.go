@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -59,14 +60,14 @@ func TestSecurityEventAlertsAreKnown(t *testing.T) {
 	send("web-1", targets.Event{Kind: "file", Change: "modified", Path: "/root/.ssh/authorized_keys"})
 
 	want := map[string][]string{ // what each says to do, in English
-		"UnexpectedLogin critical ":            {"deploy", "192.0.2.50", "security.trusted_sources"},
-		"UnexpectedLogin critical gateway":     {"root", "10.0.0.1", "gateway", "security.trusted_sources"},
+		"UnexpectedLogin critical ":            {"deploy", "192.0.2.50", "trusted sources"},
+		"UnexpectedLogin critical gateway":     {"root", "10.0.0.1", "gateway", "trusted sources"},
 		"UnexpectedLogin critical failures":    {"root", "198.51.100.9", "10"},
 		"LoginBruteForce info ":                {"192.0.2.66"},
-		"SuspiciousProcess critical tmp":       {"/tmp/.x/miner", "www-data", "security.ignore_processes"},
-		"SuspiciousProcess critical deleted":   {"/usr/bin/x", "root", "deleted", "security.ignore_processes"},
-		"SuspiciousProcess critical shell":     {"nginx", "/bin/dash", "www-data", "security.ignore_processes"},
-		"ListeningPortOpened warning ":         {"nc", "tcp/4444", "security.allowed_ports"},
+		"SuspiciousProcess critical tmp":       {"/tmp/.x/miner", "www-data", "ignore the process"},
+		"SuspiciousProcess critical deleted":   {"/usr/bin/x", "root", "deleted", "ignore the process"},
+		"SuspiciousProcess critical shell":     {"nginx", "/bin/dash", "www-data", "ignore the process"},
+		"ListeningPortOpened warning ":         {"nc", "tcp/4444", "allow the port"},
 		"WatchedFileChanged warning modified":  {"/etc/crontab"},
 		"WatchedFileChanged warning created":   {"/etc/cron.d/x", "created"},
 		"WatchedFileChanged warning deleted":   {"/etc/cron.d/y", "deleted"},
@@ -95,6 +96,9 @@ func TestSecurityEventAlertsAreKnown(t *testing.T) {
 					t.Errorf("%s in %s: %q does not say %q", name, l, todo, word)
 				}
 			}
+			if keyRe.MatchString(todo) || strings.ContainsAny(todo, ";\uff1b") || len([]rune(todo)) > 140 {
+				t.Errorf("%s in %s: a settings key, a semicolon or too long: %q", name, l, todo)
+			}
 			if l == i18n.ZH && (titles[0] == a.Annotations["summary"] || !strings.ContainsFunc(todo, func(r rune) bool { return r > 0x2e80 })) {
 				t.Errorf("%s is not said in Chinese: %q %q", name, titles[0], todo)
 			}
@@ -116,6 +120,9 @@ func TestSecurityEventAlertsAreKnown(t *testing.T) {
 	}
 }
 
+// keyRe finds a settings key, such as security.trusted_sources, in what people read.
+var keyRe = regexp.MustCompile(`\b[a-z]+\.[a-z]+_[a-z_]+\b`)
+
 // What a machine reported reaches the reader as the machine's words, inside Beacon's sentence and cleaned.
 func TestSecurityEventAlertCarriesData(t *testing.T) {
 	e := newEnv(t)
@@ -126,7 +133,7 @@ func TestSecurityEventAlertCarriesData(t *testing.T) {
 	if err != nil || v.Title != zh("Unexpected login on {machine}", "machine", "web-1") {
 		t.Fatalf("title = %q, %v", v.Title, err)
 	}
-	if !strings.Contains(v.Description, "192.0.2.50") || !strings.Contains(v.Description, "security.trusted_sources") || strings.ContainsAny(v.Description, "\x1b\u202e") {
+	if !strings.Contains(v.Description, "192.0.2.50") || !strings.Contains(v.Description, "\u53ef\u4fe1\u6765\u6e90") || strings.ContainsAny(v.Description, "\x1b\u202e") {
 		t.Errorf("description = %q", v.Description)
 	}
 }

@@ -126,7 +126,7 @@ export function SecurityEventTable({ machine: of, exceptions: given }: { machine
       <Counts label={t('Kind')} value={kind} onChange={k => setFilter({ kind: k || null })} items={items} />
       {(dropped > 0 || twice > 0) && (
         <p className="event-left">
-          {[dropped > 0 && t('{count} events over the limit not kept', { count: format.number(dropped) }), twice > 0 && t('{count} events sent twice', { count: format.number(twice) })].filter(Boolean).join(' · ')}
+          {[dropped > 0 && t('{count} events not kept', { count: format.number(dropped) }), twice > 0 && t('{count} events sent twice', { count: format.number(twice) })].filter(Boolean).join(' · ')}
         </p>
       )}
       <DataTable label={t('Security events')} rows={list.data?.events} loading={list.loading} error={list.error && errorText(list.error)} columns={columns.map(c => ({ ...c, sortable: false }))}

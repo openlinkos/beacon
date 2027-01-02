@@ -295,6 +295,9 @@ func (b *Bridge) ownWords(l i18n.Lang, g *store.Group, a store.Alert) (title, to
 		title, todo = b.wordsOf(l, s.alert, ownFacts{summary: s.text, values: with(labels, "", "", values), annotations: annotations, over: !g.Firing()})
 		return title, todo, true
 	}
+	if title, todo, ok := noDataWords(l, labels, annotations); ok { // a rule without data
+		return title, cmp.Or(todo, annotations["description"]), true
+	}
 	if title, todo, ok := builtinWords(l, labels, annotations); ok { // a built-in alert rule's, in its own words
 		return title, cmp.Or(todo, annotations["description"]), true
 	}

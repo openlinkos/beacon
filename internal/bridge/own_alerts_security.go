@@ -9,19 +9,21 @@ import (
 
 // The alerts Beacon raises from machines' security events (package secevents), in words. What they say
 // beside the machine's name is what the machine reported (a user, an address, a program, a path): cleaned
-// and cut there, it is put into Beacon's sentence as it is and never read as anything else. Each says which
-// setting takes the exception, by the name it has in the settings and the API.
+// and cut there, it is put into Beacon's sentence as it is and never read as anything else. Each says where
+// a person takes the exception, in the console's words: the exceptions of the security events' page, or SSH
+// access for Beacon's own addresses. The settings' keys are in the reference, and in what the detection
+// itself wrote (the alert's description annotation, which agents read).
 
 func init() {
 	ownAlerts[secevents.AlertLogin] = ownAlert{
 		summaries: []string{"Unexpected login on {machine}"}, service: "{machine}",
 		words: func(_ *Bridge, l i18n.Lang, f ownFacts) (string, string) {
-			todo := msg("{user} signed in from {source}. If the address is yours, add it to security.trusted_sources.")
+			todo := msg("{user} signed in from {source}. If the address is yours, add it to the trusted sources in Security events.")
 			switch f.annotations["hint"] {
 			case "gateway":
-				todo = msg("{user} signed in from {source}. If that is the gateway, add it to security.trusted_sources.")
+				todo = msg("{user} signed in from {source}. If that is the gateway, add it to the trusted sources in Security events.")
 			case "unknown":
-				todo = msg("{user} signed in from {source}. If that is Beacon, set ssh.source_addresses.")
+				todo = msg("{user} signed in from {source}. If that is Beacon, enter it under Addresses machines see in SSH access.")
 			case "failures":
 				todo = msg("{user} signed in from {source} after {failures} failed logins from there. Check that it was expected.")
 			}
@@ -38,21 +40,22 @@ func init() {
 	ownAlerts[secevents.AlertProcess] = ownAlert{
 		summaries: []string{"Suspicious process on {machine}"}, service: "{machine}",
 		words: func(_ *Bridge, l i18n.Lang, f ownFacts) (string, string) {
-			todo := msg("{process} started from a temporary directory as {user}. If expected, add it to security.ignore_processes.")
+			todo := msg("{process} started from a temporary directory as {user}. If expected, ignore the process in Security events.")
 			switch f.annotations["why"] {
 			case "deleted":
-				todo = msg("{process} runs as {user} from a deleted executable. If expected, add it to security.ignore_processes.")
+				todo = msg("{process} runs as {user} from a deleted executable. If expected, ignore the process in Security events.")
 			case "shell":
-				todo = msg("{parent} started the shell {process} as {user}. If expected, add it to security.ignore_processes.")
+				todo = msg("{parent} started the shell {process} as {user}. If expected, ignore the process in Security events.")
 			}
 			return say(l, msg("Suspicious process on {machine}"), f.values), say(l, todo, reported(f, "process", "user", "parent"))
 		},
 	}
 	ownAlerts[secevents.AlertPort] = ownAlert{
-		summaries: []string{"New listening port on {machine}"}, service: "{machine}",
+		// the second is what the alert was called before: one that began then keeps its summary
+		summaries: []string{"Listening port opened on {machine}", "New listening port on {machine}"}, service: "{machine}",
 		words: func(_ *Bridge, l i18n.Lang, f ownFacts) (string, string) {
-			return say(l, msg("New listening port on {machine}"), f.values),
-				say(l, msg("{process} listens on {port}. If expected, add it to security.allowed_ports."), reported(f, "process", "port"))
+			return say(l, msg("Listening port opened on {machine}"), f.values),
+				say(l, msg("{process} listens on {port}. If expected, allow the port in Security events."), reported(f, "process", "port"))
 		},
 	}
 	ownAlerts[secevents.AlertFile] = ownAlert{

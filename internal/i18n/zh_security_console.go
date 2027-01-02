@@ -3,11 +3,11 @@ package i18n
 // zhSecurityConsole holds the Chinese of the console's security events: the list, an event's fields and the
 // exceptions of the detections. The detections' names are the trade's (Aliyun, Tencent, Elkeid, Wazuh).
 var zhSecurityConsole = map[string]string{
-	"Security events":                        "安全事件",
-	"Event":                                  "事件",
-	"No events in this time":                 "这段时间没有事件",
-	"{count} events over the limit not kept": "{count} 条事件超出限额未保存",
-	"{count} events sent twice":              "{count} 条事件重复上报",
+	"Security events":           "安全事件",
+	"Event":                     "事件",
+	"No events in this time":    "这段时间没有事件",
+	"{count} events not kept":   "{count} 条事件未保存",
+	"{count} events sent twice": "{count} 条事件重复上报",
 
 	// the kinds of event
 	"Machine login":  "登录",
