@@ -25,6 +25,7 @@ import (
 	"github.com/openlinkos/beacon/internal/kube"
 	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/monitors"
+	"github.com/openlinkos/beacon/internal/secevents"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
@@ -48,13 +49,14 @@ type Server struct {
 	Settings        *config.Manager
 	Status          *status.Service // the public status pages (status.go); nil: none
 	Vault           *vault.Service
-	VaultConfigured bool              // configured but temporarily unavailable when Vault is nil
-	Monitors        *monitors.Service // the monitors (monitors.go); nil: none
-	Channels        *channels.Service // the notification channels (channels.go); nil: none
-	Mail            *mail.Service     // the system mailer (mail.go); nil: none
-	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
-	Kube            *kube.Service     // Kubernetes clusters (kubernetes.go); nil: the proxy is off
-	Feishu          *feishu.Registrar // where the Feishu app is created (feishu_app.go); nil: at Feishu and Lark
+	VaultConfigured bool               // configured but temporarily unavailable when Vault is nil
+	Monitors        *monitors.Service  // the monitors (monitors.go); nil: none
+	Channels        *channels.Service  // the notification channels (channels.go); nil: none
+	Mail            *mail.Service      // the system mailer (mail.go); nil: none
+	Console         Console            // the console's signed-in sessions (session.go); nil: bearer credentials only
+	Kube            *kube.Service      // Kubernetes clusters (kubernetes.go); nil: the proxy is off
+	Feishu          *feishu.Registrar  // where the Feishu app is created (feishu_app.go); nil: at Feishu and Lark
+	Security        *secevents.Service // machines' security events (security_events.go); nil: none
 
 	deviceCodes deviceCodes  // browser extensions' approvals waiting for their exchange (devices.go)
 	shown       shownTargets // what people were shown of what input requests change (inputs_held.go)
@@ -131,6 +133,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.registerHealing(mux)
 	s.registerInputs(mux) // inputs.go: values a person fills in for a call an agent prepared
 	s.registerAccessRequests(mux)
+	s.registerSecurityEvents(mux) // security_events.go: what machines' collectors report of logins, processes, ports and files
 }
 
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.

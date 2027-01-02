@@ -53,6 +53,9 @@ func TestReferenceDefaults(t *testing.T) {
 			if l, ok := v.([]any); ok {
 				is = strings.ReplaceAll(fmt.Sprint(l), " ", ", ")
 			}
+			if m, ok := v.(map[string]any); ok && len(m) == 0 {
+				is = "{}"
+			}
 			if d, err := time.ParseDuration(is); err == nil {
 				if s, err := time.ParseDuration(code); err == nil && s == d {
 					continue

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-83f13ae5
+sourceHash: sha256-57379311
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -50,6 +50,7 @@ import "../../.vitepress/reference/ref.css"
 | `beacon_ssh_sessions_total` | `kind`、`via` | 会话数 |
 | `beacon_ssh_connections_refused_total` | `reason` | 被拒绝的 SSH 连接：`blocked`（多次登录失败）、`busy`（同时进行的登录太多） |
 | `beacon_audit_write_failures_total` |  | 未能写入的操作日志 |
+| `beacon_security_events_dropped_total` | `why` | 未存入的机器[安全事件](security-events.md#budget)：机器超出限额时为事件类型，另有 `invalid`、`old` |
 | `beacon_gateway_requests_total` | `route`、`code` | [机器上报地址](api.md#the-gateway)收到的请求 |
 | `beacon_gateway_last_write_timestamp_seconds` | `subject` | 拨测节点或主机最近上报的时间 |
 | `beacon_gateway_samples_dropped_total` | `subject`、`reason` | 丢弃的样本：`syntax`、`name_label`（用 `__name__` 命名）、`labels`（标签重复）、`too_many_labels`（超过 64 个）、`heartbeat`（属于其他机器）、`reserved`（规则引擎的名称） |
@@ -118,6 +119,11 @@ import "../../.vitepress/reference/ref.css"
 | `SignInFailures` | `warning` | Beacon | 同一地址或同一账号登录连续失败 |
 | `SecretReadsUnusual` | `warning` | Beacon | 某个 Agent 大量读取密码 |
 | `SecretReflected` | `warning` | Beacon | 在请求里使用密钥时，服务在响应中返回了密钥 |
+| `UnexpectedLogin` | `critical` | Beacon | 登录机器的来源既不是 Beacon 也不是可信来源，见[安全事件](security-events.md#alerts) |
+| `LoginBruteForce` | `warning` | Beacon | 一台机器 5 分钟内登录失败 10 次 |
+| `SuspiciousProcess` | `critical` | Beacon | 进程从临时目录或已删除的可执行文件运行，或服务进程启动了 Shell |
+| `ListeningPortOpened` | `warning` | Beacon | 机器上出现新的监听端口 |
+| `WatchedFileChanged` | `warning`、`critical` | Beacon | 受监控的文件有变更；决定登录和 root 权限的文件为 `critical` |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | 节点正常，但不在 DNS 轮询里 |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | 备用节点在轮询里 |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | 轮询里有不属于任何拨测节点的地址 |

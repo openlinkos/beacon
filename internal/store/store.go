@@ -319,18 +319,19 @@ type Store struct {
 	retired map[string]time.Time // hashes of revoked and replaced secrets, until when (retired.go)
 	recheck func() bool          // read a cached token again before accepting it (recheck.go)
 
-	auditFailed   atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
-	twoFactor     atomic.Pointer[twoFactorKey]            // twofactor.go
-	machineLogins atomic.Pointer[machineLoginKey]         // machine_logins.go
-	inputKey      atomic.Pointer[cipher.AEAD]             // inputs.go
-	holdMu        sync.Mutex
-	holds         map[string]int              // what may not move now, by how often it is held (holds.go)
-	signIns       *events.Log                 // signins.go
-	ceremonies    atomic.Int64                // when ended WebAuthn ceremonies were last cleared (webauthn.go)
-	keptMu        sync.Mutex                  // one write at a time of an alert's records (kept.go)
-	kept          atomic.Pointer[keptChanges] // what the database refused of them
-	pruned        atomic.Bool                 // the database's log holds what a retention run deleted (Forget)
-	keepers       []NameKeeper                // who else keeps records under names (names.go)
+	auditFailed    atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
+	twoFactor      atomic.Pointer[twoFactorKey]            // twofactor.go
+	machineLogins  atomic.Pointer[machineLoginKey]         // machine_logins.go
+	inputKey       atomic.Pointer[cipher.AEAD]             // inputs.go
+	holdMu         sync.Mutex
+	holds          map[string]int              // what may not move now, by how often it is held (holds.go)
+	signIns        *events.Log                 // signins.go
+	securityEvents *events.Log                 // security_events.go
+	ceremonies     atomic.Int64                // when ended WebAuthn ceremonies were last cleared (webauthn.go)
+	keptMu         sync.Mutex                  // one write at a time of an alert's records (kept.go)
+	kept           atomic.Pointer[keptChanges] // what the database refused of them
+	pruned         atomic.Bool                 // the database's log holds what a retention run deleted (Forget)
+	keepers        []NameKeeper                // who else keeps records under names (names.go)
 }
 
 // Options is how the database is opened: SQLite at Path, or PostgreSQL at DSN.
@@ -451,6 +452,10 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		return nil, nil, err
 	}
 	s.audit, s.uses, s.signIns = audit, uses, signIns
+	if s.securityEvents, err = events.Open(db.Handle(), write, "security_events", lo); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
 	return s, db, nil
 }
 
@@ -514,12 +519,13 @@ func (s *Store) SetClock(now func() time.Time) {
 	s.cmds.SetClock(now)
 	s.moves.SetClock(now)
 	s.signIns.SetClock(now)
+	s.securityEvents.SetClock(now)
 }
 
 // SetCheckpointInterval sets how often each log's chain is signed, from the next record on; 24h when d is
 // not above 0.
 func (s *Store) SetCheckpointInterval(d time.Duration) {
-	for _, l := range []*events.Log{s.audit, s.uses, s.cmds, s.moves, s.signIns} {
+	for _, l := range []*events.Log{s.audit, s.uses, s.cmds, s.moves, s.signIns, s.securityEvents} {
 		l.SetCheckpointInterval(d)
 	}
 }
@@ -574,6 +580,7 @@ func (s *Store) SetWriteGuard(fn func(context.Context, *sql.Tx) error) {
 	s.cmds.SetGuard(fn)
 	s.moves.SetGuard(fn)
 	s.signIns.SetGuard(fn)
+	s.securityEvents.SetGuard(fn)
 }
 
 // ---- Groups

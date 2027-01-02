@@ -208,17 +208,19 @@ func (b *Bridge) endRaised(who Actor, labels map[string]string, now time.Time) (
 	return last, b.d.Store.ChangeRaisedAlerts(nil, 0, drop, now, entries...)
 }
 
-// endOwn ends Beacon's own alerts of a name about accounts or records that have these labels, for whoever
-// administers. Only those that a group has: people have been told of them.
+// endOwn ends Beacon's own alerts of a name about accounts, records or a machine's security events that have
+// these labels, for whoever administers; a machine named selects that machine's. Only those that a group has:
+// people have been told of them.
 func (b *Bridge) endOwn(who Actor, in RaiseInput) (Raised, error) {
-	if p, ok := b.caller(who); !ok || !p.Administers() || b.d.EndOwn == nil || in.Machine != "" {
+	if p, ok := b.caller(who); !ok || !p.Administers() || b.d.EndOwn == nil {
 		return Raised{}, ErrNotRaised
 	}
 	now := b.now().UTC()
 	var out Raised
 	for _, g := range b.d.Store.Groups() {
 		for _, a := range g.Alerts {
-			if a.Status != "firing" || !g.Firing() || sent(&g, a) || a.Labels["alertname"] != in.Name || !hasLabels(a.Labels, in.Labels) {
+			if a.Status != "firing" || !g.Firing() || sent(&g, a) || a.Labels["alertname"] != in.Name || !hasLabels(a.Labels, in.Labels) ||
+				in.Machine != "" && a.Labels["machine"] != in.Machine {
 				continue
 			}
 			ended, err := b.d.EndOwn(a.Labels)

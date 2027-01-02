@@ -95,6 +95,12 @@ func auditCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = st.Close() }()
 	audit, signIns := verifyAuditChain(st, *from, stdout), verifySignInChain(st, stdout)
+	if res, err := st.VerifySecurityEvents(); err != nil {
+		fmt.Fprintf(stdout, "security events chain broken at %d: %v\n", res.BrokenAt, err)
+		return 1
+	} else if res.Events > 0 {
+		fmt.Fprintf(stdout, "security events chain OK: %d records\n", res.Events)
+	}
 	if !audit || !signIns {
 		return 1
 	}

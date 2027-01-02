@@ -414,6 +414,9 @@ func stripRuntime(c Config) Config {
 	}
 	c.TrustedProxies = slices.Clone(c.TrustedProxies)
 	c.SSH.SourceAddresses = slices.Clone(c.SSH.SourceAddresses)
+	c.Security.TrustedSources = slices.Clone(c.Security.TrustedSources)
+	c.Security.IgnoreProcesses = slices.Clone(c.Security.IgnoreProcesses)
+	c.Security.AllowedPorts = cloneAllowedPorts(c.Security.AllowedPorts)
 	c.Credentials.AllowedHosts = slices.Clone(c.Credentials.AllowedHosts)
 	c.Feishu.OnCall = slices.Clone(c.Feishu.OnCall)
 	c.Routing.GroupBy = slices.Clone(c.Routing.GroupBy)

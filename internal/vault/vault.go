@@ -26,11 +26,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/passwords"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/signedhead"
@@ -315,6 +317,9 @@ type Service struct {
 
 	smu     sync.RWMutex // guards the settings below and those in d
 	allowed map[string]bool
+
+	// lent, when set, is told of the secrets given to a command or a file on a machine (OnLend).
+	lent atomic.Pointer[func(machine string, secrets []mask.Secret)]
 
 	limits    *limiter
 	verified  sync.Map            // console proof -> time.Time of the last Verify

@@ -30,13 +30,18 @@ import (
 
 // OwnAlerts are the alerts Beacon judges from its own accounts and records (package watch), which can be
 // switched off.
-var OwnAlerts = []string{"OwnerRoleGiven", "SignInFailures", "SecretReadsUnusual", "SecretReflected"}
+var OwnAlerts = []string{"OwnerRoleGiven", "SignInFailures", "SecretReadsUnusual", "SecretReflected",
+	// what Beacon judges from machines' security events (package secevents)
+	"UnexpectedLogin", "LoginBruteForce", "SuspiciousProcess", "ListeningPortOpened", "WatchedFileChanged"}
 
 // Severities are the alert severities the bridge knows, from the most to the least urgent.
 var Severities = []string{"critical", "warning", "info"}
 
 // DefaultIncidentRetention is how long compact incident outcomes stay after recovery.
 const DefaultIncidentRetention = 180 * 24 * time.Hour
+
+// DefaultSecurityEventRetention is how long machines' security events stay.
+const DefaultSecurityEventRetention = 30 * 24 * time.Hour
 
 // Config holds Beacon's runtime operational settings stored in the database.
 type Config struct {
@@ -136,6 +141,8 @@ type AuditStorage struct {
 type Storage struct {
 	Audit             AuditStorage `json:"audit"`
 	IncidentRetention Duration     `json:"incident_retention"`
+	// SecurityEventRetention is how long machines' security events are kept: 30 days by default, 1 to 365.
+	SecurityEventRetention Duration `json:"security_event_retention"`
 }
 
 // RecordingsS3 configures S3-compatible object storage for sealed SSH session recordings.
@@ -514,6 +521,9 @@ func (c *Config) defaults(sec Secrets) {
 	if c.Storage.IncidentRetention == 0 {
 		c.Storage.IncidentRetention = Duration(DefaultIncidentRetention)
 	}
+	if c.Storage.SecurityEventRetention == 0 {
+		c.Storage.SecurityEventRetention = Duration(DefaultSecurityEventRetention)
+	}
 	set(&c.Language, "zh")
 	set(&c.Timezone, "Asia/Shanghai")
 	set(&c.BuiltinProbe.Name, "Beacon")
@@ -652,6 +662,9 @@ func (c *Config) validate() error {
 	}
 	if t := c.Storage.Audit.Retention.D(); t < 24*time.Hour {
 		bad("storage.audit.retention is at least 24h")
+	}
+	if d := c.Storage.SecurityEventRetention.D(); d < 24*time.Hour || d > 365*24*time.Hour {
+		bad("storage.security_event_retention must be between 24h and 365 days (8760h)")
 	}
 	if c.Storage.IncidentRetention.D() < 0 {
 		bad("storage.incident_retention cannot be negative")

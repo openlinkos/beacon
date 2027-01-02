@@ -478,6 +478,11 @@ func serve(args []string, stderr io.Writer) int {
 		} else if n > 0 {
 			log.Info("the sign-in log was pruned", "entries", n)
 		}
+		if n, err := st.PruneSecurityEvents(curCfg.Storage.SecurityEventRetention.D()); err != nil {
+			log.Warn("the security events could not be pruned", "err", err)
+		} else if n > 0 {
+			log.Info("the security events were pruned", "events", n)
+		}
 		if _, err := st.PruneInputs(); err != nil {
 			log.Warn("old input requests could not be removed", "err", err)
 		}
@@ -535,6 +540,7 @@ func serve(args []string, stderr io.Writer) int {
 		c, _ := mgr.Current()
 		return c.OwnAlertsOff
 	}})
+	secEvents := newSecurityEvents(st, mgr, rt.Ingest, m, log) // security_events.go
 	evaluator := newEvaluator(cdb, st, rt, watcher.Reporting, log)
 	evaluator.Metrics(m)
 	var vmWrite atomic.Pointer[vm.Client] // where recordJudged writes, as the settings say
@@ -592,7 +598,7 @@ func serve(args []string, stderr io.Writer) int {
 		Pages:          pages,
 		ProbeNow:       board,
 		Raise:          rt.Raise,
-		EndOwn:         watcher.End,
+		EndOwn:         endOwnAlert(watcher.End, secEvents.End),
 	}
 	if vmQuery != nil {
 		deps.VM = vmQuery
@@ -732,6 +738,10 @@ func serve(args []string, stderr io.Writer) int {
 		Mail:            mailer,
 		Vault:           vlt,
 		VaultConfigured: !boot.HAEnabled,
+		Security:        secEvents,
+	}
+	if vlt != nil { // what Beacon gives to a command on a machine is masked in what the machine reports of it
+		vlt.OnLend(secEvents.Lent)
 	}
 	kubeSvc, err := newKube(st, gate, masterKey, auth, mgr, log)
 	if err != nil {
@@ -1030,6 +1040,7 @@ func serve(args []string, stderr io.Writer) int {
 	})
 	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { watcher.Run(lctx, evaluateEvery) })
+	single(func(lctx context.Context) { secEvents.Run(lctx, securityEventsEvery) })
 	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
 	single(notifyChannels.Run)
 	single(br.RunCallbacks) // what is recorded, to the agents that supervise
@@ -1120,6 +1131,10 @@ func serve(args []string, stderr io.Writer) int {
 		Screenshots:    screenshotSink(cdb, st),
 		ExerciseTarget: cfg.Gateway.ExerciseTarget,
 	}
+	// SECURITY EVENTS: gateway.Deps gets Events for POST /api/v1/events, with the machine from the token. Then:
+	//	gdeps.Events = secEvents.Receive
+	// and what takes a host token's push calls secEvents.Seen(machine, time) too, so that a machine's first
+	// day with a collector begins with its first push and not with its first event.
 	if lease != nil {
 		gdeps.Leader = lease.Leader
 	}
