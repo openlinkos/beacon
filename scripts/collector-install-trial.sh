@@ -185,7 +185,15 @@ if ! wait_for 'The collector reports' 120 reports; then
   exit 1
 fi
 echo "    first push $(($(date +%s) - installed_at)) s or less after the installation: $(collector)"
-collector | jq -e '.memory != null and .load1 != null and .disk != null' >/dev/null
+collector | jq -e '.memory != null and .load1 != null' >/dev/null
+# A container's root is an overlay, which the collector leaves out as node_exporter does: no root filesystem here.
+root_fs=$(on_machine stat -f -c %T /)
+if [[ "$root_fs" == overlay* ]]; then
+  collector | jq -e '.disk == null' >/dev/null
+  echo "    disk is null: the root of this machine is $root_fs, a container's, which is not collected"
+else
+  collector | jq -e '.disk != null' >/dev/null
+fi
 has_cpu() { collector | jq -e '.cpu != null' >/dev/null; }
 wait_for 'CPU is there after a second push' 120 has_cpu
 echo "    $(collector)"
