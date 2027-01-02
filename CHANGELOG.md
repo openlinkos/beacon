@@ -10,6 +10,9 @@
 - Beacon evaluates alert rules itself: PromQL expressions with a duration, an effective time, a no-data alert and a choice of machines, with history, a test and import and export of Prometheus rule files. vmalert is no longer needed for rules of your own.
 - 22 built-in alert rules cover every machine with a collector: CPU, load, memory, swap, disk space and inodes, file systems, file descriptors, OOM kills, disk and network errors, conntrack, the clock, named processes, systemd units and reboots.
 - Query metrics through Beacon with `GET /api/v1/metrics/query` and the MCP tool `query_metrics`. A person or an agent reads the series of the machines they may use.
+- Dashboards for machines: an overview of every machine's CPU, memory, disk, load and network, and on each machine's page the tab Monitoring with its charts and its processes.
+- Instant query: run a PromQL expression in the console and read the result as a table or a chart.
+- Alert rules, silences, inhibit rules and security events each have a page in the console, and the machines' list shows each collector's state with CPU and memory.
 - Silence alerts by matchers (`=`, `!=`, `=~`, `!~`), with a preview of what a silence covers, a start and an end of your choice or no end at all. A person's or an agent's silence no longer stops at 24 hours.
 - Inhibit rules are managed through `/api/v1/inhibit-rules`, and an alert that another alert inhibits stays in the alert list, marked as inhibited with the alert that inhibits it.
 - Notification rules choose recipients by severity, labels and time of the week, and repeat a notification at an interval up to a maximum count. The first rule that matches decides, and your present settings are the default rule.
