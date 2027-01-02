@@ -174,6 +174,7 @@ type Router struct {
 	mu       sync.Mutex
 	alerts   map[string]*alert
 	groups   map[string]*group
+	keeps    map[string]kept      // by fingerprint: the alerts that stay in a group the configuration no longer forms (keep)
 	leads    bool                 // from Restore until Run ends
 	cappedAt map[string]time.Time // when a sender's capped alerts were last logged, by sender and reason
 	inhibits map[string]*alert    // as Flush last found it: the alert that inhibits each, by fingerprint
@@ -196,7 +197,7 @@ func New(cfg Config, st *store.Store, sink Sink, now func() time.Time, log *slog
 	if cfg.ResolveTimeout <= 0 {
 		cfg.ResolveTimeout = 5 * time.Minute
 	}
-	return &Router{cfg: cfg, store: st, sink: sink, now: now, log: log, alerts: map[string]*alert{}, groups: map[string]*group{},
+	return &Router{cfg: cfg, store: st, sink: sink, now: now, log: log, alerts: map[string]*alert{}, groups: map[string]*group{}, keeps: map[string]kept{},
 		cappedAt: map[string]time.Time{}, kick: make(chan struct{}, 1)}
 }
 
@@ -215,7 +216,22 @@ func (r *Router) SetConfig(cfg Config) {
 	if cfg.Capped == nil {
 		cfg.Capped = r.cfg.Capped
 	}
+	// the groups people know keep their alerts, however the new configuration groups
+	type was struct {
+		labels map[string]string
+		kept
+	}
+	var known []was
+	for _, a := range r.alerts {
+		key, _, _ := r.groupOf(a.labels)
+		if g := r.groups[key]; g != nil && (g.notified || g.silenced != "") {
+			known = append(known, was{a.labels, kept{key, g.labels}})
+		}
+	}
 	r.cfg = cfg
+	for _, w := range known {
+		r.keep(w.labels, w.key, w.kept.labels)
+	}
 	r.mu.Unlock()
 }
 
@@ -482,6 +498,17 @@ func (r *Router) Restore(groups []store.Group) {
 	defer r.mu.Unlock()
 	maps.DeleteFunc(r.alerts, func(_ string, a *alert) bool { return !a.early })
 	clear(r.groups)
+	clear(r.keeps)
+	for _, g := range groups { // a stored group keeps its key, and so its id, whatever the grouping is now
+		if !g.Firing() {
+			continue
+		}
+		for _, sa := range g.Alerts {
+			if sa.Status == "firing" && len(sa.Labels) > 0 {
+				r.keep(sa.Labels, g.Key, g.Labels)
+			}
+		}
+	}
 	for _, w := range r.store.WaitingAlerts() {
 		a := r.alerts[w.Fingerprint]
 		if a == nil {
@@ -540,8 +567,40 @@ func (r *Router) Restore(groups []store.Group) {
 	}
 }
 
-// groupOf is the group key, labels and initial wait for an alert.
+// kept is the group an alert stays in although the configuration would group it otherwise now.
+type kept struct {
+	key    string
+	labels map[string]string
+}
+
+// groupOf is the group key, labels and initial wait for an alert: those of the configuration, or, for an
+// alert of a group people were told of before the grouping changed, that group's (keep).
 func (r *Router) groupOf(labels map[string]string) (string, map[string]string, time.Duration) {
+	key, gl, wait := r.groupBy(labels)
+	if len(r.keeps) > 0 {
+		if k, ok := r.keeps[Fingerprint(labels)]; ok {
+			return k.key, maps.Clone(k.labels), wait
+		}
+	}
+	return key, gl, wait
+}
+
+// keep holds an alert in the group with this key and these labels, where the configuration would put it in
+// another: a group that people were told of, or that a silence or another alert kept from them, stays the
+// alert it is until it ends, with its acknowledgement, its silence and its record, when routing.group_by or
+// the routes change (an upgrade that adds machine to the default group_by among them). Alerts that begin
+// afterwards are grouped as the configuration says. r.mu is held.
+func (r *Router) keep(labels map[string]string, key string, groupLabels map[string]string) {
+	fp := Fingerprint(labels)
+	if now, _, _ := r.groupBy(labels); now == key || key == "" {
+		delete(r.keeps, fp)
+		return
+	}
+	r.keeps[fp] = kept{key: key, labels: maps.Clone(groupLabels)}
+}
+
+// groupBy is the group key, labels and initial wait the configuration gives an alert.
+func (r *Router) groupBy(labels map[string]string) (string, map[string]string, time.Duration) {
 	by, route := r.cfg.GroupBy, -1
 	wait := r.cfg.GroupWait
 	for i, rt := range r.cfg.Routes {
@@ -836,8 +895,10 @@ func (r *Router) forget(g *group, ms []*alert) {
 	r.notWaiting(ended)
 	for _, fp := range ended {
 		delete(r.alerts, fp)
+		delete(r.keeps, fp)
 	}
 	delete(r.groups, g.key)
+	maps.DeleteFunc(r.keeps, func(_ string, k kept) bool { return k.key == g.key })
 }
 
 // webhook builds the payload Alertmanager would have sent: the firing alerts that are not muted, or,
@@ -908,6 +969,7 @@ func (r *Router) Run(ctx context.Context) {
 		r.leads = false
 		clear(r.alerts)
 		clear(r.groups)
+		clear(r.keeps)
 	}()
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()

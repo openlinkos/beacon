@@ -45,6 +45,10 @@ type Config struct {
 	Language       string   `json:"language"`
 	Timezone       string   `json:"timezone"`
 
+	// Upgrades counts the once-only changes these settings have had since they were first stored
+	// (upgrades.go). Beacon keeps it: what a caller sends for it is ignored.
+	Upgrades int `json:"upgrades,omitempty"`
+
 	Routing         Routing         `json:"routing"`
 	VictoriaMetrics VictoriaMetrics `json:"victoriametrics"`
 	Gateway         Gateway         `json:"gateway"`
@@ -406,6 +410,7 @@ var sameThing = []string{"alertname", "service", "machine", "host", "instance"}
 // Defaults returns a fresh Config populated with production defaults.
 func Defaults() Config {
 	var c Config
+	c.Upgrades = settingsUpgrades
 	c.VictoriaMetrics.URL = "http://127.0.0.1:8428"
 	w := Duration(5 * time.Second)
 	c.Routing.Routes = []RouteRule{
@@ -485,7 +490,7 @@ func (c *Config) defaults(sec Secrets) {
 	set(&c.SSH.ConnectivityCheck, "5m")
 	set(&c.SSH.ConnectivityAccounts, "default")
 	if c.Routing.GroupBy == nil {
-		c.Routing.GroupBy = []string{"alertname", "service"}
+		c.Routing.GroupBy = slices.Clone(groupByDefault)
 	}
 	if c.Routing.GroupWait == 0 {
 		c.Routing.GroupWait = Duration(30 * time.Second)

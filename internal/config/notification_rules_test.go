@@ -34,6 +34,12 @@ const rc83Settings = `{"public_url":"https://beacon.example.com","trusted_proxie
 
 func rc83Manager(t *testing.T) (*Manager, func() *Manager) {
 	t.Helper()
+	return storedManager(t, rc83Settings)
+}
+
+// storedManager opens settings that an earlier version stored as body, with the secrets body needs.
+func storedManager(t *testing.T, body string) (*Manager, func() *Manager) {
+	t.Helper()
 	st, _ := quick.Store(t)
 	key := bytes.Repeat([]byte{0x5a}, 32)
 	open := func() *Manager {
@@ -50,7 +56,7 @@ func rc83Manager(t *testing.T) (*Manager, func() *Manager) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.store.CommitSettings("alice", "console", "as rc.83 stored it", first.version, []byte(rc83Settings), box); err != nil {
+	if _, err := first.store.CommitSettings("alice", "console", "as rc.83 stored it", first.version, []byte(body), box); err != nil {
 		t.Fatal(err)
 	}
 	return open(), open

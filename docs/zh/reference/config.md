@@ -194,7 +194,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
-| `routing.group_by` | `[alertname, service]` | 标签 | 这些标签相同的告警合并为一条 |
+| `routing.group_by` | `[alertname, service, machine]` | 标签 | 这些标签相同的告警合并为一条 |
 | `routing.group_wait` | `30s` |  | 首次通知前等待更多告警 |
 | `routing.group_interval` | `2m` |  | 同一组两次通知的最短间隔 |
 | `routing.resolve_timeout` | `5m` |  | 告警不再发来，多久后视为恢复 |
