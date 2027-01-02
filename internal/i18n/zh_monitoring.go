@@ -384,7 +384,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Connection failed":                                 "连接失败",
 	"Contain a keyword":                                 "包含关键词",
 	"Copy share link":                                   "复制分享链接",
-	"Covers":                                            "范围",
 	"Critical alerts go to":                             "严重告警发往",
 	"Cron expression":                                   "Cron 表达式",
 	"Cron":                                              "Cron",

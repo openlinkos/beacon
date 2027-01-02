@@ -20,7 +20,7 @@ export type Change = {
   summary: string; url?: string; revision?: string; object?: string; posted_by: string
 }
 type ConfigItem = { kind: string; key: string; op: string; before?: unknown; after?: unknown }
-type Version = { version: number; time: string; actor: string; via: string; action: string; reverts?: number; note?: string; items: ConfigItem[] }
+export type Version = { version: number; time: string; actor: string; via: string; action: string; reverts?: number; note?: string; items: ConfigItem[] }
 
 // The kinds of change, each with its name and mark.
 const kinds: Record<string, [string, string]> = {
@@ -32,7 +32,7 @@ const opMarks: Record<string, string> = {
   added: 'plus', changed: 'edit', put: 'edit', removed: 'minus', delete: 'minus', import: 'upload', revert: 'corner-down-left',
 }
 
-const opWords: Record<string, string> = {
+export const opWords: Record<string, string> = {
   added: msg('Add item'), changed: msg('Modify item'), put: msg('Modify item'), removed: msg('Remove item'), delete: msg('Remove item'),
   import: msg('Import items'), revert: msg('Revert version'),
 }
@@ -125,7 +125,8 @@ function Deploys() {
 }
 
 // VersionDetail is what a version changed, each part of the configuration as a diff, and what it was changed through.
-function VersionDetail({ version, onReverted }: { version: number; onReverted: () => void }) {
+// revertPath is where one part's own page reverts it (an alert rule's), in place of the configuration's.
+export function VersionDetail({ version, revertPath, onReverted }: { version: number; revertPath?: string; onReverted: () => void }) {
   const { t } = useI18n()
   const canRevert = useCan('config:write')
   const change = useResource<Version>('/config/history/' + version)
@@ -137,7 +138,7 @@ function VersionDetail({ version, onReverted }: { version: number; onReverted: (
     confirmLabel: t('Revert'),
     danger: true,
     run: async () => {
-      await api.post('/config/history/' + version + '/revert', undefined, { query: { note: 'Revert #' + version } })
+      await api.post(revertPath ?? '/config/history/' + version + '/revert', undefined, { query: { note: 'Revert #' + version } })
       toast(t('Reverted version {n}', { n: version }))
       onReverted()
     },

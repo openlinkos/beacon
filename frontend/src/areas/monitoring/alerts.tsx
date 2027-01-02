@@ -1,13 +1,15 @@
-// Alerts: the alert groups in a state (firing, unacknowledged, silenced) or the incidents that are over, as the
-// numbers over the list choose (?view=), acknowledged or silenced one by one or several at once; and each alert's own
+// Alerts: the alert groups in a state (firing, unacknowledged, silenced, inhibited) or the incidents that are over, as
+// the numbers over the list choose (?view=), narrowed by severity, monitor, alert name and machine, acknowledged or
+// silenced one by one or several at once; and each alert's own
 // page (/alerts/ID, or an earlier incident of it, /alerts/ID/episodes/EPISODE). The page is for whoever the alert
 // woke, on a phone as well: why it fires and since when, on which machine, who has it, what helped last time, what
 // can be done now with the related alerts, then its response record, and what else is known of it last (the changes
 // before it, what the browsers saw, the healing rules' runs, their agents' sessions, who was notified). Each thing is
 // on the page once: what people wrote is in the record, and what has a list here is not in the record too
-// (ownLists). What each location sees is on its monitor's page. The silences that cover no alert now are under the
-// silenced ones (silences.tsx). REST: /alerts, /alerts/{id}, /alerts/{id}/export, /alerts/bulk, /silences,
-// /probe-now, /audit.
+// (ownLists). What each location sees is on its monitor's page. An alert names the alert rule that raised it, with
+// its expression and value, the notification rule that decides for it, and the alert that inhibits it. The silences
+// have a page of their own (silences.tsx), whose dialog an alert opens filled with its labels. REST: /alerts,
+// /alerts/{id}, /alerts/{id}/export, /alerts/bulk, /silences, /alert-rules/{id}, /probe-now, /audit.
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
@@ -16,7 +18,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { fullURL, href, Link, navigate, setQuery } from '../../lib/router'
 import { useCalled, useCan, useMe } from '../../lib/session'
 import { viaText } from '../../lib/words'
-import { Card, Counts, DataTable, Dialog, EmptyState, Field, Mark, Modal, Moment, ObjectPage, PageHeader, SkeletonRows, Who, WhoLink, copyText, saveFile, shut, toast, useConfirm, useOpen } from '../../ui'
+import { Card, Choose, Counts, DataTable, Dialog, EmptyState, Field, Mark, Modal, Moment, ObjectPage, PageHeader, SkeletonRows, Who, WhoLink, copyText, saveFile, shut, toast, useConfirm, useOpen } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { Target, useEngines } from '../access/marks'
 import { kindText } from '../access/sessions'
@@ -29,7 +31,7 @@ import { NotifyRecords } from './alert-notices'
 import { ExpiryModal } from './expiry'
 import { afterDoubleClick, locationName, reasonText, RowName, Screenshots, SeverityPill, severityWords, useChecked, useCheckedToast, useLocations } from './shared'
 import type { Facts, MonitorItem, MonitorList, Screenshot } from './shared'
-import { Silences, useStandingSilences } from './silences'
+import { byHand, SilenceDialog, untilText } from './silences'
 import type { Silence } from './silences'
 
 type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string }
@@ -44,7 +46,12 @@ export type Alert = {
   raised_by?: string // who raised or sent it, when Beacon did not judge it
   about?: { kind: string; name: string; owner?: string }[] // the people and agents it is about, and whose sign-ins fail, for whoever may read the sign-in log
   service?: string
+  name?: string // the alert name its alerts share
   labels: Record<string, string>
+  inhibited?: boolean // other firing alerts inhibit all of it: nobody is told
+  inhibited_by?: Inhibited[]
+  notification_rule?: { id: string; name?: string } // the rule that decides who is told of it now
+  repeats?: number // how often people were told again
   alerts: number
   starts_at: string
   resolved_at?: string
@@ -56,6 +63,14 @@ export type Alert = {
   notes?: Note[]
   agents?: HealingCall[]
 }
+
+// An alert of a group that another firing alert inhibits, with that alert.
+type Inhibited = { fingerprint: string; labels: Record<string, string>; by: { fingerprint: string; labels: Record<string, string>; alert?: string; title?: string } }
+
+type AlertCount = { value: string; count: number }
+
+// The alert rule an alert came from, as far as its page says it: its name, which the alert's evidence leaves out.
+type RuleView = { rule: { id: string; name: string } }
 
 type Verification = { id: string; at: string; by: string; via: string; passed: number; failed: number; missing: number }
 
@@ -75,7 +90,7 @@ type Outcome = {
 
 type AuditEntry = { time: string; actor: string; via: string; action: string; target?: string; detail?: string }
 
-type AlertList = { alerts: Alert[]; counts: Record<string, number>; history?: { outcomes: Outcome[]; before?: string } }
+type AlertList = { alerts: Alert[]; counts: Record<string, number>; by_service?: AlertCount[]; by_name?: AlertCount[]; history?: { outcomes: Outcome[]; before?: string } }
 
 type ProbeResult = {
   location: string
@@ -119,6 +134,7 @@ type BulkResult = { id: string; title?: string; ok: boolean; code?: string; by?:
 type Detail = {
   alert: Alert
   evidence: {
+    alert?: { rule?: { id: string; expr: string }; value?: string } // the alert rule that raised it, and its value then
     probes: { results: ProbeResult[] }
     screenshots?: Screenshot[]
     related: Related[]
@@ -193,7 +209,7 @@ function earlierCalls(o: Outcome): HealingCall[] {
   return (o.agent_deliveries ?? []).map((d, i) => ({ ...d, kind: d.saved_job ? 'job' : 'webhook', delivery: d.id || String(i), at: d.queued_at || d.done_at || o.started_at }))
 }
 
-const views = ['firing', 'unacknowledged', 'silenced', 'resolved'] as const
+const views = ['firing', 'unacknowledged', 'silenced', 'inhibited', 'resolved'] as const
 type View = (typeof views)[number]
 
 const alertPath = (id: string, episode?: string) => '/alerts/' + encodeURIComponent(id) + (episode ? '/episodes/' + encodeURIComponent(episode) : '')
@@ -201,20 +217,32 @@ const alertPath = (id: string, episode?: string) => '/alerts/' + encodeURICompon
 // whoKind is an actor's kind as Who takes it: a token's action names no person.
 const whoKind = (kind?: string) => (kind === 'unattributed' ? 'token' : kind)
 
-export function AlertsPage({ query, selected, episode, silence }: {
+// inhibitors are the alerts that inhibit an alert, each once.
+function inhibitors(a: Alert): Inhibited['by'][] {
+  const seen = new Set<string>()
+  return (a.inhibited_by ?? []).map(x => x.by).filter(by => !seen.has(by.fingerprint) && !!seen.add(by.fingerprint))
+}
+
+// InhibitedBy names the alerts that inhibit an alert, each to its page.
+function InhibitedBy({ alert: a }: { alert: Alert }) {
+  return <span className="mon-names">{inhibitors(a).map(by => (by.alert ? <Link key={by.fingerprint} href={href(alertPath(by.alert))}>{by.title || by.labels.alertname}</Link> : <span key={by.fingerprint}>{by.labels.alertname}</span>))}</span>
+}
+
+export function AlertsPage({ query, selected, episode }: {
   query: URLSearchParams
   selected?: string
   episode?: string // the incident of the selected alert, when not its latest
-  silence?: string // or a silence that covers no alert now, unfolded in its list
 }) {
   const { t, format } = useI18n()
   const called = useCalled()
-  const view = (views as readonly string[]).includes(query.get('view') ?? '') ? query.get('view') as View : silence ? 'silenced' : 'firing'
+  const view = (views as readonly string[]).includes(query.get('view') ?? '') ? query.get('view') as View : 'firing'
   const severity = query.get('severity') ?? ''
   const machine = query.get('machine') ?? ''
+  const service = query.get('service') ?? ''
+  const name = query.get('name') ?? ''
   const canWrite = useCan('alerts:write')
   const [silencing, setSilencing] = useState<{ alerts: Alert[]; done: () => void }>()
-  const list = useResource<AlertList>('/alerts', { interval: 15_000, query: { state: view === 'resolved' ? 'firing' : view, severity, limit: 500 } })
+  const list = useResource<AlertList>('/alerts', { interval: 15_000, query: { state: view === 'resolved' ? 'firing' : view, severity, service, name, limit: 500 } })
   const past = useResource<AlertList>('/alerts', { interval: 15_000, query: { state: 'resolved', limit: 200 } })
   const counts = list.data?.counts
   // an alert that left the firing ones is among those that are over at once
@@ -226,7 +254,6 @@ export function AlertsPage({ query, selected, episode, silence }: {
     seen.current = fires ?? seen.current
   }, [fires, rereadPast])
   const history = past.data?.history
-  const standing = useStandingSilences(view === 'silenced', (list.data?.alerts ?? []).flatMap(a => a.silence?.id ?? []), silence)
   const open = (id: string, episode?: string) => navigate(href(alertPath(id, episode)) + location.search)
   const close = () => navigate(href('/alerts') + location.search)
 
@@ -269,15 +296,19 @@ export function AlertsPage({ query, selected, episode, silence }: {
       key: 'silence', header: t('Silenced until'), width: '220px', searchable: false, value: a => activeSilence(a)?.until,
       render: a => {
         const s = activeSilence(a)
-        return s && <span className="mon-who alert-until"><Icon name="timer" size="xs" /><Who name={s.by} kind={whoKind(s.kind)} /><small>{s.until_resolved ? t('resolved') : format.dateTime(s.until)}</small></span>
+        return s && <span className="mon-who alert-until"><Icon name="timer" size="xs" /><Who name={s.by} kind={whoKind(s.kind)} /><small>{s.until_resolved ? t('resolved') : byHand(s.until) ? t('ended by hand') : format.dateTime(s.until)}</small></span>
       },
     },
+    { key: 'inhibited', header: t('Inhibited by'), width: '240px', sortable: false, value: a => inhibitors(a).map(by => by.title ?? by.labels.alertname).join(' '), render: a => <InhibitedBy alert={a} /> },
     {
       key: 'starts_at', header: t('Started'), width: '130px', value: a => a.starts_at, searchable: false,
       render: a => <time dateTime={a.starts_at} title={format.dateTime(a.starts_at)}>{format.relative(a.starts_at)}</time>,
     },
   ]
-  const columns = every.filter(c => (c.key !== 'ack' || view !== 'unacknowledged') && (c.key !== 'silence' || muted) && (c.key !== 'machine' || machines.length > 0))
+  const columns = every.filter(c => (c.key !== 'ack' || (view !== 'unacknowledged' && view !== 'inhibited')) && (c.key !== 'silence' || muted) && (c.key !== 'machine' || machines.length > 0) && (c.key !== 'inhibited' || view === 'inhibited'))
+  // what there is to narrow the list by, each with how many alerts have it; what the address names stays among them
+  const counted = (of: AlertCount[] | undefined, chosen: string): [string, string][] => [...(of ?? []), ...(chosen && !of?.some(x => x.value === chosen) ? [{ value: chosen, count: 0 }] : [])]
+    .filter(x => x.value).map(x => [x.value, x.count ? x.value + ' (' + x.count + ')' : x.value])
 
   const filters = <>
     <select value={severity} aria-label={t('Severity')} onChange={e => setQuery({ severity: e.target.value })}>
@@ -290,15 +321,20 @@ export function AlertsPage({ query, selected, episode, silence }: {
         {machines.map(m => <option key={m} value={m}>{m}</option>)}
       </select>
     )}
+    {view !== 'resolved' && <>
+      <Choose label={t('Monitor')} value={service} choices={[{ options: counted(list.data?.by_service, service) }]} onChange={v => setQuery({ service: v, page: null })} />
+      <Choose label={t('Alert name')} value={name} choices={[{ options: counted(list.data?.by_name, name) }]} onChange={v => setQuery({ name: v, page: null })} />
+    </>}
   </>
 
   return (
     <div className="page-stack">
       <PageHeader title={t('Alerts')} />
-      <Counts label={t('State')} value={view} none="firing" onChange={v => setQuery({ view: v === 'firing' && !silence ? null : v, sort: null, page: null })} items={[
+      <Counts label={t('State')} value={view} none="firing" onChange={v => setQuery({ view: v === 'firing' ? null : v, sort: null, page: null })} items={[
         { key: 'firing', label: t('Firing'), icon: 'triangle-alert', tone: 'danger', count: counts?.firing },
         { key: 'unacknowledged', label: t('Unacknowledged'), icon: 'user', tone: 'warning', count: counts?.unacknowledged },
         { key: 'silenced', label: t('Silenced'), icon: 'timer', tone: 'neutral', count: counts?.silenced },
+        { key: 'inhibited', label: t('Inhibited'), icon: 'layers', tone: 'neutral', count: counts?.inhibited },
         { key: 'resolved', label: t('Resolved'), icon: 'check-circle', tone: 'success', count: history && !history.before ? history.outcomes.length : undefined },
       ]} />
       {view === 'resolved'
@@ -328,11 +364,10 @@ export function AlertsPage({ query, selected, episode, silence }: {
                 </button>
               )}
             </>}
-            empty={view === 'silenced' && standing?.length ? <p className="data-none">{t('No silenced alerts')}</p>
-              : <EmptyState icon={view === 'silenced' ? 'timer' : 'check-circle'} title={view === 'silenced' ? t('No silences') : view === 'unacknowledged' ? t('Nothing to acknowledge') : t('Nothing is firing')} />}
+            empty={<EmptyState icon={view === 'silenced' ? 'timer' : view === 'inhibited' ? 'layers' : 'check-circle'}
+              title={view === 'silenced' ? t('No silenced alerts') : view === 'inhibited' ? t('No inhibited alerts') : view === 'unacknowledged' ? t('Nothing to acknowledge') : t('Nothing is firing')} />}
           />
         )}
-      {view === 'silenced' && standing && standing.length > 0 && <Silences rows={standing} unfolded={silence} />}
       {silencing && (
         <SilenceForm count={silencing.alerts.length} onClose={() => setSilencing(undefined)}
           onSave={async body => { await several(silencing.alerts, { action: 'silence', ...body }, n => t('{count} silenced', { count: n }), silencing.done); setSilencing(undefined) }} />
@@ -445,6 +480,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const [silencing, toggleSilencing, closeSilencing] = useOpen()
   const [dating, toggleDating, closeDating] = useOpen()
   const [running, toggleRunning, closeRunning] = useOpen()
+  const [alike, toggleAlike, closeAlike] = useOpen()
   const [takingOver, setTakingOver] = useState(false)
   const { locations } = useLocations()
   const say = useCheckedToast()
@@ -458,6 +494,9 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const kind = mon.data?.type
   const group = kind === 'group' ? mon.data?.id : undefined
   const members = useResource<MonitorList>(group ? '/monitors' : null, { interval: 15_000, query: { group } })
+  // The alert rule that raised it, which its evidence names.
+  const ruleID = d.data?.evidence.alert?.rule?.id
+  const rule = useResource<RuleView>(ruleID ? '/alert-rules/' + encodeURIComponent(ruleID) : null, { interval: 30_000 })
 
   // What was read stays, with what is typed on it, when it cannot be read again; an alert that is gone goes.
   if (d.error && (!d.data || d.error.status === 404)) {
@@ -531,6 +570,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
       }),
     })
   }
+  if (canWrite && firing) menu.push({ label: t('Silence similar alerts'), icon: 'timer', onSelect: () => toggleAlike() })
   if (canShare) {
     menu.push({
       label: t('Copy share link'), icon: 'external-link', onSelect: () => void (async () => {
@@ -568,6 +608,9 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const last = d.data.last_note
   const about = d.data.monitor_description
   const { changes_before: changes, done: { sessions } } = evidence
+  const ruled = evidence.alert?.rule
+  const value = evidence.alert?.value
+  const inhibiting = firing ? inhibitors(a) : []
 
   // On a wide window what happened is on the left and what the alert is on the right; on a phone the parts are in
   // one column, in the order they are needed (monitoring.css, .alert-part).
@@ -614,6 +657,15 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
               })}
               {machines.length > 0 && <div><dt>{t('Machine')}</dt><dd className="mon-names"><MachineLinks names={machines} /></dd></div>}
               {service && <div><dt>{mon.data ? t('Monitor') : t('Service')}</dt><dd>{service}</dd></div>}
+              {ruleID && <div><dt>{t('Alert rule')}</dt><dd><Link href={href('/alert-rules/' + encodeURIComponent(ruleID))}>{rule.data?.rule.name ?? ruleID}</Link></dd></div>}
+              {ruled && <div><dt>{t('Expression')}</dt><dd className="fact-mono">{ruled.expr}</dd></div>}
+              {value && <div><dt>{t('Value')}</dt><dd className="fact-mono">{value}</dd></div>}
+              {a.notification_rule && (
+                <div>
+                  <dt>{t('Notification rule')}</dt>
+                  <dd><Link href={href('/notification-rules')}>{a.notification_rule.name || t('Default rule')}</Link>{!!a.repeats && <small className="muted-text mon-line">{t('Notified again {count} times', { count: a.repeats })}</small>}</dd>
+                </div>
+              )}
               {a.ack && (
                 <div>
                   <dt>{t('Acknowledged')}</dt>
@@ -634,7 +686,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
               <ul className="mon-members">
                 {otherSilences.map(s => (
                   <li key={s.id}>
-                    <span>{s.comment}<small className="muted-text">{s.createdBy} · {s.untilResolved ? t('until resolved') : t('until {when}', { when: format.dateTime(s.endsAt) })}</small></span>
+                    <span><Link href={href('/silences/' + encodeURIComponent(s.id))}>{s.comment}</Link><small className="muted-text">{s.createdBy} · {untilText(t, format, s)}</small></span>
                     {canWrite && <button type="button" className="button btn-sm" onClick={() => endSilence(s.id, true)}>{t('End')}</button>}
                   </li>
                 ))}
@@ -650,7 +702,8 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
     <ObjectPage title={a.title} onClose={onClose} menu={menu.length ? menu : undefined} mark={<AlertMark severity={a.severity} over={!firing} size="lg" />}
       status={<>
         <span className={'pill-status ' + (firing ? 'danger' : 'success')}>{firing ? t('Firing') : t('Resolved')}</span>
-        {firing && !a.ack && <span className="pill-status warning">{t('Unacknowledged')}</span>}
+        {firing && a.inhibited && <span className="pill-status neutral">{t('Inhibited')}</span>}
+        {firing && !a.ack && !a.inhibited && <span className="pill-status warning">{t('Unacknowledged')}</span>}
         <SeverityPill severity={a.severity} />
       </>}
       meta={isOwnAlert(a) ? undefined : a.description}
@@ -695,10 +748,16 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
       {d.error && <p className="operation-error" role="alert">{errorText(d.error)}</p>}
       {gone && <p className="mon-banner"><span>{t('The linked incident is no longer kept.')}</span></p>}
       {isOwnAlert(a) && why.length > 0 && <p className="mon-banner" data-tone="danger"><strong>{why[0]}</strong>{why[1] && <span>{why[1]}</span>}</p>}
+      {inhibiting.length > 0 && (
+        <div className="mon-banner" role="status">
+          <p>{a.inhibited ? t('Inhibited by') : t('Partly inhibited by')}</p>
+          <InhibitedBy alert={a} />
+        </div>
+      )}
       {silence && (
         <div className="mon-banner" data-tone={silence.mutes ? undefined : 'warning'} role="status">
           <div>
-            <p>{silence.until_resolved ? t('Silenced by {who} until resolved', { who: called(silence.by) }) : t('Silenced by {who} until {when}', { who: called(silence.by), when: format.dateTime(silence.until) })}</p>
+            <p>{silence.until_resolved ? t('Silenced by {who} until resolved', { who: called(silence.by) }) : byHand(silence.until) ? t('Silenced by {who} until ended by hand', { who: called(silence.by) }) : t('Silenced by {who} until {when}', { who: called(silence.by), when: format.dateTime(silence.until) })}</p>
             {!silence.mutes && <p>{t('People are still notified.')}</p>}
           </div>
           {canWrite && <button type="button" className="button btn-sm" disabled={busy} onClick={() => endSilence(silence.id, silence.mutes)}>{t('End silence')}</button>}
@@ -709,6 +768,10 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
       {silencing && (
         <SilenceForm current={silence} replaces={!!silence && (me.kind !== 'token' || !silence.mutes)} onClose={closeSilencing}
           onSave={async body => { await api.post(path + '/silence', body); toast(t('Alert silenced')); closeSilencing(); void reread() }} />
+      )}
+      {alike && (
+        <SilenceDialog matchers={Object.entries(a.labels).filter(([k]) => k !== 'sender').map(([k, v]) => ({ name: k, op: '=' as const, value: v }))} onClose={closeAlike}
+          onSaved={s => { closeAlike(); navigate(href('/silences/' + encodeURIComponent(s.id))) }} />
       )}
       {takingOver && a.ack && (
         <TakeOverModal alert={a} ack={a.ack} onClose={() => { setTakingOver(false); void d.reload() }}
@@ -835,7 +898,7 @@ function ResponseRecord({ events, upside }: { events: RecordEvent[]; upside?: bo
     switch (e.kind) {
       case 'severity_raised': return e.from && e.result && t('{from} to {to}', { from: t(severityWords[e.from] ?? e.from), to: t(severityWords[e.result] ?? e.result) })
       case 'acknowledged': return e.from && t('took over from {who}', { who: called(e.from) })
-      case 'silenced': return e.until_resolved ? t('until resolved') : e.until && t('until {when}', { when: format.dateTime(e.until) })
+      case 'silenced': return e.until_resolved ? t('until resolved') : byHand(e.until) ? t('until ended by hand') : e.until && t('until {when}', { when: format.dateTime(e.until) })
       case 'probe_now': return !!e.probes?.length && found({
         results: e.probes.filter(p => p.status !== 'missing').map(p => ({ ...p, ok: p.status === 'ok' })), missing: e.probes.filter(p => p.status === 'missing').map(p => p.location),
       }, upside)[0]
@@ -1074,7 +1137,7 @@ function SilenceForm({ count = 1, current, replaces = false, onClose, onSave }: 
       <form id="silence-form" className="ws-form" onSubmit={save}>
         {current && (
           <p className="confirm-consequence">
-            {(current.until_resolved ? t('{who} silenced it until resolved.', { who: called(current.by) }) : t('{who} silenced it until {when}.', { who: called(current.by), when: format.dateTime(current.until) }))
+            {(current.until_resolved ? t('{who} silenced it until resolved.', { who: called(current.by) }) : byHand(current.until) ? t('{who} silenced it until ended by hand.', { who: called(current.by) }) : t('{who} silenced it until {when}.', { who: called(current.by), when: format.dateTime(current.until) }))
               + ' ' + (replaces ? t('Yours replaces it, starting now.') : t('Theirs stays, and yours is recorded beside it.'))}
           </p>
         )}

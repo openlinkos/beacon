@@ -97,6 +97,7 @@ export function viaText(t: T, via: string): string {
 const itemWords: Record<string, string> = {
   location: msg('Probe location'), locations: msg('Probe location'), resource: msg('Expiring resource'), resources: msg('Expiring resource'),
   docker_host: msg('Docker host'), docker_hosts: msg('Docker host'),
+  alert_rule: msg('Alert rule'), alert_rules: msg('Alert rule'),
   tag: msg('Tag'), tags: msg('Tag'), status_page: msg('Status page'), status_pages: msg('Status page'), monitor: msg('Monitor'), monitors: msg('Monitor'),
   heartbeat: msg('Heartbeat'), heartbeats: msg('Heartbeat'), targets: msg('Target set'), module: msg('Check profile'), modules: msg('Check profile'),
 }
