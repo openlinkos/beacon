@@ -73,22 +73,35 @@ export function aligned(result: Matrix, span: Span): { times: number[]; lines: L
 }
 
 // bridged joins the samples of a series that is written less often than it is drawn (a collector every minute, a
-// step of 15 seconds): the times between two samples take the line between them. A gap of more than twice the usual
-// distance stays a gap, since there the series stopped.
+// step of 15 seconds): the times between two samples take the line between them. How far apart samples may be
+// follows the spacing around them, the largest of the two distances before and the two after, so that a series whose interval was
+// changed stays one line. A gap of more than twice that stays a gap, since there the series stopped.
 export function bridged(values: (number | null)[]): (number | null)[] {
   const at: number[] = []
   values.forEach((v, i) => { if (v !== null) at.push(i) })
   if (at.length < 2) return values
-  const gaps = at.slice(1).map((i, k) => i - at[k]).sort((a, b) => a - b)
-  const usual = gaps[Math.floor((gaps.length - 1) / 2)]
-  if (usual < 2) return values // written at every step: a time without a value is a gap
+  const gap = (k: number) => (k >= 1 && k < at.length ? at[k] - at[k - 1] : 0) // the distance that ends at sample k
   const out = [...values]
   for (let k = 1; k < at.length; k++) {
     const from = at[k - 1], to = at[k]
-    if (to - from < 2 || to - from > 2 * usual) continue
+    const around = Math.max(gap(k - 2), gap(k - 1), gap(k + 1), gap(k + 2))
+    // among samples at every step a time without a value is a gap
+    if (to - from < 2 || (around > 0 && (around < 2 || to - from > 2 * around))) continue
     for (let i = from + 1; i < to; i++) out[i] = values[from]! + ((values[to]! - values[from]!) * (i - from)) / (to - from)
   }
   return out
+}
+
+// warnAt and criticalAt are the shares, in percent, from which the built-in alert rules speak (internal/rules/builtin.go):
+// CPU over 90, memory and a filesystem with less than 10 % left, and critical with less than 5 %. The pages colour
+// and count by the same numbers, so that a page and an alert never say different things.
+export const warnAt = 90
+export const criticalAt = 95
+
+// toneOf is the state of a share: critical only where a rule is (memory and filesystems, not CPU).
+export function toneOf(value: number | null | undefined, critical = false): 'danger' | 'warning' | undefined {
+  if (value === null || value === undefined) return undefined
+  return critical && value >= criticalAt ? 'danger' : value >= warnAt ? 'warning' : undefined
 }
 
 // byKey sorts lines by the expression they answer (batch's label q).
