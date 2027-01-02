@@ -27,17 +27,17 @@ type Collection struct {
 // line, arguments joined by spaces. Both given, both must match; neither, Name stands for Comm.
 type Process struct {
 	Name    string `json:"name"`
-	Comm    string `json:"comm,omitempty"`
-	Cmdline string `json:"cmdline,omitempty"`
+	Comm    string `json:"comm"`
+	Cmdline string `json:"cmdline"`
 }
 
 // Security is the security collection: accepted and failed logins, process starts, listening ports that
 // open and close, and changes to the files and directories in Files (their content is never sent).
 type Security struct {
-	Logins    bool     `json:"logins,omitempty"`
-	Processes bool     `json:"processes,omitempty"`
-	Ports     bool     `json:"ports,omitempty"`
-	Files     []string `json:"files,omitempty"`
+	Logins    bool     `json:"logins"`
+	Processes bool     `json:"processes"`
+	Ports     bool     `json:"ports"`
+	Files     []string `json:"files"`
 }
 
 // The bounds of a collection configuration, which the collector holds to whatever it is sent.

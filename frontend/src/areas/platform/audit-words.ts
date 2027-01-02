@@ -51,6 +51,9 @@ export const auditWords: Record<string, string> = {
   job_start: msg('Run started'), job_stop: msg('Run stopped'), job_send_file: msg('File sent to machines'),
   job_schedule_add: msg('Job saved'), job_schedule_update: msg('Job changed'), job_schedule_remove: msg('Job removed'),
   job_schedule_refused: msg('Job refused'),
+  collector_install: msg('Collector installation started'), collector_remove: msg('Collector removal started'),
+  collector_installed: msg('Collector installed'), collector_removed: msg('Collector removed'),
+  collection_set: msg('Collection configuration changed'), collection_remove: msg('Collection configuration removed'),
   // databases and clusters
   database_add: msg('Database added'), database_replace: msg('Database replaced'), database_update: msg('Database changed'),
   database_remove: msg('Database removed'), database_login_set: msg('Database login set'), database_login_clear: msg('Database login cleared'),

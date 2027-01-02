@@ -116,6 +116,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/audit", s.withPrincipal("status:read", s.audit))
 
 	s.registerBastion(mux)       // bastion.go: machines, rules, sessions, records, jobs, the pause switch
+	s.registerCollectors(mux)    // collectors.go: the machines' collectors and their collection configuration
 	s.registerConnectTokens(mux) // connect_tokens.go: people's own SSH clients with a connection token
 	s.registerOverview(mux)      // overview.go: the console's overview
 	s.registerSetup(mux)         // setup.go: what this Beacon still needs

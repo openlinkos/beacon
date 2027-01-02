@@ -1194,6 +1194,14 @@ func (s *Store) DeleteMachineIf(name string, check func(Machine) error) error {
 		if err := tx.Delete(bucketMachineConnectivity, []byte(name)); err != nil {
 			return err
 		}
+		// its collector's record and its own collection configuration go with it; its host token is the
+		// caller's to revoke (sshgate)
+		if err := tx.Delete(bucketMachineCollectors, []byte(name)); err != nil {
+			return err
+		}
+		if err := tx.Delete(bucketCollection, collectionKey(CollectionMachine, name)); err != nil {
+			return err
+		}
 		return tx.Delete(bucketMachines, []byte(name))
 	})
 }

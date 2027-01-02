@@ -48,6 +48,7 @@ import (
 	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/clientip"
+	"github.com/openlinkos/beacon/internal/collectors"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/ctl"
 	"github.com/openlinkos/beacon/internal/exercise"
@@ -536,9 +537,15 @@ func serve(args []string, stderr io.Writer) int {
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
+	// what the machines' collectors last said, read by the gateway from their pushes (package collectors)
+	said := collectors.NewTracker()
+	judged := collectors.Judged(st)
 	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log, Off: func() []string {
 		c, _ := mgr.Current()
 		return c.OwnAlertsOff
+	}, Machines: func() []watch.Collected {
+		collectors.KeepHosts(said, st) // a host token that is gone takes what was said with it
+		return judged()
 	}})
 	secEvents := newSecurityEvents(st, mgr, rt.Ingest, m, log) // security_events.go
 	evaluator := newEvaluator(cdb, st, rt, watcher.Reporting, log)
@@ -714,6 +721,7 @@ func serve(args []string, stderr io.Writer) int {
 	br.SetVault(vlt.MayRead) // without a vault too
 	br.SetItemNames(vlt.ItemNames)
 	gate.SetItemNames(vlt.ItemNames)
+	setCollectors(gate, mgr, said, watcher.MachineSeen)
 	br.SetJobs(gate.MayReadJobs)
 
 	notifyChannels, err := newChannels(st, br, masterKey, cdb, mgr, log)
@@ -1127,23 +1135,28 @@ func serve(args []string, stderr io.Writer) int {
 			}
 			return rt.Ingest(sender, in)
 		},
-		Changes:        br.RecordChange,
-		RulesToken:     cfg.Secrets.RulesToken,
-		Metrics:        m,
-		Log:            log,
-		Requests:       board,
-		Exercise:       drillProof,
-		Results:        evaluator.Observe,
-		Heard:          watcher.Heard,
+		Changes:    br.RecordChange,
+		RulesToken: cfg.Secrets.RulesToken,
+		Metrics:    m,
+		Log:        log,
+		Requests:   board,
+		Exercise:   drillProof,
+		Results:    evaluator.Observe,
+		Heard:      watcher.Heard,
+		Collectors: said,
+		HeardMachine: func(machine string, at time.Time) {
+			watcher.HeardMachine(machine, at)
+			secEvents.Seen(machine, at) // a machine's first day with a collector begins with its first push
+		},
 		Screenshots:    screenshotSink(cdb, st),
 		ExerciseTarget: cfg.Gateway.ExerciseTarget,
 	}
-	// Security events from machines' collectors. TODO(merge): a host token's push also tells secEvents.Seen,
-	// once the gateway says when a machine pushed.
+	// Security events from machines' collectors.
 	gdeps.Events = secEvents.Receive
 	if lease != nil {
 		gdeps.Leader = lease.Leader
 	}
+	gdeps.Collection = collectionInForce(st) // each machine's collection configuration, with its settings
 	gw, gwHandler := gateway.New(gdeps)
 	gwRuntime.Store(gw)
 	sd.Machines, sd.MachineRoutes = gwHandler, gateway.MachineRoutes // the one address answers machines too

@@ -473,6 +473,9 @@ func (s *Store) DeleteMachineGroup(id, actor, via string, why ...Cause) (int, er
 		if err := tx.Delete(bucketMachineGroups, []byte(id)); err != nil {
 			return err
 		}
+		if err := tx.Delete(bucketCollection, collectionKey(CollectionGroup, id)); err != nil { // its collection configuration
+			return err
+		}
 		return s.audit.AppendTx(raw, &events.Event{Time: s.now().UTC(), Actor: actor, Via: via, Context: causeContext(why), Action: "machine_group_remove",
 			Object: "group:" + id, Detail: fmt.Sprintf("%d machines left it", len(puts))})
 	})

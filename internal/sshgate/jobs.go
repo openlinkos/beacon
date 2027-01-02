@@ -473,6 +473,7 @@ func (g *Gate) InterruptJobs() {
 	if g == nil {
 		return
 	}
+	g.settleCollectors()
 	if n, err := g.d.Store.InterruptJobs(func(id string) bool { return g.jobs.get(id) != nil }); err != nil {
 		g.d.Log.Warn("jobs left running could not be marked interrupted", "err", err)
 	} else if n > 0 {
@@ -498,6 +499,9 @@ func ErrorCode(err error) string {
 		{ErrJobGoesOn, "job.running"}, {ErrJobLimit, "job.limit"}, {ErrNoSchedule, "schedule.not_found"}, {ErrDisabled, "ssh.disabled"},
 		{ErrTelnet, "machine.telnet"}, {ErrTelnetSignIn, "machine.telnet_sign_in"}, {ErrGatewayInUse, "machine.gateway_in_use"},
 		{ErrNoSecrets, "secret.unsupported"}, {ErrNoVault, "vault.unavailable"},
+		{ErrNoPublicURL, "collector.no_address"}, {ErrCollectorNoRoot, "collector.no_root"}, {ErrCollectorUnsupported, "collector.unsupported"},
+		{ErrCollectorProbe, "collector.probe_location"}, {ErrCollectorBusy, "collector.busy"}, {ErrCollectorBinary, "collector.binary"},
+		{ErrCollectorFailed, "collector.failed"},
 	} {
 		if errors.Is(err, e.err) {
 			return e.code

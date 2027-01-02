@@ -352,6 +352,8 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 	}
 	if lent != nil {
 		lent.taken, x.secrets = x.masked, lent
+	} else if x.secrets != nil { // a secret of Beacon's own for the command (collector.go)
+		x.secrets.taken = x.masked
 	}
 	x.kind, x.label, x.command, x.stdin, x.timeout = "exec", in.Command, cmd, stdin, timeout
 	kind := x.recordKind()
