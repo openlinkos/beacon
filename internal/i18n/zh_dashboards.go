@@ -7,7 +7,6 @@ var zhDashboards = map[string]string{ //nolint:gosec // G101: translations, one 
 	"Your role cannot see metrics": "你的角色不能查看指标",
 	"Dashboards":                   "仪表盘",
 	"Instant query":                "即时查询",
-	"Machine overview":             "机器概览",
 
 	// the machine overview
 	"Machines that need a look": "需关注的机器",
@@ -19,7 +18,6 @@ var zhDashboards = map[string]string{ //nolint:gosec // G101: translations, one 
 	"Load":                      "负载",
 	"Network in":                "网络入",
 	"Network out":               "网络出",
-	"All machine groups":        "全部机器组",
 	"No collectors":             "未安装采集器",
 	"Open machines":             "前往机器",
 
@@ -71,6 +69,7 @@ var zhDashboards = map[string]string{ //nolint:gosec // G101: translations, one 
 	"Context switches":         "上下文切换",
 	"Clock offset":             "时钟偏移",
 	"Instances":                "数量",
+	"CPU (cores)":              "CPU（核）",
 	"Open files":               "打开文件",
 	"Threads":                  "线程",
 	"No collector":             "未安装采集器",
@@ -130,9 +129,9 @@ var zhDashboards = map[string]string{ //nolint:gosec // G101: translations, one 
 	"Watched paths":              "监控路径",
 	"Add path":                   "添加路径",
 	"Inherited from the default": "继承默认配置",
-	"Inherited from the machine group {name}":      "继承机器组 {name} 的配置",
+	"Inherited from the machine group {name}":      "继承机器分组 {name} 的配置",
 	"This machine has its own configuration":       "这台机器有单独配置",
-	"This machine group has its own configuration": "这个机器组有单独配置",
+	"This machine group has its own configuration": "这个机器分组有单独配置",
 	"Use the default":                              "使用默认配置",
 	"Restore built-in":                             "恢复内置配置",
 	"Collection configuration saved":               "采集配置已保存",

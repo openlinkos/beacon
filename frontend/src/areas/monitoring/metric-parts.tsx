@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { aligned, ranges, spanOf } from '../../lib/metrics'
+import { aligned, ranges, spanOf, toneOf } from '../../lib/metrics'
 import type { InstantAnswer, Line, Range, RangeAnswer, Span, Vector } from '../../lib/metrics'
 import { Glide } from '../../ui'
 import { seriesColours } from '../../ui/Chart'
@@ -133,6 +133,6 @@ export function Spark({ values, top, label }: { values: (number | null)[]; top?:
 }
 
 // Meter is a share of a whole as a bar: plain until it is high, then in the state's colour.
-export function Meter({ value }: { value: number }) {
-  return <span className="meter" data-tone={value >= 90 ? 'danger' : value >= 80 ? 'warning' : undefined} aria-hidden="true"><i style={{ width: Math.max(0, Math.min(100, value)) + '%' }} /></span>
+export function Meter({ value, critical }: { value: number; critical?: boolean }) {
+  return <span className="meter" data-tone={toneOf(value, critical)} aria-hidden="true"><i style={{ width: Math.max(0, Math.min(100, value)) + '%' }} /></span>
 }
