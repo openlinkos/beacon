@@ -20,6 +20,7 @@ import { openTerminal, takeScreen, toMachines, useTerminals } from '../../lib/st
 import { useCalled, useCan, useMe } from '../../lib/session'
 import { Card, DataTable, Dialog, EmptyState, Field, Fold, FormProblem, HeartbeatBar, Mark, Menu, Moment, ObjectPage, PageHeader, SkeletonRows, Tag, Tree, Who, copyText, toast, useConfirm, useDraft, useNarrow, useOpen } from '../../ui'
 import type { Beat, Column, Labels, MenuItem, TreeNode } from '../../ui'
+import { SecurityEventTable } from '../monitoring/security-events'
 import { placeAddress } from '../platform/entries'
 import { VaultSource, linkError, useVaultSource } from '../vault/link'
 import { ConnectWithClient } from './connect'
@@ -980,6 +981,7 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
         { key: 'users', label: t('Authorised users'), count: reachers.data?.reachers.length, hidden: !reachers.data, render: () => <Reachers reachers={reachers.data!.reachers} /> },
         { key: 'sessions', label: t('Sessions'), hidden: !records, render: () => <SessionTable machine={name} from={path} /> },
         { key: 'commands', label: t('Command records'), hidden: !records, render: () => <CommandTable machine={name} from={path} /> },
+        { key: 'security-events', label: t('Security events'), hidden: !records, render: () => <SecurityEventTable machine={name} /> },
         { key: 'setup', label: t('Setup'), hidden: setup.length === 0, render: () => <>{ready ? [...setup].reverse() : setup}</> },
         { key: 'history', label: t('Settings history'), render: () => <SettingsHistory name={name} version={m.metadata_version} paths={paths} editable={writer} onChanged={changed} /> },
       ]}>

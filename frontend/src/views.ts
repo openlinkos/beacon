@@ -9,7 +9,7 @@ type Part = { label?: string; pages: string[] }
 export type PageGroup = { key: string; label: string; parts: Part[] }
 
 export const functions: PageGroup[] = [
-  { key: 'monitoring', label: msg('Monitoring'), parts: [{ pages: ['monitors', 'alerts', 'maintenance', 'status-pages'] }, { pages: ['self-healing', 'notification-rules', 'notifications'] }, { pages: ['locations', 'docker-hosts'] }] },
+  { key: 'monitoring', label: msg('Monitoring'), parts: [{ pages: ['monitors', 'alerts', 'maintenance', 'security-events', 'status-pages'] }, { pages: ['self-healing', 'notification-rules', 'notifications'] }, { pages: ['locations', 'docker-hosts'] }] },
   {
     key: 'bastion', label: msg('Bastion'), parts: [
       { pages: ['machines', 'clusters', 'databases'] },

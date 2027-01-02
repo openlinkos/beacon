@@ -13,6 +13,7 @@ import { MaintenancePage } from './maintenance'
 import { MonitorsPage } from './monitors'
 import { NotificationRulesPage } from './notification-rules'
 import { NotificationsPage } from './notifications'
+import { SecurityEventsPage } from './security-events'
 import { SelfHealingPage } from './self-healing'
 import { StatusPagesPage } from './status-pages'
 import { typeMarks } from './shared'
@@ -31,6 +32,7 @@ export const monitoring: Area = {
     { key: 'alerts', label: msg('Alerts'), path: '/alerts', icon: 'triangle-alert', scope: 'status:read', badge: AlertsCount },
     { key: 'status-pages', label: msg('Status pages'), path: '/status-pages', icon: 'globe', scope: 'status:read|config:write' },
     { key: 'maintenance', label: msg('Maintenance'), path: '/maintenance', icon: 'wrench', scope: 'status:read' },
+    { key: 'security-events', label: msg('Security events'), path: '/security-events', icon: 'shield', scope: 'sessions:read|machines:ssh' },
     { key: 'locations', label: msg('Probe locations'), path: '/locations', icon: 'map-pin', scope: 'config:write' },
     { key: 'docker-hosts', label: msg('Docker hosts'), path: '/docker-hosts', icon: 'container', scope: 'config:write' },
     { key: 'notifications', label: msg('Notification channels'), path: '/notifications', icon: 'bell', scope: 'config:write' },
@@ -50,6 +52,7 @@ export const monitoring: Area = {
     { path: '/status-pages/:name', scope: 'status:read|config:write', render: ({ params }) => <StatusPagesPage selected={params.name} /> },
     { path: '/maintenance', scope: 'status:read', render: ({ query }) => <MaintenancePage query={query} /> },
     { path: '/maintenance/:id', scope: 'status:read', render: ({ params, query }) => <MaintenancePage query={query} selected={params.id} /> },
+    { path: '/security-events', scope: 'sessions:read|machines:ssh', render: () => <SecurityEventsPage /> },
     { path: '/locations', scope: 'status:read|config:write', render: () => <LocationsPage /> },
     { path: '/locations/:id', scope: 'status:read|config:write', render: ({ params }) => <LocationsPage selected={params.id} /> },
     { path: '/docker-hosts', scope: 'status:read|config:write', render: () => <DockerHostsPage /> },
