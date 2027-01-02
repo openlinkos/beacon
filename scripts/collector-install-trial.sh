@@ -113,8 +113,9 @@ STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 DOCKERFILE
 docker build -q -t beacon-trial-machine "$work/image" >/dev/null
-# It shares the runner's network: the kernel's proc connector, which tells the collector of each program that
-# starts, answers only in the first network namespace. So its sshd listens on 2222, at the bridge's address.
+# It shares the runner's network, so its sshd listens on 2222, at the bridge's address. The kernel's proc
+# connector answers there, and tells of processes by their IDs in the runner's PID namespace, which are not the
+# container's: the collector must see that and read /proc once a cycle. The connector itself is not exercised.
 docker run -d --name "$machine" --privileged --cgroupns=host --network host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
   --tmpfs /run --tmpfs /run/lock beacon-trial-machine >/dev/null
 on_machine() { docker exec "$machine" "$@"; }
@@ -302,7 +303,7 @@ docker exec -i "$machine" sh -c 'install -d -m 0700 -o ops -g ops /home/ops/.ssh
 events_from=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 happened=$(now)
 docker run --rm -i --name beacon-trial-visitor --entrypoint sh beacon-trial-machine -c \
-  'umask 077; cat > /key; ip=$(hostname -i); echo "visitor $ip"; ssh -p 2222 -i /key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "ops@$0" "cp /bin/sleep /tmp/trial-tool && /tmp/trial-tool 2 && echo ran-from-tmp"' \
+  'umask 077; cat > /key; ip=$(hostname -i); echo "visitor $ip"; ssh -p 2222 -i /key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "ops@$0" "cp /bin/sleep /tmp/trial-tool && /tmp/trial-tool 12 && echo ran-from-tmp"' \
   "$address" < "$work/direct_key" > "$work/visitor.out"
 grep -Fq ran-from-tmp "$work/visitor.out"
 visitor=$(sed -n 's/^visitor //p' "$work/visitor.out")
@@ -355,7 +356,13 @@ echo "    accepted logins: $(cat "$work/logins.json"); UnexpectedLogin joined by
 jq -e '.from_beacon > 0 and .from_visitor > 0' "$work/logins.json" >/dev/null
 jq -e --arg visitor "$visitor" '. == [$visitor]' "$work/unexpected.json" >/dev/null
 passed "Beacon's own logins raised no UnexpectedLogin; the one from $visitor did"
-echo "    what the collector collects from: $(store_query 'beacon_probe_security_collecting{host="box"}' | jq -c 'map({kind: .metric.kind, source: .metric.source, on: .value[1]})')"
+store_query 'beacon_probe_security_collecting{host="box"}' | jq -c 'map({kind: .metric.kind, source: .metric.source, on: .value[1]})' > "$work/sources.json"
+echo "    what the collector collects from: $(cat "$work/sources.json")"
+jq -e 'any(.[]; .kind == "processes" and .source == "proc" and .on == "1")' "$work/sources.json" >/dev/null || {
+  echo 'In a PID namespace of its own the collector must read process starts from /proc, not from the proc connector.' >&2
+  exit 1
+}
+on_machine journalctl -u beacon-probe.service --no-pager -o cat | grep -F 'proc connector' | tail -n 1 | cut -c1-330 | sed 's/^/    /' 
 echo "    the collector's resident memory: $(on_machine ps -o rss= -C beacon-probe | awk '{ s += $1 } END { printf "%.1f MiB", s / 1024 }') (collecting every 5 s, every plugin of the default and the security events on)"
 
 # 12. MachineDown: the collector stopped for three intervals and at least a minute, and ended when it writes again.
@@ -366,6 +373,16 @@ collector | jq -e '.state == "silent" and .cpu == null' >/dev/null
 on_machine systemctl start beacon-probe.service
 machine_back() { ! machine_down; }
 wait_for 'MachineDown ends when the collector writes again' 300 machine_back
+
+# No alert about the machine but those the trial caused: a healthy machine's filesystems are not read-only.
+api GET '/alerts?state=all&machine=box' | jq -c '[.alerts[] | {alert: .labels.alertname, severity, status, title}] | unique' > "$work/alerts.json"
+echo "    every alert about box: $(jq -c 'map("\(.alert) (\(.status))")' "$work/alerts.json")"
+if jq -e 'map(select(.alert | IN("TrialHostCPU", "UnexpectedLogin", "SuspiciousProcess", "WatchedFileChanged", "ListeningPortOpened", "MachineDown") | not)) | length > 0' "$work/alerts.json" >/dev/null; then
+  echo "An alert the trial did not cause: $(cat "$work/alerts.json")" >&2
+  store_query 'node_filesystem_readonly{host="box"}' | jq -c 'map({mountpoint: .metric.mountpoint, fstype: .metric.fstype, readonly: .value[1]})' >&2
+  exit 1
+fi
+passed 'No alert about the machine but those the trial caused'
 
 # 13. Remove: the service, its files, the account and the token.
 result=$(job DELETE /machines/box/collector)
