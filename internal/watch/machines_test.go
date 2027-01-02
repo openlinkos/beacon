@@ -116,3 +116,35 @@ func TestMachineSilenceOutlivesARestart(t *testing.T) {
 		t.Fatalf("ends when the machine writes: %v", got)
 	}
 }
+
+// TestRemovedCollectorIsForgotten: once a machine's collector is removed, nothing is kept of when it last
+// wrote, also after a restart, and one installed later counts from its own installation.
+func TestRemovedCollectorIsForgotten(t *testing.T) {
+	c := &collected{env: newEnv(t, "locations: []\n")}
+	c.begin()
+	c.machines = []Collected{{Name: "box", Installed: c.now, Silent: time.Minute}}
+	c.hear(5*time.Minute, "box")
+	if c.w.MachineSeen("box").IsZero() {
+		t.Fatal("a machine that writes was not seen")
+	}
+
+	c.machines = nil // removed: no longer judged, and forgotten
+	c.w.ForgetMachine("box")
+	if at := c.w.MachineSeen("box"); !at.IsZero() {
+		t.Fatalf("a removed collector was last seen at %v", at)
+	}
+	c.hear(5 * time.Minute)
+	c.want("a removed collector is not down")
+	c.begin()
+	if at := c.w.MachineSeen("box"); !at.IsZero() {
+		t.Fatalf("after a restart a removed collector was last seen at %v", at)
+	}
+	c.hear(5 * time.Minute) // Beacon has listened long enough to judge
+	c.want("still not down")
+
+	c.machines = []Collected{{Name: "box", Installed: c.now, Silent: time.Minute}}
+	c.hear(55 * time.Second)
+	c.want("installed again, and silent for less than a minute")
+	c.hear(10 * time.Second)
+	c.want("installed again, and never heard for a minute", "+"+boxDown)
+}

@@ -78,6 +78,14 @@ func (w *Watch) MachineSeen(name string) time.Time {
 	return time.Time{}
 }
 
+// ForgetMachine drops what is known of a machine's collector, which was removed. The machines' list then has
+// nothing of it (MachineSeen), and an installation later counts from its own end.
+func (w *Watch) ForgetMachine(name string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.s.Machines, name)
+}
+
 // absentMachines takes the time Beacon heard nobody out of every machine's silence; w.mu is held. A machine
 // that is down already stays down until it writes.
 func (w *Watch) absentMachines(gap time.Duration) {

@@ -13,7 +13,10 @@ import (
 // setCollectors gives the SSH channel what it needs to install the machines' collectors and to show what
 // they last said: the address a collector sends to (the gateway's own where it has one, else Beacon's, as
 // the settings say now), beacon-probe from beside beacon or from the release, and what the gateway heard.
-func setCollectors(gate *sshgate.Gate, mgr *config.Manager, said *collectors.Tracker, seen func(machine string) time.Time) {
+//
+// forget drops what seen keeps of a machine: a removed collector is gone from the machines' list at once, and
+// does not stand there as one that reports, then as a silent one, for as long as its last push is remembered.
+func setCollectors(gate *sshgate.Gate, mgr *config.Manager, said *collectors.Tracker, seen func(machine string) time.Time, forget func(machine string)) {
 	gate.SetCollectors(sshgate.CollectorDeps{
 		PublicURL: func() string {
 			if c, _ := mgr.Current(); c != nil {
@@ -23,8 +26,19 @@ func setCollectors(gate *sshgate.Gate, mgr *config.Manager, said *collectors.Tra
 		},
 		Binaries: &sshgate.CollectorBinaries{},
 		Said:     collectors.SaidBy(said, seen),
-		Forget:   said.Forget,
+		Forget:   forgetCollector(said, forget),
 	})
+}
+
+// forgetCollector drops what a machine's collector last said, from the tracker and from whoever else keeps
+// when it was last seen.
+func forgetCollector(said *collectors.Tracker, forget func(machine string)) func(machine string) {
+	return func(machine string) {
+		said.Forget(machine)
+		if forget != nil {
+			forget(machine)
+		}
+	}
 }
 
 // collectionInForce is what gateway.Deps.Collection is to be given: the collection configuration in force

@@ -722,7 +722,7 @@ func serve(args []string, stderr io.Writer) int {
 	br.SetVault(vlt.MayRead) // without a vault too
 	br.SetItemNames(vlt.ItemNames)
 	gate.SetItemNames(vlt.ItemNames)
-	setCollectors(gate, mgr, said, watcher.MachineSeen)
+	setCollectors(gate, mgr, said, watcher.MachineSeen, watcher.ForgetMachine)
 	br.SetJobs(gate.MayReadJobs)
 
 	notifyChannels, err := newChannels(st, br, masterKey, cdb, mgr, log)
