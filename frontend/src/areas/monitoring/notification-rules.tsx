@@ -21,7 +21,6 @@ import { Changed, DataTable, Dialog, DurationInput, EmptyState, Field, Mono, Pag
 import type { Column } from '../../ui'
 import { SettingsForm } from '../platform/settings-form'
 import type { GroupDef, Section } from '../platform/settings-form'
-import { limitsText } from './channel-limits'
 import { heard } from './channel-use'
 import { weekdayWords } from './maintenance'
 import { complete, MatcherRows, MatcherTags, parseMatcher } from './matchers'
@@ -29,7 +28,7 @@ import type { Matcher } from './matchers'
 import { Check } from './monitor-form'
 import type { Channel, ChannelList } from './notifications'
 import { ruleChannelsOf, settingsProblem } from './rule-channels'
-import { afterDoubleClick, ChannelMark, providerWords, severities, severityWords } from './shared'
+import { afterDoubleClick, severities, severityWords } from './shared'
 
 type T = (text: string, vars?: Record<string, string | number>) => string
 
@@ -83,32 +82,15 @@ function recipients(data: Section): Recipient[] {
   return (data.settings.feishu as { on_call?: Recipient[] | null } | undefined)?.on_call ?? []
 }
 
-// ToldNow names the channels that alerts go out by as things stand, each with whom or what it is for.
-function ToldNow({ data, people, channels }: { data: Section; people: Recipient[]; channels: Channel[] }) {
+// Unheard says that no channel carries alerts as things stand, with the page that changes it. The channels that
+// do carry them are the notification channels' list, which this page does not repeat.
+function Unheard({ data, channels }: { data: Section; channels: Channel[] }) {
   const { t } = useI18n()
-  const told = [...ruleChannelsOf(data, t), ...channels].filter(heard)
+  if ([...ruleChannelsOf(data, t), ...channels].some(heard)) return null
   return (
-    <div className="settings-page">
-      <section className="settings-group">
-        <header><h2>{t('Notified now')}</h2></header>
-        <div className="settings-group-body">
-          {told.length === 0 && <p className="told-none"><span className="pill-status warning">{t('Nobody')}</span></p>}
-          {told.length > 0 && (
-            <ul className="told">
-              {told.map(c => (
-                <li key={(c.rule ? 'rule ' : '') + c.id}>
-                  <ChannelMark type={c.type} />
-                  <Link href={href('/notifications/' + encodeURIComponent(c.id))}>{c.name}</Link>
-                  <small className="muted-text">
-                    {(c.rule ? [people.map(p => p.name).join(t(', '))]
-                      : [t(providerWords[c.type] ?? c.type) !== c.name && t(providerWords[c.type] ?? c.type), c.every_monitor ? t('All monitors') : c.monitors > 0 && t('{count} monitors', { count: c.monitors }), c.default && !c.every_monitor && t('Default'), limitsText(t, c)]).filter(Boolean).join(' · ')}
-                  </small>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
+    <div className="mon-banner" data-tone="warning" role="status">
+      <p>{t('No channel sends alerts')}</p>
+      <Link className="button" href={href('/notifications')}>{t('Notification channels')}</Link>
     </div>
   )
 }
@@ -159,7 +141,7 @@ export function NotificationRulesPage() {
   return (
     <div className="page-stack">
       <PageHeader title={t('Notification rules')} actions={addRule} />
-      {data && people && channels && <ToldNow data={data} people={people} channels={channels} />}
+      {data && channels && <Unheard data={data} channels={channels} />}
       <Rules list={rules.data} loading={rules.loading} error={rules.error && errorText(rules.error)} version={version} canSave={canSave} active={rule ?? undefined} onOpen={toggleRule} onMoved={reread} />
       <div className="section-head"><h2 className="mon-section-title">{t('Recipients')}</h2>{add}</div>
       {(!section.error || data) && (
@@ -366,7 +348,7 @@ function RuleDialog({ rule, recipients, version, canSave, onClose, onSaved }: { 
   const remove = () => void send(() => api.del('/notification-rules/' + encodeURIComponent(rule!.id), { query: { if_version: version } }), t('Rule {name} removed', { name: rule!.name ?? '' }))
 
   return (
-    <Dialog title={isDefault ? t('Default rule') : rule ? t('Edit {name}', { name: rule.name ?? '' }) : t('Add rule')} onClose={onClose} footer={canSave && (
+    <Dialog title={isDefault ? t('Default rule') : !rule ? t('Add rule') : canSave ? t('Edit {name}', { name: rule.name ?? '' }) : rule.name ?? ''} onClose={onClose} footer={canSave && (
       <>
         {rule && !isDefault && <button type="button" className="button danger dialog-foot-start" disabled={busy} onClick={remove}><Icon name="trash" size="xs" /><span>{t('Remove')}</span></button>}
         <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>

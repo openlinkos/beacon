@@ -290,7 +290,7 @@ export function AlertsPage({ query, selected, episode }: {
     { key: 'machine', header: t('Machine'), width: '150px', value: a => a.machines?.join(' '), render: a => a.machines?.join(t(', ')) },
     {
       key: 'ack', header: t('Acknowledged by'), width: '200px', value: a => a.ack?.by, keep: true,
-      render: a => (a.ack ? <Who name={a.ack.by} kind={whoKind(a.ack.kind)} /> : <span className="pill-status warning">{t('Unacknowledged')}</span>),
+      render: a => (a.ack ? <Who name={a.ack.by} kind={whoKind(a.ack.kind)} /> : a.inhibited ? <span className="pill-status neutral">{t('Inhibited')}</span> : <span className="pill-status warning">{t('Unacknowledged')}</span>),
     },
     {
       key: 'silence', header: t('Silenced until'), width: '220px', searchable: false, value: a => activeSilence(a)?.until,
@@ -477,6 +477,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const d = useResource<Detail>('/alerts/' + encodeURIComponent(id), { interval: 15_000 })
   const canRun = useCan('machines:ssh')
   const mayDate = useCan('config:write')
+  const mayRule = useCan('config:write|accounts:write') && me.features.settings && me.kind !== 'agent' // as the notification rules' page asks
   const [silencing, toggleSilencing, closeSilencing] = useOpen()
   const [dating, toggleDating, closeDating] = useOpen()
   const [running, toggleRunning, closeRunning] = useOpen()
@@ -663,7 +664,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
               {a.notification_rule && (
                 <div>
                   <dt>{t('Notification rule')}</dt>
-                  <dd><Link href={href('/notification-rules')}>{a.notification_rule.name || t('Default rule')}</Link>{!!a.repeats && <small className="muted-text mon-line">{t('Notified again {count} times', { count: a.repeats })}</small>}</dd>
+                  <dd>{mayRule ? <Link href={href('/notification-rules')}>{a.notification_rule.name || t('Default rule')}</Link> : a.notification_rule.name || t('Default rule')}{!!a.repeats && <small className="muted-text mon-line">{t('Notified again {count} times', { count: a.repeats })}</small>}</dd>
                 </div>
               )}
               {a.ack && (

@@ -130,4 +130,5 @@ var zhAlertsConsole = map[string]string{
 	"until ended by hand":                    "至手动结束",
 	"Silenced by {who} until ended by hand":  "{who} 已静默，直到手动结束",
 	"{who} silenced it until ended by hand.": "{who} 已将其静默，直到手动结束。",
+	"No channel sends alerts":                "告警未发往任何通知渠道",
 }

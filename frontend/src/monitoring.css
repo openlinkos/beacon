@@ -317,10 +317,6 @@ button.mon-fold:hover { background: var(--surface-hover); color: var(--ink); }
   .sp-badges li > :first-child { grid-column: 1 / -1; }
 }
 
-/* ---- who is told now, on the notification rules' page */
-.told { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.told li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 32px; font-size: 13.5px; }
-.told-none { margin: 0; padding: 6px 0; }
 
 /* ---- a channel's form */
 .channel-unheard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
@@ -375,3 +371,4 @@ button.mon-fold:hover { background: var(--surface-hover); color: var(--ink); }
 .rule-time-span input { width: 128px; }
 .rule-time-span .icon-btn { margin-left: auto; }
 .rule-move { display: inline-flex; gap: 2px; }
+.rule-ident { color: var(--muted); font-family: var(--font-mono); font-size: 11.5px; }

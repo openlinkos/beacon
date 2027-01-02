@@ -23,6 +23,7 @@ import { opWords, VersionDetail } from '../platform/changes'
 import type { Version } from '../platform/changes'
 import { weekdayWords } from './maintenance'
 import { Check } from './monitor-form'
+import { plainSummary } from './rule-summary'
 import { RowName, SeverityPill, severities, severityWords } from './shared'
 
 type Effective = { days?: number[]; from?: string; to?: string; timezone?: string }
@@ -45,6 +46,13 @@ type T = ReturnType<typeof useI18n>['t']
 type Format = ReturnType<typeof useI18n>['format']
 
 const enc = encodeURIComponent
+
+// What a built-in rule says is Beacon's own text, in the reader's language while nobody has changed the rule;
+// what somebody wrote stays as they wrote it.
+const said = (t: T, r: Rule & { changed?: boolean }, text?: string) => (text && r.builtin && !r.changed ? t(text) : text)
+// lineOf is what a list calls a rule: its summary without the variables, or its name when the summary has no
+// such line.
+const lineOf = (t: T, r: Rule & { changed?: boolean }) => plainSummary(said(t, r, r.summary)) || r.name
 const isOn = (r: Rule) => r.enabled !== false
 const rulePath = (id: string) => '/alert-rules/' + enc(id)
 
@@ -108,8 +116,8 @@ export function AlertRulesPage({ query, selected }: { query: URLSearchParams; se
 
   const columns: Column<Row>[] = [
     {
-      key: 'name', header: t('Name'), primary: true, width: '24%', value: r => r.name + ' ' + r.id + ' ' + (r.summary ?? ''),
-      render: r => <RowName mark={null} name={r.name}>{r.builtin && <Tag name={t('Built-in')} />}</RowName>,
+      key: 'name', header: t('Name'), primary: true, width: '30%', value: r => lineOf(t, r) + ' ' + r.name + ' ' + r.id + ' ' + (r.summary ?? ''),
+      render: r => <RowName mark={null} name={lineOf(t, r)} sub={lineOf(t, r) !== r.name && <code className="rule-ident">{r.name}</code>}>{r.builtin && <Tag name={t('Built-in')} />}</RowName>,
     },
     { key: 'severity', header: t('Severity'), width: '90px', searchable: false, value: r => severities.indexOf((r.severity ?? 'warning') as 'warning'), render: r => <SeverityPill severity={r.severity ?? 'warning'} /> },
     { key: 'expr', header: t('Expression'), sortable: false, phone: false, value: r => r.expr, render: r => <span className="record-text"><code className="cell-clip" title={r.expr}>{r.expr}</code></span> },
@@ -229,8 +237,8 @@ function RulePage({ id, onEdit, onClose }: { id: string; onEdit: () => void; onC
           <div><dt>{t('No-data alert')}</dt><dd>{r.no_data ? t('{severity} after {time}', { severity: t(severityWords[r.no_data.severity ?? 'warning']), time: lasts(format, r.no_data.after || '5m') }) : t('Off')}</dd></div>
           <div><dt>{t('Notify at once')}</dt><dd>{r.notify_at_once ? t('Yes') : t('No')}</dd></div>
           {own.length > 0 && <div><dt>{t('Labels')}</dt><dd className="tag-list">{own.map(([k, v]) => <Tag key={k} name={k} value={v} />)}</dd></div>}
-          {r.summary && <div className="fact-wide"><dt>{t('Summary')}</dt><dd>{r.summary}</dd></div>}
-          {r.description && <div className="fact-wide"><dt>{t('Description')}</dt><dd className="pre-wrap">{r.description}</dd></div>}
+          {r.summary && <div className="fact-wide"><dt>{t('Summary')}</dt><dd>{said(t, r, r.summary)}</dd></div>}
+          {r.description && <div className="fact-wide"><dt>{t('Description')}</dt><dd className="pre-wrap">{said(t, r, r.description)}</dd></div>}
           {st.last_evaluation && <div><dt>{t('Last evaluation')}</dt><dd><Moment at={st.last_evaluation} /></dd></div>}
         </dl>
       </Card>
@@ -251,7 +259,7 @@ function RulePage({ id, onEdit, onClose }: { id: string; onEdit: () => void; onC
       empty={<EmptyState icon="check-circle" title={t('No alerts')} />} />
   )
   return (
-    <ObjectPage title={r.name} onClose={onClose}
+    <ObjectPage title={lineOf(t, r)} onClose={onClose} meta={lineOf(t, r) !== r.name && <code className="rule-ident">{r.name}</code>}
       status={<><StatePill rule={r} /><SeverityPill severity={r.severity ?? 'warning'} />{r.builtin && <Tag name={t('Built-in')} />}</>}
       menu={canWrite ? act.items(r).slice(1) : undefined}
       actions={canWrite && <>

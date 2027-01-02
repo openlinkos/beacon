@@ -25,7 +25,6 @@ export function InhibitRulesPage() {
   const [confirm, confirmDialog] = useConfirm()
   const rules = list.data?.rules
   const editing = rules?.find(r => r.id === form)
-  const called = (r: Rule) => r.name || r.id
 
   const remove = (r: Rule) => confirm({
     title: t('Remove the rule {name}?', { name: called(r) }),
@@ -70,6 +69,10 @@ export function InhibitRulesPage() {
   )
 }
 
+// What a rule is called: its name, or what it does, from the values its matchers ask for (critical → warning).
+const side = (matchers: string[]) => matchers.map(parseMatcher).map(m => (m.op === '=' || m.op === '=~' ? m.value : m.name + m.op + m.value)).join(' ')
+const called = (r: Rule) => r.name || side(r.source) + ' → ' + side(r.target)
+
 const blank: Matcher = { name: '', op: '=', value: '' }
 
 function RuleDialog({ rule, version, canSave, onClose, onSaved }: { rule?: Rule; version: number; canSave: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
@@ -89,7 +92,7 @@ function RuleDialog({ rule, version, canSave, onClose, onSaved }: { rule?: Rule;
     try {
       if (rule) await api.put('/inhibit-rules/' + encodeURIComponent(rule.id), body)
       else await api.post('/inhibit-rules', body)
-      toast(rule ? t('Rule {name} saved', { name: body.name || rule.id }) : t('Rule added'))
+      toast(rule ? t('Rule {name} saved', { name: body.name || called(rule) }) : t('Rule added'))
       await onSaved()
     } catch (err) {
       setProblem(settingsProblem(t, err))
@@ -98,7 +101,7 @@ function RuleDialog({ rule, version, canSave, onClose, onSaved }: { rule?: Rule;
   }
 
   return (
-    <Dialog title={rule ? t('Edit {name}', { name: rule.name || rule.id }) : t('Add rule')} onClose={onClose} footer={canSave && (
+    <Dialog title={!rule ? t('Add rule') : canSave ? t('Edit {name}', { name: called(rule) }) : called(rule)} onClose={onClose} footer={canSave && (
       <>
         <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>
         <button type="submit" form="inhibit-form" className="button primary" disabled={busy || complete(source).length === 0 || complete(target).length === 0}>{t('Save')}</button>
