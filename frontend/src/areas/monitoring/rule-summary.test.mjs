@@ -10,6 +10,7 @@ test('a summary loses the variables at its ends, with what tied them on', () => 
 })
 
 test('a Chinese summary loses them too', () => {
+  assert.equal(plainSummary('{{ $labels.host }} conntrack \u8868\u5c06\u6ee1'), 'conntrack \u8868\u5c06\u6ee1')
   assert.equal(plainSummary('{{ $labels.host }} CPU \u4f7f\u7528\u7387\u8fc7\u9ad8'), 'CPU \u4f7f\u7528\u7387\u8fc7\u9ad8')
   assert.equal(plainSummary('{{ $labels.host }} \u7684\u5185\u5b58\u4e0d\u8db3'), '\u5185\u5b58\u4e0d\u8db3')
   assert.equal(plainSummary('\u4e3b\u673a {{ $labels.host }} \u4e0a\u7684\u78c1\u76d8\u7a7a\u95f4\u4e0d\u8db3\uff1a{{ $labels.mountpoint }}'), '\u78c1\u76d8\u7a7a\u95f4\u4e0d\u8db3')

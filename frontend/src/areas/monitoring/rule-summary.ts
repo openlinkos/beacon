@@ -18,7 +18,8 @@ export function plainSummary(summary: string | undefined): string {
     if (next === out) break
     out = next
   }
+  // (a Chinese line may begin with a Latin word: conntrack …)
   // a line that now ends on a word that wanted the variable after it (Load is) is no line either
-  if (/[{}]/.test(out) || /^[a-z]/.test(out) || /\b(?:is|are|was|were|has|have|the|a|an|and|or|than|on|in|at|of|for|from|by|to|with)$/i.test(out)) return ''
+  if (/[{}]/.test(out) || (/^[a-z]/.test(out) && !/[^\x00-\x7f]/.test(out)) || /\b(?:is|are|was|were|has|have|the|a|an|and|or|than|on|in|at|of|for|from|by|to|with)$/i.test(out)) return ''
   return out
 }
