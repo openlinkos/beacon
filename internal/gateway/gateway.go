@@ -81,6 +81,13 @@ type Deps struct {
 	// Screenshots keeps a probe's screenshot of a page (screenshots.go), refusing one of a monitor the
 	// location does not check in a browser with ErrNotChecked; nil answers 404, as an older gateway.
 	Screenshots func(store.Screenshot) error
+	// Collection is the collection configuration of the machine or probe location a token speaks for
+	// (subject), which GET /api/v1/agent answers as Settings.Collection. A nil func or a nil answer
+	// leaves the field out, and the collector then does what it did before there was one.
+	Collection func(subject string) *targets.Collection
+	// Events keeps the security events a machine's collector sent (events.go); host is the token's
+	// machine. An error has the collector send them again. nil answers 404, as an older gateway.
+	Events func(host string, events []targets.Event) error
 }
 
 // MaxBody is the largest request body accepted (a remote-write batch is compressed and far smaller).
@@ -101,7 +108,7 @@ var MachineRoutes = []string{
 	"GET /api/v1/agent/requests", "POST /api/v1/agent/requests/{id}", "POST /api/v1/import/prometheus",
 	"GET /api/v1/push/{token}", "POST /api/v1/push/{token}", "POST /api/v1/push",
 	"POST /api/v2/alerts", "POST /api/v1/changes", "POST /api/v1/changes/flux",
-	"POST " + exercise.ObservationPath, "POST " + targets.ScreenshotPath,
+	"POST " + exercise.ObservationPath, "POST " + targets.ScreenshotPath, "POST " + targets.EventsPath,
 }
 
 type gateway struct {
@@ -167,7 +174,7 @@ func New(d Deps) (*Runtime, http.Handler) {
 	mux.Handle("POST /api/v1/write", g.with("write", []string{"probe:write", "host:write"}, g.write))
 	mux.Handle("GET /api/v1/targets", g.with("targets", []string{"probe:write"}, g.targets))
 	mux.Handle("GET /api/v1/modules", g.with("modules", []string{"probe:write"}, g.modules))
-	mux.Handle("GET /api/v1/agent", g.with("agent", []string{"probe:write"}, g.agent))
+	mux.Handle("GET /api/v1/agent", g.with("agent", []string{"probe:write", "host:write"}, g.agent))
 	mux.Handle("POST /api/v1/import/prometheus", g.with("import", []string{"probe:write", "host:write", "heartbeat:write"}, g.importText))
 	for _, p := range readPaths {
 		mux.Handle(p, g.with("read", []string{"metrics:read"}, g.read(p)))
@@ -185,6 +192,9 @@ func New(d Deps) (*Runtime, http.Handler) {
 	}
 	if d.Screenshots != nil {
 		mux.Handle("POST "+targets.ScreenshotPath, g.with("screenshots", []string{"probe:write"}, g.screenshot))
+	}
+	if d.Events != nil {
+		mux.Handle("POST "+targets.EventsPath, g.with("events", []string{"host:write", "probe:write"}, g.events))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusNotFound, "not_found", "no such endpoint on the metrics gateway")
@@ -474,15 +484,22 @@ func (g *gateway) active(w http.ResponseWriter, t store.Token) (*catalog.Catalog
 	return cat, l, true
 }
 
-// agent tells a probe agent its settings from the catalogue.
+// agent tells a collector its settings: a probe location's from the catalogue, and for a location or a
+// machine (a host token, which has nothing else to be told) its collection configuration.
 func (g *gateway) agent(w http.ResponseWriter, _ *http.Request, t store.Token) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !t.Has("probe:write") {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(targets.Settings{Collection: g.collection(t)})
+		return
+	}
 	cat, l, ok := g.active(w, t)
 	if !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	settings := targets.Settings{Location: l.ID, ProbeTimeoutSeconds: l.Probe.Timeout.D().Seconds(), ProbeRetries: l.Probe.Retries, Seen: true}
+	settings := targets.Settings{Location: l.ID, ProbeTimeoutSeconds: l.Probe.Timeout.D().Seconds(), ProbeRetries: l.Probe.Retries, Seen: true,
+		Collection: g.collection(t)}
 	if g.Exercise != nil {
 		now := g.Now()
 		run := g.Auth.Store.DrillRun()
@@ -491,6 +508,14 @@ func (g *gateway) agent(w http.ResponseWriter, _ *http.Request, t store.Token) {
 		}
 	}
 	_ = json.NewEncoder(w).Encode(settings)
+}
+
+// collection is the collection configuration of the token's machine, nil when there is none.
+func (g *gateway) collection(t store.Token) *targets.Collection {
+	if g.Collection == nil || t.Subject == "" {
+		return nil
+	}
+	return g.Collection(t.Subject)
 }
 
 func (g *gateway) targets(w http.ResponseWriter, r *http.Request, t store.Token) {

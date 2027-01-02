@@ -424,7 +424,8 @@ Agent 准备好一次调用，其中不应由它看到的值留空，由成员�
 | `GET /api/v1/query` | `metrics:read` | Prometheus 查询，转给 VictoriaMetrics。还有 `query_range`、`series`、`labels`、`label/{name}/values`、`metadata`、`status/{what}`、`export`、`rules` 和 `alerts` | |
 | `GET /api/v1/targets` | `probe:write` | 这个拨测节点要检测什么 | |
 | `GET /api/v1/modules` | `probe:write` | 怎样检测 | |
-| `GET /api/v1/agent` | `probe:write` | 拨测节点的设置 | |
+| `GET /api/v1/agent` | `probe:write`、`host:write` | 拨测节点的设置，以及[采集配置](metrics.md#collector) | |
+| `POST /api/v1/events` | `probe:write`、`host:write` | JSON Lines 格式的[安全事件](metrics.md#security-collection)，可用 gzip 压缩 | 5,000 个事件，解压后 4 MiB，每行 64 KiB |
 | `GET /api/v1/agent/requests` | `probe:write` | 等待“立即检测”的请求（`wait`） | 55 秒 |
 | `POST /api/v1/agent/requests/{id}` | `probe:write` | 立即检测的结果 | |
 | `POST /api/v1/screenshots` | `probe:write` | 浏览器检测的截图，JPEG | 1 MiB，每分钟 30 张 |

@@ -4,12 +4,19 @@
 // it all to the gateway in the Prometheus text format with timestamps. When a push fails, the batch
 // waits in a queue on disk and goes first next time, so a probe that loses its path to the gateway
 // fills the gap when the path comes back. The queue has a size limit; the oldest batches go first.
+//
+// On a machine it is the collector: once the gateway sends a collection configuration (collect.go) the
+// host's metrics leave the probing cycle for a cycle of their own, at the configuration's interval, and
+// the security events the configuration asks for are sent as they happen (events.go). With a machine's
+// token (host:write) there is nothing to probe, and the agent asks for no targets or modules.
 package agent
 
 import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +35,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/exercise"
+	"github.com/openlinkos/beacon/internal/hostevents"
 	"github.com/openlinkos/beacon/internal/hostmetrics"
 	"github.com/openlinkos/beacon/internal/probe"
 	"github.com/openlinkos/beacon/internal/targets"
@@ -44,6 +52,7 @@ type Config struct {
 	MaxQueue int64 // bytes on disk
 	Prober   *probe.Prober
 	Host     *hostmetrics.Collector
+	Events   *hostevents.Collector // the security collection; nil for none
 	HTTP     *http.Client
 	Log      *slog.Logger
 	Now      func() time.Time
@@ -68,6 +77,15 @@ type Agent struct {
 	lastPush   atomic.Int64 // unix seconds of the last successful push
 
 	shots shots // screenshots of the pages checked in a browser (screenshots.go)
+
+	machine    atomic.Bool  // the token is a machine's: the gateway has no targets or modules for it
+	targetsN   atomic.Int64 // targets of the last fetch, for the agent's own metrics
+	settingsMu sync.Mutex   // one fetch of the settings at a time
+	settingsAt atomic.Int64 // when the settings were last asked for, unix nanoseconds
+	settingsOK atomic.Bool  // the gateway answered for the settings, at least once
+	collecting atomic.Bool  // a collection configuration is in force: the host's metrics have their own cycle
+	applied    string       // the collection configuration in force, as JSON; the collection cycle's alone
+	events     eventQueue   // security events waiting to be sent (events.go)
 }
 
 // New creates an agent with defaults for what is unset.
@@ -94,7 +112,15 @@ func New(cfg Config) *Agent {
 		cfg.Prober = &probe.Prober{UserAgent: "beacon-probe/" + version.Version}
 	}
 	cfg.Gateway = strings.TrimSuffix(cfg.Gateway, "/")
-	return &Agent{cfg: cfg}
+	a := &Agent{cfg: cfg}
+	a.events.wake = make(chan struct{}, 1)
+	var word [8]byte
+	_, _ = rand.Read(word[:])
+	a.events.start = strconv.FormatInt(cfg.Now().Unix(), 36) + hex.EncodeToString(word[:])
+	if cfg.Events != nil {
+		cfg.Events.Emit = a.emit
+	}
+	return a
 }
 
 func (a *Agent) queueDir() string { return filepath.Join(a.cfg.StateDir, "queue") }
@@ -105,11 +131,9 @@ func (a *Agent) queueDir() string { return filepath.Join(a.cfg.StateDir, "queue"
 // due and pushes what they found.
 func (a *Agent) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		a.poll(ctx)
-	}()
+	wg.Go(func() { a.poll(ctx) })
+	wg.Go(func() { a.collect(ctx) })
+	wg.Go(func() { a.sendEvents(ctx) })
 	defer wg.Wait()
 	next := time.Time{}
 	for {
@@ -147,7 +171,7 @@ func (a *Agent) step(ctx context.Context, full, all bool) error {
 	at := a.cfg.Now()
 	var b bytes.Buffer
 	receipt := a.probeDue(ctx, &b, at, all) // sends the screenshots too
-	if full {
+	if full && a.collection() == nil {      // else the collection cycle sends them, at its own interval
 		a.host(&b, at)
 		a.self(&b, at)
 	}
@@ -191,6 +215,15 @@ type httpError struct {
 	code               int
 }
 
+// scope reports whether the gateway refused the request because the token lacks the scope for it: what
+// a machine's token is answered where only a probe location's may ask.
+func (e *httpError) scope() bool {
+	var body struct {
+		Code string `json:"code"`
+	}
+	return e.code == http.StatusForbidden && json.Unmarshal([]byte(e.body), &body) == nil && body.Code == "auth.scope"
+}
+
 func (e *httpError) Error() string { return fmt.Sprintf("%s: %s %s", e.path, e.status, e.body) }
 
 // source is something the agent reads from the gateway, and where it keeps the last copy.
@@ -199,34 +232,64 @@ type source struct {
 	use         func([]byte) error
 	have        func() bool // whether it has it already, and so needs no copy from the disk
 	optional    bool        // a gateway older than the agent may not have it: then the defaults, quietly
+	probes      bool        // only a probe location is given it: a machine's token is refused, and asks no more
 }
 
-// refresh fetches the targets, the modules and the settings, falling back to the cache on disk, then to
-// what it had. The modules come after the targets: a monitor added in between has its module.
+// refresh fetches the settings, the targets and the modules, falling back to the cache on disk, then to
+// what it had. The settings come first: they tell a machine's collector that it has nothing to probe,
+// and so nothing else to ask for. The modules come after the targets: a monitor added in between has
+// its module.
 func (a *Agent) refresh(ctx context.Context) {
+	a.refreshSettings(ctx)
+	a.refreshTargets(ctx)
+	a.refreshModules(ctx)
+}
+
+// refreshTargets fetches what to check, unless the token is a machine's, which checks nothing.
+func (a *Agent) refreshTargets(ctx context.Context) {
+	if a.machine.Load() {
+		return
+	}
 	a.fetch(ctx, source{path: "/api/v1/targets?protocol=" + strconv.Itoa(probe.Protocol), cache: "targets.json", use: func(b []byte) error {
 		var gs []targets.Group
 		err := json.Unmarshal(b, &gs)
 		if err == nil {
 			a.groups = gs
+			a.targetsN.Store(int64(countTargets(gs)))
 		}
 		return err
-	}, have: func() bool { return a.groups != nil }})
-	a.refreshModules(ctx)
-	a.fetch(ctx, source{path: "/api/v1/agent", cache: "agent.json", use: func(b []byte) error {
+	}, have: func() bool { return a.groups != nil }, probes: true})
+}
+
+// refreshSettings fetches the settings, in the probing cycle and, for the collection configuration
+// among them, at least every settingsEvery (collect.go).
+func (a *Agent) refreshSettings(ctx context.Context) {
+	a.settingsMu.Lock()
+	defer a.settingsMu.Unlock()
+	a.settingsAt.Store(a.cfg.Now().UnixNano())
+	location := "?"
+	fetched := a.fetch(ctx, source{path: "/api/v1/agent", cache: "agent.json", use: func(b []byte) error {
 		var s targets.Settings
 		err := json.Unmarshal(b, &s)
 		if err == nil {
 			a.mu.Lock()
 			a.settings = s
 			a.mu.Unlock()
+			a.settingsOK.Store(true)
+			location = s.Location
 		}
 		return err
 	}, have: func() bool { return true }, optional: true})
+	if fetched && location == "" { // the gateway's own answer names no probe location: the token is a machine's
+		a.machine.Store(true)
+	}
 }
 
 // refreshModules fetches the modules, in the cycle and before a check on request.
 func (a *Agent) refreshModules(ctx context.Context) {
+	if a.machine.Load() {
+		return
+	}
 	a.modsMu.Lock()
 	defer a.modsMu.Unlock()
 	a.fetch(ctx, source{path: "/api/v1/modules?protocol=" + strconv.Itoa(probe.Protocol), cache: "modules.yml", use: func(b []byte) error {
@@ -242,21 +305,32 @@ func (a *Agent) refreshModules(ctx context.Context) {
 		a.mods = m
 		a.mu.Unlock()
 		return nil
-	}, have: a.ready})
+	}, have: a.ready, probes: true})
 }
 
-func (a *Agent) fetch(ctx context.Context, f source) {
+// fetch reads a source from the gateway and reports whether the gateway's own answer is in use.
+func (a *Agent) fetch(ctx context.Context, f source) bool {
 	cache := filepath.Join(a.cfg.StateDir, f.cache)
 	b, err := a.get(ctx, f.path)
 	var he *httpError
+	// A machine's token is refused what only a probe location is given, by an older gateway its settings
+	// too: it has nothing to probe, and there is nothing to say of it.
+	if errors.As(err, &he) && he.scope() && (f.optional || f.probes) {
+		a.machine.Store(true)
+		if f.optional {
+			_ = f.use([]byte("{}"))
+		}
+		return false
+	}
+	// An older gateway has no settings (404): the defaults, quietly.
 	if f.optional && errors.As(err, &he) && he.code == http.StatusNotFound {
 		_ = f.use([]byte("{}"))
-		return
+		return false
 	}
 	if err == nil {
 		if err = f.use(b); err == nil {
 			_ = writeAtomic(cache, b)
-			return
+			return true
 		}
 	}
 	a.cfg.Log.Warn("cannot fetch from the gateway; using the cached copy", "what", f.path, "err", err)
@@ -265,6 +339,7 @@ func (a *Agent) fetch(ctx context.Context, f source) {
 			_ = f.use(b)
 		}
 	}
+	return false
 }
 
 func writeAtomic(path string, b []byte) error {
@@ -496,7 +571,7 @@ func (a *Agent) host(w *bytes.Buffer, at time.Time) {
 func (a *Agent) self(w *bytes.Buffer, at time.Time) {
 	base := map[string]string{"job": "probe-agent"}
 	writeSample(w, "beacon_probe_build_info", base, `version="`+version.Version+`"`, 1, at)
-	writeSample(w, "beacon_probe_targets", base, "", float64(countTargets(a.groups)), at)
+	writeSample(w, "beacon_probe_targets", base, "", float64(a.targetsN.Load()), at)
 	files, size := a.queued()
 	writeSample(w, "beacon_probe_queue_batches", base, "", float64(len(files)), at)
 	writeSample(w, "beacon_probe_queue_bytes", base, "", float64(size), at)

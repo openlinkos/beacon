@@ -60,6 +60,9 @@ func (a *Agent) poll(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	for ctx.Err() == nil {
+		if a.machine.Load() {
+			return // a machine's token: the gateway asks it to probe nothing
+		}
 		if !a.ready() {
 			sleep(ctx, pollRetry)
 			continue

@@ -7,6 +7,10 @@
 // The agent's gateway and token come from BEACON_PROBE_GATEWAY and BEACON_PROBE_TOKEN too, which is how a
 // container is given them.
 //
+// On a machine that is no probe location it is the machine's collector: started the same way with the
+// machine's token (beacon enroll host NAME), it probes nothing, and collects the host's metrics and the
+// security events as Beacon's collection configuration says, at the interval set there.
+//
 //	beacon-probe agent -gateway URL -token-file FILE [-state DIR] [-interval 1m] [-listen 127.0.0.1:17009] [-secrets-dir DIR] [-docker-host ADDR] [-browser ADDR] [-tailscale-socket PATH]
 //	beacon-probe serve [-listen 127.0.0.1:17009] [-modules FILE] [-textfile DIR] [-proc /proc] [-secrets-dir DIR] [-docker-host ADDR] [-browser ADDR] [-tailscale-socket PATH]
 //	beacon-probe check [-modules FILE]                 validate the module file
@@ -36,6 +40,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/agent"
+	"github.com/openlinkos/beacon/internal/hostevents"
 	"github.com/openlinkos/beacon/internal/hostmetrics"
 	"github.com/openlinkos/beacon/internal/probe"
 	"github.com/openlinkos/beacon/internal/version"
@@ -52,7 +57,10 @@ func usage(w io.Writer) {
                      [-docker-host `+probe.DefaultDockerHost+`] [-browser ADDR] [-tailscale-socket PATH]
                                                      probe, collect and push to the gateway (the agent);
                                                      BEACON_PROBE_GATEWAY, BEACON_PROBE_TOKEN and
-                                                     BEACON_PROBE_TOKEN_FILE stand for the first two
+                                                     BEACON_PROBE_TOKEN_FILE stand for the first two.
+                                                     With a machine's token (beacon enroll host NAME) it
+                                                     is the machine's collector: nothing is probed, and
+                                                     what it collects and how often is set in Beacon
   beacon-probe serve [-listen 127.0.0.1:17009] [-modules FILE] [-textfile DIR] [-proc /proc] [-secrets-dir DIR]
                      [-docker-host ADDR] [-browser ADDR] [-tailscale-socket PATH]
                                                      only answer /probe and /metrics (for a scraper)
@@ -263,7 +271,7 @@ func runAgent(args []string, stderr io.Writer) int {
 	gateway := fs.String("gateway", os.Getenv("BEACON_PROBE_GATEWAY"), "Beacon's address for machines, such as https://beacon.example.com (BEACON_PROBE_GATEWAY)")
 	tokenFile := fs.String("token-file", envOr("BEACON_PROBE_TOKEN_FILE", "/etc/beacon-probe/token"), "file with the token from 'beacon enroll probe NAME' (BEACON_PROBE_TOKEN_FILE); without the flag, BEACON_PROBE_TOKEN is the token itself")
 	state := fs.String("state", "/var/lib/beacon-probe", "cache of targets and modules, and the queue")
-	interval := fs.Duration("interval", time.Minute, "how often to probe and push")
+	interval := fs.Duration("interval", time.Minute, "how often to probe and push; the host's metrics go as often until Beacon sets a collection interval")
 	textfile := fs.String("textfile", "/var/lib/beacon-probe/textfile", "directory of *.prom files (heartbeats); empty for none")
 	proc := fs.String("proc", "/proc", "proc filesystem")
 	listen := fs.String("listen", "127.0.0.1:17009", "address for /healthz and /metrics (for a look by hand); empty for none")
@@ -283,8 +291,11 @@ func runAgent(args []string, stderr io.Writer) int {
 		return 1
 	}
 	host := &hostmetrics.Collector{ProcRoot: *proc, TextfileDir: *textfile}
+	// What Beacon's collection configuration switches on: nothing runs of it until the gateway sends one.
+	security := &hostevents.Collector{ProcRoot: *proc, Log: log}
 	a := agent.New(agent.Config{Gateway: *gateway, Token: token, StateDir: *state, Interval: *interval,
-		Prober: &probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker, Browser: *browser, TailscaleSocket: *tailscale}, Host: host, Log: log})
+		Prober: &probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker, Browser: *browser, TailscaleSocket: *tailscale},
+		Host:   host, Events: security, Log: log})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *listen != "" {

@@ -246,7 +246,19 @@ func TestAgentSettings(t *testing.T) {
 		t.Fatalf("settings %+v %v", s, err)
 	}
 	code(t, e.do("GET", "/api/v1/agent", e.expired, ""), http.StatusForbidden, "location.inactive")
-	code(t, e.do("GET", "/api/v1/agent", e.host, ""), http.StatusForbidden, "auth.scope")
+	if strings.Contains(rec.Body.String(), "collection") {
+		t.Fatalf("no collection configuration without Deps.Collection: %s", rec.Body)
+	}
+	// a machine's token has no targets or modules, and is told its settings: nothing yet
+	rec = e.do("GET", "/api/v1/agent", e.host, "")
+	code(t, rec, http.StatusOK, "")
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"location":""}` {
+		t.Fatalf("a machine's settings %s", got)
+	}
+	code(t, e.do("GET", "/api/v1/targets", e.host, ""), http.StatusForbidden, "auth.scope")
+	code(t, e.do("GET", "/api/v1/modules", e.host, ""), http.StatusForbidden, "auth.scope")
+	code(t, e.do("GET", "/api/v1/agent/requests", e.host, ""), http.StatusForbidden, "auth.scope")
+	code(t, e.do("GET", "/api/v1/agent", e.beat, ""), http.StatusForbidden, "auth.scope")
 }
 
 func TestTargetsForTheLocation(t *testing.T) {

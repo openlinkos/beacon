@@ -423,7 +423,8 @@ These answer on port 17006, `https://metrics.example.com` here. A token from `be
 | `GET /api/v1/query` | `metrics:read` | Prometheus queries, passed to VictoriaMetrics. Also `query_range`, `series`, `labels`, `label/{name}/values`, `metadata`, `status/{what}`, `export`, `rules` and `alerts` | |
 | `GET /api/v1/targets` | `probe:write` | What this probe location checks | |
 | `GET /api/v1/modules` | `probe:write` | How it checks it | |
-| `GET /api/v1/agent` | `probe:write` | The location's settings | |
+| `GET /api/v1/agent` | `probe:write`, `host:write` | The location's settings, and the [collection configuration](metrics.md#collector) | |
+| `POST /api/v1/events` | `probe:write`, `host:write` | [Security events](metrics.md#security-collection) as JSON lines, plain or gzipped | 5,000 events, 4 MiB decompressed, 64 KiB a line |
 | `GET /api/v1/agent/requests` | `probe:write` | Waits for a check asked for now (`wait`) | 55 seconds |
 | `POST /api/v1/agent/requests/{id}` | `probe:write` | What that check found | |
 | `POST /api/v1/screenshots` | `probe:write` | A browser check's screenshot, a JPEG | 1 MiB, 30 a minute |

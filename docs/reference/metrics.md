@@ -99,6 +99,52 @@ A host enrolled with `beacon enroll host` has `job="host"` and `host`. A job tha
 | `beacon_probe_queue_bytes` |  | Their size |
 | `beacon_probe_push_errors_total` |  | Failed attempts to send |
 | `beacon_probe_last_push_timestamp_seconds` |  | When it last sent |
+| `beacon_probe_collection_interval_seconds` |  | The collection interval in force, once Beacon has set one |
+| `beacon_probe_security_collecting` | `kind`, `source` | 1 while the collector collects security events of this kind, 0 while it cannot. `source` says how |
+| `beacon_probe_events_dropped_total` |  | Security events dropped because they came faster than they are sent |
+
+## The collector {#collector}
+
+beacon-probe on a machine, started with the token from `beacon enroll host NAME`. Beacon sends it the collection configuration: the collection interval (5 to 300 seconds), the collector plugins and the security events. A change is in force within a minute. Without a configuration it sends the host metrics of the first seven plugins once a minute.
+
+| Collector plugin | Metrics |
+| --- | --- |
+| `cpu` | `node_cpu_seconds_total`, `node_cpu_online`, `node_load1`, `node_load5`, `node_load15` |
+| `memory` | `node_memory_*_bytes`, 20 fields of `/proc/meminfo` |
+| `filesystem` | `node_filesystem_size_bytes`, `_free_bytes`, `_avail_bytes`, `_files`, `_files_free`, `_readonly`, `_device_error` |
+| `disk` | `node_disk_*`, whole disks only |
+| `network` | `node_network_*_total`, without `lo` and `veth*` |
+| `pressure` | `node_pressure_*_seconds_total` |
+| `time` | `node_time_seconds`, `node_boot_time_seconds`, `node_timex_sync_status`, `node_timex_offset_seconds` |
+| `filefd` | `node_filefd_allocated`, `node_filefd_maximum` |
+| `vmstat` | `node_vmstat_oom_kill`, `_pgmajfault`, `_pgfault`, `_pswpin`, `_pswpout`, `_pgpgin`, `_pgpgout` |
+| `netstat` | `node_netstat_Tcp_*`, `node_netstat_Udp_*`, `node_netstat_TcpExt_*`, 15 fields |
+| `sockstat` | `node_sockstat_sockets_used`, `node_sockstat_TCP_*`, `node_sockstat_UDP_inuse` |
+| `conntrack` | `node_nf_conntrack_entries`, `node_nf_conntrack_entries_limit` |
+| `stat` | `node_procs_running`, `node_procs_blocked`, `node_context_switches_total`, `node_forks_total`, `node_intr_total` |
+| `processes` | `node_processes_state`, `_pids`, `_threads`, and `namedprocess_namegroup_*` with `groupname` |
+| `systemd` | `node_systemd_units` by `state`, and `node_systemd_unit_state` with `state="failed"` for each failed unit. Off by default |
+
+`namedprocess_namegroup_*` has a group for each process the configuration names, 50 at most, whether or not it runs. It also has 15 groups by program name: the ones that used the most CPU in the cycle or hold the most memory. A machine has at most 64 network devices, 64 disks, 64 file systems and 50 failed units in its metrics.
+
+### Security events {#security-collection}
+
+| Kind | Read from | Otherwise | What the other way misses |
+| --- | --- | --- | --- |
+| `logins` | The journal's files | The auth log, `/var/log/auth.log` or `/var/log/secure` | Nothing. Without both, logins are not collected |
+| `processes` | The kernel's proc connector | `/proc`, once a collection cycle | A process that starts and ends within one cycle, and a program that replaces a running one |
+| `ports` | `/proc/net`, once a collection cycle | | A port opened and closed within one cycle. UDP ports in the range for outgoing traffic are left out |
+| `files` | inotify, and every file again each 5 minutes | Every file again each minute | A change made and undone between two readings |
+
+A command line is sent up to 512 bytes. Of a watched file only the SHA-256, the mode and the owner are sent. At most 2,000 files are watched, and 50 process starts a second are sent.
+
+The unit `beacon-probe-machine.service` runs the collector as its own account with three capabilities.
+
+| Capability | Needed for |
+| --- | --- |
+| `CAP_DAC_READ_SEARCH` | The journal, the auth log, and watched files only root reads |
+| `CAP_SYS_PTRACE` | The program of another account's process, and the process behind a listening port |
+| `CAP_NET_ADMIN` | The kernel's proc connector |
 
 ## Alerts {#alert-rules}
 

@@ -38,7 +38,7 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 | Caddy，负责 TLS（`COMPOSE_PROFILES=https`） | 128 MB |
 | vmalert，用于自己的规则（`compose.vmalert.yaml`） | 256 MB |
 
-整套空闲时约占 200 MB 内存。每个拨测节点运行一个 `beacon-probe`，常驻内存 15 到 20 MB，systemd 上限为 64 MB。
+整套空闲时约占 200 MB 内存。每个拨测节点运行一个 `beacon-probe`，常驻内存 15 到 20 MB；内存不足时，systemd 先结束它，再轮到机器上的业务。
 
 ## 一个进程，三个端口
 
