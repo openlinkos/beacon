@@ -301,8 +301,12 @@ func TestSecurityEventsAreSent(t *testing.T) {
 	gw := &machineGateway{settings: strings.Replace(collectEverything, "%q", `"`+watched+`"`, 1)}
 	a, log, _ := machineAgent(t, gw)
 	run(t, a)
-	eventually(t, "a push", func() bool {
-		return strings.Contains(strings.Join(gw.pushes0(), ""), `beacon_probe_security_collecting{job="probe-agent",kind="files"`)
+	// each kind says how it is collected once its source has started, which is not all at one moment
+	eventually(t, "a push that says how every kind is collected", func() bool {
+		body := strings.Join(gw.pushes0(), "")
+		return strings.Contains(body, `beacon_probe_security_collecting{job="probe-agent",kind="files"`) &&
+			strings.Contains(body, `beacon_probe_security_collecting{job="probe-agent",kind="logins",source="none"} 0 `) &&
+			strings.Contains(body, `beacon_probe_security_collecting{job="probe-agent",kind="ports",source="none"} 0 `)
 	})
 	body := strings.Join(gw.takePushes(), "")
 	for _, want := range []string{
