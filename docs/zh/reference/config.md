@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-73be0379
+sourceHash: sha256-5f359f20
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -227,7 +227,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
-| `upgrades` |  | 由 Beacon 设置 | 这份设置已完成的升级调整次数。提交的值会被忽略 |
+| `upgrades` | `1` | 由 Beacon 设置 | 这份设置已完成的升级调整次数。提交的值会被忽略 |
 | `own_alerts_off` | `[]` | `OwnerRoleGiven`、`SignInFailures`、`SecretReadsUnusual`、`SecretReflected`、`UnexpectedLogin`、`LoginBruteForce`、`SuspiciousProcess`、`ListeningPortOpened`、`WatchedFileChanged` | 已关闭的[安全告警](metrics.md#security-alerts)和[机器安全事件的告警](security-events.md#alerts)。也可以在**通知规则**里设置 |
 | `security.trusted_sources` | `[]` | 地址和 CIDR 网段 | `security`：除 Beacon 外，登录机器的可信来源，见[安全事件](security-events.md#settings) |
 | `security.ignore_processes` | `[]` | 进程名和路径模式 | `security`：`SuspiciousProcess` 不计入的进程 |

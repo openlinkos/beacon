@@ -226,7 +226,7 @@ The fields and their bounds are under [notification rules](alert-handling.md#not
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `upgrades` |  | Set by Beacon | How many once-only changes of an upgrade these settings have had. A value sent is ignored |
+| `upgrades` | `1` | Set by Beacon | How many once-only changes of an upgrade these settings have had. A value sent is ignored |
 | `own_alerts_off` | `[]` | `OwnerRoleGiven`, `SignInFailures`, `SecretReadsUnusual`, `SecretReflected`, `UnexpectedLogin`, `LoginBruteForce`, `SuspiciousProcess`, `ListeningPortOpened`, `WatchedFileChanged` | The [security alerts](metrics.md#security-alerts) and the [alerts of machines' security events](security-events.md#alerts) that are turned off. Also under **Notification rules** |
 | `security.trusted_sources` | `[]` | Addresses and CIDR ranges | `security`. Where logins to machines may come from besides Beacon: [security events](security-events.md#settings) |
 | `security.ignore_processes` | `[]` | Names and path patterns | `security`. Processes `SuspiciousProcess` leaves out |
