@@ -21,9 +21,12 @@ import (
 // cannot, the collector is answered 503 and sends them again from its queue.
 //
 // A post holds at most targets.MaxEvents events and targets.MaxEventsBytes once decompressed. A line
-// that is not an event of a known kind refuses the whole post, so that a collector does not send it
-// again; a command line longer than targets.MaxCmdline is cut, and an event's time is kept within what
-// a queue can explain: not in the future, not older than eventMaxAge.
+// that is not JSON refuses the whole post, so that a collector does not send it again. A line that is
+// JSON and no event this gateway knows (a kind a newer collector sends, a field of another type) is
+// passed on as an event of its kind alone, which whoever keeps events drops and counts as invalid: the
+// other events of the post are kept, as the probe protocol asks of an older gateway. A command line
+// longer than targets.MaxCmdline is cut, and an event's time is kept within what a queue can explain:
+// not in the future, not older than eventMaxAge.
 
 const eventMaxAge = 7 * 24 * time.Hour
 
@@ -107,10 +110,20 @@ func readEvents(r io.Reader, now time.Time) ([]targets.Event, error) {
 		}
 		var e targets.Event
 		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, &eventsError{"bad_input", "line " + strconv.Itoa(len(out)+1) + " is not an event as JSON"}
+			var object map[string]json.RawMessage
+			if json.Unmarshal(line, &object) != nil {
+				return nil, &eventsError{"bad_input", "line " + strconv.Itoa(len(out)+1) + " is not an event as JSON"}
+			}
+			// an object that is no event as this gateway knows them: only its kind goes on, to be counted
+			e = targets.Event{}
+			_ = json.Unmarshal(object["kind"], &e.Kind)
+			if targets.ValidEventKind(e.Kind) {
+				e.Kind = ""
+			}
 		}
 		if !targets.ValidEventKind(e.Kind) {
-			return nil, &eventsError{"bad_input", "line " + strconv.Itoa(len(out)+1) + ": kind is login, process, port or file"}
+			out = append(out, targets.Event{Kind: cutText(e.Kind, maxEventKind), At: now.UTC()})
+			continue
 		}
 		if e.At.IsZero() || e.At.After(now) {
 			e.At = now
@@ -137,6 +150,9 @@ func readEvents(r io.Reader, now time.Time) ([]targets.Event, error) {
 	}
 	return out, nil
 }
+
+// maxEventKind is the most bytes of a kind this gateway does not know that goes on.
+const maxEventKind = 64
 
 // maxEventField is the most bytes of an event's field other than the command line: a path's length.
 const maxEventField = 4096

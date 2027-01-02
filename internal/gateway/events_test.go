@@ -132,7 +132,6 @@ func TestEventsRefused(t *testing.T) {
 	code(t, e.post("/api/v1/events", e.expired, one), http.StatusForbidden, "location.inactive")
 	code(t, e.post("/api/v1/events", "nope", one), http.StatusUnauthorized, "auth.invalid")
 	code(t, e.post("/api/v1/events", e.host, []byte("not json\n")), http.StatusBadRequest, "bad_input")
-	code(t, e.post("/api/v1/events", e.host, []byte(`{"kind":"other"}`+"\n")), http.StatusBadRequest, "bad_input")
 	code(t, e.post("/api/v1/events", e.host, one, "Content-Encoding", "gzip"), http.StatusBadRequest, "bad_input")
 	code(t, e.post("/api/v1/events", e.host, one, "Content-Encoding", "br"), http.StatusUnsupportedMediaType, "events.encoding")
 	code(t, e.post("/api/v1/events", e.host, bytes.Repeat(one, targets.MaxEvents+1)), http.StatusBadRequest, "events.too_many")
@@ -159,4 +158,33 @@ func TestEventsRefused(t *testing.T) {
 func TestEventsWithoutASink(t *testing.T) {
 	e := newEnv(t, false)
 	code(t, e.post("/api/v1/events", e.host, []byte(`{"kind":"login"}`+"\n")), http.StatusNotFound, "not_found")
+}
+
+// A newer collector's kind, or a field of another type, loses only its own event against this gateway: it
+// goes on with its kind alone, for whoever keeps events to drop and count, and the rest of the post is kept.
+// Only a line that is not JSON refuses the post.
+func TestAnUnknownEventDoesNotRefuseItsPost(t *testing.T) {
+	e, kept, _, _ := eventsEnv(t)
+	lines := `{"kind":"login","result":"accepted","user":"root","source":"192.0.2.50"}` + "\n" +
+		`{"kind":"module","name":"evil.ko","user":"root","path":"/lib/modules/evil.ko"}` + "\n" +
+		`{"kind":"port","change":"opened","protocol":"tcp","port":"8080"}` + "\n" +
+		`{"kind":{"of":"tomorrow"},"user":"root"}` + "\n" +
+		`{"kind":"file","change":"modified","path":"/etc/passwd"}` + "\n"
+	code(t, e.post("/api/v1/events", e.host, []byte(lines)), http.StatusNoContent, "")
+	if len(*kept) != 5 {
+		t.Fatalf("kept %+v", *kept)
+	}
+	for i, want := range []targets.Event{{Kind: "login", User: "root"}, {Kind: "module"}, {Kind: ""}, {Kind: ""}, {Kind: "file", Path: "/etc/passwd"}} {
+		got := (*kept)[i]
+		if got.Kind != want.Kind || got.User != want.User || got.Path != want.Path || got.At.IsZero() {
+			t.Errorf("event %d went on as %+v, want %+v", i, got, want)
+		}
+	}
+	*kept = nil
+	for _, bad := range []string{"not json\n", `{"kind":"login","result":"failed"}` + "\n" + `["kind","login"]` + "\n", `{"kind":"login"` + "\n"} {
+		code(t, e.post("/api/v1/events", e.host, []byte(bad)), http.StatusBadRequest, "bad_input")
+	}
+	if len(*kept) != 0 {
+		t.Fatalf("a refused post kept %+v", *kept)
+	}
 }
