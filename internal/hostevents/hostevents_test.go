@@ -68,8 +68,8 @@ func portEvents(es []targets.Event) []string {
 	return out
 }
 
-// TestListeningPorts: nothing on the first cycle; after it a port that opens or closes is an event, with
-// the process that holds the socket when it can be found.
+// TestListeningPorts: the first cycle sends every listening port once, marked initial; after it a port
+// that opens or closes is an event, with the process that holds the socket when it can be found.
 func TestListeningPorts(t *testing.T) {
 	root := t.TempDir()
 	proc(t, root, map[string]string{
@@ -88,8 +88,14 @@ func TestListeningPorts(t *testing.T) {
 	c.Apply(t.Context(), &targets.Security{Ports: true})
 	defer c.Stop()
 	c.Cycle()
-	if got := s.take(); len(got) != 0 {
-		t.Fatalf("events on the first cycle: %+v", got)
+	first := s.take()
+	if ev := portEvents(first); !slices.Equal(ev, []string{"opened tcp 0.0.0.0:22 ", "opened tcp :::22 ", "opened udp 0.0.0.0:68 "}) {
+		t.Fatalf("the first cycle: %q", ev)
+	}
+	for _, e := range first {
+		if !e.Initial {
+			t.Fatalf("a port of the first cycle is not marked initial: %+v", e)
+		}
 	}
 	if st := c.Status(); len(st) != 1 || st[0] != (Status{Kind: KindPorts, Source: "proc", OK: true}) {
 		t.Fatalf("status %+v", st)
@@ -122,7 +128,7 @@ func TestListeningPorts(t *testing.T) {
 	if ev := portEvents(got); !slices.Equal(ev, want) {
 		t.Fatalf("events %q, want %q", ev, want)
 	}
-	if got[0].Kind != targets.EventPort || got[0].At.IsZero() {
+	if got[0].Kind != targets.EventPort || got[0].At.IsZero() || slices.ContainsFunc(got, func(e targets.Event) bool { return e.Initial }) {
 		t.Fatalf("event %+v", got[0])
 	}
 	// the port closes again: the event names the process that had it
@@ -138,7 +144,7 @@ func TestListeningPorts(t *testing.T) {
 	c.Apply(t.Context(), &targets.Security{})
 	c.Apply(t.Context(), &targets.Security{Ports: true})
 	c.Cycle()
-	if got := s.take(); len(got) != 0 {
+	if got := s.take(); len(got) != 4 || slices.ContainsFunc(got, func(e targets.Event) bool { return !e.Initial }) {
 		t.Fatalf("events after switching on again: %+v", got)
 	}
 }

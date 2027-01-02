@@ -335,6 +335,9 @@ func TestSecurityEventsAreSent(t *testing.T) {
 	gw.set(func(g *machineGateway) { g.eventCode = 0 })
 	a.emit(targets.Event{Kind: targets.EventLogin, Result: "accepted", User: "root", At: time.Now()})
 	eventually(t, "both events", func() bool { return len(gw.events0()) == 2 })
+	if both := gw.events0(); both[0].ID == "" || both[0].ID == both[1].ID || both[0].ID == got[0].ID || !strings.HasPrefix(both[1].ID, a.events.start+"-") {
+		t.Fatalf("each event has an ID of its own: %q %q %q", got[0].ID, both[0].ID, both[1].ID)
+	}
 	if files, _ := a.queuedEvents(); len(files) != 0 {
 		t.Fatalf("still queued: %v", files)
 	}

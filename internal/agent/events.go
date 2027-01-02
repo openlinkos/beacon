@@ -40,12 +40,17 @@ type eventQueue struct {
 	buf     []targets.Event
 	wake    chan struct{}
 	dropped atomic.Int64
-	missing bool // the gateway has no route for events, and the log said so; the sender's alone
+	missing bool   // the gateway has no route for events, and the log said so; the sender's alone
+	start   string // a word of this start of the collector, which with count names each event
+	count   atomic.Uint64
 }
 
 // emit takes an event from the security collection.
 func (a *Agent) emit(e targets.Event) {
 	q := &a.events
+	if e.ID == "" { // given once: a batch keeps it however often it is sent, from memory or from the disk
+		e.ID = q.start + "-" + strconv.FormatUint(q.count.Add(1), 10)
+	}
 	q.mu.Lock()
 	if len(q.buf) >= eventsBuffer {
 		q.mu.Unlock()

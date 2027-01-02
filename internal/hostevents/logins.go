@@ -26,8 +26,10 @@ var (
 // user, then Failed password for invalid user): both are failed logins, as sshd counts them.
 var (
 	sshAccepted = regexp.MustCompile(`^Accepted (\S+) for (\S+) from (\S+) port \d+`)
-	sshFailed   = regexp.MustCompile(`^Failed (\S+) for (?:invalid user )?(\S*) from (\S+) port \d+`)
-	sshInvalid  = regexp.MustCompile(`^Invalid user (\S*) from (\S+)(?: port \d+)?`)
+	// … ssh2: ED25519-CERT SHA256:… ID … (serial 7) CA ED25519 SHA256:…
+	sshCertCA  = regexp.MustCompile(` CA \S+ (SHA256:[A-Za-z0-9+/=]+)`)
+	sshFailed  = regexp.MustCompile(`^Failed (\S+) for (?:invalid user )?(\S*) from (\S+) port \d+`)
+	sshInvalid = regexp.MustCompile(`^Invalid user (\S*) from (\S+)(?: port \d+)?`)
 	// pam_unix(su:session): session opened for user root(uid=0) by alice(uid=1000)
 	pamOpened = regexp.MustCompile(`^pam_unix\((su|su-l|sudo|sudo-i):session\): session opened for user ([^\s(]+)(?:\(uid=\d+\))? by ([^\s(]*)\(uid=\d+\)`)
 	// pam_unix(su:auth): authentication failure; logname=alice uid=1000 euid=0 tty=pts/1 ruser=alice rhost=  user=root
@@ -44,6 +46,9 @@ func parseLogin(ident, msg string) (targets.Event, bool) {
 		e.Service = "sshd"
 		if m := sshAccepted.FindStringSubmatch(msg); m != nil {
 			e.Result, e.Method, e.User, e.Source = "accepted", m[1], m[2], m[3]
+			if ca := sshCertCA.FindStringSubmatch(msg[len(m[0]):]); ca != nil {
+				e.CertCA = ca[1]
+			}
 		} else if m := sshFailed.FindStringSubmatch(msg); m != nil {
 			e.Result, e.Method, e.User, e.Source = "failed", m[1], m[2], m[3]
 		} else if m := sshInvalid.FindStringSubmatch(msg); m != nil {

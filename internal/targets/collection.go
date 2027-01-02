@@ -96,13 +96,19 @@ const (
 
 // Event is one security event as a collector sends it. Kind says which of the fields are set.
 //
-//	login    Result (accepted, failed), User, Source (an address), Method (publickey, password, …), Service (sshd, su, sudo)
+//	login    Result (accepted, failed), User, Source (an address), Method (publickey, password, …), Service (sshd, su, sudo),
+//	         CertCA (the fingerprint of the CA that signed the user's certificate, as sshd logs it: SHA256:…)
 //	process  PID, PPID, User, Exe, Comm, Cmdline (at most MaxCmdline bytes), Parent (its comm), DeletedExe
-//	port     Change (opened, closed), Protocol (tcp, udp), Address, Port, Process (its comm)
+//	port     Change (opened, closed), Protocol (tcp, udp), Address, Port, Process (its comm), Initial (it
+//	         listened when the collector started: every listening port is sent once then, as opened)
 //	file     Path, Change (created, modified, deleted), SHA256, Mode, Owner
+//
+// ID is unique to the event and the same each time its batch is sent, so that a batch sent twice is kept
+// once: the collector's start, a random word, and a count.
 //
 // Command lines and paths may hold secrets: whoever keeps events masks them first.
 type Event struct {
+	ID   string    `json:"id,omitempty"`
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind"`
 
@@ -111,6 +117,7 @@ type Event struct {
 	Source  string `json:"source,omitempty"`
 	Method  string `json:"method,omitempty"`
 	Service string `json:"service,omitempty"`
+	CertCA  string `json:"cert_ca,omitempty"`
 
 	PID        int    `json:"pid,omitempty"`
 	PPID       int    `json:"ppid,omitempty"`
@@ -125,6 +132,7 @@ type Event struct {
 	Address  string `json:"address,omitempty"`
 	Port     int    `json:"port,omitempty"`
 	Process  string `json:"process,omitempty"`
+	Initial  bool   `json:"initial,omitempty"`
 
 	Path   string `json:"path,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`

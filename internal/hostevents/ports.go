@@ -15,8 +15,9 @@ import (
 )
 
 // Listening ports, from /proc/net each cycle: the TCP sockets that listen and the UDP sockets bound
-// without a peer. Only changes are sent, and none on the first cycle, which is what the machine had
-// when the collector started. A UDP port in the kernel's range for outgoing traffic
+// without a peer. On the first cycle every one of them is sent once, as opened and marked initial: what
+// the machine had when the collector started, so that a port opened while the collector was stopped is
+// not lost. After that only changes are sent. A UDP port in the kernel's range for outgoing traffic
 // (ip_local_port_range) is left out: every DNS query binds one for a moment. A port opened and closed
 // again between two cycles is not seen.
 
@@ -118,14 +119,15 @@ func (c *Collector) cyclePorts() {
 		cur[l.key] = ""
 		opened = append(opened, l)
 	}
-	if ps.started {
-		if len(opened) > 0 {
-			owners := c.socketOwners(opened)
-			for _, l := range opened {
-				cur[l.key] = owners[l.inode]
-				c.emit(targets.Event{Kind: targets.EventPort, Change: "opened", Protocol: l.key.protocol, Address: l.key.address, Port: l.key.port, Process: owners[l.inode]})
-			}
+	if len(opened) > 0 {
+		owners := c.socketOwners(opened)
+		for _, l := range opened {
+			cur[l.key] = owners[l.inode]
+			c.emit(targets.Event{Kind: targets.EventPort, Change: "opened", Protocol: l.key.protocol, Address: l.key.address, Port: l.key.port,
+				Process: owners[l.inode], Initial: !ps.started})
 		}
+	}
+	if ps.started {
 		for k, name := range ps.known {
 			if _, still := cur[k]; !still {
 				c.emit(targets.Event{Kind: targets.EventPort, Change: "closed", Protocol: k.protocol, Address: k.address, Port: k.port, Process: name})
@@ -145,7 +147,8 @@ func (c *Collector) readProc(name string) []byte {
 
 // socketOwners finds the processes that hold the listeners' sockets, by the sockets' inodes among every
 // process's open files. It needs leave to read other accounts' processes (root, or CAP_SYS_PTRACE with
-// CAP_DAC_READ_SEARCH); without it the events name no process. It runs only when a port opened.
+// CAP_DAC_READ_SEARCH); without it the events name no process. It runs on the first cycle and when a
+// port opened.
 func (c *Collector) socketOwners(ls []listener) map[string]string {
 	want := map[string]string{} // socket:[inode] → inode
 	for _, l := range ls {

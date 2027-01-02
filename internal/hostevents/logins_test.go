@@ -19,6 +19,8 @@ func TestParseLogin(t *testing.T) {
 		ok         bool
 	}{
 		{"sshd", "Accepted publickey for root from 203.0.113.5 port 51234 ssh2: ED25519 SHA256:abc", targets.Event{Result: "accepted", Method: "publickey", User: "root", Source: "203.0.113.5", Service: "sshd"}, true},
+		{"sshd", "Accepted publickey for ops from 10.0.0.7 port 40022 ssh2: ED25519-CERT SHA256:userKeyFp ID beacon-alice (serial 7) CA ED25519 SHA256:q1w2e3+R/t4=", targets.Event{Result: "accepted", Method: "publickey", User: "ops", Source: "10.0.0.7", Service: "sshd", CertCA: "SHA256:q1w2e3+R/t4="}, true},
+		{"sshd", "Failed publickey for ops from 10.0.0.7 port 40022 ssh2: ED25519-CERT SHA256:x ID y (serial 7) CA ED25519 SHA256:zzz", targets.Event{Result: "failed", Method: "publickey", User: "ops", Source: "10.0.0.7", Service: "sshd"}, true},
 		{"sshd", "Accepted password for deploy from 2001:db8::7 port 22 ssh2", targets.Event{Result: "accepted", Method: "password", User: "deploy", Source: "2001:db8::7", Service: "sshd"}, true},
 		{"sshd-session", "Accepted keyboard-interactive/pam for alice from 198.51.100.9 port 1 ssh2", targets.Event{Result: "accepted", Method: "keyboard-interactive/pam", User: "alice", Source: "198.51.100.9", Service: "sshd"}, true},
 		{"sshd", "Failed password for root from 203.0.113.9 port 40000 ssh2", targets.Event{Result: "failed", Method: "password", User: "root", Source: "203.0.113.9", Service: "sshd"}, true},

@@ -15,6 +15,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,6 +114,9 @@ func New(cfg Config) *Agent {
 	cfg.Gateway = strings.TrimSuffix(cfg.Gateway, "/")
 	a := &Agent{cfg: cfg}
 	a.events.wake = make(chan struct{}, 1)
+	var word [8]byte
+	_, _ = rand.Read(word[:])
+	a.events.start = strconv.FormatInt(cfg.Now().Unix(), 36) + hex.EncodeToString(word[:])
 	if cfg.Events != nil {
 		cfg.Events.Emit = a.emit
 	}

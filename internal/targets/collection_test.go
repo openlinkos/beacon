@@ -67,14 +67,14 @@ func TestCollectionDefaultsAndBounds(t *testing.T) {
 // TestEventsAsSent: the four kinds of security event as the design writes them.
 func TestEventsAsSent(t *testing.T) {
 	for line, check := range map[string]func(Event) bool{
-		`{"at": "2027-01-02T03:04:05Z", "kind": "login", "result": "accepted", "user": "root", "source": "203.0.113.5", "method": "publickey", "service": "sshd"}`: func(e Event) bool {
-			return e.At.Equal(time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)) && e.Result == "accepted" && e.User == "root" && e.Source == "203.0.113.5" && e.Method == "publickey" && e.Service == "sshd"
+		`{"at": "2027-01-02T03:04:05Z", "kind": "login", "result": "accepted", "user": "root", "source": "203.0.113.5", "method": "publickey", "service": "sshd", "cert_ca": "SHA256:abc", "id": "s1-7"}`: func(e Event) bool {
+			return e.CertCA == "SHA256:abc" && e.ID == "s1-7" && e.At.Equal(time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)) && e.Result == "accepted" && e.User == "root" && e.Source == "203.0.113.5" && e.Method == "publickey" && e.Service == "sshd"
 		},
 		`{"at": "2027-01-02T03:04:05Z", "kind": "process", "pid": 7, "ppid": 1, "user": "www-data", "exe": "/tmp/x", "comm": "x", "cmdline": "/tmp/x -q", "parent": "nginx", "deleted_exe": true}`: func(e Event) bool {
 			return e.PID == 7 && e.PPID == 1 && e.User == "www-data" && e.Exe == "/tmp/x" && e.Comm == "x" && e.Cmdline == "/tmp/x -q" && e.Parent == "nginx" && e.DeletedExe
 		},
-		`{"at": "2027-01-02T03:04:05Z", "kind": "port", "change": "opened", "protocol": "tcp", "address": "0.0.0.0", "port": 4444, "process": "nc"}`: func(e Event) bool {
-			return e.Change == "opened" && e.Protocol == "tcp" && e.Address == "0.0.0.0" && e.Port == 4444 && e.Process == "nc"
+		`{"at": "2027-01-02T03:04:05Z", "kind": "port", "change": "opened", "protocol": "tcp", "address": "0.0.0.0", "port": 4444, "process": "nc", "initial": true}`: func(e Event) bool {
+			return e.Initial && e.Change == "opened" && e.Protocol == "tcp" && e.Address == "0.0.0.0" && e.Port == 4444 && e.Process == "nc"
 		},
 		`{"at": "2027-01-02T03:04:05Z", "kind": "file", "path": "/etc/passwd", "change": "modified", "sha256": "ab", "mode": "0644", "owner": "root"}`: func(e Event) bool {
 			return e.Path == "/etc/passwd" && e.Change == "modified" && e.SHA256 == "ab" && e.Mode == "0644" && e.Owner == "root"

@@ -119,7 +119,7 @@ func readEvents(r io.Reader, now time.Time) ([]targets.Event, error) {
 		}
 		e.At = e.At.UTC()
 		e.Cmdline = cutText(e.Cmdline, targets.MaxCmdline)
-		for _, s := range []*string{&e.Result, &e.User, &e.Source, &e.Method, &e.Service, &e.Exe, &e.Comm, &e.Parent,
+		for _, s := range []*string{&e.ID, &e.CertCA, &e.Result, &e.User, &e.Source, &e.Method, &e.Service, &e.Exe, &e.Comm, &e.Parent,
 			&e.Change, &e.Protocol, &e.Address, &e.Process, &e.Path, &e.SHA256, &e.Mode, &e.Owner} {
 			*s = cutText(*s, maxEventField)
 		}
