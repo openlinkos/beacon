@@ -151,5 +151,5 @@ func machineDown(c Collected) router.Postable {
 // router.Postable.GroupWait, a *time.Duration honoured for Beacon's own senders, comes with the alert
 // handling's change, and until then the alert waits as any other does.
 func atOnce(p *router.Postable) {
-	_ = p // p.GroupWait = new(time.Duration)
+	p.GroupWait = new(time.Duration)
 }

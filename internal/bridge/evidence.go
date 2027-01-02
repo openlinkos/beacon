@@ -107,6 +107,61 @@ type AlertBrief struct {
 	Alerts      int               `json:"alerts"`             // alerts firing
 	StartsAt    time.Time         `json:"starts_at"`
 	ResolvedAt  *time.Time        `json:"resolved_at,omitempty"`
+	// Rule is the alert rule its alerts came from, when they name one (the label rule, with the annotations
+	// expr and for), and Value what the expression was when the alert fired (the annotation value), when the
+	// alerts share one. Machines are the machines its alerts name (the label machine). Each is left out of an
+	// alert that has none.
+	Rule     *AlertRule `json:"rule,omitempty"`
+	Value    string     `json:"value,omitempty"`
+	Machines []string   `json:"machines,omitempty"`
+}
+
+// AlertRule is the alert rule an alert came from: its id, its expression and how long the expression must
+// hold before the alert fires.
+type AlertRule struct {
+	ID   string `json:"id,omitempty"`
+	Expr string `json:"expr,omitempty"`
+	For  string `json:"for,omitempty"`
+}
+
+// ruleOfAlerts fills what a brief says of the alert rule, its value and the machines.
+func ruleOfAlerts(a *AlertBrief, g *store.Group) {
+	shared := func(get func(store.Alert) string, common string) string {
+		if common != "" {
+			return common
+		}
+		out, seen := "", false
+		for _, x := range g.Alerts {
+			if g.Firing() && x.Status != "firing" {
+				continue
+			}
+			v := get(x)
+			if seen && v != out {
+				return ""
+			}
+			out, seen = v, true
+		}
+		return out
+	}
+	label := func(name string) string {
+		return shared(func(x store.Alert) string { return x.Labels[name] }, cmp.Or(g.Common[name], g.Labels[name]))
+	}
+	annotation := func(name string) string {
+		return shared(func(x store.Alert) string { return x.Annotations[name] }, g.Annotations[name])
+	}
+	if r := (AlertRule{ID: cleanLine(label("rule")), Expr: clean(annotation("expr"), maxLong, true), For: cleanLine(annotation("for"))}); r != (AlertRule{}) {
+		a.Rule = &r
+	}
+	a.Value = cleanLine(annotation("value"))
+	for _, x := range g.Alerts {
+		if m := cleanLine(x.Labels["machine"]); m != "" && (!g.Firing() || x.Status == "firing") && !slices.Contains(a.Machines, m) {
+			a.Machines = append(a.Machines, m)
+		}
+	}
+	if m := cleanLine(cmp.Or(g.Common["machine"], g.Labels["machine"])); m != "" && !slices.Contains(a.Machines, m) {
+		a.Machines = append(a.Machines, m)
+	}
+	slices.Sort(a.Machines)
 }
 
 // AlertLinks are where to read more: the REST route (status:read), the MCP endpoint (get_alert
@@ -339,6 +394,7 @@ func (b *Bridge) brief(l i18n.Lang, g *store.Group) AlertBrief {
 		v.Annotations[name] = clean(text, maxLong, true)
 	}
 	a.Annotations = v.Annotations
+	ruleOfAlerts(&a, g)
 	if a.Service == "" {
 		for _, s := range b.groupServices(g) {
 			a.Services = append(a.Services, cleanLine(s))
@@ -401,7 +457,7 @@ func (b *Bridge) evidence(ctx context.Context, l i18n.Lang, g *store.Group, w Wi
 	}
 	return Evidence{
 		Alert: b.brief(l, g), Window: w,
-		Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels",
+		Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels", "alert.rule.id", "alert.rule.expr", "alert.rule.for", "alert.value", "alert.machines",
 			"probes.services", "probes.failing", "probes.results[].location", "probes.results[].service", "probes.results[].instance",
 			"probes.results[].module", "probes.results[].reason", "probes.results[].reasons", "probes.error",
 			"heartbeats[].description", "heartbeats[].error",

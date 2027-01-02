@@ -288,6 +288,7 @@ var hanExempt = []string{
 	"internal/i18n/zh_security.go",
 	"internal/i18n/zh_refusals.go",
 	"internal/i18n/zh_collectors.go",
+	"internal/i18n/zh_alerting.go",
 	"internal/i18n/i18n_test.go", // tests the translations
 	// the browser extension's Chinese, in the WebExtension locale file the browser reads, and its build
 	"contrib/browser-extension/_locales/zh_CN/messages.json",

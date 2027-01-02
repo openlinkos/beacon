@@ -50,6 +50,19 @@ func (f *fakeSilences) SilenceLabels(_ context.Context, labels map[string]string
 	return s, nil
 }
 
+func (f *fakeSilences) SilenceMatchers(_ context.Context, in bridge.SilenceInput, who bridge.Actor) (alertmanager.Silence, error) {
+	if in.Comment == "" || in.Duration <= 0 || in.Matchers.MatchesEmpty() {
+		return alertmanager.Silence{}, bridge.ErrBadInput
+	}
+	f.actors = append(f.actors, who)
+	s := alertmanager.Silence{ID: "sil-matchers", EndsAt: time.Now().Add(in.Duration), CreatedBy: who.Name, Comment: in.Comment}
+	for _, m := range in.Matchers {
+		s.Matchers = append(s.Matchers, alertmanager.Matcher{Name: m.Name, Value: m.Value, IsRegex: m.IsRegex(), IsEqual: m.IsEqual()})
+	}
+	f.silences = append(f.silences, s)
+	return s, nil
+}
+
 func (f *fakeSilences) ExpireSilence(_ context.Context, id string, who bridge.Actor) error {
 	for _, s := range f.silences {
 		if s.ID == id {
@@ -108,8 +121,25 @@ func TestSilenceHandler(t *testing.T) {
 	if _, err := c.CreateSilence(ctx, SilenceRequest{Alert: "nope", Duration: "1h", Comment: "x"}); err == nil || !strings.Contains(err.Error(), "no such alert group") {
 		t.Errorf("an unknown group: %v", err)
 	}
+	// matchers with operators, as the API takes them; no 24 hours for the command line's user
+	out, err = c.CreateSilence(ctx, SilenceRequest{Match: []string{`alertname="DiskSpaceLow"`, `machine=~"web-.*"`, `severity!="info"`, `service!~"test-.*"`}, Duration: "720h", Comment: "new disks"})
+	if err != nil || out.Silence.ID != "sil-matchers" || len(out.Silence.Matchers) != 4 || !out.Silence.Matchers[1].IsRegex || out.Silence.Matchers[2].IsEqual ||
+		!out.Silence.Matchers[3].IsRegex || out.Silence.Matchers[3].IsEqual {
+		t.Fatalf("CreateSilence with operators: %+v %v", out, err)
+	}
+	for _, bad := range []SilenceRequest{
+		{Match: []string{`machine=~"("`}, Duration: "1h", Comment: "x"},                                 // no regular expression
+		{Match: []string{`machine`}, Duration: "1h", Comment: "x"},                                      // no matcher
+		{Match: []string{`machine=~".*"`}, Duration: "1h", Comment: "x"},                                // every alert
+		{Match: []string{`a="b"`}, Matchers: map[string]string{"a": "b"}, Duration: "1h", Comment: "x"}, // both
+		{Match: []string{`a="b"`}, Duration: "resolved", Comment: "x"},                                  // for a time
+	} {
+		if _, err := c.CreateSilence(ctx, bad); err == nil {
+			t.Errorf("%+v accepted", bad)
+		}
+	}
 	list, err = c.ListSilences(ctx)
-	if err != nil || len(list) != 3 {
+	if err != nil || len(list) != 4 {
 		t.Fatalf("ListSilences: %v %v", list, err)
 	}
 	if err := c.ExpireSilence(ctx, "sil-labels"); err != nil || len(f.expired) != 1 {

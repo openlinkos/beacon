@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -19,27 +20,51 @@ const (
 	AlertsFiring         = "firing"
 	AlertsUnacknowledged = "unacknowledged"
 	AlertsSilenced       = "silenced"
+	AlertsInhibited      = "inhibited"
 	AlertsResolved       = "resolved"
 	AlertsAll            = "all"
 )
 
 // AlertStates are the states a list may ask for.
-var AlertStates = []string{AlertsFiring, AlertsUnacknowledged, AlertsSilenced, AlertsResolved, AlertsAll}
+var AlertStates = []string{AlertsFiring, AlertsUnacknowledged, AlertsSilenced, AlertsInhibited, AlertsResolved, AlertsAll}
 
 // AlertFilter chooses alert groups: by state (firing by default), severity, service (a monitor's id), the
-// machine they are about, a text in the title or the service, and those started since a time.
+// alert name (Name, the alertname label), the machine they are about, a text in the title or the service, and
+// those started since a time.
 type AlertFilter struct {
-	State, Severity, Service, Machine, Query string
-	Since                                    time.Time
-	Limit                                    int
+	State, Severity, Service, Name, Machine, Query string
+	Since                                          time.Time
+	Limit                                          int
 }
 
 // AlertList is the alert groups a filter chooses, the newest first, with the count of each state over
 // the groups Beacon holds; with resolved, also a page of the retained history of resolved episodes.
+// ByService and ByName count the groups the filter chooses by their service and by their alert name, each
+// without the filter on itself, so that either is a filter to press: the most first, 50 at most.
 type AlertList struct {
-	Alerts  []GroupView    `json:"alerts"`
-	Counts  map[string]int `json:"counts"`
-	History *OutcomePage   `json:"history,omitempty"`
+	Alerts    []GroupView    `json:"alerts"`
+	Counts    map[string]int `json:"counts"`
+	ByService []AlertCount   `json:"by_service"`
+	ByName    []AlertCount   `json:"by_name"`
+	History   *OutcomePage   `json:"history,omitempty"`
+}
+
+// AlertCount is how many alert groups have a value: a service, or an alert name.
+type AlertCount struct {
+	Value string `json:"value"`
+	Count int    `json:"count"`
+}
+
+// maxAlertCounts is how many services, and alert names, a list counts.
+const maxAlertCounts = 50
+
+func alertCounts(m map[string]int) []AlertCount {
+	out := make([]AlertCount, 0, len(m))
+	for v, n := range m {
+		out = append(out, AlertCount{v, n})
+	}
+	slices.SortFunc(out, func(a, b AlertCount) int { return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value)) })
+	return out[:min(len(out), maxAlertCounts)]
 }
 
 // ListAlerts lists the alert groups f chooses. The history of resolved episodes, when asked for, is
@@ -57,10 +82,11 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 	}
 	now := b.now()
 	out := AlertList{Alerts: []GroupView{}, Counts: map[string]int{}}
-	for _, st := range AlertStates[:4] {
+	for _, st := range AlertStates[:len(AlertStates)-1] {
 		out.Counts[st] = 0
 	}
 	q := strings.ToLower(strings.TrimSpace(f.Query))
+	services, names := map[string]int{}, map[string]int{}
 	for _, group := range b.d.Store.Groups() {
 		g := b.view(p.Lang, &group)
 		states := alertStates(g, now)
@@ -70,7 +96,6 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 		switch {
 		case f.State != AlertsAll && !slices.Contains(states, f.State),
 			f.Severity != "" && g.Severity != f.Severity,
-			f.Service != "" && g.Service != f.Service && g.Labels["monitor"] != f.Service,
 			!f.Since.IsZero() && g.StartsAt.Before(f.Since),
 			q != "" && !strings.Contains(strings.ToLower(g.Title+"\n"+g.Service+"\n"+g.Annotations["summary"]), q):
 			continue
@@ -79,10 +104,19 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 		if f.Machine != "" && !slices.Contains(g.Machines, f.Machine) {
 			continue
 		}
-		if len(out.Alerts) < f.Limit {
+		ofService := f.Service == "" || g.Service == f.Service || g.Labels["monitor"] == f.Service
+		ofName := f.Name == "" || g.Name == f.Name
+		if ofName && g.Service != "" {
+			services[g.Service]++
+		}
+		if ofService && g.Name != "" {
+			names[g.Name]++
+		}
+		if ofService && ofName && len(out.Alerts) < f.Limit {
 			out.Alerts = append(out.Alerts, g)
 		}
 	}
+	out.ByService, out.ByName = alertCounts(services), alertCounts(names)
 	if f.State == AlertsResolved {
 		since := ""
 		if !f.Since.IsZero() {
@@ -108,7 +142,8 @@ func reached(p store.Principal, names []string) []string {
 	return out
 }
 
-// alertStates are the states a group is in: firing (and then unacknowledged or silenced) or resolved.
+// alertStates are the states a group is in: firing (and then unacknowledged, silenced or inhibited) or
+// resolved. One that other alerts inhibit waits for nobody to take it.
 func alertStates(g GroupView, now time.Time) []string {
 	if g.Status != "firing" {
 		return []string{AlertsResolved}
@@ -117,6 +152,8 @@ func alertStates(g GroupView, now time.Time) []string {
 	switch {
 	case g.Silence != nil && g.Silence.Until.After(now):
 		out = append(out, AlertsSilenced)
+	case g.Inhibited:
+		out = append(out, AlertsInhibited)
 	case g.Ack == nil:
 		out = append(out, AlertsUnacknowledged)
 	}
@@ -178,7 +215,8 @@ func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before 
 		out.MonitorDescription = clean(b.d.MonitorDescription(g.Service), maxNote, true)
 	}
 	out.LastNote = b.lastNote(g, out.Outcomes)
-	out.Untrusted = untrusted("alert.title", "alert.description", "alert.annotations", "alert.labels", "alert.ack.note", "alert.notes[].text", "monitor_description",
+	out.Untrusted = untrusted("alert.title", "alert.description", "alert.annotations", "alert.labels", "alert.name", "alert.inhibited_by[].labels", "alert.inhibited_by[].by.labels",
+		"alert.inhibited_by[].by.title", "alert.ack.note", "alert.notes[].text", "monitor_description",
 		"last_note.by", "last_note.text", "silences[].comment", "outcomes[].title", "notifications[].error",
 		"record[].by", "record[].text", "record[].reason", "record[].service", "record[].summary",
 		"record[].probes[].instance", "record[].probes[].module", "record[].probes[].reason")

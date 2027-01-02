@@ -193,7 +193,7 @@ The token needs `config:write` and `accounts:write`. An agent's, without the rol
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `routing.group_by` | `[alertname, service]` | Labels | Alerts with the same values make one |
+| `routing.group_by` | `[alertname, service, machine]` | Labels | Alerts with the same values make one |
 | `routing.group_wait` | `30s` |  | Wait for more before the first notification |
 | `routing.group_interval` | `2m` |  | The least time between two notifications of a group |
 | `routing.resolve_timeout` | `5m` |  | An alert that is not sent again resolves after this |

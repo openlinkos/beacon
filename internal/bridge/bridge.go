@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -33,6 +32,7 @@ import (
 	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/mail"
+	"github.com/openlinkos/beacon/internal/matcher"
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/probenow"
@@ -1002,6 +1002,13 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 	groups := b.d.Store.Groups()
 	retryChat := -1
 	var silences []store.SilenceRecord
+	read := false
+	records := func() []store.SilenceRecord {
+		if !read {
+			silences, read = b.d.Store.SilenceRecords(), true
+		}
+		return silences
+	}
 	for i, g := range groups {
 		if ctx.Err() != nil {
 			return
@@ -1016,13 +1023,11 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 			continue
 		}
 		changed := false
-		if g.Silence != nil {
-			if silences == nil {
-				silences = b.d.Store.SilenceRecords()
-			}
-			if silenceOver(&g, silences, now) {
-				changed = b.endSilence(&g)
-			}
+		if g.Silence != nil && silenceOver(&g, records(), now) {
+			changed = b.endSilence(&g)
+		}
+		if upkeep && b.adoptSilence(&g, records(), now) { // a silence made to start later has begun
+			changed = true
 		}
 		pol := b.d.Config.Policy(g.Severity)
 		silenced := g.Silence != nil && store.PausesPeople(g.Silence.Kind) // one that ended is off by now, unless maintenance puts it off
@@ -1066,6 +1071,10 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 			b.pushoverReceiptRouteMatches(&g) {
 			g.ReceiptAt, changed = now, true
 			b.askReceipt(&g)
+		}
+		if canEscalate && !b.InMaintenance(b.service(&g), now) && b.repeatDue(&g, now) {
+			b.repeat(&g)
+			changed = true
 		}
 		if changed {
 			if err := b.keep(g, nil); err != nil {
@@ -1279,21 +1288,30 @@ type GroupView struct {
 	RaisedBy    string            `json:"raised_by,omitempty"`   // the person, agent or token that raised or sent it; none on what Beacon judged
 	About       []About           `json:"about,omitempty"`       // the people and agents it is about; the addresses and accounts whose sign-ins fail, for whoever may read the sign-in log
 	Service     string            `json:"service,omitempty"`
+	Name        string            `json:"name,omitempty"` // the alertname its alerts share
 	Labels      map[string]string `json:"labels"`
 	Alerts      int               `json:"alerts"`
 	StartsAt    time.Time         `json:"starts_at"`
 	ResolvedAt  *time.Time        `json:"resolved_at,omitempty"`
 	Channel     string            `json:"channel"`
-	Ack         *store.Ack        `json:"ack,omitempty"`
-	AckVersion  string            `json:"ack_version"`       // the acknowledgement as read, for AckOptions.Expected
-	Episode     string            `json:"episode,omitempty"` // the current incident within the group
-	Silence     *store.Silence    `json:"silence,omitempty"`
-	Buzzed      *time.Time        `json:"buzzed_at,omitempty"`
-	Pushed      *time.Time        `json:"pushover_at,omitempty"`
-	Machines    []string          `json:"machines,omitempty"` // in a list: the machines it is about that the reader reaches
-	Notes       []store.Note      `json:"notes,omitempty"`
-	Agents      []store.AgentCall `json:"agents,omitempty"` // what the healing rules did, and jobs run by hand, and how that went
-	Page        string            `json:"page,omitempty"`   // the signed link to the alert's page, for people
+	// Inhibited says that other firing alerts inhibit every alert that fires in the group, so nobody is told of
+	// it while they fire; InhibitedBy names them, for each alert of the group that is inhibited.
+	Inhibited   bool            `json:"inhibited,omitempty"`
+	InhibitedBy []InhibitedView `json:"inhibited_by,omitempty"`
+	// NotificationRule is the notification rule that decides for a firing group now (notification_rules.go),
+	// and Repeats how often people were told again of this incident under its repeat_interval.
+	NotificationRule *RuleRef          `json:"notification_rule,omitempty"`
+	Repeats          int               `json:"repeats,omitempty"`
+	Ack              *store.Ack        `json:"ack,omitempty"`
+	AckVersion       string            `json:"ack_version"`       // the acknowledgement as read, for AckOptions.Expected
+	Episode          string            `json:"episode,omitempty"` // the current incident within the group
+	Silence          *store.Silence    `json:"silence,omitempty"`
+	Buzzed           *time.Time        `json:"buzzed_at,omitempty"`
+	Pushed           *time.Time        `json:"pushover_at,omitempty"`
+	Machines         []string          `json:"machines,omitempty"` // in a list: the machines it is about that the reader reaches
+	Notes            []store.Note      `json:"notes,omitempty"`
+	Agents           []store.AgentCall `json:"agents,omitempty"` // what the healing rules did, and jobs run by hand, and how that went
+	Page             string            `json:"page,omitempty"`   // the signed link to the alert's page, for people
 
 	PushoverCancellation string `json:"pushover_cancellation,omitempty"`
 	Quiet                bool   `json:"-"` // people were not told of it: it began to fire under a silence
@@ -1315,7 +1333,9 @@ func (b *Bridge) view(l i18n.Lang, g *store.Group) GroupView {
 		}
 	}
 	title, description := b.titleIn(l, g), b.descriptionIn(l, g)
+	v := b.viewHandling(l, g)
 	return GroupView{
+		Name: alertName(g), Inhibited: v.inhibited, InhibitedBy: v.by, NotificationRule: v.rule, Repeats: g.Repeats,
 		ID: g.ID, Status: g.Status, Severity: g.Severity, Title: title, Description: description, Annotations: rulesWords(g, title, description),
 		RaisedBy: raisedBy(g), Service: b.service(g), Labels: g.Labels, Alerts: firing, StartsAt: g.StartsAt, ResolvedAt: tp(g.ResolvedAt),
 		Channel: g.Channel, Ack: g.Ack, AckVersion: ackVersion(g), Episode: g.Episode, Silence: g.Silence, Buzzed: tp(g.Buzzed), Pushed: acceptedPushoverAt(g),
@@ -1607,84 +1627,22 @@ var labelNameRe = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 const maxMatchers = 20
 
-// SilenceLabels silences every alert whose labels equal all of labels for d (at most 24 hours) with a
-// comment, as POST /api/v1/silences and `beacon silence create -matchers` do; the router stops delivering
-// what matches. A firing group every alert of which matches is marked silenced (and acknowledged, as Silence
-// does), so that its card shows it.
+// SilenceLabels silences every alert whose labels equal all of labels for d with a comment: SilenceMatchers
+// with an equality for each label.
 func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d time.Duration, who Actor, comment string) (alertmanager.Silence, error) {
-	comment = strings.TrimSpace(comment)
-	if d <= 0 || d > maxSilence {
+	if d <= 0 {
 		return alertmanager.Silence{}, errSilenceTime
-	}
-	if comment == "" {
-		return alertmanager.Silence{}, fmt.Errorf("%w: say why in the comment", ErrBadInput)
-	}
-	if len(labels) == 0 {
-		return alertmanager.Silence{}, fmt.Errorf("%w: a silence needs at least one matcher, such as alertname=ServiceDown", ErrBadInput)
-	}
-	if len(labels) > maxMatchers {
-		return alertmanager.Silence{}, fmt.Errorf("%w: a silence has at most %d matchers", ErrBadInput, maxMatchers)
 	}
 	for k, v := range labels {
 		if !labelNameRe.MatchString(k) || v == "" || cleanLine(v) != v {
 			return alertmanager.Silence{}, fmt.Errorf("%w: a matcher is label=value, such as service=example.com", ErrBadInput)
 		}
 	}
-	b.mu.Lock()
-	defer b.release(ctx)
-	now := b.now()
-	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment, "", pausesPeople(who))
+	ms, err := matcher.FromLabels(labels)
 	if err != nil {
-		return alertmanager.Silence{}, err
+		return alertmanager.Silence{}, fmt.Errorf("%w: %s", ErrBadInput, err.Error())
 	}
-	for _, g := range b.d.Store.Groups() {
-		if !g.Firing() || !everyAlertHas(&g, labels) {
-			continue
-		}
-		b.markSilence(&g, store.Silence{ID: id, By: who.Name, Until: now.Add(d)}, who)
-		recordParticipation(&g, who, "silence", now)
-		b.showCard(&g)
-		_ = b.d.Store.PutGroup(g)
-	}
-	s := alertmanager.Silence{ID: id, StartsAt: now, EndsAt: now.Add(d), CreatedBy: who.Name, Comment: comment}
-	keys := slices.Sorted(maps.Keys(labels))
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		s.Matchers = append(s.Matchers, alertmanager.Matcher{Name: k, Value: labels[k], IsEqual: true})
-		parts = append(parts, k+"="+labels[k])
-	}
-	s.Status.State = "active"
-	matchers := strings.Join(parts, ",")
-	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "silence", Target: matchers, Detail: d.String() + ": " + comment})
-	b.echo(ctx, b.t("%s silenced \"%s\" for %s via %s: %s", who.Name, matchers, b.dur(d), b.viaName(who.Via), comment))
-	return s, nil
-}
-
-// everyAlertHas reports whether each firing alert of the group carries all of labels; a group without
-// alerts of its own is judged by its common labels.
-func everyAlertHas(g *store.Group, labels map[string]string) bool {
-	has := func(l map[string]string) bool {
-		for k, v := range labels {
-			if l[k] != v {
-				return false
-			}
-		}
-		return true
-	}
-	seen := false
-	for _, a := range g.Alerts {
-		if a.Status != "firing" {
-			continue
-		}
-		seen = true
-		if !has(a.Labels) {
-			return false
-		}
-	}
-	if !seen {
-		return has(g.Common)
-	}
-	return true
+	return b.SilenceMatchers(ctx, SilenceInput{Matchers: ms, Duration: d, Comment: comment}, who)
 }
 
 // ExpireSilence ends a silence, and tells people again of what it held back (endSilence).
@@ -1715,11 +1673,28 @@ func (b *Bridge) ExpireSilence(ctx context.Context, silenceID string, who Actor)
 	return nil
 }
 
-// Silences lists the active and pending silences.
+// Silences lists the silences, those that end first first; each that has not ended says how many firing
+// alerts it covers now.
 func (b *Bridge) Silences(ctx context.Context) ([]alertmanager.Silence, error) {
 	ss, err := b.d.AM.Silences(ctx)
 	if err != nil {
 		return nil, err
+	}
+	var firing []alertmanager.AlertStatus
+	for i, s := range ss {
+		if s.Status.State == "expired" || len(s.Matchers) == 0 {
+			continue
+		}
+		if firing == nil {
+			firing = append([]alertmanager.AlertStatus{}, b.firingAlerts()...)
+		}
+		n := 0
+		for _, a := range firing {
+			if silenceCovers(s, a.Labels) {
+				n++
+			}
+		}
+		ss[i].Covers = &n
 	}
 	sort.Slice(ss, func(i, j int) bool { return ss[i].EndsAt.Before(ss[j].EndsAt) })
 	return ss, nil

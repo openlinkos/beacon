@@ -798,7 +798,7 @@ func TestSilenceLabels(t *testing.T) {
 		comment string
 	}{
 		{map[string]string{"service": "git-example-com"}, time.Hour, ""},
-		{map[string]string{"service": "git-example-com"}, 25 * time.Hour, "x"},
+		{map[string]string{"service": "git-example-com"}, -time.Hour, "x"},
 		{nil, time.Hour, "x"},
 		{map[string]string{"service": ""}, time.Hour, "x"},
 	} {

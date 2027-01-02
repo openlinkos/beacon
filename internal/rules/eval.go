@@ -62,7 +62,7 @@ const (
 // one place where this package meets router.Postable.GroupWait, a field the router gets in another
 // change: until then it does nothing, and after it sets the field to a pointer to zero.
 var atOnce = func(p *router.Postable) {
-	_ = p // p.GroupWait = new(time.Duration)
+	p.GroupWait = new(time.Duration)
 }
 
 // StateStore keeps the evaluator's state; *store.Store has it.

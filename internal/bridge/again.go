@@ -232,6 +232,74 @@ func (b *Bridge) HandleSilenced(ctx context.Context, w alertmanager.Webhook, by 
 	return b.keep(g, previous)
 }
 
+// HandleInhibited takes a group of which nobody is told, since other firing alerts inhibit all that fires in
+// it (router.Sink): it is listed as firing and inhibited, with the alerts that inhibit it, and nobody is
+// notified. When those end, the router delivers it as a new alert (HandleWebhook), and its own end comes by
+// HandleSilenced. Of a group people were told of before, it only marks what inhibits it now, or nothing any more.
+func (b *Bridge) HandleInhibited(ctx context.Context, w alertmanager.Webhook) error {
+	if w.CommonLabels["severity"] == "none" || w.Status != "firing" {
+		return nil
+	}
+	id := GroupID(w.GroupKey)
+	run := b.exerciseOrigin(ctx, id, w)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	g, exists := b.d.Store.Group(id)
+	wasFiring := exists && g.Firing()
+	if wasFiring && !g.Quiet { // people were told of it
+		was := g.Inhibited
+		g.Inhibited = inhibitedOf(w)
+		if slices.EqualFunc(was, g.Inhibited, func(a, b store.Inhibited) bool { return a.Fingerprint == b.Fingerprint && a.By == b.By }) {
+			return nil
+		}
+		return b.keep(g, nil)
+	}
+	if len(w.Inhibited) == 0 {
+		return nil
+	}
+	var previous *store.IncidentOutcome
+	if exists && !wasFiring {
+		now := b.now()
+		previous = b.archiveOutcome(g, now, now.Add(-time.Nanosecond))
+	}
+	was, fired := g.Severity, firingNow(&g)
+	starts := b.describe(&g, w)
+	g.Status = "firing"
+	if !wasFiring {
+		b.open(&g, run, starts, w.TruncatedAlerts)
+		g.Quiet, g.Channel = true, "none"
+	} else {
+		b.keepNews(&g, newsOf(&g, was, fired))
+	}
+	return b.keep(g, previous)
+}
+
+// inhibitedOf are the alerts of a delivered group that other alerts inhibit.
+func inhibitedOf(w alertmanager.Webhook) []store.Inhibited {
+	var out []store.Inhibited
+	for _, in := range w.Inhibited {
+		x := store.Inhibited{Fingerprint: in.Alert.Fingerprint, Labels: in.Alert.Labels, StartsAt: in.Alert.StartsAt, By: in.By.Fingerprint, ByLabels: in.By.Labels}
+		if in.ByGroup != "" {
+			x.ByGroup = GroupID(in.ByGroup)
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// allInhibited reports whether other alerts inhibit every alert that fires in the group, as the router last said.
+func allInhibited(g *store.Group) bool {
+	if len(g.Inhibited) == 0 {
+		return false
+	}
+	for _, a := range g.Alerts {
+		if a.Status == "firing" && !slices.ContainsFunc(g.Inhibited, func(in store.Inhibited) bool { return in.Fingerprint == a.Fingerprint }) {
+			return false
+		}
+	}
+	return true
+}
+
 // groupSilence is a silence that mutes, as a group it covers names it.
 func groupSilence(s store.SilenceRecord) *store.Silence {
 	return &store.Silence{ID: s.ID, By: s.CreatedBy, Until: s.EndsAt, UntilResolved: s.UntilResolved != "", Kind: cmp.Or(s.Kind, "person")}
@@ -242,7 +310,7 @@ func groupSilence(s store.SilenceRecord) *store.Silence {
 func (b *Bridge) describe(g *store.Group, w alertmanager.Webhook) (starts time.Time) {
 	g.ID, g.Key, g.Severity = GroupID(w.GroupKey), w.GroupKey, severityOf(w, g.Severity)
 	g.Labels, g.Common, g.Annotations = w.GroupLabels, w.CommonLabels, w.CommonAnnotations
-	g.Alerts = g.Alerts[:0]
+	g.Alerts, g.Inhibited = g.Alerts[:0], inhibitedOf(w)
 	for _, a := range w.Alerts {
 		g.Alerts = append(g.Alerts, store.Alert{Fingerprint: a.Fingerprint, Status: a.Status, Labels: a.Labels, Annotations: a.Annotations, StartsAt: a.StartsAt, GeneratorURL: a.GeneratorURL})
 		if a.Status == "firing" && (starts.IsZero() || a.StartsAt.Before(starts)) {
@@ -262,6 +330,7 @@ func (b *Bridge) open(g *store.Group, exerciseRun string, starts time.Time, trun
 	g.Ack, g.Silence, g.Notes, g.Agents = nil, nil, nil, nil
 	g.ProbeRuns, g.PassingCheck, g.PriorAcks, g.Notifications = nil, nil, nil, nil
 	g.Telling, g.Rises, g.Joins, g.Quiet = "", nil, nil, false
+	g.Repeats, g.RepeatedAt = 0, time.Time{}
 	g.EscalatesFrom = time.Time{}
 	g.Episode, g.Participation = newDelivery(), nil
 	g.HumanAcknowledgement = nil
@@ -442,6 +511,8 @@ func (b *Bridge) telling(g *store.Group, quote func(string) string) string {
 		return b.t("Silence ended")
 	case EventAckEnded:
 		return b.t("Acknowledgement ended")
+	case EventReminder:
+		return b.t("Still firing")
 	}
 	return ""
 }

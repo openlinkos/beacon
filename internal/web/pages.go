@@ -329,6 +329,8 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, record []bridge.
 	switch {
 	case silenced && g.Silence.UntilResolved:
 		p.Escalation = s.t("Silenced by %s until resolved", s.Store.Called(g.Silence.By))
+	case silenced && !g.Silence.Until.Before(store.SilenceNoEnd):
+		p.Escalation = s.t("Silenced by %s until ended", s.Store.Called(g.Silence.By))
 	case silenced:
 		p.Escalation = s.t("Silenced until %s by %s", s.clock(g.Silence.Until), s.Store.Called(g.Silence.By))
 	case g.Silence != nil && now.Before(g.Silence.Until) && g.Silence.UntilResolved:
@@ -541,8 +543,11 @@ func (s *Server) record(events []bridge.Event, l labels, selectedProbe string, f
 				until = s.clock(*e.Until)
 			}
 			row.Text, row.Detail = s.t("Silenced by %s until %s", e.By, until), e.Text
-			if e.UntilResolved {
+			switch {
+			case e.UntilResolved:
 				row.Text = s.t("Silenced by %s until resolved", e.By)
+			case e.Until != nil && !e.Until.Before(store.SilenceNoEnd):
+				row.Text = s.t("Silenced by %s until ended", e.By)
 			}
 		case "silence_ended":
 			row.Text = s.t("Silence ended")

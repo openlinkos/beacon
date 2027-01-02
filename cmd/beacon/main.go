@@ -525,6 +525,7 @@ func serve(args []string, stderr io.Writer) int {
 		silenced: func(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error {
 			return br.HandleSilenced(ctx, w, by)
 		},
+		inhibited: func(ctx context.Context, w alertmanager.Webhook) error { return br.HandleInhibited(ctx, w) },
 		watchdog: func() {
 			br.Watchdog()
 			if found, err := mgr.ExpectRuleEngine(context.Background()); err != nil {
@@ -1261,9 +1262,10 @@ func listenAndServe(hs *http.Server, flag string) error {
 
 // sinkFunc hands the router's groups to the bridge, which is created after the router.
 type sinkFunc struct {
-	hook     func(context.Context, alertmanager.Webhook) error
-	silenced func(context.Context, alertmanager.Webhook, store.SilenceRecord) error
-	watchdog func()
+	hook      func(context.Context, alertmanager.Webhook) error
+	silenced  func(context.Context, alertmanager.Webhook, store.SilenceRecord) error
+	inhibited func(context.Context, alertmanager.Webhook) error
+	watchdog  func()
 }
 
 func (s sinkFunc) HandleWebhook(ctx context.Context, w alertmanager.Webhook) error {
@@ -1271,6 +1273,9 @@ func (s sinkFunc) HandleWebhook(ctx context.Context, w alertmanager.Webhook) err
 }
 func (s sinkFunc) HandleSilenced(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error {
 	return s.silenced(ctx, w, by)
+}
+func (s sinkFunc) HandleInhibited(ctx context.Context, w alertmanager.Webhook) error {
+	return s.inhibited(ctx, w)
 }
 func (s sinkFunc) Watchdog() { s.watchdog() }
 
@@ -1290,11 +1295,7 @@ func routerConfig(c config.Routing) (router.Config, error) {
 		out.Routes = append(out.Routes, route)
 	}
 	for _, in := range c.Inhibit {
-		src, err := router.CompileLabels(in.Source)
-		if err != nil {
-			return out, err
-		}
-		dst, err := router.CompileLabels(in.Target)
+		src, dst, err := in.Sets()
 		if err != nil {
 			return out, err
 		}

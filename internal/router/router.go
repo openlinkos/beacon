@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
+	"github.com/openlinkos/beacon/internal/matcher"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -58,10 +59,25 @@ type Route struct {
 	GroupWait *time.Duration
 }
 
-// Inhibit mutes target alerts while a source alert fires with the same values of the Equal labels.
+// Inhibit mutes target alerts while a source alert fires with the same values of the Equal labels, as
+// Alertmanager's inhibit rule does: Source and Target are matchers, all of which an alert must match.
 type Inhibit struct {
-	Source, Target Labels
+	Source, Target matcher.Set
 	Equal          []string
+}
+
+// Matchers turns name: regexp pairs, as the settings of before kept an inhibit rule's source and target,
+// into matchers, by name.
+func Matchers(m map[string]string) (matcher.Set, error) {
+	out := make(matcher.Set, 0, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		x, err := matcher.New(k, matcher.Regexp, m[k])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, nil
 }
 
 // Labels match labels by regular expressions over the whole value (a missing label is "").
@@ -94,7 +110,11 @@ type Sink interface {
 	HandleWebhook(ctx context.Context, w alertmanager.Webhook) error
 	// HandleSilenced takes a group that nobody was told of, since a silence covers all that fires
 	// in it, and the end of one. When the silence ends first, HandleWebhook takes the group as a new one.
+	// The end of a group that HandleInhibited took comes here too.
 	HandleSilenced(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error
+	// HandleInhibited takes a group that nobody is told of, since other firing alerts inhibit all that
+	// fires in it (w.Inhibited names them). When those end first, HandleWebhook takes the group as a new one.
+	HandleInhibited(ctx context.Context, w alertmanager.Webhook) error
 	Watchdog()
 }
 
@@ -108,6 +128,12 @@ type Postable struct {
 	// Own says that Beacon judged this beside a rule engine that may judge the same (package watch). Such an
 	// alert fires while either of them says so, and ends when neither does.
 	Own bool `json:"-"`
+	// GroupWait, when set, is how long this alert waits for others of its group before people are told, in
+	// place of the longer wait of the settings: 0 tells at once, and at once again when the alert joins a
+	// group people were told of already, without waiting for group_interval. Only Beacon's own judges set
+	// it (Ingest with no sender, from inside the process): it is not read from a request, so neither a
+	// token nor the rule engine shortens a wait.
+	GroupWait *time.Duration `json:"-"`
 }
 
 type alert struct {
@@ -116,8 +142,9 @@ type alert struct {
 	startsAt, endsAt    time.Time
 	said                map[bool]time.Time // until when it fires, by who says so (Postable.Own); endsAt is the later
 	generatorURL        string
-	early               bool // it was last posted while this instance did not lead
-	waiting             bool // it is stored until people are told of it (store.WaitingAlert)
+	early               bool           // it was last posted while this instance did not lead
+	waiting             bool           // it is stored until people are told of it (store.WaitingAlert)
+	wait                *time.Duration // Postable.GroupWait, of Beacon's own
 }
 
 type group struct {
@@ -130,6 +157,7 @@ type group struct {
 	notified  bool            // a firing notification was delivered
 	silenced  string          // while none was: the silence and the alerts HandleSilenced last took
 	retryAt   time.Time       // after a failed delivery, not before this
+	inhibited string          // of one people were told of: the alerts that inhibit all that fires in it, as HandleInhibited last took them
 }
 
 // retryAfter is the wait after a failed delivery.
@@ -146,8 +174,13 @@ type Router struct {
 	mu       sync.Mutex
 	alerts   map[string]*alert
 	groups   map[string]*group
+	keeps    map[string]kept      // by fingerprint: the alerts that stay in a group the configuration no longer forms (keep)
 	leads    bool                 // from Restore until Run ends
 	cappedAt map[string]time.Time // when a sender's capped alerts were last logged, by sender and reason
+	inhibits map[string]*alert    // as Flush last found it: the alert that inhibits each, by fingerprint
+	silenced map[string][]string  // and the silences that cover each
+
+	kick chan struct{} // an alert that does not wait came in: Run flushes at once
 }
 
 // New creates a router. now and log may be nil.
@@ -164,8 +197,8 @@ func New(cfg Config, st *store.Store, sink Sink, now func() time.Time, log *slog
 	if cfg.ResolveTimeout <= 0 {
 		cfg.ResolveTimeout = 5 * time.Minute
 	}
-	return &Router{cfg: cfg, store: st, sink: sink, now: now, log: log, alerts: map[string]*alert{}, groups: map[string]*group{},
-		cappedAt: map[string]time.Time{}}
+	return &Router{cfg: cfg, store: st, sink: sink, now: now, log: log, alerts: map[string]*alert{}, groups: map[string]*group{}, keeps: map[string]kept{},
+		cappedAt: map[string]time.Time{}, kick: make(chan struct{}, 1)}
 }
 
 // SetConfig replaces the grouping and inhibition rules in force without dropping active alert groups.
@@ -183,7 +216,22 @@ func (r *Router) SetConfig(cfg Config) {
 	if cfg.Capped == nil {
 		cfg.Capped = r.cfg.Capped
 	}
+	// the groups people know keep their alerts, however the new configuration groups
+	type was struct {
+		labels map[string]string
+		kept
+	}
+	var known []was
+	for _, a := range r.alerts {
+		key, _, _ := r.groupOf(a.labels)
+		if g := r.groups[key]; g != nil && (g.notified || g.silenced != "") {
+			known = append(known, was{a.labels, kept{key, g.labels}})
+		}
+	}
 	r.cfg = cfg
+	for _, w := range known {
+		r.keep(w.labels, w.key, w.kept.labels)
+	}
 	r.mu.Unlock()
 }
 
@@ -227,7 +275,7 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 		return fmt.Errorf("at most %d alerts per request", MaxAlerts)
 	}
 	now := r.now()
-	watchdog := false
+	watchdog, atOnce := false, false
 	var wait []*alert
 	var end []string
 	r.mu.Lock()
@@ -306,8 +354,15 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 			a.annotations, a.generatorURL = p.Annotations, p.GeneratorURL
 		}
 		a.labels, a.early = p.Labels, !r.leads
+		if sender == "" && p.GroupWait != nil && *p.GroupWait >= 0 {
+			w := *p.GroupWait
+			a.wait = &w
+		}
 		if key, labels, _ := r.groupOf(a.labels); r.groups[key] == nil && now.Before(a.endsAt) {
 			r.groups[key] = &group{key: key, labels: labels, firstSeen: now} // group_wait counts from here
+		}
+		if key, _, _ := r.groupOf(a.labels); a.wait != nil && *a.wait == 0 && now.Before(a.endsAt) && !r.groups[key].told[fp] {
+			atOnce = true
 		}
 		switch key, _, _ := r.groupOf(a.labels); {
 		case sender == "":
@@ -321,6 +376,12 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 	}
 	err := r.keepWaiting(wait, end)
 	r.mu.Unlock()
+	if atOnce {
+		select {
+		case r.kick <- struct{}{}:
+		default: // Run flushes for the one before, and finds this one too
+		}
+	}
 	if watchdog && r.sink != nil {
 		r.sink.Watchdog()
 	}
@@ -437,6 +498,17 @@ func (r *Router) Restore(groups []store.Group) {
 	defer r.mu.Unlock()
 	maps.DeleteFunc(r.alerts, func(_ string, a *alert) bool { return !a.early })
 	clear(r.groups)
+	clear(r.keeps)
+	for _, g := range groups { // a stored group keeps its key, and so its id, whatever the grouping is now
+		if !g.Firing() {
+			continue
+		}
+		for _, sa := range g.Alerts {
+			if sa.Status == "firing" && len(sa.Labels) > 0 {
+				r.keep(sa.Labels, g.Key, g.Labels)
+			}
+		}
+	}
 	for _, w := range r.store.WaitingAlerts() {
 		a := r.alerts[w.Fingerprint]
 		if a == nil {
@@ -495,8 +567,40 @@ func (r *Router) Restore(groups []store.Group) {
 	}
 }
 
-// groupOf is the group key, labels and initial wait for an alert.
+// kept is the group an alert stays in although the configuration would group it otherwise now.
+type kept struct {
+	key    string
+	labels map[string]string
+}
+
+// groupOf is the group key, labels and initial wait for an alert: those of the configuration, or, for an
+// alert of a group people were told of before the grouping changed, that group's (keep).
 func (r *Router) groupOf(labels map[string]string) (string, map[string]string, time.Duration) {
+	key, gl, wait := r.groupBy(labels)
+	if len(r.keeps) > 0 {
+		if k, ok := r.keeps[Fingerprint(labels)]; ok {
+			return k.key, maps.Clone(k.labels), wait
+		}
+	}
+	return key, gl, wait
+}
+
+// keep holds an alert in the group with this key and these labels, where the configuration would put it in
+// another: a group that people were told of, or that a silence or another alert kept from them, stays the
+// alert it is until it ends, with its acknowledgement, its silence and its record, when routing.group_by or
+// the routes change (an upgrade that adds machine to the default group_by among them). Alerts that begin
+// afterwards are grouped as the configuration says. r.mu is held.
+func (r *Router) keep(labels map[string]string, key string, groupLabels map[string]string) {
+	fp := Fingerprint(labels)
+	if now, _, _ := r.groupBy(labels); now == key || key == "" {
+		delete(r.keeps, fp)
+		return
+	}
+	r.keeps[fp] = kept{key: key, labels: maps.Clone(groupLabels)}
+}
+
+// groupBy is the group key, labels and initial wait the configuration gives an alert.
+func (r *Router) groupBy(labels map[string]string) (string, map[string]string, time.Duration) {
 	by, route := r.cfg.GroupBy, -1
 	wait := r.cfg.GroupWait
 	for i, rt := range r.cfg.Routes {
@@ -532,24 +636,25 @@ func (r *Router) groupOf(labels map[string]string) (string, map[string]string, t
 	return prefix + ":{" + strings.Join(parts, ",") + "}", gl, wait
 }
 
-// muted reports whether a firing alert is inhibited by another firing alert or matched by an active silence.
+// mutedBy says what mutes a firing alert: the active silences that cover it, by id, and the firing alert
+// that inhibits it, nil for none.
 // An alert inhibits only when it is the rule engine's or comes from the same sender as the alert it would
 // mute: muting is the deployment's own rules' business, and a sender may mute only what it sent itself.
 // Of two alerts that are each a rule's source and target, neither mutes the other: people would hear of
 // none.
-func (r *Router) muted(a *alert, firing []*alert, silences []store.SilenceRecord) bool {
+func (r *Router) mutedBy(a *alert, firing []*alert, silences []store.SilenceRecord) (silencedBy []string, inhibitedBy *alert) {
 	for _, s := range silences {
 		if s.Covers(a.labels) {
-			return true
+			silencedBy = append(silencedBy, s.ID)
 		}
 	}
 	for _, in := range r.cfg.Inhibit {
-		if !in.Target.match(a.labels) {
+		if !in.Target.Matches(a.labels) {
 			continue
 		}
-		both := in.Source.match(a.labels)
+		both := in.Source.Matches(a.labels)
 		for _, src := range firing {
-			if src.fp == a.fp || !in.Source.match(src.labels) || both && in.Target.match(src.labels) {
+			if src.fp == a.fp || !in.Source.Matches(src.labels) || both && in.Target.Matches(src.labels) {
 				continue
 			}
 			if s := src.labels[SenderLabel]; s != "" && s != a.labels[SenderLabel] {
@@ -562,12 +667,12 @@ func (r *Router) muted(a *alert, firing []*alert, silences []store.SilenceRecord
 					break
 				}
 			}
-			if same {
-				return true
+			if same && (inhibitedBy == nil || src.fp < inhibitedBy.fp) { // the same one each time
+				inhibitedBy = src
 			}
 		}
 	}
-	return false
+	return silencedBy, inhibitedBy
 }
 
 func hashOf(members []*alert, muted map[string]bool, now time.Time) string {
@@ -594,6 +699,9 @@ func (r *Router) Flush(ctx context.Context) {
 		hash string
 		done bool                 // resolved: forget the group once delivered
 		by   *store.SilenceRecord // nobody is told: the silence that covers it
+		// inhibited: nobody is told, since other alerts inhibit what fires in it (and silences the rest)
+		inhibited bool
+		mark      bool // of a group people were told of: only what inhibits it is news
 	}
 	var due []send
 
@@ -605,20 +713,36 @@ func (r *Router) Flush(ctx context.Context) {
 		}
 	}
 	muted := map[string]bool{}
+	inhibits, silenced := map[string]*alert{}, map[string][]string{}
 	for _, a := range firing {
-		if r.muted(a, firing, silences) || r.cfg.Maintenance != nil && a.labels["service"] != "" && r.cfg.Maintenance(a.labels["service"], now) {
+		ids, by := r.mutedBy(a, firing, silences)
+		if len(ids) > 0 {
+			silenced[a.fp] = ids
+		}
+		if by != nil {
+			inhibits[a.fp] = by
+		}
+		if len(ids) > 0 || by != nil || r.cfg.Maintenance != nil && a.labels["service"] != "" && r.cfg.Maintenance(a.labels["service"], now) {
 			muted[a.fp] = true
 		}
 	}
+	r.inhibits, r.silenced = inhibits, silenced
 	type groupMembers struct {
 		alerts []*alert
 		wait   time.Duration
 		live   bool
 		still  time.Duration // the wait of the muted ones
+		urgent bool          // one that does not wait fires, and people were not told of it
 	}
 	members := map[string]groupMembers{}
 	for _, a := range r.alerts {
 		key, labels, wait := r.groupOf(a.labels)
+		if a.wait != nil && *a.wait < wait {
+			wait = *a.wait
+		}
+		if r.groups[key] == nil {
+			r.groups[key] = &group{key: key, labels: labels, firstSeen: now}
+		}
 		m := members[key]
 		m.alerts = append(m.alerts, a)
 		switch {
@@ -632,11 +756,11 @@ func (r *Router) Flush(ctx context.Context) {
 				m.wait = wait
 			}
 			m.live = true
+			if a.wait != nil && *a.wait == 0 && !r.groups[key].told[a.fp] {
+				m.urgent = true
+			}
 		}
 		members[key] = m
-		if r.groups[key] == nil {
-			r.groups[key] = &group{key: key, labels: labels, firstSeen: now}
-		}
 	}
 	for key, g := range r.groups {
 		m := members[key]
@@ -648,10 +772,18 @@ func (r *Router) Flush(ctx context.Context) {
 			continue
 		case m.live && !g.notified && now.Sub(g.firstSeen) < m.wait:
 			continue // wait for more alerts of the group
-		case m.live && (!g.notified || (h != g.sentHash && now.Sub(g.lastSent) >= r.cfg.GroupInterval)):
+		case m.live && g.notified && g.inhibited != "":
+			// what inhibited all of it is over: the bridge takes the mark off, and news of it follows as ever
+			due = append(due, send{g: g, hook: r.webhook(g, ms, muted, now, "firing"), hash: "", inhibited: true, mark: true})
+		case m.live && (!g.notified || (h != g.sentHash && (m.urgent || now.Sub(g.lastSent) >= r.cfg.GroupInterval))):
 			due = append(due, send{g: g, hook: r.webhook(g, ms, muted, now, "firing"), hash: h})
 		case !m.live && g.notified && !anyFiring(ms, now):
 			due = append(due, send{g: g, hook: r.webhook(g, ms, muted, now, "resolved"), hash: h, done: true})
+		case !m.live && g.notified:
+			// people were told of it, and other alerts inhibit all that still fires in it: the bridge marks it
+			if key := inhibitedKey(ms, muted, inhibits, now); key != g.inhibited {
+				due = append(due, send{g: g, hook: r.webhook(g, ms, nil, now, "firing"), hash: key, inhibited: true, mark: true})
+			}
 		case !m.live && !g.notified && !anyFiring(ms, now):
 			if g.silenced != "" {
 				due = append(due, send{g: g, hook: r.webhook(g, ms, nil, now, "resolved"), hash: h, done: true, by: &store.SilenceRecord{}})
@@ -663,6 +795,8 @@ func (r *Router) Flush(ctx context.Context) {
 				if key := by.ID + ":" + hashOf(ms, nil, now); key != g.silenced {
 					due = append(due, send{g: g, hook: r.webhook(g, ms, nil, now, "firing"), hash: key, by: by})
 				}
+			} else if key := inhibitedKey(ms, muted, inhibits, now); key != "" && key != g.silenced {
+				due = append(due, send{g: g, hook: r.webhook(g, ms, nil, now, "firing"), hash: key, by: &store.SilenceRecord{}, inhibited: true})
 			}
 		}
 	}
@@ -670,7 +804,9 @@ func (r *Router) Flush(ctx context.Context) {
 
 	for _, d := range due {
 		var err error
-		if d.by != nil {
+		if d.inhibited {
+			err = r.sink.HandleInhibited(ctx, d.hook)
+		} else if d.by != nil {
 			err = r.sink.HandleSilenced(ctx, d.hook, *d.by)
 		} else {
 			err = r.sink.HandleWebhook(ctx, d.hook)
@@ -679,11 +815,13 @@ func (r *Router) Flush(ctx context.Context) {
 		if err != nil {
 			d.g.retryAt = now.Add(retryAfter)
 			r.log.Error("delivering an alert group failed", "group", d.g.key, "err", err)
+		} else if d.mark {
+			d.g.inhibited = d.hash
 		} else {
 			if d.by != nil {
 				d.g.silenced = d.hash
 			} else {
-				d.g.lastSent, d.g.sentHash, d.g.notified = now, d.hash, true
+				d.g.lastSent, d.g.sentHash, d.g.notified, d.g.inhibited = now, d.hash, true, ""
 			}
 			d.g.told = make(map[string]bool, len(d.hook.Alerts))
 			told := make([]string, 0, len(d.hook.Alerts))
@@ -714,6 +852,28 @@ func covering(ms []*alert, silences []store.SilenceRecord, now time.Time) *store
 	return out
 }
 
+// inhibitedKey says which alerts inhibit the firing alerts of ms, for a group nobody is told of: empty
+// unless every firing one is muted, and another alert inhibits at least one of them.
+func inhibitedKey(ms []*alert, muted map[string]bool, inhibits map[string]*alert, now time.Time) string {
+	var parts []string
+	for _, a := range ms {
+		if !now.Before(a.endsAt) {
+			continue
+		}
+		if !muted[a.fp] {
+			return ""
+		}
+		if by := inhibits[a.fp]; by != nil {
+			parts = append(parts, a.fp+"<"+by.fp)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	sort.Strings(parts)
+	return "inhibited:" + strings.Join(parts, ",")
+}
+
 func anyFiring(ms []*alert, now time.Time) bool {
 	for _, a := range ms {
 		if now.Before(a.endsAt) {
@@ -735,8 +895,10 @@ func (r *Router) forget(g *group, ms []*alert) {
 	r.notWaiting(ended)
 	for _, fp := range ended {
 		delete(r.alerts, fp)
+		delete(r.keeps, fp)
 	}
 	delete(r.groups, g.key)
+	maps.DeleteFunc(r.keeps, func(_ string, k kept) bool { return k.key == g.key })
 }
 
 // webhook builds the payload Alertmanager would have sent: the firing alerts that are not muted, or,
@@ -747,6 +909,10 @@ func (r *Router) webhook(g *group, ms []*alert, muted map[string]bool, now time.
 	w := alertmanager.Webhook{Version: "4", GroupKey: g.key, Status: status, Receiver: "beacon", GroupLabels: maps.Clone(g.labels)}
 	for _, a := range ms {
 		st := "resolved"
+		if by := r.inhibits[a.fp]; by != nil && now.Before(a.endsAt) {
+			key, _, _ := r.groupOf(by.labels)
+			w.Inhibited = append(w.Inhibited, alertmanager.Inhibited{Alert: asAlert(a, "firing"), By: asAlert(by, "firing"), ByGroup: key})
+		}
 		if now.Before(a.endsAt) {
 			if muted[a.fp] {
 				continue
@@ -756,8 +922,7 @@ func (r *Router) webhook(g *group, ms []*alert, muted map[string]bool, now time.
 		if status == "firing" && st == "resolved" && !g.notified {
 			continue
 		}
-		w.Alerts = append(w.Alerts, alertmanager.Alert{Status: st, Labels: a.labels, Annotations: a.annotations, StartsAt: a.startsAt,
-			EndsAt: a.endsAt, GeneratorURL: a.generatorURL, Fingerprint: a.fp})
+		w.Alerts = append(w.Alerts, asAlert(a, st))
 	}
 	of := slices.DeleteFunc(slices.Clone(w.Alerts), func(a alertmanager.Alert) bool {
 		if status == "firing" {
@@ -771,6 +936,11 @@ func (r *Router) webhook(g *group, ms []*alert, muted map[string]bool, now time.
 	w.CommonLabels = common(of, func(a alertmanager.Alert) map[string]string { return a.Labels })
 	w.CommonAnnotations = common(of, func(a alertmanager.Alert) map[string]string { return a.Annotations })
 	return w
+}
+
+func asAlert(a *alert, status string) alertmanager.Alert {
+	return alertmanager.Alert{Status: status, Labels: a.labels, Annotations: a.annotations, StartsAt: a.startsAt,
+		EndsAt: a.endsAt, GeneratorURL: a.generatorURL, Fingerprint: a.fp}
 }
 
 func common(as []alertmanager.Alert, get func(alertmanager.Alert) map[string]string) map[string]string {
@@ -789,8 +959,9 @@ func common(as []alertmanager.Alert, get func(alertmanager.Alert) map[string]str
 	return out
 }
 
-// Run flushes every five seconds until ctx ends, as the lead does, and forgets what it held then: the
-// next leader has it from the store.
+// Run flushes every five seconds until ctx ends, and at once when an alert that does not wait comes in
+// (Postable.GroupWait), as the lead does, and forgets what it held then: the next leader has it from the
+// store.
 func (r *Router) Run(ctx context.Context) {
 	defer func() {
 		r.mu.Lock()
@@ -798,6 +969,7 @@ func (r *Router) Run(ctx context.Context) {
 		r.leads = false
 		clear(r.alerts)
 		clear(r.groups)
+		clear(r.keeps)
 	}()
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
@@ -807,8 +979,35 @@ func (r *Router) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			r.Flush(ctx)
+		case <-r.kick:
+			r.Flush(ctx)
 		}
 	}
+}
+
+// Alerts are the firing alerts the router holds, each with what mutes it as the last Flush found it, by
+// fingerprint: for the preview of a silence, and the count of what one covers.
+func (r *Router) Alerts() []alertmanager.AlertStatus {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []alertmanager.AlertStatus{}
+	for _, a := range r.alerts {
+		if !now.Before(a.endsAt) {
+			continue
+		}
+		key, _, _ := r.groupOf(a.labels)
+		st := alertmanager.AlertStatus{Alert: asAlert(a, "firing"), GroupKey: key, State: "active", SilencedBy: []string{}, InhibitedBy: []string{}}
+		if ids := r.silenced[a.fp]; len(ids) > 0 {
+			st.SilencedBy, st.State = slices.Clone(ids), "suppressed"
+		}
+		if by := r.inhibits[a.fp]; by != nil {
+			st.InhibitedBy, st.State = []string{by.fp}, "suppressed"
+		}
+		out = append(out, st)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Fingerprint < out[j].Fingerprint })
+	return out
 }
 
 // Firing is the number of firing alerts the router holds (for metrics).
@@ -851,15 +1050,40 @@ func (r *Router) RecordSilence(_ context.Context, labels map[string]string, star
 	return r.keepSilence(labels, store.SilenceRecord{StartsAt: start, EndsAt: end, CreatedBy: createdBy, Comment: comment, RecordOnly: true, UntilResolved: untilResolved})
 }
 
+// SilenceMatching silences the alerts that match all of matchers, from start to end (store.SilenceNoEnd for
+// one that lasts until somebody ends it), for createdBy of a kind; with recordOnly it is listed and mutes
+// nothing. A set that matches an alert without labels is refused, as Alertmanager refuses it: it would
+// cover alerts by nothing they carry.
+func (r *Router) SilenceMatching(_ context.Context, matchers matcher.Set, start, end time.Time, createdBy, kind, comment string, recordOnly bool) (string, error) {
+	if len(matchers) == 0 || matchers.MatchesEmpty() {
+		return "", ErrMatchesAll
+	}
+	s := store.SilenceRecord{StartsAt: start, EndsAt: end, CreatedBy: createdBy, Kind: kind, Comment: comment, RecordOnly: recordOnly}
+	if recordOnly {
+		s.Kind = ""
+	}
+	for _, m := range matchers {
+		s.Matchers = append(s.Matchers, store.Matcher{Name: m.Name, Value: m.Value, IsRegex: m.IsRegex(), IsEqual: m.IsEqual()})
+	}
+	return r.putSilence(s)
+}
+
+// ErrMatchesAll refuses a silence whose matchers all match the empty value.
+var ErrMatchesAll = errors.New("a silence needs a matcher that does not match the empty value, such as alertname=\"ServiceDown\"")
+
 func (r *Router) keepSilence(labels map[string]string, s store.SilenceRecord) (string, error) {
 	if len(labels) == 0 {
 		return "", errors.New("a silence needs at least one label")
 	}
-	if !s.EndsAt.After(s.StartsAt) {
-		return "", errors.New("a silence must end after it starts")
-	}
 	for _, k := range slices.Sorted(maps.Keys(labels)) {
 		s.Matchers = append(s.Matchers, store.Matcher{Name: k, Value: labels[k], IsEqual: true})
+	}
+	return r.putSilence(s)
+}
+
+func (r *Router) putSilence(s store.SilenceRecord) (string, error) {
+	if !s.EndsAt.After(s.StartsAt) {
+		return "", errors.New("a silence must end after it starts")
 	}
 	raw := make([]byte, 8)
 	if _, err := rand.Read(raw); err != nil {
@@ -893,7 +1117,8 @@ func (r *Router) Silences(context.Context) ([]alertmanager.Silence, error) {
 	now := r.now()
 	var out []alertmanager.Silence
 	for _, s := range r.store.SilenceRecords() {
-		x := alertmanager.Silence{ID: s.ID, StartsAt: s.StartsAt, EndsAt: s.EndsAt, CreatedBy: s.CreatedBy, Comment: s.Comment, UntilResolved: s.UntilResolved}
+		x := alertmanager.Silence{ID: s.ID, StartsAt: s.StartsAt, EndsAt: s.EndsAt, CreatedBy: s.CreatedBy, Comment: s.Comment, UntilResolved: s.UntilResolved,
+			UntilEnded: s.Endless(), RecordOnly: s.RecordOnly}
 		for _, m := range s.Matchers {
 			x.Matchers = append(x.Matchers, alertmanager.Matcher{Name: m.Name, Value: m.Value, IsRegex: m.IsRegex, IsEqual: m.IsEqual})
 		}

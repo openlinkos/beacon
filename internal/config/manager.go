@@ -294,10 +294,12 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 	var rawCfg Config
 	var cfgBytes []byte
 	var defaulted []string // what the first owner's browser may choose (FirstOwner)
+	var upgraded string    // what upgradeStored did to settings of an earlier version
 	if stored.Version > 0 && len(stored.Config) > 0 {
 		if err := json.Unmarshal(stored.Config, &rawCfg); err != nil {
 			return nil, fmt.Errorf("invalid stored settings: %w", err)
 		}
+		upgraded = upgradeStored(&rawCfg)
 	} else {
 		rawCfg = Defaults()
 		applySeed(&rawCfg, seed)
@@ -346,6 +348,15 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 				body = mustJSON(savedCfg)
 			}
 			if ver2, err := st.CommitSettings("beacon", "start", "initialise rules token", ver, body, secretBytes); err == nil {
+				ver = ver2
+			}
+		}
+	}
+
+	if upgraded != "" {
+		// Kept whether or not it can be stored now: the next start makes the change again.
+		if body, err := upgradedBody(stored.Config, savedCfg); err == nil {
+			if ver2, err := st.CommitSettings("beacon", "start", upgraded, ver, body, nil); err == nil {
 				ver = ver2
 			}
 		}
@@ -422,6 +433,8 @@ func stripRuntime(c Config) Config {
 	c.Routing.GroupBy = slices.Clone(c.Routing.GroupBy)
 	c.Routing.Routes = slices.Clone(c.Routing.Routes)
 	c.Routing.Inhibit = slices.Clone(c.Routing.Inhibit)
+	c.NotificationRules = slices.Clone(c.NotificationRules)
+	c.notificationRules = nil
 	return c
 }
 
@@ -626,6 +639,10 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		}
 		if nextCfg.RuleEngine.Expected == nil { // written by a client from before it
 			nextCfg.RuleEngine = m.raw.RuleEngine
+		}
+		nextCfg.Upgrades = m.raw.Upgrades         // Beacon's own count, whatever was sent
+		if in.Settings.NotificationRules == nil { // written by a client from before them: [] is none
+			nextCfg.NotificationRules, nextCfg.DefaultNotification = slices.Clone(m.raw.NotificationRules), m.raw.DefaultNotification
 		}
 	}
 	giveRuleIDs(nextCfg.Agents, m.raw.Agents)

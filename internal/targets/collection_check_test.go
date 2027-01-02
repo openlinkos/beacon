@@ -62,10 +62,12 @@ func TestCollection(t *testing.T) {
 		}
 	}
 	for why, c := range map[string]Collection{
-		"the bounds":          ok(func(c *Collection) { c.IntervalSeconds = 5 }),
-		"the upper bound":     ok(func(c *Collection) { c.IntervalSeconds = 300 }),
-		"processes and files": ok(func(c *Collection) { c.Processes, c.Security.Files = many[:CollectionProcessesMax], files[:CollectionFilesMax] }),
-		"no plugins named":    {IntervalSeconds: 15},
+		"the bounds":      ok(func(c *Collection) { c.IntervalSeconds = 5 }),
+		"the upper bound": ok(func(c *Collection) { c.IntervalSeconds = 300 }),
+		"processes and files": ok(func(c *Collection) {
+			c.Processes, c.Security.Files = many[:CollectionProcessesMax], files[:CollectionFilesMax]
+		}),
+		"no plugins named": {IntervalSeconds: 15},
 	} {
 		if err := c.Check(); err != nil {
 			t.Errorf("%s: %v", why, err)

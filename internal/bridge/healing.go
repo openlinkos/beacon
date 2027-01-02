@@ -289,7 +289,7 @@ func (b *Bridge) jobInput(g *store.Group, c store.AgentCall) string {
 	links := b.links(g)
 	links.Page = ""
 	body, _ := json.Marshal(HookPayload{Delivery: c.Delivery, Event: c.Event, At: c.At, Hook: c.Hook, Alert: b.brief("", g), Links: links,
-		Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels")})
+		Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels", "alert.rule.id", "alert.rule.expr", "alert.rule.for", "alert.value", "alert.machines")})
 	return string(body) + "\n"
 }
 

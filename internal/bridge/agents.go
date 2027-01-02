@@ -175,7 +175,7 @@ func (b *Bridge) hookBody(g *store.Group, h config.Agent, c store.AgentCall) []b
 		v = dispatch{Ref: h.Ref, Inputs: inputs}
 	} else {
 		p := HookPayload{Delivery: c.Delivery, Event: c.Event, At: c.At, Hook: h.Key(), Alert: b.brief("", g), Links: b.links(g),
-			Hint: hintFiring + b.heartbeatHint(g), Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels")}
+			Hint: hintFiring + b.heartbeatHint(g), Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels", "alert.rule.id", "alert.rule.expr", "alert.rule.for", "alert.value", "alert.machines")}
 		if c.Event == "resolved" {
 			p.Hint, p.FiringCall = hintResolved, firingCall(g, h.Key(), c.At)
 			if p.FiringCall != nil && p.FiringCall.Recent {

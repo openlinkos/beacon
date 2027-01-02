@@ -6,44 +6,42 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/ctl"
+	"github.com/openlinkos/beacon/internal/matcher"
 )
 
-const silenceUsage = `silence create -matchers 'alertname=ServiceDown,service=example.com' -duration 4h -comment TEXT
+const silenceUsage = `silence create -matchers 'alertname=ServiceDown,service=~"shop-.*",severity!=info' -duration 4h -comment TEXT
 silence create -alert GROUP_ID -duration 4h|resolved -comment TEXT
 silence list
 silence expire ID`
 
-var labelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
-
-// parseMatchers reads "alertname=ServiceDown,service=example.com" into labels an alert must all have.
-func parseMatchers(s string) (map[string]string, error) {
-	out := map[string]string{}
-	for _, part := range strings.Split(s, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		k, v, ok := strings.Cut(part, "=")
-		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-		if !ok || !labelName.MatchString(k) || v == "" {
-			return nil, fmt.Errorf("matcher %q: write it as label=value, such as alertname=ServiceDown", part)
-		}
-		if _, dup := out[k]; dup {
-			return nil, fmt.Errorf("matcher %q: %s is given twice", part, k)
-		}
-		out[k] = v
+// parseMatchers reads the matchers an alert must all match, as Alertmanager writes them and the API takes
+// them: alertname=ServiceDown,service=~"shop-.*",severity!=info,machine!~"db-.*". A value may stand in double
+// quotes, and must when it has a comma.
+func parseMatchers(s string) (matcher.Set, error) {
+	ms, err := matcher.ParseList(s)
+	if err != nil {
+		return nil, fmt.Errorf("%w: write matchers as alertname=ServiceDown,service=~\"shop-.*\" (=, !=, =~ or !~)", err)
 	}
-	if len(out) == 0 {
+	equal := map[string]bool{}
+	for _, m := range ms {
+		if m.Op == matcher.Equal && equal[m.Name] {
+			return nil, fmt.Errorf("matcher %s: %s is given twice", m, m.Name)
+		}
+		equal[m.Name] = equal[m.Name] || m.Op == matcher.Equal
+	}
+	switch {
+	case len(ms) == 0:
 		return nil, errors.New("no matchers: write them as alertname=ServiceDown,service=example.com")
+	case ms.MatchesEmpty():
+		return nil, errors.New("these matchers cover every alert: one of them must ask for a value, such as service=example.com")
 	}
-	return out, nil
+	return ms, nil
 }
 
 // silenceEnd says when a silence ends, in the words of one that ends with its alert unless it has.
@@ -84,9 +82,9 @@ func silenceCmd(args []string, stdout, stderr io.Writer) int {
 	case "create":
 		fs := flag.NewFlagSet("silence create", flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		matchers := fs.String("matchers", "", "labels the alerts must all have, such as alertname=ServiceDown,service=example.com")
+		matchers := fs.String("matchers", "", "what the alerts must all match, with =, !=, =~ or !~, such as alertname=ServiceDown,service=~\"shop-.*\"")
 		alert := fs.String("alert", "", "an alert group's id instead of matchers, as the API and silence_alert take it")
-		duration := fs.String("duration", "", "how long, such as 30m or 4h (at most 24h); with -alert also resolved: until the alert resolves")
+		duration := fs.String("duration", "", "how long, such as 30m, 4h or 720h; with -alert at most 24h, or resolved: until the alert resolves")
 		comment := fs.String("comment", "", "why: kept with the silence and shown in the alert chat")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
@@ -102,7 +100,7 @@ func silenceCmd(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stderr, err)
 				return 2
 			}
-			req.Matchers = m
+			req.Match = m.Strings()
 		}
 		c, ok := dial(stderr)
 		if !ok {

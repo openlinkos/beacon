@@ -362,6 +362,7 @@ func (s *told) HandleWebhook(_ context.Context, w alertmanager.Webhook) error {
 	s.hooks = append(s.hooks, w)
 	return nil
 }
+func (s *told) HandleInhibited(context.Context, alertmanager.Webhook) error { return nil }
 func (s *told) HandleSilenced(context.Context, alertmanager.Webhook, store.SilenceRecord) error {
 	return nil
 }

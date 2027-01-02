@@ -16,9 +16,10 @@ import (
 
 type (
 	listAlertsIn struct {
-		State    string `json:"state,omitempty" jsonschema:"firing (the default), unacknowledged (taken by nobody, not silenced), silenced, resolved (in pages) or all"`
+		State    string `json:"state,omitempty" jsonschema:"firing (the default), unacknowledged (taken by nobody, not silenced), silenced, inhibited (by another firing alert), resolved (in pages) or all"`
 		Severity string `json:"severity,omitempty" jsonschema:"critical, warning or info"`
 		Service  string `json:"service,omitempty" jsonschema:"only this monitor's alerts, by its id"`
+		Name     string `json:"name,omitempty" jsonschema:"only alerts of this alert name"`
 		Machine  string `json:"machine,omitempty" jsonschema:"only alerts about this machine"`
 		Query    string `json:"q,omitempty" jsonschema:"text in the title or the service"`
 		Since    string `json:"since,omitempty" jsonschema:"only those started at or after this RFC 3339 time (of the history: resolved)"`
@@ -103,7 +104,7 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 				return nil, bridge.AlertList{}, err
 			}
 			p, _ := principal(ctx)
-			f := bridge.AlertFilter{State: in.State, Severity: in.Severity, Service: in.Service, Machine: in.Machine, Query: in.Query, Limit: min(max(in.Limit, 0), 500)}
+			f := bridge.AlertFilter{State: in.State, Severity: in.Severity, Service: in.Service, Name: in.Name, Machine: in.Machine, Query: in.Query, Limit: min(max(in.Limit, 0), 500)}
 			if in.Since != "" {
 				since, err := time.Parse(time.RFC3339, in.Since)
 				if err != nil {

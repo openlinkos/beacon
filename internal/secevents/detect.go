@@ -534,7 +534,7 @@ func (r *rules) allows(machine, protocol string, port int) bool {
 // alerts say so: router.Postable gets GroupWait for that (a *time.Duration that Beacon's own senders set),
 // and until it has it the routing's group_wait holds.
 func notifyAtOnce(p *router.Postable) {
-	_ = p // p.GroupWait = new(time.Duration)
+	p.GroupWait = new(time.Duration)
 }
 
 // postable is the alert of a machine's standing one.

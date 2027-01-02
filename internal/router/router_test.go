@@ -16,11 +16,12 @@ import (
 func TestMain(m *testing.M) { quick.Main(m) }
 
 type sink struct {
-	mu       sync.Mutex
-	hooks    []alertmanager.Webhook
-	silenced []string // what HandleSilenced took
-	watchdog int
-	fail     bool
+	mu        sync.Mutex
+	hooks     []alertmanager.Webhook
+	silenced  []string               // what HandleSilenced took
+	inhibited []alertmanager.Webhook // what HandleInhibited took
+	watchdog  int
+	fail      bool
 }
 
 func (s *sink) HandleWebhook(_ context.Context, w alertmanager.Webhook) error {
@@ -37,6 +38,13 @@ func (s *sink) HandleSilenced(_ context.Context, w alertmanager.Webhook, by stor
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.silenced = append(s.silenced, w.Status+" by "+by.CreatedBy)
+	return nil
+}
+
+func (s *sink) HandleInhibited(_ context.Context, w alertmanager.Webhook) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.inhibited = append(s.inhibited, w)
 	return nil
 }
 
@@ -209,8 +217,8 @@ func TestRouteGroupWaitIgnoresSilencedMember(t *testing.T) {
 
 func TestInhibitAndSilence(t *testing.T) {
 	cfg := base
-	src, _ := CompileLabels(map[string]string{"alertname": "HostDown"})
-	dst, _ := CompileLabels(map[string]string{"alertname": "ServiceDown|ServiceDegraded"})
+	src, _ := Matchers(map[string]string{"alertname": "HostDown"})
+	dst, _ := Matchers(map[string]string{"alertname": "ServiceDown|ServiceDegraded"})
 	cfg.Inhibit = []Inhibit{{Source: src, Target: dst, Equal: []string{"failure_domain"}}}
 	e := newEnv(t, cfg)
 	host := map[string]string{"alertname": "HostDown", "service": "pve-us1", "severity": "critical", "failure_domain": "pve-us1"}
@@ -444,7 +452,7 @@ func TestRestoreAfterAnotherLead(t *testing.T) {
 // Two alerts that a rule could each mute by the other mute neither: one of them has to reach people.
 func TestInhibitionLeavesOne(t *testing.T) {
 	cfg := base
-	both, _ := CompileLabels(map[string]string{"alertname": "ServiceDown|HostDown"})
+	both, _ := Matchers(map[string]string{"alertname": "ServiceDown|HostDown"})
 	cfg.Inhibit = []Inhibit{{Source: both, Target: both, Equal: []string{"failure_domain"}}}
 	e := newEnv(t, cfg)
 	host := down("host")

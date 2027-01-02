@@ -16,7 +16,7 @@ import (
 
 func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
-	f := bridge.AlertFilter{State: q.Get("state"), Severity: q.Get("severity"), Service: q.Get("service"), Machine: q.Get("machine"), Query: q.Get("q")}
+	f := bridge.AlertFilter{State: q.Get("state"), Severity: q.Get("severity"), Service: q.Get("service"), Name: q.Get("name"), Machine: q.Get("machine"), Query: q.Get("q")}
 	if v := q.Get("since"); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
@@ -99,30 +99,6 @@ func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request, who bridge
 		return
 	}
 	writeJSON(w, http.StatusCreated, g)
-}
-
-// createSilence silences every alert that has all of the labels given, for a while: what is firing and what
-// is to come. A token's is recorded and shown, and people are still notified.
-func (s *Server) createSilence(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	var in struct {
-		Matchers map[string]string `json:"matchers"`
-		Duration string            `json:"duration"`
-		Comment  string            `json:"comment"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	d, err := time.ParseDuration(in.Duration)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_input", "duration is like 30m or 4h")
-		return
-	}
-	out, err := s.Bridge.SilenceLabels(r.Context(), in.Matchers, d, who, in.Comment)
-	if err != nil {
-		s.opError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, out)
 }
 
 // bulkAlerts acknowledges or silences several alerts at once, and answers what came of each.

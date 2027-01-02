@@ -468,13 +468,27 @@ func TestSilencesByLabels(t *testing.T) {
 		"no labels":     `{"matchers": {}, "duration": "1h", "comment": "x"}`,
 		"no comment":    `{"matchers": {"service": "shop"}, "duration": "1h"}`,
 		"no duration":   `{"matchers": {"service": "shop"}, "comment": "x"}`,
-		"too long":      `{"matchers": {"service": "shop"}, "duration": "48h", "comment": "x"}`,
+		"two ends":      `{"matchers": {"service": "shop"}, "duration": "1h", "until_ended": true, "comment": "x"}`,
+		"every alert":   `{"matchers": ["service=~\".*\""], "duration": "1h", "comment": "x"}`,
+		"a bad matcher": `{"matchers": ["service"], "duration": "1h", "comment": "x"}`,
+		"a bad regexp":  `{"matchers": ["service=~\"(\""], "duration": "1h", "comment": "x"}`,
+		"an empty list": `{"matchers": [], "duration": "1h", "comment": "x"}`,
 		"a bad name":    `{"matchers": {"service=~\".*\"": "shop"}, "duration": "1h", "comment": "x"}`,
 		"a bad value":   `{"matchers": {"service": "shop\u0007"}, "duration": "1h", "comment": "x"}`,
 		"another field": `{"matchers": {"service": "shop"}, "duration": "1h", "comment": "x", "by": "alice"}`,
 	} {
 		if code, out := c.do("POST", path, env.without, bad); code != 400 || out["code"] != "bad_input" {
 			t.Errorf("%s: %d %v", what, code, out)
+		}
+	}
+	// a standalone token's is recorded for 24 hours at most, and starts now
+	for what, bad := range map[string]string{
+		"too long":    `{"matchers": {"service": "shop"}, "duration": "48h", "comment": "x"}`,
+		"without end": `{"matchers": {"service": "shop"}, "until_ended": true, "comment": "x"}`,
+		"later":       `{"matchers": {"service": "shop"}, "starts_at": "2100-01-01T00:00:00Z", "ends_at": "2100-01-01T01:00:00Z", "comment": "x"}`,
+	} {
+		if code, out := c.do("POST", path, e.Token(t, "ci-"+strings.ReplaceAll(what, " ", "-"), "alerts:write"), bad); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("a token's %s: %d %v", what, code, out)
 		}
 	}
 	if len(e.AM.Created) != 0 || len(e.AM.Recorded) != 0 {

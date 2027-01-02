@@ -215,7 +215,7 @@ The recipients are set here because no token may choose them. Set them first, ev
 
 | Command | What it does |
 | --- | --- |
-| `beacon silence create -matchers service=shop -duration 2h -comment "new release"` | Silence the alerts with these labels, for at most 24 hours |
+| `beacon silence create -matchers service=shop -duration 2h -comment "new release"` | Silence the alerts that match for the time given. A matcher is a label with `=`, `!=`, `=~` or `!~` and a value |
 | `beacon silence create -alert ID -duration resolved -comment "new disk on its way"` | Silence one alert until it resolves, for at most 30 days. With a time such as `2h`, at most 24 hours |
 | `beacon silence list` | List the silences |
 | `beacon silence expire ID` | End one |

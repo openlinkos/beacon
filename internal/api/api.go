@@ -113,6 +113,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/silences", s.with("status:read", s.listSilences))
 	mux.Handle("POST /api/v1/silences", s.with("alerts:write", s.createSilence))
 	mux.Handle("DELETE /api/v1/silences/{id}", s.with("alerts:write", s.expireSilence))
+	s.registerAlertHandling(mux) // alert_handling.go: the preview of a silence, inhibit rules, notification rules
 	mux.Handle("GET /api/v1/audit", s.withPrincipal("status:read", s.audit))
 
 	s.registerBastion(mux)       // bastion.go: machines, rules, sessions, records, jobs, the pause switch
