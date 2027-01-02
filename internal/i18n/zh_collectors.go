@@ -8,8 +8,8 @@ var zhCollectors = map[string]string{ //nolint:gosec // G101: translations, one 
 	"%s removed the collector from %d of %d machines":             "%s 卸载采集器：%d/%d 台机器成功",
 	"%s changed the default collection configuration":             "%s 修改了默认采集配置",
 	"%s reset the default collection configuration":               "%s 恢复了默认采集配置",
-	"%s changed the collection configuration of machine group %s": "%s 修改了机器组 %s 的采集配置",
-	"%s removed the collection configuration of machine group %s": "%s 删除了机器组 %s 的采集配置",
+	"%s changed the collection configuration of machine group %s": "%s 修改了机器分组 %s 的采集配置",
+	"%s removed the collection configuration of machine group %s": "%s 删除了机器分组 %s 的采集配置",
 	"%s changed the collection configuration of machine %s":       "%s 修改了机器 %s 的采集配置",
 	"%s removed the collection configuration of machine %s":       "%s 删除了机器 %s 的采集配置",
 
