@@ -79,8 +79,8 @@ func TestWatchdogIsTheRuleEngines(t *testing.T) {
 // inhibit everyone's.
 func TestInhibitionStaysWithItsSender(t *testing.T) {
 	cfg := base
-	src, _ := CompileLabels(map[string]string{"alertname": "HostDown"})
-	dst, _ := CompileLabels(map[string]string{"alertname": "ServiceDown"})
+	src, _ := Matchers(map[string]string{"alertname": "HostDown"})
+	dst, _ := Matchers(map[string]string{"alertname": "ServiceDown"})
 	cfg.Inhibit = []Inhibit{{Source: src, Target: dst, Equal: []string{"failure_domain"}}}
 	host := map[string]string{"alertname": "HostDown", "service": "pve-us1", "severity": "critical", "failure_domain": "pve-us1"}
 

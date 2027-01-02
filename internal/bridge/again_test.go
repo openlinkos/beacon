@@ -753,7 +753,11 @@ func TestSilenceTime(t *testing.T) {
 	if _, err := e.b.Silence(t.Context(), e.group().ID, 25*time.Hour, alice, "too long"); !errors.Is(err, ErrBadInput) {
 		t.Errorf("25 hours: %v", err)
 	}
-	if _, err := e.b.SilenceLabels(t.Context(), map[string]string{"service": "shop"}, UntilResolved, alice, "every alert"); !errors.Is(err, ErrBadInput) {
-		t.Errorf("by labels until resolved: %v", err)
+	// by labels a person's lasts as long as they say; a standalone token's is recorded for 24 hours at most
+	if s, err := e.b.SilenceLabels(t.Context(), map[string]string{"service": "shop"}, 30*24*time.Hour, alice, "every alert"); err != nil || s.EndsAt.Sub(s.StartsAt) != 30*24*time.Hour {
+		t.Errorf("by labels for 30 days: %+v %v", s, err)
+	}
+	if _, err := e.b.SilenceLabels(t.Context(), map[string]string{"service": "shop"}, 25*time.Hour, Actor{Name: "ci", Via: "api", Key: "token:ci"}, "every alert"); !errors.Is(err, ErrBadInput) {
+		t.Errorf("a token's by labels for 25 hours: %v", err)
 	}
 }

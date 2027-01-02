@@ -65,7 +65,12 @@ type Config struct {
 	Healthchecks Healthchecks      `json:"healthchecks"`
 	Escalation   map[string]Policy `json:"escalation"`
 	AckTTL       Duration          `json:"ack_ttl"`
-	Agents       []Agent           `json:"agents"`
+	// NotificationRules are asked in order, and the first that applies to an alert decides who is told of it
+	// and how often; DefaultNotification is the repeats of the default rule, which every other alert has
+	// (notification_rules.go).
+	NotificationRules   []NotificationRule `json:"notification_rules"`
+	DefaultNotification Repeat             `json:"notification_default"`
+	Agents              []Agent            `json:"agents"`
 	// OwnAlertsOff are the alerts Beacon judges from its accounts and records that are switched off, by name
 	// (OwnAlerts).
 	OwnAlertsOff []string `json:"own_alerts_off"`
@@ -75,6 +80,8 @@ type Config struct {
 	Location   *time.Location      `json:"-"`
 	Proxies    []netip.Prefix      `json:"-"`
 	OnCallByID map[string]OnCaller `json:"-"`
+
+	notificationRules []notificationRule // NotificationRules, ready to be asked
 }
 
 // VictoriaMetrics configures queries and remote-write proxying to VictoriaMetrics.
@@ -242,11 +249,19 @@ type RouteRule struct {
 	GroupWait *Duration         `json:"group_wait,omitempty"`
 }
 
-// Inhibit mutes target alerts while a source alert fires with the same Equal label values.
+// Inhibit is an inhibit rule, as Alertmanager has it: target alerts are muted while a source alert fires
+// with the same Equal label values. Source and Target name a regular expression for each label, as the
+// settings of before did; SourceMatchers and TargetMatchers are matchers as Alertmanager writes them
+// (severity="critical", env!="test"), and an alert must match all of both. ID and Name are for the rules'
+// list; a rule saved before it had them has an id made of what it says (Key).
 type Inhibit struct {
-	Source map[string]string `json:"source"`
-	Target map[string]string `json:"target"`
-	Equal  []string          `json:"equal,omitempty"`
+	ID             string            `json:"id,omitempty"`
+	Name           string            `json:"name,omitempty"`
+	Source         map[string]string `json:"source,omitempty"`
+	Target         map[string]string `json:"target,omitempty"`
+	SourceMatchers []string          `json:"source_matchers,omitempty"`
+	TargetMatchers []string          `json:"target_matchers,omitempty"`
+	Equal          []string          `json:"equal,omitempty"`
 }
 
 // Feishu configures the Feishu app (interactive cards, callbacks, buzz) and group custom bot.
@@ -505,6 +520,7 @@ func (c *Config) defaults(sec Secrets) {
 	if c.OwnAlertsOff == nil {
 		c.OwnAlertsOff = []string{}
 	}
+	c.notificationDefaults()
 	if c.Storage.Audit.CheckpointInterval == 0 {
 		c.Storage.Audit.CheckpointInterval = Duration(24 * time.Hour)
 	}
@@ -706,13 +722,7 @@ func (c *Config) validate() error {
 		}
 		checkLabels(fmt.Sprintf("routing.routes[%d].match", i), r.Match)
 	}
-	for i, in := range c.Routing.Inhibit {
-		if len(in.Source) == 0 || len(in.Target) == 0 {
-			bad("routing.inhibit[%d] needs source and target", i)
-		}
-		checkLabels(fmt.Sprintf("routing.inhibit[%d].source", i), in.Source)
-		checkLabels(fmt.Sprintf("routing.inhibit[%d].target", i), in.Target)
-	}
+	errs = append(errs, c.validateInhibit()...)
 
 	f := c.Feishu
 	if sec.FeishuAppID != "" || sec.FeishuAppSecret != "" {
@@ -846,6 +856,7 @@ func (c *Config) validate() error {
 	if ttl := c.Pages.LinkTTL.D(); ttl < time.Hour || ttl > 366*24*time.Hour {
 		bad("pages.link_ttl must be between 1h and 366 days (8784h)")
 	}
+	errs = append(errs, c.validateNotifications()...)
 	errs = append(errs, c.Security.validate()...)
 	errs = append(errs, c.validateEmail()...)
 	errs = append(errs, c.validateAgents()...)

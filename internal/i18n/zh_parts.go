@@ -5,7 +5,7 @@ import "fmt"
 // zh joins the Chinese catalogue's parts. Each area keeps its entries in its own file
 // (zh_monitoring.go, zh_access.go, zh_vault.go, zh_platform.go) so that work on one area does
 // not collide with another; zh_refusals.go has what the API refuses, and zh.go what is shared. A key may appear in only one part.
-var zh = join(zhCore, zhMonitoring, zhAccess, zhVault, zhPlatform, zhRefusals)
+var zh = join(zhCore, zhMonitoring, zhAccess, zhVault, zhPlatform, zhRefusals, zhAlerting)
 
 func join(parts ...map[string]string) map[string]string {
 	out := map[string]string{}

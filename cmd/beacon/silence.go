@@ -86,7 +86,7 @@ func silenceCmd(args []string, stdout, stderr io.Writer) int {
 		fs.SetOutput(stderr)
 		matchers := fs.String("matchers", "", "labels the alerts must all have, such as alertname=ServiceDown,service=example.com")
 		alert := fs.String("alert", "", "an alert group's id instead of matchers, as the API and silence_alert take it")
-		duration := fs.String("duration", "", "how long, such as 30m or 4h (at most 24h); with -alert also resolved: until the alert resolves")
+		duration := fs.String("duration", "", "how long, such as 30m, 4h or 720h; with -alert at most 24h, or resolved: until the alert resolves")
 		comment := fs.String("comment", "", "why: kept with the silence and shown in the alert chat")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2

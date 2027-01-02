@@ -419,6 +419,8 @@ func stripRuntime(c Config) Config {
 	c.Routing.GroupBy = slices.Clone(c.Routing.GroupBy)
 	c.Routing.Routes = slices.Clone(c.Routing.Routes)
 	c.Routing.Inhibit = slices.Clone(c.Routing.Inhibit)
+	c.NotificationRules = slices.Clone(c.NotificationRules)
+	c.notificationRules = nil
 	return c
 }
 
@@ -623,6 +625,9 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		}
 		if nextCfg.RuleEngine.Expected == nil { // written by a client from before it
 			nextCfg.RuleEngine = m.raw.RuleEngine
+		}
+		if in.Settings.NotificationRules == nil { // written by a client from before them: [] is none
+			nextCfg.NotificationRules, nextCfg.DefaultNotification = slices.Clone(m.raw.NotificationRules), m.raw.DefaultNotification
 		}
 	}
 	giveRuleIDs(nextCfg.Agents, m.raw.Agents)

@@ -83,7 +83,10 @@ type Group struct {
 	Rises                []Rise                       `json:"rises,omitempty"`         // of this episode
 	Joins                []Join                       `json:"joins,omitempty"`         // of this episode
 	EscalatesFrom        time.Time                    `json:"escalates_from,omitzero"` // the escalation clock's start, when people were told again without starting it over
-	Quiet                bool                         `json:"quiet,omitempty"`         // it fires, or fired, under a silence, and nobody was told
+	Quiet                bool                         `json:"quiet,omitempty"`         // it fires, or fired, under a silence or inhibited, and nobody was told
+	Inhibited            []Inhibited                  `json:"inhibited,omitempty"`     // its firing alerts that another alert inhibits now; with Quiet, all of them
+	Repeats              int                          `json:"repeats,omitempty"`       // the notifications of this episode that its notification rule counts (the first, and each repeat)
+	RepeatedAt           time.Time                    `json:"repeated_at,omitzero"`    // when the last of them went
 	Silence              *Silence                     `json:"silence,omitempty"`
 	Buzzed               time.Time                    `json:"buzzed,omitzero"`
 	Pushed               time.Time                    `json:"pushed,omitzero"`
@@ -210,8 +213,24 @@ type Join struct {
 	Count  int       `json:"count"`
 }
 
+// Inhibited is an alert of a group that another firing alert inhibits (an inhibit rule): nobody is told of it
+// while that one fires. By is the fingerprint of the alert that inhibits it, ByLabels its labels and ByGroup
+// the alert group it is in.
+type Inhibited struct {
+	Fingerprint string            `json:"fingerprint"`
+	Labels      map[string]string `json:"labels"`
+	StartsAt    time.Time         `json:"starts_at"`
+	By          string            `json:"by"`
+	ByLabels    map[string]string `json:"by_labels"`
+	ByGroup     string            `json:"by_group,omitempty"`
+}
+
+// SilenceNoEnd is when a silence that lasts until somebody ends it is said to end.
+var SilenceNoEnd = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
 // Silence is the silence created for a group. Kind is who made it, as for an acknowledgement. One
-// UntilResolved ends when the alert does, and Until is then the latest it lasts.
+// UntilResolved ends when the alert does, and Until is then the latest it lasts. One that lasts until
+// somebody ends it has SilenceNoEnd as its Until.
 type Silence struct {
 	ID            string    `json:"id"`
 	By            string    `json:"by"`
@@ -989,10 +1008,26 @@ type Matcher struct {
 func (m Matcher) Matches(v string) bool {
 	ok := v == m.Value
 	if m.IsRegex {
-		re, err := regexp.Compile("^(?:" + m.Value + ")$")
-		ok = err == nil && re.MatchString(v)
+		re := matcherRe(m.Value)
+		ok = re != nil && re.MatchString(v)
 	}
 	return ok == m.IsEqual
+}
+
+// matcherRes are the matchers' regular expressions, compiled once: the router asks of every alert and
+// every silence every few seconds.
+var matcherRes sync.Map
+
+func matcherRe(value string) *regexp.Regexp {
+	if re, ok := matcherRes.Load(value); ok {
+		return re.(*regexp.Regexp)
+	}
+	re, err := regexp.Compile("^(?:" + value + ")$")
+	if err != nil {
+		re = nil
+	}
+	matcherRes.Store(value, re)
+	return re
 }
 
 // SilenceRecord is a silence: alerts matching every matcher are not delivered between StartsAt and EndsAt.
@@ -1013,6 +1048,9 @@ type SilenceRecord struct {
 	// Empty for one that lasts a set time.
 	UntilResolved string `json:"untilResolved,omitempty"`
 }
+
+// Endless reports whether the silence lasts until somebody ends it (SilenceNoEnd).
+func (s SilenceRecord) Endless() bool { return !s.EndsAt.Before(SilenceNoEnd) }
 
 // Persons reports whether a person made the silence.
 func (s SilenceRecord) Persons() bool { return !s.RecordOnly && s.Kind != "agent" }

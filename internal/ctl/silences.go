@@ -22,7 +22,7 @@ type Silences interface {
 }
 
 // SilenceRequest creates a silence for one firing alert group (Alert, its id) or for every alert whose
-// labels equal all of Matchers; one of the two. Duration is like 4h, at most 24h, or, with Alert, "resolved": until
+// labels equal all of Matchers; one of the two. Duration is like 4h; with Alert at most 24h, or "resolved": until
 // the alert resolves. Comment says why.
 type SilenceRequest struct {
 	Alert    string            `json:"alert,omitempty"`

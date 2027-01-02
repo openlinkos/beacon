@@ -122,7 +122,7 @@ func (b *Bridge) behind(g *store.Group, hash string) []store.Card {
 // after it went out is told of the next.
 func (b *Bridge) cardsDue(g *store.Group, now time.Time) []cardPlace {
 	told := chatTold(g) && g.Channel == "app"
-	return slices.DeleteFunc(b.cardPlaces(), func(p cardPlace) bool {
+	return slices.DeleteFunc(b.rulePlaces(g, b.cardPlaces()), func(p cardPlace) bool {
 		if p.to == "" {
 			return false // the alert chat is asked again only until it has it (chatRetryDue)
 		}
@@ -319,7 +319,7 @@ func (b *Bridge) notReached(d *delivery, g *store.Group, places []cardPlace, err
 	}
 	longest := cardRetryMax
 	if !chatTold(g) {
-		longest = time.Duration(len(b.cardPlaces())) * notificationRetry
+		longest = time.Duration(max(1, len(b.rulePlaces(g, b.cardPlaces())))) * notificationRetry
 	}
 	for i, p := range places {
 		if errs[i] == nil || p.to == "" {
@@ -372,7 +372,9 @@ func (b *Bridge) makeBuzz(_ context.Context, d *delivery, g *store.Group) (func(
 	if api == nil || len(cards) == 0 || !d.tells(g) || !rings(g) {
 		return nil, nil
 	}
-	people, route, errs := b.onCallIDs(), b.deliveryRoutes["feishu-buzz"], []error(nil)
+	rule := b.ruleOf(g, b.now())
+	people := slices.DeleteFunc(b.onCallIDs(), func(id string) bool { return !b.toldBy(rule, id) }) // in the alert chat: those the rule names
+	route, errs := b.deliveryRoutes["feishu-buzz"], []error(nil)
 	call := func(ctx context.Context) error {
 		errs = Each(ctx, len(cards), func(ctx context.Context, i int) error {
 			if to := cards[i].To; to != "" { // Feishu buzzes only who is in the message's chat
