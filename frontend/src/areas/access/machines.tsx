@@ -319,7 +319,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
     },
     { key: 'collector', header: t('Collector'), searchable: false, value: m => (isTelnet(m) ? '' : collectorWord(t, m.collector)), render: m => !isTelnet(m) && <CollectorState c={m.collector} version /> },
     { key: 'cpu', header: 'CPU', phone: false, searchable: false, align: 'end', value: m => m.collector?.cpu ?? -1, render: m => !isTelnet(m) && <Share value={m.collector?.cpu} /> },
-    { key: 'memory', header: t('Memory'), phone: false, searchable: false, align: 'end', value: m => m.collector?.memory ?? -1, render: m => !isTelnet(m) && <Share value={m.collector?.memory} /> },
+    { key: 'memory', header: t('Memory'), phone: false, searchable: false, align: 'end', value: m => m.collector?.memory ?? -1, render: m => !isTelnet(m) && <Share value={m.collector?.memory} critical /> },
     {
       key: 'last', header: t('Last session'), phone: false, className: 'col-last-session',
       value: m => m.last_session?.started ?? '',

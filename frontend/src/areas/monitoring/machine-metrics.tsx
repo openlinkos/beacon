@@ -241,7 +241,7 @@ function Processes({ host, tick, window }: { host: string; tick: number; window:
   const h = 'host=' + quoted(host)
   const q = useInstantQuery(batch({
     count: `namedprocess_namegroup_num_procs{${h}}`,
-    cpu: `sum by (groupname) (rate(namedprocess_namegroup_cpu_seconds_total{${h}}[${window}s])) * 100`,
+    cpu: `sum by (groupname) (rate(namedprocess_namegroup_cpu_seconds_total{${h}}[${window}s]))`,
     memory: `namedprocess_namegroup_memory_bytes{${h},memtype="resident"}`,
     files: `namedprocess_namegroup_open_filedesc{${h}}`,
     threads: `namedprocess_namegroup_num_threads{${h}}`,
@@ -262,7 +262,7 @@ function Processes({ host, tick, window }: { host: string; tick: number; window:
   const columns: Column<ProcessGroup>[] = [
     { key: 'name', header: t('Process'), primary: true, render: r => <code className="mono-text">{r.name}</code> },
     { key: 'count', header: t('Instances'), align: 'end', value: r => r.count ?? -1, render: r => figure(r.count, v => format.number(v)) },
-    { key: 'cpu', header: 'CPU', align: 'end', value: r => r.cpu ?? -1, render: r => figure(r.cpu, v => unitText('percent', v)) },
+    { key: 'cpu', header: t('CPU (cores)'), align: 'end', value: r => r.cpu ?? -1, render: r => figure(r.cpu, v => v.toFixed(2)) }, // as many cores as the group keeps busy
     { key: 'memory', header: t('Memory'), align: 'end', value: r => r.memory ?? -1, render: r => figure(r.memory, sizeText) },
     { key: 'files', header: t('Open files'), align: 'end', value: r => r.files ?? -1, render: r => figure(r.files, v => format.number(v)) },
     { key: 'threads', header: t('Threads'), align: 'end', value: r => r.threads ?? -1, render: r => figure(r.threads, v => format.number(v)) },

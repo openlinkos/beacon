@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { aligned, batch, bridged, countText, last, niceStep, percentText, quoted, remembered, seriesName, sizeText, spanOf, suggestions, unitText, wordAt } from './metrics.ts'
+import { aligned, batch, bridged, toneOf, countText, last, niceStep, percentText, quoted, remembered, seriesName, sizeText, spanOf, suggestions, unitText, wordAt } from './metrics.ts'
 
 test('a range is drawn at a usual step, never shorter than the collection interval, and ends on a whole step', () => {
   assert.deepEqual(spanOf('1h', 1_000_007), { start: 996_405, end: 1_000_005, step: 15, window: 60 })
@@ -37,6 +37,22 @@ test('a series written less often than it is drawn is joined, and a real gap sta
   assert.deepEqual(stopped.slice(5, 11), [null, null, null, null, null, null])
   assert.deepEqual(bridged([1, 2, null, null, 5]), [1, 2, null, null, 5])
   assert.deepEqual(bridged([null, 2, null]), [null, 2, null])
+  // the interval was shortened (every fourth step, then every step) or lengthened: one line
+  assert.deepEqual(bridged([0, null, null, null, 4, null, null, null, 8, 9, 10, 11]), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+  assert.deepEqual(bridged([0, 1, 2, null, null, null, 6, null, null, null, 10]), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  assert.deepEqual(bridged([0, null, null, 3, null, 5, 6]), [0, 1, 2, 3, 4, 5, 6])
+  // a rate over sparse samples answers two steps in four: still one line
+  assert.deepEqual(bridged([0, 1, null, null, 4, 5, null, null, 8, 9]), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  // and a series that stopped after the change stays apart
+  assert.deepEqual(bridged([0, null, null, null, 4, 5, 6, null, null, null, null, null, null, null, null, null, 16]).slice(7, 16), Array(9).fill(null))
+})
+
+test('a share is coloured from where the built-in rules alert', () => {
+  assert.equal(toneOf(89.9, true), undefined)
+  assert.equal(toneOf(92, true), 'warning')
+  assert.equal(toneOf(96, true), 'danger')
+  assert.equal(toneOf(99), 'warning')
+  assert.equal(toneOf(null), undefined)
 })
 
 test('the latest value is one of the last few', () => {

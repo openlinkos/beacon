@@ -6,7 +6,7 @@
 import { useMemo } from 'react'
 import { errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { asRange, batch, byKey, countText, last, percentText, sizeText } from '../../lib/metrics'
+import { asRange, batch, byKey, countText, last, percentText, sizeText, toneOf, warnAt } from '../../lib/metrics'
 import type { Span } from '../../lib/metrics'
 import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { Counts, DataTable, EmptyState, Mark, PageHeader } from '../../ui'
@@ -20,7 +20,7 @@ import { Meter, RangeChoice, Spark, useClock, useRangeQuery } from './metric-par
 type Course = { now: number | null; values: (number | null)[] }
 type Row = { m: Machine; cpu?: Course; memory?: Course; disk?: Course; load?: Course; rx?: Course; tx?: Course; worst: number }
 
-const high = 80 // percent: from here on a machine needs a look
+const high = warnAt // percent: from here on a machine needs a look, and a built-in rule alerts
 
 const all = 'job="host"'
 const exprs = (s: Span) => batch({
@@ -85,8 +85,8 @@ export function DashboardsPage() {
     if (!c) return <span className="muted-text">–</span>
     return (
       <span className="metric-cell">
-        <span className="metric-figure" data-tone={c.now !== null && c.now >= 90 ? 'danger' : c.now !== null && c.now >= high ? 'warning' : undefined}>{c.now === null ? '–' : percentText(c.now)}</span>
-        {spark ? <Spark values={c.values} label={label} /> : c.now !== null && <Meter value={c.now} />}
+        <span className="metric-figure" data-tone={toneOf(c.now, key !== 'cpu')}>{c.now === null ? '–' : percentText(c.now)}</span>
+        {spark ? <Spark values={c.values} label={label} /> : c.now !== null && <Meter value={c.now} critical />}
       </span>
     )
   }
@@ -111,10 +111,10 @@ export function DashboardsPage() {
   const none = !!list.data && !list.data.machines.some(m => m.collector && m.collector.state !== 'none')
   return (
     <div className="page-stack">
-      <PageHeader title={t('Dashboards')} meta={t('Machine overview')} actions={<RangeChoice value={range} onChange={r => setQuery({ range: r === '1h' ? null : r })} />} />
+      <PageHeader title={t('Dashboards')} actions={<RangeChoice value={range} onChange={r => setQuery({ range: r === '1h' ? null : r })} />} />
       {!none && <Counts label={t('Machines that need a look')} items={counts} value={state} onChange={key => setQuery({ state: key || null, page: null })} />}
       <DataTable
-        label={t('Machine overview')}
+        label={t('Dashboards')}
         rows={list.data ? shown : undefined}
         loading={list.loading}
         error={(list.error && errorText(list.error)) || q.error}
@@ -126,7 +126,7 @@ export function DashboardsPage() {
         filterRow={group ? 1 : 0}
         filters={(groups.data?.groups.length ?? 0) > 0 && (
           <select className="filter-input" value={group} aria-label={t('Machine group')} onChange={e => setQuery({ group: e.target.value || null, page: null })}>
-            <option value="">{t('All machine groups')}</option>
+            <option value="">{t('All machines')}</option>
             {groups.data!.groups.map(g => <option key={g.id} value={g.id}>{g.path}</option>)}
           </select>
         )}

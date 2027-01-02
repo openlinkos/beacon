@@ -8,7 +8,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { refusal } from '../../lib/refusals'
 import { msg, useI18n } from '../../lib/i18n'
-import { percentText } from '../../lib/metrics'
+import { percentText, toneOf } from '../../lib/metrics'
 import { DataTable, Dialog, Field, Fold, Moment, SkeletonRows, Who, toast } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import type { ConfirmRequest } from '../../ui/Modal'
@@ -43,9 +43,9 @@ export function CollectorState({ c, version }: { c?: Collector; version?: boolea
 
 // Share is a percentage in a list's cell, in the state's colour once it is high; nothing while the collector says
 // nothing.
-export function Share({ value }: { value?: number | null }) {
+export function Share({ value, critical }: { value?: number | null; critical?: boolean }) {
   if (value === undefined || value === null) return <span className="muted-text">–</span>
-  return <span className="metric-figure" data-tone={value >= 90 ? 'danger' : value >= 80 ? 'warning' : undefined}>{percentText(value)}</span>
+  return <span className="metric-figure" data-tone={toneOf(value, critical)}>{percentText(value)}</span>
 }
 
 type Action = 'install' | 'upgrade' | 'remove'
