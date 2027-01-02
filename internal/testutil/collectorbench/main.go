@@ -161,11 +161,11 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	go func() { _ = http.Serve(ln, g) }() //nolint:gosec // a stand-in on the loopback, for the time of a measurement
+	go func() { _ = http.Serve(ln, g) }()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, *probe, "agent", "-gateway", "http://"+ln.Addr().String(), "-state", filepath.Join(work, "state"), //nolint:gosec // the binary to measure
+	cmd := exec.CommandContext(ctx, *probe, "agent", "-gateway", "http://"+ln.Addr().String(), "-state", filepath.Join(work, "state"),
 		"-textfile", "", "-listen", "", "-interval", "1h")
 	cmd.Env = append(os.Environ(), "BEACON_PROBE_TOKEN=lbt_bench", "GOGC=50")
 	cmd.Stderr = os.Stderr
