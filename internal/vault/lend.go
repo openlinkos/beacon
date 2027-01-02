@@ -160,8 +160,16 @@ func (s *Service) Lend(ctx context.Context, p store.Principal, via string, to Pl
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.lend(rows, want)
+	out, masks, err := s.lend(rows, want)
+	if fn := s.lent.Load(); fn != nil && err == nil && to.Machine != "" {
+		(*fn)(to.Machine, masks)
+	}
+	return out, masks, err
 }
+
+// OnLend has fn told of the secrets given to a command or a file on a machine, as they are given: what the
+// machine reports of its processes afterwards may hold them, and is masked with them too (package secevents).
+func (s *Service) OnLend(fn func(machine string, secrets []mask.Secret)) { s.lent.Store(&fn) }
 
 // lend reads the fields named out of the rows they are in, and what to mask of those items.
 func (s *Service) lend(rows []itemRow, want []SecretField) ([]Lent, []mask.Secret, error) {

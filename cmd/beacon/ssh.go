@@ -66,6 +66,7 @@ func newGate(boot config.Bootstrap, cfg *config.Config, host, ca ssh.Signer, st 
 		Log:               log,
 		PublicAddress:     cfg.SSH.PublicAddress,
 		Pages:             pages,
+		Dial:              machineDial, // security_events.go; nil: a net.Dialer
 	}
 	if bot != nil {
 		d.Bot = bot

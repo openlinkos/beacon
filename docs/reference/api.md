@@ -47,7 +47,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 <ApiFilter />
 
-<ApiPart of="monitors alerts maintenance status-pages self-healing notification-rules notification-channels probe-locations docker-hosts">
+<ApiPart of="monitors alerts maintenance status-pages self-healing notification-rules notification-channels probe-locations docker-hosts security-events">
 
 ## Monitoring {#monitoring}
 
@@ -109,6 +109,14 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="docker-hosts">
 
 ### Docker hosts {#docker-hosts}
+
+</ApiRoutes>
+
+<ApiRoutes name="security-events">
+
+### Security events {#security-events}
+
+What each alert fires on: [security events](security-events.md).
 
 </ApiRoutes>
 

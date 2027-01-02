@@ -53,6 +53,7 @@ const pages: [string, RegExp][] = [
   ['notification-channels', /^\/notification-channels/],
   ['probe-locations', /^\/(config\/locations|enrolments)/],
   ['docker-hosts', /^\/config\/docker_hosts/],
+  ['security-events', /^\/security-events/],
   ['clusters', /^\/kubernetes/],
   ['databases', /^\/databases/],
   ['connection-tokens', /^\/connection-tokens/],

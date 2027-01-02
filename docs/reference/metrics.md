@@ -49,6 +49,8 @@ VictoriaMetrics keeps them. Query them there, or with a `metrics:read` token at 
 | `beacon_ssh_sessions_total` | `kind`, `via` | Sessions |
 | `beacon_ssh_connections_refused_total` | `reason` | SSH connections refused: `blocked` after failed sign-ins, `busy` |
 | `beacon_audit_write_failures_total` |  | Audit log entries that could not be written |
+| `beacon_security_events_dropped_total` | `why` | [Security events](security-events.md#budget) of machines that were not stored: the event's kind when the machine was over its budget, `invalid`, `old` |
+| `beacon_security_events_duplicates_total` |  | Security events sent again with the `id` of one before, and stored once |
 | `beacon_gateway_requests_total` | `route`, `code` | Requests to the [address for machines](api.md#the-gateway) |
 | `beacon_gateway_last_write_timestamp_seconds` | `subject` | When a probe location or host last sent something |
 | `beacon_gateway_samples_dropped_total` | `subject`, `reason` | Samples dropped: `syntax`, `name_label` (named with `__name__`), `labels` (one given twice), `too_many_labels` (over 64), `heartbeat` (another machine's), `reserved` (the rule engine's names) |
@@ -163,6 +165,11 @@ Beacon itself judges the monitors, the probe locations and the expiring resource
 | `SignInFailures` | `warning` | Beacon | Sign-ins fail repeatedly from one address or on one account |
 | `SecretReadsUnusual` | `warning` | Beacon | An agent reads many secrets |
 | `SecretReflected` | `warning` | Beacon | A service gave a secret back to whoever used it in a request |
+| `UnexpectedLogin` | `critical` | Beacon | A login to a machine came from an address that is neither Beacon's nor trusted, or followed failed logins from its address: [security events](security-events.md#alerts) |
+| `LoginBruteForce` | `info` | Beacon | 10 logins from one address failed on a machine within 5 minutes |
+| `SuspiciousProcess` | `critical` | Beacon | A process runs from a temporary directory or a deleted executable, or a server started a shell |
+| `ListeningPortOpened` | `warning` | Beacon | A machine listens on a port that is new to it |
+| `WatchedFileChanged` | `warning`, `critical` | Beacon | A watched file changed; `critical` for the files that say who signs in and who is root |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | A node works, but its DNS rotation leaves it out |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | A standby node is in the rotation |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | The rotation has an address of no location |

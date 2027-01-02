@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-148063c8
+sourceHash: sha256-d2570a95
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page
@@ -48,7 +48,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 <ApiFilter />
 
-<ApiPart of="monitors alerts maintenance status-pages self-healing notification-rules notification-channels probe-locations docker-hosts">
+<ApiPart of="monitors alerts maintenance status-pages self-healing notification-rules notification-channels probe-locations docker-hosts security-events">
 
 ## 监控 {#monitoring}
 
@@ -110,6 +110,14 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="docker-hosts">
 
 ### Docker 主机 {#docker-hosts}
+
+</ApiRoutes>
+
+<ApiRoutes name="security-events">
+
+### 安全事件 {#security-events}
+
+各告警的触发条件见[安全事件](security-events.md)。
 
 </ApiRoutes>
 

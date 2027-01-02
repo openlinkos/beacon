@@ -132,6 +132,7 @@ const parts = (zh: boolean): Part[] => {
           p('/reference/config', 'System settings', '系统设置'),
           p('/reference/catalogue', 'Configuration files', '配置文件'),
           p('/reference/metrics', 'Metrics', '指标'),
+          p('/reference/security-events', 'Security events', '安全事件'),
         ),
       ],
     },

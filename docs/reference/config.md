@@ -208,7 +208,11 @@ The token needs `config:write` and `accounts:write`. An agent's, without the rol
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `own_alerts_off` | `[]` | `OwnerRoleGiven`, `SignInFailures`, `SecretReadsUnusual`, `SecretReflected` | The [security alerts](metrics.md#security-alerts) that are turned off. Also under **Notification rules** |
+| `own_alerts_off` | `[]` | `OwnerRoleGiven`, `SignInFailures`, `SecretReadsUnusual`, `SecretReflected`, `UnexpectedLogin`, `LoginBruteForce`, `SuspiciousProcess`, `ListeningPortOpened`, `WatchedFileChanged` | The [security alerts](metrics.md#security-alerts) and the [alerts of machines' security events](security-events.md#alerts) that are turned off. Also under **Notification rules** |
+| `security.trusted_sources` | `[]` | Addresses and CIDR ranges | `security`. Where logins to machines may come from besides Beacon: [security events](security-events.md#settings) |
+| `security.ignore_processes` | `[]` | Names and path patterns | `security`. Processes `SuspiciousProcess` leaves out |
+| `security.allowed_ports` | `{}` | By machine: `tcp/8080`, `udp/53`, `tcp/8000-8100` | `security`. Listening ports `ListeningPortOpened` leaves out |
+| `storage.security_event_retention` | `720h` | `24h`–`8760h` | `storage`. How long machines' security events are kept |
 | `oauth.client_id_documents` | `true` |  | `general`. `false` where Beacon cannot reach the internet: MCP clients then register themselves |
 | `storage.audit.checkpoint_interval` | `24h` | At least `1m` | `storage`. How often the audit log is signed |
 | `gateway.exercise_target` |  | The drill's URL | `storage`. `PUBLIC_URL/drill/healthz`, to prove that locations see a drill |

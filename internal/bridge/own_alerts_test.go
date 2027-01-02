@@ -21,6 +21,7 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/router"
+	"github.com/openlinkos/beacon/internal/secevents"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/watch"
 )
@@ -451,7 +452,9 @@ func TestWatchedAlertsAreKnown(t *testing.T) {
 func ownAlertsOn() []string {
 	var out []string
 	for _, name := range config.OwnAlerts {
-		out = append(out, name+" warning")
+		if !slices.Contains(secevents.Alerts, name) { // those of machines' security events: own_alerts_security_test.go
+			out = append(out, name+" warning")
+		}
 	}
 	return out
 }

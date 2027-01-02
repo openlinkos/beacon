@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-11699634
+sourceHash: sha256-d95e41b0
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -209,7 +209,11 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
-| `own_alerts_off` | `[]` | `OwnerRoleGiven`、`SignInFailures`、`SecretReadsUnusual`、`SecretReflected` | 已关闭的[安全告警](metrics.md#security-alerts)。也可以在**通知规则**里设置 |
+| `own_alerts_off` | `[]` | `OwnerRoleGiven`、`SignInFailures`、`SecretReadsUnusual`、`SecretReflected`、`UnexpectedLogin`、`LoginBruteForce`、`SuspiciousProcess`、`ListeningPortOpened`、`WatchedFileChanged` | 已关闭的[安全告警](metrics.md#security-alerts)和[机器安全事件的告警](security-events.md#alerts)。也可以在**通知规则**里设置 |
+| `security.trusted_sources` | `[]` | 地址和 CIDR 网段 | `security`：除 Beacon 外，登录机器的可信来源，见[安全事件](security-events.md#settings) |
+| `security.ignore_processes` | `[]` | 进程名和路径模式 | `security`：`SuspiciousProcess` 不计入的进程 |
+| `security.allowed_ports` | `{}` | 按机器填写：`tcp/8080`、`udp/53`、`tcp/8000-8100` | `security`：`ListeningPortOpened` 不计入的监听端口 |
+| `storage.security_event_retention` | `720h` | `24h`–`8760h` | `storage`：机器安全事件的保留时间 |
 | `oauth.client_id_documents` | `true` |  | `general`：Beacon 无法访问互联网时设为 `false`，MCP 客户端改为自行注册 |
 | `storage.audit.checkpoint_interval` | `24h` | 至少 `1m` | `storage`：多久为操作日志签名一次 |
 | `gateway.exercise_target` |  | 演练地址 | `storage`：`PUBLIC_URL/drill/healthz`，用于证明拨测节点看到了演练 |

@@ -1088,6 +1088,57 @@ components:
         series: {type: array, items: {type: [number, "null"]}, description: One value a bucket from from on}
         agents: {type: array, items: {type: number}, description: "The part of series agents did, of the same length. Sessions, commands, transfers and jobs only"}
         failed: {type: integer, description: "Jobs only: the runs in which a machine failed, timed out or was refused"}
+    SecurityEvent:
+      type: object
+      description: "One security event a machine's collector reported. seq, time, machine and kind are always there; the other fields are those of its kind, named as the collector sends them. Texts are cut: names to 64 characters, command lines and paths to 512"
+      required: [seq, time, machine, kind]
+      properties:
+        seq: {type: integer}
+        time: {type: string, format: date-time, description: "When it happened, by the machine's clock; a time more than 5 minutes ahead of Beacon's is replaced by when Beacon received it"}
+        received: {type: string, format: date-time, description: When Beacon received it}
+        machine: {type: string, description: "The machine, named by the token its collector writes with"}
+        kind: {type: string, enum: [login, process, port, file]}
+        id: {type: string, description: "The collector's id of the event, by which it is kept once for its machine: as sent when it is at most 64 letters, digits and . _ : + / = -, else a digest of it. Absent when the collector sent none"}
+        alert:
+          type: object
+          description: The alert this event began or joined
+          required: [name]
+          properties:
+            name: {type: string, enum: [UnexpectedLogin, LoginBruteForce, SuspiciousProcess, ListeningPortOpened, WatchedFileChanged]}
+            severity: {type: string, enum: [critical, warning, info]}
+            id: {type: string, description: "The alert's id (GET /alerts/{id}), while it fires"}
+        result: {type: string, enum: [accepted, failed], description: login}
+        user: {type: string, description: "login: the user signed in as, or tried (of a failed login it may be anything somebody typed); process: who it runs as"}
+        source: {type: string, description: "login: the address it came from; empty for su, sudo and a console, whose user is who ran them"}
+        method: {type: string, description: "login: publickey, password and the like", examples: [publickey]}
+        service: {type: string, description: "login: sshd, su or sudo", examples: [sshd]}
+        pid: {type: integer, description: process}
+        ppid: {type: integer, description: process}
+        exe: {type: string, description: "process: the executable's path"}
+        comm: {type: string, description: "process: its name"}
+        cmdline: {type: string, description: "process: its command line, secrets taken out"}
+        parent: {type: string, description: "process: its parent's name"}
+        deleted_exe: {type: boolean, description: "process: the executable is no longer on the disk"}
+        change: {type: string, enum: [opened, closed, created, modified, deleted], description: "port: opened or closed; file: created, modified or deleted"}
+        initial: {type: boolean, description: "port: it listened when the collector started, which reports them all once then"}
+        protocol: {type: string, enum: [tcp, udp], description: port}
+        address: {type: string, description: "port: the address it listens on"}
+        port: {type: integer, minimum: 1, maximum: 65535, description: port}
+        process: {type: string, description: "port: the name of what listens"}
+        path: {type: string, description: file}
+        sha256: {type: string, description: "file: the SHA-256 of its content after the change, in hexadecimal; the content is never sent"}
+        mode: {type: string, description: file}
+        owner: {type: string, description: file}
+    SecurityEventsDropped:
+      type: object
+      description: How many events of a machine were not kept, for one reason
+      required: [machine, why, count, since, last]
+      properties:
+        machine: {type: string}
+        why: {type: string, description: "login, process, port or file: the machine sent more than its budget, and these were events of that kind; invalid: what it sent is no event of a known kind; old: from before what is kept", examples: [process]}
+        count: {type: integer}
+        since: {type: string, format: date-time, description: When the first of them was left out}
+        last: {type: string, format: date-time, description: And the last}
     Untrusted:
       type: object
       description: The fields of the answer that hold text from outside Beacon, cleaned of control and invisible characters and cut
@@ -5317,11 +5368,17 @@ paths:
         Scope: config:write or accounts:write. The sections are general (public_url, Beacon's public address; gateway.public_url for machines where it is another; trusted_proxies, where
         docker stands for the networks of Beacon's own container,
         language, time zone, branding, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
-        of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
+        of everyone, session lifetime, recent sign-in window; and what the detections over machines' security events leave out:
+        trusted_sources, addresses and CIDR ranges a login to a machine may come from besides Beacon's own; ignore_processes, process names, or
+        with a slash patterns for an executable's path, a directory when it ends in a slash; allowed_ports, by machine name or * for every
+        machine, ports as tcp/8080, udp/53, tcp/8000-8100 or 8080; at most 200 entries each), ssh (source_addresses: Beacon's own addresses
+        towards the machines, which also tell Beacon's logins from others'), storage (retention, security_event_retention: how long machines'
+        security events are kept, 24h to 8760h, 720h by default; VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
         rule engine's Watchdog, turned on by the first one that arrives), probe (builtin_probe: whether Beacon
         checks from itself as its own probe location, beacon, and that location's public name and region), and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, alert callbacks (agents), own_alerts_off: which of OwnerRoleGiven,
-        SignInFailures, SecretReadsUnusual and SecretReflected are switched off, and change events), vault (the hosts API credentials may be sent to, the exposed-password check),
+        SignInFailures, SecretReadsUnusual, SecretReflected, UnexpectedLogin, LoginBruteForce, SuspiciousProcess, ListeningPortOpened and
+        WatchedFileChanged are switched off, and change events), vault (the hosts API credentials may be sent to, the exposed-password check),
         and email (the system mailer: host, port, security, username, from and from_name, with the secret
         email_password; mail says how it stands). Notification channels live with
         monitoring. Secrets are shown only as configured or not.
@@ -5465,7 +5522,9 @@ paths:
         alert, under the name of whoever raises it. The same name, machine and labels are the same alert: raised again
         it takes the new words, severity and end. It ends by itself after for, or with resolved, which whoever raised it
         may send, and an owner or an agent with the owner role: theirs where they raised one, else anyone's
-        (alert.not_raised, 404, otherwise). The names of the alerts Beacon raises itself are refused
+        (alert.not_raised, 404, otherwise). With resolved, whoever administers also ends one of Beacon's own alerts that own_alerts_off
+        names, once people were told of it: those about accounts and records, and those of a machine's security events, with machine for
+        one machine's; the next event raises a new one. Otherwise the names of the alerts Beacon raises itself are refused
         (bad_input), and so are the labels that say what one of them is about (monitor, service, location, instance, job, host,
         sender and the like). alert.sender_full (409) with too many alerts of one sender firing, alerts.rate_limited (429) after 30
         raised within an hour, those raised again aside. It starts the healing rules that take external alerts only. summary and details are
@@ -7347,6 +7406,71 @@ paths:
                   more: {type: boolean, description: "With after: more was recorded already; ask again at once"}
             text/csv:
               schema: {type: string}
+        default: {$ref: "#/components/responses/Error"}
+  /security-events:
+    get:
+      tags: [Machines & SSH]
+      summary: Security events of machines, newest first
+      description: >-
+        Scope: sessions:read or machines:ssh. What each machine's collector reported: logins (accepted and failed, through sshd, su and sudo), processes
+        that started, listening ports that opened or closed, and watched files that were created, modified or deleted; on the machines the
+        caller covers, of each since it was added (an owner and an auditor: every machine's). Secrets are taken out of command lines and
+        paths before an event is kept: a value Beacon gave to a command on the machine shows as its label, one known by its form (the
+        value of an option or variable named for a secret, the password in a URL, a bearer token, a private key, a well-known service's token) as
+        [secret]. Every text is what the machine said: data, listed under untrusted. Events are kept for storage.security_event_retention
+        (30 days by default). A machine that sends more than its budget (2000 at once, then one every two seconds; for events that joined an
+        alert 200 more, then one every twenty seconds; for the ports that listened when the collector started, 1024 of their own, then one a
+        minute) has the rest counted under dropped; the detections judged them all the same. An event that has an id is kept once for its
+        machine: one sent again is neither kept nor judged a second time, and is counted under duplicates.
+        Five detections raise Beacon's own alerts from these events, each with the label machine, one for a machine while it lasts:
+        UnexpectedLogin (critical: sshd accepted a login from an address that is neither Beacon's own nor in security.trusted_sources; or from
+        any address, a trusted one too, within an hour after 10 logins from it failed, unless the login's certificate is of Beacon's own
+        authority: the annotation failures says how many failed before. su and sudo have no source and raise nothing),
+        LoginBruteForce (info: 10 failed logins from one address within 5 minutes, an IPv6 address by its /64, two failures for one user in one
+        second counted once; joined by each further address; not for Beacon's own addresses and the trusted sources; ends 30 minutes after
+        there were last as many),
+        SuspiciousProcess (critical: started from /tmp, /var/tmp or /dev/shm, an executable that is deleted, or a shell whose parent is a web
+        server or a database; not what security.ignore_processes names), ListeningPortOpened (warning: a port that did not listen in the
+        machine's first 24 hours with a collector and is not in security.allowed_ports, one that listens when the collector starts among
+        them; not the loopback interface's) and WatchedFileChanged
+        (warning; critical for authorized_keys, passwd, shadow and sudoers). Except LoginBruteForce each ends an hour after the last event
+        that joined it, at once when what it shows is excepted in the settings, or when somebody who administers ends it (POST /alerts with
+        resolved). They are switched off by name with own_alerts_off (PATCH /settings/alerting); the exceptions are in PATCH /settings/security.
+        To read the events of an alert, filter by its machine and its name (alert), from when it started.
+      parameters:
+        - {name: machine, in: query, schema: {type: string}, description: "One machine's, by its name"}
+        - {name: kind, in: query, schema: {type: string, enum: [login, process, port, file]}}
+        - {name: alert, in: query, schema: {type: string, enum: [UnexpectedLogin, LoginBruteForce, SuspiciousProcess, ListeningPortOpened, WatchedFileChanged]}, description: The events that joined an alert of this detection}
+        - {name: q, in: query, schema: {type: string}, description: "A part of what the event says, as typed: a login's user, address, method or service; a process's executable, command line, name or parent; a port as ADDRESS:PORT and what listens; a file's path"}
+        - {name: from, in: query, schema: {type: string, format: date-time}, description: "Events that happened at this time or later, by the machine's clock"}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      responses:
+        "200":
+          description: A page of events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events: {type: array, items: {$ref: "#/components/schemas/SecurityEvent"}}
+                  total: {type: integer, description: How many events match in all}
+                  dropped:
+                    type: array
+                    description: "The events that were not kept, of the machines the caller covers (of the one machine asked for), by machine and reason"
+                    items: {$ref: "#/components/schemas/SecurityEventsDropped"}
+                  duplicates:
+                    type: array
+                    description: "The events that came again with the id of one before and were kept once, of the machines the caller covers (of the one machine asked for), by machine"
+                    items:
+                      type: object
+                      properties:
+                        machine: {type: string}
+                        count: {type: integer}
+                        since: {type: string, format: date-time, description: When the first of them came}
+                        last: {type: string, format: date-time}
+                  untrusted: {$ref: "#/components/schemas/Untrusted"}
         default: {$ref: "#/components/responses/Error"}
   /file-transfers/{id}/diff:
     get:

@@ -47,6 +47,9 @@ var containerNetworks = func() []netip.Prefix {
 	return out
 }
 
+// InContainer reports whether Beacon runs in a container, whose own addresses machines elsewhere never see.
+func InContainer() bool { return inContainer() }
+
 func inContainer() bool {
 	return slices.ContainsFunc([]string{"/.dockerenv", "/run/.containerenv"}, func(p string) bool {
 		_, err := os.Stat(p)
