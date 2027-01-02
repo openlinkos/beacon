@@ -1516,7 +1516,7 @@ components:
             logins: {type: boolean}
             processes: {type: boolean}
             ports: {type: boolean}
-            files: {type: array, maxItems: 100, items: {type: string}, description: "The files and directories watched, by absolute path; their content is never sent"}
+            files: {type: array, maxItems: 64, items: {type: string}, description: "The files and directories watched, by absolute path; their content is never sent"}
     CollectionView:
       type: object
       properties:
