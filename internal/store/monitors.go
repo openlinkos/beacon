@@ -60,3 +60,20 @@ func (s *Store) WatchState() ([]byte, error) {
 func (s *Store) PutWatchState(b []byte) error {
 	return s.db.Update(func(tx kv.Tx) error { return tx.Put(bucketMeta, keyWatch, b) })
 }
+
+var keyRules = []byte("rules")
+
+// RuleStates reads the state of the alert rules' evaluation (package rules), nil when there is none yet.
+func (s *Store) RuleStates() ([]byte, error) {
+	var out []byte
+	err := s.db.View(func(tx kv.Tx) error {
+		out = append(out, tx.Get(bucketMeta, keyRules)...)
+		return nil
+	})
+	return out, err
+}
+
+// PutRuleStates stores the state of the alert rules' evaluation.
+func (s *Store) PutRuleStates(b []byte) error {
+	return s.db.Update(func(tx kv.Tx) error { return tx.Put(bucketMeta, keyRules, b) })
+}

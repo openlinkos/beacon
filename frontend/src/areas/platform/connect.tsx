@@ -47,6 +47,7 @@ const areas: Area[] = [
     { name: 'save_monitor', rest: 'PUT /api/v1/monitors/{id}', access: 'write', scopes: ['config:write'], feature: 'config', summary: msg('Add or change a monitor, checked and versioned.') },
     { name: 'delete_monitor', rest: 'DELETE /api/v1/monitors/{id}', access: 'destructive', scopes: ['config:write'], feature: 'config', summary: msg('Remove a monitor and resolve its alerts.') },
     { name: 'schedule_maintenance', rest: 'POST /api/v1/maintenance', access: 'write', scopes: ['maintenance:write'], summary: msg('Schedule a maintenance window, or end one early or call it off (end).') },
+    { name: 'query_metrics', rest: 'GET /api/v1/metrics/query', access: 'read', scopes: ['metrics:read', 'status:read'], summary: msg('Evaluate a Prometheus query over the metrics of machines and monitors.') },
   ] },
   { id: 'machines', title: msg('Machines'), icon: 'server', tools: [
     machine('list_machines', 'GET /api/v1/machines', 'read', msg('List enrolled machines, reachability, connector status and SSH jump configuration.'), ['status:read', 'machines:ssh']),

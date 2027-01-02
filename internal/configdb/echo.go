@@ -84,6 +84,8 @@ func (s *Service) kind(k string) string {
 		return i18n.T(s.d.Lang, "status page")
 	case KindDocker:
 		return i18n.T(s.d.Lang, "Docker host")
+	case KindRule:
+		return i18n.T(s.d.Lang, "alert rule")
 	}
 	return k
 }

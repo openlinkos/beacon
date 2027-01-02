@@ -100,7 +100,7 @@ components:
             kube.exec_refused, kube.no_shell, kube.file_failed, kube.closed,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable, command.not_found, transfer.not_found,
-            config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, screenshot.not_found, channel.not_found, channel.exists, channel.changed, status.not_found, maintenance.not_found, maintenance.ended, maintenance.changed, maintenance.by_person,
+            config.not_found, config.invalid, config.conflict, alert_rule.not_found, alert_rule.builtin, alert_rule.file, alert_rule.expression, metrics.bad_query, metrics.unavailable, metrics.too_large, monitor.not_found, monitor.unavailable, monitor.not_probed, screenshot.not_found, channel.not_found, channel.exists, channel.changed, status.not_found, maintenance.not_found, maintenance.ended, maintenance.changed, maintenance.by_person,
             token.too_soon, token.not_renewable, token.not_found, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, user.changed, group.not_found, group.exists, group.changed, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
             agent.not_found, agent.exists, agent.display_name_taken, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
@@ -2889,6 +2889,97 @@ components:
         http_status: {type: integer, description: "The main document's status, when the page had one"}
         size: {type: integer, description: Bytes}
         url: {type: string, description: "GET /api/v1/monitors/{id}/screenshots/{location}/{kind}, absolute when Beacon's public URL is set"}
+    AlertRule:
+      type: object
+      description: "An alert rule: a Prometheus expression Beacon evaluates on the rule's interval. Each series it returns is an alert, pending until it has been returned for the rule's for, then firing"
+      required: [name, expr]
+      properties:
+        id: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", description: "Lower-case letters, digits and dashes; from the name when a new rule has none. The alerts' rule label"}
+        name: {type: string, description: "The alert's name (the alertname label), such as HostOutOfMemory. Two rules of one name, a warning and a critical, are one alert at two thresholds: the critical one mutes the warning of the same machine"}
+        enabled: {type: boolean, default: true, description: "false switches the rule off: its alerts resolve"}
+        expr: {type: string, description: "A PromQL or MetricsQL expression that gives an instant vector, such as node_load1 > 4. VictoriaMetrics evaluates it with the samples it has now"}
+        for: {type: string, description: "How long a series must be returned, evaluation after evaluation, before its alert fires: a Prometheus duration (30s, 5m, 1h30m), at most 30d. None: it fires at the first evaluation that returns it", examples: [5m]}
+        keep_firing_for: {type: string, description: "How long an alert that fired keeps firing after its series is returned no more, against flapping. None: it resolves at the first evaluation without it"}
+        interval: {type: string, default: 15s, description: "How often the rule is evaluated, 5s to 1h"}
+        severity: {type: string, enum: [critical, warning, info], default: warning}
+        labels:
+          type: object
+          additionalProperties: {type: string}
+          description: "Labels added to the alerts over the series' own; a value may be a template. alertname, severity, rule, sender and no_data are set by Beacon and refused here"
+        summary: {type: string, description: "The alert's one line, a template: {{ $labels.NAME }} is a label of the series and {{ $value }} the expression's value, with the functions humanize, humanize1024, humanizeDuration, humanizePercentage, humanizeTimestamp, toUpper, toLower and printf with one verb. A template reads nothing else (none of Prometheus' query, externalLabels or control structures), and a label's value enters as one line of cleaned text. Default: the name", examples: ["Host out of memory on {{ $labels.host }}"]}
+        description: {type: string, description: "More about the alert, a template as summary"}
+        machines: {type: array, items: {type: string}, description: "Machines, by name, the rule is narrowed to: only their series (host) are evaluated. With groups, the union. None of both: every series"}
+        groups: {type: array, items: {type: string}, description: "Machine groups, by id or name, whose machines the rule is narrowed to, the groups under them included, as they are at each evaluation"}
+        effective:
+          type: object
+          description: "When the rule is in force; outside it nothing is evaluated and its alerts resolve. None: always"
+          properties:
+            days: {type: array, items: {type: integer, minimum: 0, maximum: 6}, description: "Days of the week, 0 for Sunday. None: every day"}
+            from: {type: string, description: "HH:MM. With to; a to before from runs past midnight and belongs to the day it starts on", examples: ["22:00"]}
+            to: {type: string, description: "HH:MM, not included", examples: ["06:00"]}
+            timezone: {type: string, default: UTC, description: "An IANA time zone", examples: [Asia/Shanghai]}
+        no_data:
+          type: object
+          description: "An alert for when a metric the expression names has no series at all: for each machine the rule names, or for the whole rule when it names none. It has the rule's name, the label no_data=\"true\" and no series' labels. The expression must name every metric it reads"
+          properties:
+            severity: {type: string, enum: [critical, warning, info], default: warning}
+            after: {type: string, default: 5m, description: "How long the series must be missing, at least the interval"}
+        notify_at_once: {type: boolean, description: "Its alerts are notified without waiting for others of their group (group_wait)"}
+        builtin: {type: string, readOnly: true, description: "The set a built-in rule ships in (host); set by Beacon", examples: [host]}
+    AlertRuleHealth:
+      type: object
+      description: How a rule stands on the instance that evaluates
+      properties:
+        health: {type: string, enum: [ok, error, outside, "off", waiting], description: "error: it could not be evaluated, and its alerts stay as they were; outside: outside its effective time; waiting: not evaluated yet, as on an instance that does not lead"}
+        last_evaluation: {type: string, format: date-time, description: The last evaluation that succeeded}
+        evaluation_seconds: {type: number}
+        error: {type: string, description: Why the last evaluation failed}
+        failing_since: {type: string, format: date-time, description: The first of the evaluations that have failed since the last success}
+        pending: {type: integer}
+        firing: {type: integer}
+    AlertRuleView:
+      description: A rule with whether it is stored, its health and its alerts now
+      allOf:
+        - {$ref: "#/components/schemas/AlertRule"}
+        - type: object
+          properties:
+            changed: {type: boolean, description: "Stored: a rule somebody added, or their version of a built-in one"}
+            status:
+              allOf:
+                - {$ref: "#/components/schemas/AlertRuleHealth"}
+                - type: object
+                  properties:
+                    instances:
+                      type: array
+                      description: The rule's alerts now, firing ones first
+                      items:
+                        type: object
+                        properties:
+                          state: {type: string, enum: [pending, firing]}
+                          labels: {type: object, additionalProperties: {type: string}}
+                          annotations: {type: object, additionalProperties: {type: string}, description: "summary, description, expr, value and for (the rule's for; of a no-data alert, its after)"}
+                          value: {type: string, description: "What the expression gave at the last evaluation that returned the series"}
+                          active_at: {type: string, format: date-time, description: When an evaluation first returned it}
+                          fired_at: {type: string, format: date-time}
+                          keep_since: {type: string, format: date-time, description: "Since when it fires without its series (keep_firing_for)"}
+                          no_data: {type: boolean}
+    AlertRuleSaved:
+      type: object
+      properties:
+        rule: {$ref: "#/components/schemas/AlertRuleView"}
+        version: {type: integer}
+        change: {$ref: "#/components/schemas/ConfigChange"}
+        warnings: {type: array, items: {type: string}, description: "Such as an expression that could not be evaluated before it was kept"}
+        reset: {type: boolean, description: "What was removed was a changed built-in rule, in force again as it ships"}
+    AlertRuleTried:
+      type: object
+      description: A series a rule's expression returned, with the alert it would be
+      properties:
+        series: {type: object, additionalProperties: {type: string}, description: The series' labels}
+        value: {type: string}
+        labels: {type: object, additionalProperties: {type: string}, description: The alert's labels}
+        summary: {type: string}
+        description: {type: string}
     MonitorSaved:
       type: object
       properties:
@@ -3269,6 +3360,7 @@ components:
         builtin: {type: string, description: "The id of Beacon's own probe location among the locations, when it is on (the settings' builtin_probe, never stored, exported or changed with the configuration)", examples: [beacon]}
         locations: {type: array, items: {$ref: "#/components/schemas/Location"}}
         monitors: {type: array, items: {$ref: "#/components/schemas/Monitor"}}
+        alert_rules: {type: array, items: {$ref: "#/components/schemas/AlertRule"}, description: "The alert rules that are stored: those people and agents added, and their versions of built-in ones. GET /alert-rules has the rules in force"}
         resources: {type: array, items: {$ref: "#/components/schemas/Resource"}}
         tags: {type: array, items: {type: object, properties: {name: {type: string}, color: {type: string}}}}
         status_pages: {type: array, items: {$ref: "#/components/schemas/StatusPageDefinition"}}
@@ -3854,6 +3946,63 @@ components:
       content:
         application/json:
           schema: {$ref: "#/components/schemas/ConfigChange"}
+    AlertRuleSaved:
+      description: The rule as it is now, the version and the change
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/AlertRuleSaved"}
+    AlertRuleTested:
+      description: What the rule's expression returns now
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              evaluated_at: {type: string, format: date-time}
+              series: {type: array, items: {$ref: "#/components/schemas/AlertRuleTried"}}
+              more: {type: boolean, description: "There were more than 200 series"}
+              no_data: {type: array, items: {$ref: "#/components/schemas/AlertRuleTried"}, description: "The no-data alerts the rule would have now"}
+              for: {type: string, description: "How long each series must be returned before it fires"}
+              effective: {type: boolean, description: "Whether the rule is within its effective time now"}
+              untrusted: {$ref: "#/components/schemas/Untrusted"}
+    PrometheusResult:
+      description: "The result, as the Prometheus API answers a query"
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status: {type: string, enum: [success]}
+              data:
+                type: object
+                properties:
+                  resultType: {type: string, enum: [vector, matrix, scalar, string]}
+                  result:
+                    description: "For a vector, series with metric (the labels) and value ([Unix seconds, \"value\"]); for a matrix, with values (a list of such pairs); for a scalar, one pair"
+              stats: {type: object, additionalProperties: true}
+    PrometheusList:
+      description: "The list, as the Prometheus API answers it"
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status: {type: string, enum: [success]}
+              data:
+                type: array
+                description: "Label names or values (strings), or for series their label sets (objects)"
+                items: {}
+    MetricsError:
+      description: "An error, as the API answers it and as Prometheus' clients read it"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: "#/components/schemas/Error"}
+              - type: object
+                properties:
+                  status: {type: string, enum: [error]}
+                  errorType: {type: string, description: "bad_data, execution, timeout, unavailable or forbidden"}
     MonitorSaved:
       description: The monitor as it is now, the version and the change; a new push monitor's token, once
       content:
@@ -11215,6 +11364,271 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/StatusPage"}
         default: {$ref: "#/components/responses/Error"}
+  /alert-rules:
+    get:
+      tags: [Monitoring]
+      summary: Alert rules with how each stands, and the counts of their alerts
+      description: "Scope: status:read or config:write. The rules in force: the built-in ones (builtin names their set) as they ship or as somebody changed them (changed), and the rules people and agents added. Beacon evaluates each on its own interval against VictoriaMetrics and posts what fires as its own alerts, with the labels alertname (the rule's name), severity, rule (its id) and the series' own, with machine for the host of a machine's series. Filters: q (in the id, name, expression or summary), severity, builtin (true or false), health (ok, error, outside, off or waiting; firing or pending for the rules with such alerts). counts is over all the rules."
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: severity, in: query, schema: {type: string, enum: [critical, warning, info]}}
+        - {name: builtin, in: query, schema: {type: boolean}}
+        - {name: health, in: query, schema: {type: string, enum: [ok, error, outside, "off", waiting, firing, pending]}}
+      responses:
+        "200":
+          description: The rules, by id
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      allOf:
+                        - {$ref: "#/components/schemas/AlertRule"}
+                        - type: object
+                          properties:
+                            changed: {type: boolean, description: "Stored: a rule somebody added, or their version of a built-in one"}
+                            status: {$ref: "#/components/schemas/AlertRuleHealth"}
+                  counts:
+                    type: object
+                    description: "Over all the rules: rules, firing and pending (alerts), failing (rules that could not be evaluated) and off"
+                    additionalProperties: {type: integer}
+                  total: {type: integer}
+                  version: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Monitoring]
+      summary: Add an alert rule
+      description: "Scope: config:write. Without an id the rule gets one from its name. Checked before it is kept (config.invalid says everything that fails), and its expression is evaluated once by VictoriaMetrics: alert_rule.expression (422) when it is refused, and a warning in the answer when VictoriaMetrics could not be reached, in which case the rule is kept and says so itself. An id in use is config.conflict; change a built-in rule with PUT or PATCH."
+      parameters: [{$ref: "#/components/parameters/Note"}, {$ref: "#/components/parameters/IfVersion"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AlertRule"}
+      responses:
+        "201": {$ref: "#/components/responses/AlertRuleSaved"}
+        default: {$ref: "#/components/responses/Error"}
+  /alert-rules/test:
+    post:
+      tags: [Monitoring]
+      summary: Evaluate a rule now without keeping it
+      description: "Scope: config:write. Evaluates the rule in the body once, narrowed to its machines as an evaluation is, and answers the series the expression returns now with the alert each would be: at most 200, more says whether there were more. Nothing is kept and no alert is posted. A rule outside its effective time is evaluated all the same (effective says whether it is in force now). alert_rule.expression (422) when VictoriaMetrics refuses the expression, metrics.unavailable (503) when it cannot be reached."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AlertRule"}
+      responses:
+        "200": {$ref: "#/components/responses/AlertRuleTested"}
+        default: {$ref: "#/components/responses/Error"}
+  /alert-rules/import:
+    post:
+      tags: [Monitoring]
+      summary: Import the alerting rules of a Prometheus rule file
+      description: "Scope: config:write. file is the text of a rule file as Prometheus and vmalert read it (groups of rules). Each alerting rule becomes a rule here, as one change: its id from the alert's name (with the severity after it where a name is there twice), its interval from its group, its severity from the severity label (another value becomes warning, with a warning), summary and description from the annotations of those names (description also from message). A rule whose id exists is replaced. A file with a recording rule is refused whole (alert_rule.file, 422, naming the rule), since Beacon evaluates alerting rules only; so is one with a template that reads more than the series' labels and value. What the file says and a rule here does not keep (a group's limit, other annotations) is listed in warnings. dry_run answers the rules and the warnings and keeps nothing."
+      parameters: [{$ref: "#/components/parameters/IfVersion"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, description: "The rule file's text (YAML), at most 4 MiB and 1,000 rules"}
+                dry_run: {type: boolean}
+                note: {type: string, description: "Why, recorded with the change"}
+      responses:
+        "200":
+          description: The rules read from the file, and the change unless dry_run
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules: {type: array, items: {$ref: "#/components/schemas/AlertRule"}}
+                  warnings: {type: array, items: {type: string}}
+                  dry_run: {type: boolean}
+                  change: {$ref: "#/components/schemas/ConfigChange"}
+                  version: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /alert-rules/export:
+    get:
+      tags: [Monitoring]
+      summary: The alert rules as a Prometheus rule file
+      description: "Scope: status:read or config:write. The rules in force that are switched on, built-in ones included, as a rule file Prometheus and vmalert read: a group for each interval. What the format has no place for (the machines a rule is narrowed to, its effective time, its no-data alert, notifying at once) is named in comments at the top of the file, rule by rule."
+      responses:
+        "200":
+          description: The file
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  file: {type: string, description: "The rule file's text (YAML)"}
+                  rules: {type: integer, description: "The rules in it"}
+                  version: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /alert-rules/{id}:
+    get:
+      tags: [Monitoring]
+      summary: An alert rule with its pending and firing alerts
+      description: "Scope: status:read or config:write. status says how the rule stands on the instance that evaluates: its health, its last evaluation that succeeded, since when evaluations fail and why (an outage of VictoriaMetrics fires nothing and resolves nothing), and each alert it has now (instances) with its labels, value and times. The labels and annotations of an alert come from the series and are text from outside Beacon."
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: The rule
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: {$ref: "#/components/schemas/AlertRuleView"}
+                  version: {type: integer}
+                  untrusted: {$ref: "#/components/schemas/Untrusted"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Monitoring]
+      summary: Replace an alert rule
+      description: "Scope: config:write. Adds the rule when its id is new. A built-in rule is changed the same way, and is then kept as a rule of this Beacon (changed) until it is removed; one saved exactly as it ships is not kept. Checked and its expression evaluated as when a rule is added."
+      parameters: [{$ref: "#/components/parameters/ID"}, {$ref: "#/components/parameters/Note"}, {$ref: "#/components/parameters/IfVersion"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AlertRule"}
+      responses:
+        "200": {$ref: "#/components/responses/AlertRuleSaved"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Monitoring]
+      summary: Change some of an alert rule's fields
+      description: "Scope: config:write. The fields given replace those of the rule, each as a whole (labels, effective and no_data too), and null removes one: {\"enabled\": false} switches a rule off, a built-in one too."
+      parameters: [{$ref: "#/components/parameters/ID"}, {$ref: "#/components/parameters/Note"}, {$ref: "#/components/parameters/IfVersion"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        "200": {$ref: "#/components/responses/AlertRuleSaved"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Monitoring]
+      summary: Remove an alert rule
+      description: "Scope: config:write. Its alerts resolve. Removing somebody's version of a built-in rule puts the rule back as it ships (reset, with the rule in the answer); a built-in rule as it ships cannot be removed (alert_rule.builtin, 409): switch it off with PATCH."
+      parameters: [{$ref: "#/components/parameters/ID"}, {$ref: "#/components/parameters/Note"}, {$ref: "#/components/parameters/IfVersion"}]
+      responses:
+        "200": {$ref: "#/components/responses/AlertRuleSaved"}
+        default: {$ref: "#/components/responses/Error"}
+  /alert-rules/{id}/history:
+    get:
+      tags: [Monitoring]
+      summary: The changes of an alert rule, the newest first
+      description: "Scope: status:read or config:write. The versions of the configuration that changed this rule."
+      parameters:
+        - {$ref: "#/components/parameters/ID"}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 50}}
+      responses:
+        "200":
+          description: The changes
+          content:
+            application/json:
+              schema: {type: object, properties: {changes: {type: array, items: {$ref: "#/components/schemas/ConfigChange"}}}}
+        default: {$ref: "#/components/responses/Error"}
+  /alert-rules/{id}/history/{version}/revert:
+    post:
+      tags: [Monitoring]
+      summary: Undo one change of an alert rule, as a new change
+      description: "Scope: config:write. The rule gets its value from before that version, with whatever else the version changed; config.conflict when a later change touched it. alert_rule.not_found when the version did not change this rule."
+      parameters: [{$ref: "#/components/parameters/ID"}, {$ref: "#/components/parameters/Version"}, {$ref: "#/components/parameters/Note"}]
+      responses:
+        "200": {$ref: "#/components/responses/AlertRuleSaved"}
+        default: {$ref: "#/components/responses/Error"}
+  /alert-rules/{id}/test:
+    post:
+      tags: [Monitoring]
+      summary: Evaluate an alert rule now
+      description: "Scope: config:write. As POST /alert-rules/test, for the rule as it is kept when there is no body, or for the rule in the body (a draft of this rule) when there is one."
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AlertRule"}
+      responses:
+        "200": {$ref: "#/components/responses/AlertRuleTested"}
+        default: {$ref: "#/components/responses/Error"}
+  /metrics/query:
+    get:
+      tags: [Monitoring]
+      summary: Evaluate a Prometheus query at one moment
+      description: "Scope: metrics:read or status:read. The Prometheus API's instant query over the metrics Beacon keeps in VictoriaMetrics (PromQL and MetricsQL), answered in Prometheus' own format. What the caller reads is narrowed to its machines, whose series carry the machine's name as host, by VictoriaMetrics itself on every selector of the query, so that no spelling of the query reads another machine's series. Who reaches every machine reads every machine's series. With status:read the caller also reads what is no machine's: Beacon's own verdicts (series without a host) and what the probe locations measured of the monitors. Who has no machine and no status:read is answered an empty result. Only the parameters named here are taken (bad_input otherwise). metrics.bad_query (422) is VictoriaMetrics refusing the query, with its words; metrics.unavailable (502, 503 or 504) when it is not configured, not reached or too slow; metrics.too_large (422) for an answer over 32 MiB. An error has Prometheus' status and errorType beside error and code."
+      parameters:
+        - {name: query, in: query, required: true, schema: {type: string}, description: "The expression, at most 16 KiB"}
+        - {name: time, in: query, schema: {type: string}, description: "RFC 3339 or Unix seconds; default now. Near now, VictoriaMetrics answers as of 30 seconds ago"}
+        - {name: step, in: query, schema: {type: string}, description: "How far back a series' last sample is looked for, such as 5m"}
+      responses:
+        "200": {$ref: "#/components/responses/PrometheusResult"}
+        default: {$ref: "#/components/responses/MetricsError"}
+  /metrics/query_range:
+    get:
+      tags: [Monitoring]
+      summary: Evaluate a Prometheus query over a range of time
+      description: "Scope: metrics:read or status:read. The Prometheus API's range query, narrowed and answered as GET /metrics/query."
+      parameters:
+        - {name: query, in: query, required: true, schema: {type: string}}
+        - {name: start, in: query, required: true, schema: {type: string}, description: "RFC 3339 or Unix seconds"}
+        - {name: end, in: query, required: true, schema: {type: string}, description: "RFC 3339 or Unix seconds"}
+        - {name: step, in: query, required: true, schema: {type: string}, description: "The time between points: a duration such as 1m, or seconds"}
+      responses:
+        "200": {$ref: "#/components/responses/PrometheusResult"}
+        default: {$ref: "#/components/responses/MetricsError"}
+  /metrics/series:
+    get:
+      tags: [Monitoring]
+      summary: The series that match selectors
+      description: "Scope: metrics:read or status:read. The Prometheus API's series, narrowed as GET /metrics/query: data is the label sets of the matching series the caller may read."
+      parameters:
+        - {name: "match[]", in: query, required: true, schema: {type: array, items: {type: string}}, description: "Series selectors, such as node_load1 or {host=\"web-1\"}"}
+        - {name: start, in: query, schema: {type: string}}
+        - {name: end, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1}}
+      responses:
+        "200": {$ref: "#/components/responses/PrometheusList"}
+        default: {$ref: "#/components/responses/MetricsError"}
+  /metrics/labels:
+    get:
+      tags: [Monitoring]
+      summary: The label names of the series
+      description: "Scope: metrics:read or status:read. The Prometheus API's labels, over the series the caller may read (narrowed as GET /metrics/query), or of those that match[] selects."
+      parameters:
+        - {name: "match[]", in: query, schema: {type: array, items: {type: string}}}
+        - {name: start, in: query, schema: {type: string}}
+        - {name: end, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1}}
+      responses:
+        "200": {$ref: "#/components/responses/PrometheusList"}
+        default: {$ref: "#/components/responses/MetricsError"}
+  /metrics/label/{name}/values:
+    get:
+      tags: [Monitoring]
+      summary: The values of a label
+      description: "Scope: metrics:read or status:read. The Prometheus API's label values, over the series the caller may read (narrowed as GET /metrics/query): __name__ gives the metrics' names, host the machines that have series."
+      parameters:
+        - {$ref: "#/components/parameters/Name"}
+        - {name: "match[]", in: query, schema: {type: array, items: {type: string}}}
+        - {name: start, in: query, schema: {type: string}}
+        - {name: end, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1}}
+      responses:
+        "200": {$ref: "#/components/responses/PrometheusList"}
+        default: {$ref: "#/components/responses/MetricsError"}
   /maintenance:
     get:
       tags: [Status & Maintenance]

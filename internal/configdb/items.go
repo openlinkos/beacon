@@ -19,6 +19,7 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/probe"
+	"github.com/openlinkos/beacon/internal/rules"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 )
@@ -84,6 +85,11 @@ func build(entries map[string][]byte, builtin *catalog.Location) *State {
 			if err = json.Unmarshal(v, &t); err == nil {
 				st.Tags = append(st.Tags, t)
 			}
+		case KindRule:
+			var r rules.Rule
+			if err = json.Unmarshal(v, &r); err == nil {
+				st.storedRules = append(st.storedRules, r)
+			}
 		case kindHeartbeat:
 			var h catalog.Heartbeat
 			if err = json.Unmarshal(v, &h); err == nil {
@@ -123,6 +129,7 @@ func build(entries map[string][]byte, builtin *catalog.Location) *State {
 		st.legacy, st.renamed, st.legacyNotes = true, renamed, notes
 	}
 	errs = append(errs, st.index()...)
+	errs = append(errs, st.indexRules()...)
 	st.problem = errors.Join(errs...)
 	return st
 }
@@ -382,6 +389,20 @@ func set(entries map[string][]byte, kind, key string, raw json.RawMessage) error
 			return err
 		}
 		v = p
+	case KindRule:
+		var r rules.Rule
+		if err := strict(raw, "alert rule {id, name, expr, for, severity, ...}", &r); err != nil {
+			return err
+		}
+		if r.ID == "" {
+			r.ID = key
+		}
+		if err := same("id", r.ID); err != nil {
+			return err
+		}
+		r.Normalize()
+		r.Builtin = "" // Beacon says which rules are built in (rules.InForce)
+		v = r
 	case KindDocker:
 		var h catalog.DockerHost
 		if err := strict(raw, "Docker host {name, address, tls, ...}", &h); err != nil {
@@ -431,6 +452,7 @@ type View struct {
 	Tags        []monitor.TagDef     `json:"tags,omitzero"`
 	StatusPages []catalog.StatusPage `json:"status_pages,omitzero"`
 	DockerHosts []catalog.DockerHost `json:"docker_hosts,omitzero"`
+	AlertRules  []rules.Rule         `json:"alert_rules,omitzero"`
 }
 
 // Get returns the configuration (kind ""), the list of one kind, or one item (kind and key) in its list.
@@ -495,6 +517,14 @@ func (s *Service) Get(kind, key string) (View, error) {
 		for _, h := range st.Catalog.DockerHosts {
 			if pick(h.Name) {
 				v.DockerHosts, found = append(v.DockerHosts, h), true
+			}
+		}
+	}
+	if want(KindRule) {
+		v.AlertRules = []rules.Rule{}
+		for _, r := range st.AlertRules {
+			if pick(r.ID) {
+				v.AlertRules, found = append(v.AlertRules, r), true
 			}
 		}
 	}

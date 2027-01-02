@@ -29,6 +29,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/probe"
+	"github.com/openlinkos/beacon/internal/rules"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 )
@@ -41,6 +42,7 @@ const (
 	KindTag      = "tag"
 	KindStatus   = "status_page" // a public status page, in the catalogue (statuspages.go)
 	KindDocker   = "docker_host" // a Docker Engine docker monitors may name, in the catalogue
+	KindRule     = "alert_rule"  // an alert rule Beacon evaluates (package rules; rules.go)
 
 	// What a database from before monitors holds, read only to become monitors.
 	kindHeartbeat = "heartbeat"
@@ -48,14 +50,14 @@ const (
 	kindModule    = "module"
 )
 
-var kinds = []string{KindLocation, KindResource, KindMonitor, KindTag, KindStatus, KindDocker}
+var kinds = []string{KindLocation, KindResource, KindMonitor, KindTag, KindStatus, KindDocker, KindRule}
 
 // Lists are the names of the kinds' lists in the files and the API.
 var Lists = map[string]string{KindLocation: "locations", KindResource: "resources", KindMonitor: "monitors",
-	KindTag: "tags", KindStatus: "status_pages", KindDocker: "docker_hosts"}
+	KindTag: "tags", KindStatus: "status_pages", KindDocker: "docker_hosts", KindRule: "alert_rules"}
 
 // kindsHint says what a kind may be, for the errors that refuse one.
-const kindsHint = "kind is one of locations, resources, monitors, tags, status_pages, docker_hosts"
+const kindsHint = "kind is one of locations, resources, monitors, tags, status_pages, docker_hosts, alert_rules"
 
 // Kind reads a kind as people write it, singular or plural: location or locations.
 func Kind(s string) (string, bool) {
@@ -112,6 +114,9 @@ type State struct {
 	Targets  *targets.Set      // what the monitors compile to
 	Modules  []byte            // the module file of every monitor, for probes of the newest protocol
 	Builtin  string            // the id of Beacon's own probe location in Catalog, which is not stored (builtin.go)
+	// AlertRules are the alert rules in force, by id: the built-in ones, each as its stored version when
+	// somebody changed it, and the others (rules.go).
+	AlertRules []rules.Rule
 
 	entries        map[string][]byte // as stored, by key; never changed once built
 	problem        error             // why the state does not pass the checks, if it does not
@@ -121,6 +126,7 @@ type State struct {
 	legacy         bool           // read from heartbeats, target sets and modules; Migrate stores it as monitors
 	renamed        map[string][]string
 	legacyNotes    []string
+	storedRules    []rules.Rule // the alert rules as stored, by id
 }
 
 // Service holds the configuration.
